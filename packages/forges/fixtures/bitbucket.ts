@@ -29,7 +29,11 @@ index 1f2..3c4 100644
  }
 `;
 
-export function fakeBitbucket(repository: string) {
+/** `pull` changes the first pull request, and `permission` is what this account may do. */
+export function fakeBitbucket(
+  repository: string,
+  { pull: first = {}, permission = "write" }: { pull?: object; permission?: string } = {},
+) {
   const pull = (id: number, title: string, branch: string, more: object = {}) => ({
     id,
     title,
@@ -45,7 +49,13 @@ export function fakeBitbucket(repository: string) {
       commit: { hash: "8c29a6c1" },
       repository: { full_name: repository },
     },
-    destination: { branch: { name: "main" } },
+    destination: {
+      branch: {
+        name: "main",
+        merge_strategies: ["merge_commit", "squash", "fast_forward"],
+        default_merge_strategy: "merge_commit",
+      },
+    },
     reviewers: [] as ReturnType<typeof user>[],
     participants: [] as ReturnType<typeof vote>[],
     ...more,
@@ -55,6 +65,7 @@ export function fakeBitbucket(repository: string) {
       updated_on: ago(6),
       reviewers: [user("kai")],
       participants: [vote("kai", "approved", 9)],
+      ...first,
     }),
     pull(40, "Keep filters between projects", "filters", { draft: true, author: user("sam") }),
     pull(38, 'Rename the "activity" feed', "feed", {
@@ -65,6 +76,74 @@ export function fakeBitbucket(repository: string) {
     pull(35, "Drop the old search index", "old-index", { state: "MERGED", author: null }),
   ];
   type Pull = (typeof pulls)[number];
+  const comment = (id: number, author: string, minutes: number, raw: string, more: object = {}) => ({
+    id,
+    content: { raw },
+    user: user(author),
+    created_on: ago(minutes),
+    deleted: false,
+    pending: false,
+    resolution: null as object | null,
+    ...more,
+  });
+  const comments = [
+    comment(1, "maya", 60, "", { deleted: true }),
+    comment(2, "kai", 40, "Can we also cover empty input?", {
+      inline: { path: "src/search.ts", from: null, to: 8 },
+      resolution: { type: "comment_resolution" },
+    }),
+    comment(3, "maya", 35, "Covered now.", {
+      parent: { id: 2 },
+      inline: { path: "src/search.ts", from: null, to: 8 },
+    }),
+  ];
+  const refuse = (status: number, message: string) =>
+    Response.json({ type: "error", error: { message } }, { status });
+  /** What a write does to one pull request. */
+  function change(item: Pull, route: string, input: Record<string, unknown>) {
+    const resolved = /^(POST|DELETE) \/pullrequests\/N\/comments\/(\d+)\/resolve$/.exec(route);
+    if (resolved) {
+      const found = comments.find(({ id }) => id === Number(resolved[2]));
+      if (!found) return;
+      found.resolution = resolved[1] === "POST" ? { type: "comment_resolution" } : null;
+      return found.resolution ?? new Response(null, { status: 204 });
+    }
+    const voted = (state: string) => {
+      item.participants = item.participants.filter(({ user }) => user.nickname !== "sam");
+      item.participants.push(vote("sam", state, 0.01));
+      return {};
+    };
+    const open = item.state === "OPEN";
+    switch (route) {
+      case "PUT /pullrequests/N":
+        if (!open) return refuse(400, "Only open pull requests can be mutated");
+        Object.assign(item, input);
+        return item;
+      case "POST /pullrequests/N/comments": {
+        const { content, parent, inline } = input as { content: { raw: string } } & Record<
+          "parent" | "inline",
+          object | undefined
+        >;
+        const at = parent && comments.find(({ id }) => id === (parent as { id: number }).id);
+        if (parent && !at) return refuse(404, "Comment not found");
+        comments.push(comment(100 + comments.length, "sam", 0, content.raw, { parent, inline }));
+        return Response.json({}, { status: 201 });
+      }
+      case "POST /pullrequests/N/approve":
+        return voted("approved");
+      case "POST /pullrequests/N/request-changes":
+        return voted("changes_requested");
+      case "POST /pullrequests/N/decline":
+        item.state = "DECLINED";
+        return item;
+      case "POST /pullrequests/N/merge":
+        if (!item.destination.branch.merge_strategies.includes(String(input.merge_strategy)))
+          return refuse(400, "merge_strategy: This merge strategy is not allowed.");
+        if (item.id === 38) return refuse(400, "You can't merge until you resolve all merge conflicts.");
+        item.state = "MERGED";
+        return item;
+    }
+  }
   /** Reads the few forms of Bitbucket's query language that the app writes. */
   const holds = (item: Pull, term: string): boolean => {
     if (term.startsWith("("))
@@ -120,33 +199,20 @@ export function fakeBitbucket(repository: string) {
       return Response.json(made, { status: 201 });
     }
     const item = pulls.find(({ id }) => id === Number(/\/pullrequests\/(\d+)/.exec(route)?.[1]));
-    const comment = (id: number, author: string, minutes: number, raw: string, more: object = {}) => ({
-      id,
-      content: { raw },
-      user: user(author),
-      created_on: ago(minutes),
-      deleted: false,
-      pending: false,
-      ...more,
-    });
+    if (route === "GET /2.0/user/workspaces/team/permissions/repositories")
+      return { values: query.get("q")?.includes(`"${repository}"`) ? [{ permission }] : [] };
     if (route === "GET /diff/orbit:8c29a6c1") return new Response(diff);
     if (!item) return;
+    if (request.method !== "GET") {
+      const text = await request.text();
+      return change(item, route.replace(/\d+/, "N"), text ? JSON.parse(text) : {});
+    }
     switch (route.replace(/\d+/, "N")) {
       case "GET /pullrequests/N":
         return item;
       case "GET /pullrequests/N/comments":
         return {
-          values: [
-            comment(1, "maya", 60, "", { deleted: true }),
-            comment(2, "kai", 40, "Can we also cover empty input?", {
-              inline: { path: "src/search.ts", from: null, to: 8 },
-              resolution: { type: "comment_resolution" },
-            }),
-            comment(3, "maya", 35, "Covered now.", {
-              parent: { id: 2 },
-              inline: { path: "src/search.ts", from: null, to: 8 },
-            }),
-          ],
+          values: comments,
         };
       case "GET /pullrequests/N/statuses":
         return {
@@ -163,7 +229,7 @@ export function fakeBitbucket(repository: string) {
             }
           : { values: [{ lines_added: 4, lines_removed: 0 }] };
       case "GET /pullrequests/N/conflicts":
-        return { values: [{ type: "file_conflict", path: "src/search.ts" }] };
+        return { values: item.id === 38 ? [{ type: "file_conflict", path: "src/search.ts" }] : [] };
       // The diff is at an address of its own.
       case "GET /pullrequests/N/diff":
         return new Response(null, {

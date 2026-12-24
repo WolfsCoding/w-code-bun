@@ -317,7 +317,7 @@ test("lists, reads and opens Bitbucket pull requests", async () => {
   const item = await provider.detail(ref);
   expect(item).toMatchObject({
     checks: "FAILURE",
-    conflicts: true,
+    conflicts: false,
     additions: 34,
     deletions: 9,
     changedFiles: 2,

@@ -157,6 +157,8 @@ export type PullDetail = PullRow & {
   /** The writes this account can ask for as the pull request stands now. */
   can: PullAction["kind"][];
   merge: MergeState;
+  /** The service cannot reopen it once it is closed. */
+  closesForGood?: true;
   body: string;
   base: string;
   head: string;
