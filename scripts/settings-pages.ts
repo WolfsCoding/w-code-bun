@@ -21,6 +21,7 @@ const pages = [
   "MCP servers",
   "Skills",
   "Scheduled tasks",
+  "Workflows",
   "Projects",
   "Source control & issues",
   "Worktrees",
@@ -287,10 +288,11 @@ export async function everyPage(browser: Browser, shots?: string) {
     assert.equal(await valueOf(label("Diff layout")), "stacked");
 
     await settings("Maintenance");
-    assert.equal(await page.getByText("1↓ 0↑").count(), 0);
+    const behind = page.getByLabel("1 behind", { exact: true }).first();
+    assert.equal(await behind.count(), 0);
     await label("Git fetch interval").fill("1");
     await label("Git fetch interval").press("Enter");
-    await page.getByText("1↓ 0↑").waitFor();
+    await behind.waitFor();
 
     await settings("Providers", true);
     await label("Health check interval").fill("1");
@@ -322,10 +324,11 @@ export async function everyPage(browser: Browser, shots?: string) {
       page.waitForResponse((r) => r.url().endsWith("/api/openWorktree") && r.ok()),
       page.getByRole("button", { name: "Create and Open" }).click(),
     ]);
-    // The new worktree opens as the workspace of a thread in this window.
+    // The new worktree opens as the workspace of a thread in this window. An empty one shows no branch.
     const { root } = (await created.json()) as { root: string };
     assert(root.startsWith(join(folder, "orbit")), root);
     assert.equal(project.git("rev-parse", "team/tags"), project.ahead);
+    await page.getByLabel("Message agent").fill("Add tags");
     await page.getByRole("button", { name: "Branch: team/tags" }).waitFor();
 
     await settings("Labs");

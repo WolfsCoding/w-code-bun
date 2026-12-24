@@ -6,6 +6,7 @@ import {
   draftOf,
   followTasks,
   newDraft,
+  nextStep,
   relativeLabel,
   runLabel,
   timeLabel,
@@ -61,6 +62,8 @@ test("every schedule survives the dialog", () => {
     { kind: "interval", minutes: 45 },
     { kind: "interval", minutes: 180 },
     { kind: "once", at: at("2026-11-01T15:30:00Z") },
+    { kind: "webhook", perHour: 5 },
+    { kind: "webhook", perHour: 60, only: { path: "body.action", values: ["opened", "reopened"] } },
   ];
   for (const schedule of schedules)
     expect(settingsOf(draftOf(task(schedule), now, "America/New_York"), "America/New_York")).toEqual(
@@ -92,6 +95,27 @@ test("a draft says what is missing before it is saved", () => {
   expect(settingsOf({ ...draft, kind: "interval", every: "15", unit: "minutes" }, "UTC")).toMatchObject({
     schedule: { kind: "interval", minutes: 15 },
   });
+  const webhook = { ...draft, kind: "webhook" as const };
+  for (const perHour of ["", "0", "61", "2.5"])
+    expect(settingsOf({ ...webhook, perHour }, "UTC")).toBe(
+      "Enter how many runs an hour are allowed, 1 to 60.",
+    );
+  for (const half of [{ only: "body.action" }, { values: "opened" }, { only: "action", values: "a" }])
+    expect(settingsOf({ ...webhook, ...half }, "UTC")).toStartWith("Enter a condition");
+});
+
+test("a workflow keeps its steps in the dialog, and each needs a prompt", () => {
+  const second = nextStep(start);
+  expect(second).toEqual({
+    ...{ provider: "claude", model: "", access: "approval-required" },
+    prompt: "Continue from this result:\n{{previous}}",
+  });
+  const workflow = { ...task({ kind: "manual" }), steps: [second, { ...second, prompt: "Fix it." }] };
+  const draft = draftOf(workflow, now, "UTC");
+  expect(settingsOf(draft, "UTC")).toEqual(workflow);
+  expect(settingsOf({ ...draft, steps: [second, { ...second, prompt: " " }] }, "UTC")).toBe(
+    "Enter a prompt for step 3.",
+  );
 });
 
 test("a failed call is made again and loses no run; only a host without tasks ends the listening", async () => {
@@ -104,7 +128,7 @@ test("a failed call is made again and loses no run; only a host without tasks en
       asked.push(seen);
       const answer = answers.shift()!;
       if (answer instanceof Error) throw answer;
-      return { version: answer, threads: [], activeTurns: [] };
+      return { version: answer, threads: [], activeTurns: [], continued: [] };
     },
     (events) => got.push(events.version),
     async () => void pauses++,
@@ -157,5 +181,9 @@ test("schedules, times and runs read in plain words", () => {
   expect(runLabel({ id: 2, started: now, outcome: "skipped", reason: "The project is archived." })).toBe(
     "Skipped: The project is archived.",
   );
+  const running = { started: now, outcome: "running", thread: "a" } as const;
+  expect(runLabel({ id: 3, ...running })).toBe("Running");
+  expect(runLabel({ id: 4, ...running, steps: [running, running] })).toBe("Running step 2");
+  expect(label({ kind: "manual" })).toBe("By hand");
   expect(daysIn({ year: 2028, month: 2 })).toBe(29);
 });

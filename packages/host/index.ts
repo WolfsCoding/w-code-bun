@@ -64,6 +64,7 @@ import type { AgentConfigs } from "./agentConfigs";
 import { findServers } from "./mcpImport";
 import { findSkills } from "./skills";
 import { forges as forgeStore, type ForgeOptions } from "../forges";
+import { threadBusy } from "../tasks";
 import { lastEvent, scheduledTasks, type TaskClock } from "./tasks";
 import { agentApp } from "./agentApp";
 import { agentTool, type AgentTool } from "./agentServer";
@@ -979,6 +980,25 @@ export function startHost(options: HostOptions) {
     projects: store.list,
     providers: found,
     start: async (job, claim) => ({ done: lastEvent(await run(job, claim)) }),
+    async thread(id) {
+      const listed = [...store.read().threads, ...tasks.unsaved(store.open())];
+      const owner = listed.find((thread) => thread.id === id)?.project;
+      const project = store.open().find((item) => item.id === owner);
+      if (!project) return;
+      const { threads } = store.saved(project);
+      await restore([project], threads);
+      const thread = threads.find((item) => item.id === id);
+      const workspace = thread && rootOf(thread);
+      if (!workspace) return;
+      // The model and level the composer would send.
+      const models = await methods.models(thread.provider, thread.account);
+      const model = thread.model || models[0]?.id || "";
+      const levels = models.find((item) => item.id === model)?.efforts;
+      const known = !levels || levels.some((level) => level.id === thread.effort);
+      return { thread: { ...thread, model, effort: known ? thread.effort : undefined }, workspace };
+    },
+    busy: (thread) => jobs.has(thread),
+    stop: (thread) => jobs.get(thread)?.stop.abort(),
   });
   const agents = agentApp(
     db,
@@ -1072,7 +1092,12 @@ export function startHost(options: HostOptions) {
       // The journal also rebuilds threads the workbench has open and not saved yet.
       const created = threads.filter((thread) => thread.scheduled !== undefined);
       const ids = new Set(created.map((thread) => thread.id));
-      return { version, threads: created, activeTurns: turns.filter((turn) => ids.has(turn.thread)) };
+      return {
+        version,
+        threads: created,
+        activeTurns: turns.filter((turn) => ids.has(turn.thread)),
+        continued: tasks.continued(),
+      };
     },
     async agentEvents(seen) {
       const events = await agents.events(seen);
@@ -1447,6 +1472,7 @@ export function startHost(options: HostOptions) {
         agents.delivered(threads);
         for (const at of checkouts.values()) at.journal.acknowledge(threads);
       })();
+      tasks.resume(state.threads.flatMap((thread) => (thread.queue?.length ? [] : [thread.id])));
       return true;
     },
     // The thread's folder can be gone, so this never opens the checkout.
@@ -1542,7 +1568,7 @@ export function startHost(options: HostOptions) {
     // Another page sent this queued message first, so this one joins its turn.
     if (body.turnId && at.journal.hasTurn(id, body.turnId))
       return streamResponse(at.journal.follow(id, body.turnId));
-    if (jobs.has(id)) throw Error("This thread is already working");
+    if (jobs.has(id)) throw Error(threadBusy);
     requireCli(provider);
     if (moves.isGone(id)) throw Error("This thread moved to another machine.");
     const turn = db.transaction(() => {
@@ -1792,6 +1818,7 @@ export function startHost(options: HostOptions) {
             releaseCli();
             agents.ended(id, outcome);
             syncAwake();
+            tasks.resume([id]);
           });
       },
       cancel() {
@@ -2016,6 +2043,8 @@ export function startHost(options: HostOptions) {
     origin,
     url: origin + "/#" + token,
     browser,
+    /** Answers a request to a task's webhook that reached this computer another way than loopback. */
+    webhook: tasks.webhook,
     close() {
       if (stopping) return stopping;
       commands?.remove();

@@ -843,12 +843,18 @@ export function Workbench({ info }: { info: Info }) {
     notify,
   });
   // The host starts a scheduled run and keeps its thread until a saved state holds it.
-  const taskVersion = useTaskEvents((threads, turns) => {
-    const known = new Set(latestState.current.threads.map((x) => x.id));
+  const taskVersion = useTaskEvents(({ threads, activeTurns, continued }) => {
+    const held = latestState.current.threads;
+    const known = new Set(held.map((x) => x.id));
     const created = threads.filter((x) => !known.has(x.id) && rootOf(x));
-    if (!created.length) return;
-    set((s) => ({ ...s, threads: [...created, ...s.threads] }));
-    follow(turns, created);
+    if (created.length) set((s) => ({ ...s, threads: [...created, ...s.threads] }));
+    follow(activeTurns, created);
+    // A turn in a thread that is already here shows as if it had been started here.
+    const shown = new Set(held.flatMap((x) => x.messages.map((m) => m.turnId)));
+    follow(
+      continued.filter((turn) => !shown.has(turn.id)),
+      held,
+    );
   });
   useAgentEvents({ threads: state.threads, status, rootOf, set, follow, projects: relist });
   const attachSnapShot = ({ image, source }: SnapShot) =>

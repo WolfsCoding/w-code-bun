@@ -1,15 +1,22 @@
 // Browser-safe: the workbench imports this file directly.
 // The model follows T3 Code's scheduledTasks/Schedule.ts.
 
+import { parseFilter, type WebhookFilter } from "./template";
+
 /** A wall-clock time in the user's time zone. */
 export type TimeOfDay = { hour: number; minute: number };
-/** When a scheduled task runs. Weekdays count from Sunday as 0. */
+/** What starts a scheduled task. Weekdays count from Sunday as 0. */
 export type Schedule =
   | { kind: "once"; at: number }
   | { kind: "interval"; minutes: number }
   | { kind: "daily"; time: TimeOfDay }
-  | { kind: "weekly"; time: TimeOfDay; days: number[] };
+  | { kind: "weekly"; time: TimeOfDay; days: number[] }
+  /** Requests to an address of its own start it, up to `perHour` runs. */
+  | { kind: "webhook"; perHour: number; only?: WebhookFilter }
+  /** Only the user starts it. */
+  | { kind: "manual" };
 
+export const maxPerHour = 60;
 export const minIntervalMinutes = 1;
 export const maxIntervalMinutes = 525600;
 /** A daily or weekly run that is later than this was missed and is not made up. */
@@ -27,10 +34,16 @@ function parseTime(value: unknown): TimeOfDay | undefined {
 /** The schedule in `value`, with its weekdays in order. Undefined when it is not one. */
 export function parseSchedule(value: unknown): Schedule | undefined {
   if (!value || typeof value !== "object") return;
-  const { kind, at, minutes, time, days } = value as Record<string, unknown>;
+  const { kind, at, minutes, time, days, perHour, only } = value as Record<string, unknown>;
   if (kind === "once") return whole(at, 0, 8.64e15) ? { kind, at } : undefined;
   if (kind === "interval")
     return whole(minutes, minIntervalMinutes, maxIntervalMinutes) ? { kind, minutes } : undefined;
+  if (kind === "manual") return { kind };
+  if (kind === "webhook") {
+    const filter = parseFilter(only);
+    if (!whole(perHour, 1, maxPerHour) || (only !== undefined && !filter)) return;
+    return { kind, perHour, ...(filter && { only: filter }) };
+  }
   const parsed = parseTime(time);
   if (!parsed) return;
   if (kind === "daily") return { kind, time: parsed };
@@ -87,6 +100,7 @@ export function wallTime(wall: Wall, zone: string) {
 export function nextRun(schedule: Schedule, after: number, zone: string): number | null {
   if (schedule.kind === "once") return schedule.at > after ? schedule.at : null;
   if (schedule.kind === "interval") return after + schedule.minutes * MINUTE;
+  if (schedule.kind === "webhook" || schedule.kind === "manual") return null;
   const from = wallClock(after, zone);
   for (let offset = 0; offset <= 7; offset++) {
     const date = new Date(Date.UTC(from.year, from.month - 1, from.day + offset));

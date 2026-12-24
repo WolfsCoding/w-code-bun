@@ -4,33 +4,52 @@ import { isProvider, type Provider } from "../agents/providers";
 import { modelPattern } from "../preferences";
 import { parseSchedule, type Schedule } from "./schedule";
 
-/** What the user enters for a scheduled task. */
-export type TaskSettings = {
-  name: string;
+/** One prompt and the agent that gets it. */
+export type TaskStep = {
   prompt: string;
-  /** The project a run starts its thread in. */
-  project: string;
   provider: Provider;
   /** The account of the provider, where it is not the first one. */
   account?: string;
   /** Empty leaves the model to the CLI. */
   model: string;
   access: Access;
+};
+/** What the user enters for a scheduled task. */
+export type TaskSettings = TaskStep & {
+  name: string;
+  /** The project a run starts its thread in. */
+  project: string;
+  /**
+   * What a workflow does after its first step, which is the prompt above. Each step starts when
+   * the one before it completed, in a thread of its own.
+   */
+  steps?: TaskStep[];
   schedule: Schedule;
   enabled: boolean;
+  /**
+   * The thread every run continues, or null until the first run has started it. Absent when each
+   * run starts a thread of its own. Such a run has the provider, model and permission mode of the
+   * thread. `access` is then the most it may run with: Full access only when the user saw that here.
+   */
+  thread?: string | null;
 };
+type Started = "running" | "completed" | "failed" | "stopped" | "interrupted";
+/** A step that a run of a workflow has started. */
+export type StepRun = { started: number; outcome: Started; reason?: string; thread: string };
 export type TaskRun = {
   id: number;
-  /** The time the schedule asked for. Absent when the user ran the task by hand. */
+  /** The time the schedule asked for. Absent when a webhook or the user started the run. */
   slot?: number;
+  webhook?: true;
   started: number;
 } & (
-  | { outcome: "skipped"; reason: string }
+  | { outcome: "skipped" | "waiting"; reason: string }
   | {
-      outcome: "running" | "completed" | "failed" | "stopped" | "interrupted";
-      /** The thread the run created. */
+      outcome: Started;
+      /** The thread the run created or continued, which for a workflow is that of its latest step. */
       thread: string;
       reason?: string;
+      steps?: StepRun[];
     }
 );
 export type ScheduledTask = TaskSettings & {
@@ -47,38 +66,50 @@ export type TaskList = {
   tasks: ScheduledTask[];
 };
 
+/** The address requests to a task go to, and why it will not last when it will not. */
+export type TaskWebhook = { url: string; note?: string };
+
+/** What the host answers a turn it is asked to start in a thread that already runs one. */
+export const threadBusy = "This thread is already working";
 /** What a host without scheduled tasks answers every call about them with. */
 export const tasksUnavailable = "Scheduled tasks need the built-in workbench.";
 export const maxTaskName = 100;
 export const maxTaskPrompt = 20000;
+export const maxSteps = 10;
 
-/** The task in `value`. Throws what to tell the user when it is incomplete. */
-export function parseTask(value: unknown): TaskSettings {
-  const input = (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
-  const name = typeof input.name === "string" ? input.name.trim() : "";
+const fields = (value: unknown) =>
+  (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
+function parseStep(value: unknown): TaskStep {
+  const input = fields(value);
+  const { provider, account, model, access } = input;
   const prompt = typeof input.prompt === "string" ? input.prompt.trim() : "";
-  const { project, provider, account, model, access, enabled } = input;
-  const schedule = parseSchedule(input.schedule);
-  if (!name) throw Error("Enter a name.");
-  if (name.length > maxTaskName) throw Error("Enter a shorter name.");
   if (!prompt) throw Error("Enter a prompt.");
   if (prompt.length > maxTaskPrompt) throw Error("Enter a shorter prompt.");
-  if (typeof project !== "string" || !project) throw Error("Choose a project.");
   if (!isProvider(provider) || (account !== undefined && typeof account !== "string"))
     throw Error("Choose a provider.");
   if (typeof model !== "string" || (model && !modelPattern.test(model)))
     throw Error("Enter a valid model ID without spaces.");
   if (!isAccess(access)) throw Error("Choose a permission mode.");
+  return { prompt, provider, ...(account === undefined ? {} : { account }), model, access };
+}
+/** The task in `value`. Throws what to tell the user when it is incomplete. */
+export function parseTask(value: unknown): TaskSettings {
+  const input = fields(value);
+  const name = typeof input.name === "string" ? input.name.trim() : "";
+  const { project, enabled, thread, steps } = input;
+  const schedule = parseSchedule(input.schedule);
+  if (!name) throw Error("Enter a name.");
+  if (name.length > maxTaskName) throw Error("Enter a shorter name.");
+  if (typeof project !== "string" || !project) throw Error("Choose a project.");
   if (!schedule) throw Error("Choose when the task runs.");
+  if (thread !== undefined && thread !== null && (typeof thread !== "string" || !thread))
+    throw Error("Choose a thread.");
+  if (steps !== undefined && (!Array.isArray(steps) || !steps.length || steps.length >= maxSteps))
+    throw Error(`A workflow has 2 to ${maxSteps} steps.`);
+  if (steps && thread !== undefined) throw Error("Each step of a workflow has a thread of its own.");
   return {
-    name,
-    prompt,
-    project,
-    provider,
-    ...(account === undefined ? {} : { account }),
-    model,
-    access,
-    schedule,
-    enabled: enabled !== false,
+    ...{ name, project, ...parseStep(input), schedule, enabled: enabled !== false },
+    ...(thread === undefined ? {} : { thread }),
+    ...(steps && { steps: steps.map(parseStep) }),
   };
 }

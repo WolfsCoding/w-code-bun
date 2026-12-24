@@ -5,6 +5,7 @@ import { mkdir, realpath, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
 import { fixture } from "./fixture";
+import { draftOf } from "./ui";
 import { startHost } from "../packages/host";
 import type { RunInput } from "../packages/agents";
 import { CONTINUE_PROMPT } from "../packages/protocol/transcript";
@@ -107,7 +108,7 @@ try {
   await idle();
   assert.equal(await continued.count(), 1);
   assert.equal(await chat.getByText("Continue where you left off", { exact: false }).count(), 0);
-  assert.equal(await input.inputValue(), "A draft for later");
+  assert.equal(await draftOf(input), "A draft for later");
   assert.equal(runs.length, 3);
   assert.equal(last().prompt, CONTINUE_PROMPT);
   assert.equal(last().sessionId, "session-" + last().provider);

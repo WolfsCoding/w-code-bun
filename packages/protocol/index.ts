@@ -5,7 +5,7 @@ import type { Repository } from "./repository";
 import type { CleanupReport, RemovedWorktree, WorktreeLoss, WorktreeRemoval } from "./worktree";
 import type { IssueLink, IssueMethods, IssuePreferences } from "../issues/types";
 import type { StoredPreferences, Scope, PreferencePatch } from "../preferences";
-import type { TaskList, TaskSettings } from "../tasks";
+import type { TaskList, TaskSettings, TaskWebhook } from "../tasks";
 import type { DeviceMethods } from "../devices";
 import type {
   Access,
@@ -834,12 +834,24 @@ export type Methods = {
   removeTask: (id: string) => TaskList;
   /** Runs a task once, now, whether or not it is on. Its schedule stays as it is. */
   runTask: (id: string) => TaskList;
+  /** Stops the run a task has going, with the steps that would follow, and drops the ones that wait. */
+  stopTask: (id: string) => TaskList;
+  /** What the agent of a workflow's step answered. Steps count from 1. */
+  stepResult: (run: number, step: number) => string;
   pauseTasks: (paused: boolean) => TaskList;
+  /** The address of a task's webhook, with its secret. `replace` makes a new secret first. */
+  taskWebhook: (id: string, replace?: boolean) => TaskWebhook;
   /**
    * Answers once tasks or their runs changed after version `seen`, with the threads that runs
-   * created and no saved state holds yet.
+   * created and no saved state holds yet. `continued` has the turns they started in other threads
+   * and no saved state shows yet, whether or not they still run.
    */
-  taskEvents: (seen: number) => { version: number; threads: Thread[]; activeTurns: ActiveTurn[] };
+  taskEvents: (seen: number) => {
+    version: number;
+    threads: Thread[];
+    activeTurns: ActiveTurn[];
+    continued: ActiveTurn[];
+  };
   /** Answers once agents did something in the app after version `seen`. */
   agentEvents: (seen: number) => AgentEvents;
   /** Answers once there is something new after version `seen`. Nothing up to it is kept. */

@@ -5,6 +5,9 @@
 .st-runs {
   flex-basis: 100%;
 }
+.st-runs[open] > summary svg {
+  transform: rotate(90deg);
+}
 .st-runs ul {
   display: grid;
   gap: 2px;
@@ -23,12 +26,42 @@
   color: var(--muted);
   user-select: text;
 }
-.st-runs li:hover {
+.st-runs li:not(.st-steps, .st-result):hover {
   background: color-mix(in srgb, var(--fg) 4%, transparent);
 }
-.st-runs li > :first-child {
+.st-runs li > span:first-child {
   flex: none;
   width: 132px;
+}
+.st-runs .st-steps {
+  display: block;
+  padding: 0 0 6px 20px;
+}
+.st-steps ol {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  border-left: 1px solid var(--input-edge);
+  list-style: none;
+}
+.st-steps li > span:first-child {
+  width: 111px;
+}
+.st-result pre {
+  flex: 1;
+  min-width: 0;
+  max-height: 240px;
+  margin: 0;
+  padding: 8px 10px;
+  overflow: auto;
+  border-radius: 7px;
+  background: var(--raised);
+  color: var(--fg);
+  font: inherit;
+  line-height: 18px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .st-outcome {
   flex: 1;
@@ -58,15 +91,65 @@
 .st-dialog[open] {
   width: min(560px, 92vw);
 }
+.st-dialog > form {
+  display: contents;
+}
+.st-dialog .wc-confirm-copy {
+  flex: none;
+}
 .st-field {
   display: grid;
   gap: 6px;
   min-width: 0;
 }
+.st-step {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--input-edge);
+  border-radius: 10px;
+}
+.st-step-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 24px;
+}
+.workbench .st-step-head h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+}
+.workbench .st-step-head button {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  color: var(--muted);
+}
+.workbench .st-step-head button:hover {
+  background: var(--active);
+  color: var(--fg);
+}
+.st-step-head svg {
+  width: 14px;
+  height: 14px;
+}
 .st-pair {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 12px;
+}
+.st-address {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: 8px;
+}
+.st-note:empty {
+  display: none;
 }
 .st-dialog :is(input[type="text"], textarea) {
   width: 100%;

@@ -18,6 +18,7 @@ import {
   Settings2,
   Sparkles,
   Smartphone,
+  Workflow,
   Wrench,
 } from "lucide-react";
 import { serviceIds, services } from "../../../packages/forges/services";
@@ -44,6 +45,7 @@ export const sections = {
   "MCP servers": Plug,
   Skills: Sparkles,
   "Scheduled tasks": CalendarClock,
+  Workflows: Workflow,
   Projects: PanelsTopLeft,
   "Source control & issues": GitBranch,
   Worktrees: FolderTree,
@@ -61,7 +63,10 @@ export const groups: { label: string; hidden?: true; pages: Page[] }[] = [
     hidden: true,
     pages: ["General", "Appearance", "Chat", "Diffs & pull requests", "Hotkeys", "SnapShots", "Devices"],
   },
-  { label: "Agents", pages: ["Providers", "Threads", "MCP servers", "Skills", "Scheduled tasks"] },
+  {
+    label: "Agents",
+    pages: ["Providers", "Threads", "MCP servers", "Skills", "Scheduled tasks", "Workflows"],
+  },
   { label: "Code", pages: ["Projects", "Source control & issues", "Worktrees"] },
   { label: "Connections", pages: ["Environments"] },
   { label: "More", hidden: true, pages: ["Maintenance", "Labs", "About", "Archive"] },
@@ -1118,13 +1123,19 @@ const searchItems: Result[] = [
     page: "Scheduled tasks",
     id: "tasks",
     title: "Scheduled tasks",
-    terms: "schedule timer recurring automation prompt daily weekly interval run now",
+    terms: "schedule timer recurring automation prompt daily weekly interval run now webhook url",
   },
   {
     page: "Scheduled tasks",
     id: "tasks-pause",
     title: "Pause all scheduled tasks",
     terms: "stop schedule automation",
+  },
+  {
+    page: "Workflows",
+    id: "workflows",
+    title: "Workflows",
+    terms: "workflow steps agents chain pipeline automation run stop result history",
   },
   {
     page: "General",

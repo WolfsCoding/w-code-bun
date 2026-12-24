@@ -58,6 +58,7 @@ const prompt = "Summarise what changed yesterday";
 const fake = resolve("packages/agents/fixtures/fake-cli.ts");
 // What the fake CLI does with a turn: answer, or start and never finish.
 let mode: "usage" | "hang" = "usage";
+const hung = Promise.withResolvers<void>();
 const turns: { prompt: string; cwd: string; access: string; provider: string }[] = [];
 const open = () =>
   startHost({
@@ -67,6 +68,7 @@ const open = () =>
     run: (input, emit) => {
       const { prompt, cwd, access, provider } = input;
       turns.push({ prompt, cwd, access, provider });
+      if (mode === "hang") hung.resolve();
       return runAgentWith(input, emit, [process.execPath, fake, provider, mode]);
     },
   });
@@ -341,6 +343,8 @@ try {
   mode = "hang";
   await advance(72 * 60 + 30);
   await rows("Morning digest").nth(2).waitFor();
+  // The row shows while the workspace is prepared, before the agent is asked.
+  await hung.promise;
   assert.equal(turns.length, 3);
   assert.deepEqual(await outcomes("Morning digest"), ["running", "skipped", "completed", "completed"]);
   await page.goto("about:blank");
