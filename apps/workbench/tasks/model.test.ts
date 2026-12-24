@@ -1,11 +1,18 @@
 import { expect, test } from "bun:test";
 import { defaults } from "../../../packages/preferences";
-import { tasksUnavailable, type TaskSettings } from "../../../packages/tasks";
 import {
+  tasksUnavailable,
+  type StepRun,
+  type TaskRun,
+  type TaskSettings,
+} from "../../../packages/tasks";
+import {
+  choicesOf,
   daysIn,
   draftOf,
   followTasks,
   newDraft,
+  needsYou,
   nextStep,
   relativeLabel,
   runLabel,
@@ -144,6 +151,35 @@ test("a workflow keeps its steps in the dialog, and each needs a prompt", () => 
   expect(settingsOf({ ...draft, steps: [second, { ...second, prompt: " " }] }, "UTC")).toBe(
     "Enter a prompt for step 3.",
   );
+  const question = { ask: "Go on?", choices: ["Yes", "No"], together: true as const };
+  const asking = draftOf({ ...workflow, steps: [second, question] }, now, "UTC");
+  expect(settingsOf(asking, "UTC")).toEqual({ ...workflow, steps: [second, question] });
+  expect(settingsOf({ ...asking, steps: [{ ...question, ask: " " }] }, "UTC")).toBe(
+    "Enter a question for step 2.",
+  );
+  const typed = { ...question, choices: choicesOf("Yes, , Not yet,") };
+  expect(settingsOf({ ...asking, steps: [typed] }, "UTC")).toMatchObject({
+    steps: [{ choices: ["Yes", "Not yet"] }],
+  });
+});
+
+test("only questions and runs that paused by themselves need the user", () => {
+  const step = { step: 1, started: now, outcome: "asking" as const, attempt: 1 };
+  const question = { ...step, question: { text: "Go on?", choices: [] } };
+  const runs: TaskRun[] = [
+    { id: 1, started: now, outcome: "running", steps: [question] },
+    { id: 2, started: now, outcome: "paused", steps: [question], reason: "Step 1 waits." },
+    { id: 3, started: now, outcome: "paused", steps: [], reason: "Step 1: Overloaded" },
+    { id: 4, started: now, outcome: "paused", steps: [] },
+    { id: 5, started: now, outcome: "completed", steps: [] },
+  ];
+  const listed = { ...task({ kind: "manual" }), id: "a", next: null, runs };
+  const waiting = needsYou([listed]).map(({ run, asking }) => [run.id, asking.length]);
+  expect(waiting).toEqual([
+    [1, 1],
+    [2, 1],
+    [3, 0],
+  ]);
 });
 
 test("a failed call is made again and loses no run; only a host without tasks ends the listening", async () => {
@@ -212,7 +248,9 @@ test("schedules, times and runs read in plain words", () => {
   const running = { started: now, outcome: "running", thread: "a" } as const;
   expect(runLabel({ id: 3, ...running })).toBe("Running");
   const flow = { id: 4, started: now, outcome: "running" as const };
-  const steps = [1, 2].map((step) => ({ ...running, step, attempt: 1 }));
+  const steps: StepRun[] = [1, 2].map((step) => ({ ...running, step, attempt: 1 }));
+  expect(runLabel({ ...flow, steps })).toBe("Running step 1, 2");
+  steps[0] = { ...steps[0], outcome: "completed" };
   expect(runLabel({ ...flow, steps })).toBe("Running step 2");
   expect(runLabel({ ...flow, steps, pausing: true })).toBe("Running step 2, then pausing");
   const again = { ...steps[1], outcome: "retrying" as const, reason: "Overloaded", again: now };

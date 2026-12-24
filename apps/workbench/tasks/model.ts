@@ -5,6 +5,9 @@ import { defaultModel, type Preferences } from "../../../packages/preferences";
 import type { Methods, Thread } from "../../../packages/protocol";
 import {
   tasksUnavailable,
+  type AskStep,
+  type FlowStep,
+  type ScheduledTask,
   type StepRun,
   type TaskRun,
   type TaskSettings,
@@ -91,6 +94,13 @@ export function newDraft(start: Start, now: number, zone: string): Draft {
 export const agentOf = ({ provider, account, model, access }: Omit<TaskStep, "prompt">) => ({
   ...{ provider, account, model, access },
 });
+/** The answers as one text with commas. What is typed stays as it is until it is saved. */
+export const choicesText = (choices: string[]) => choices.join(",");
+export const choicesOf = (text: string) => text.split(",");
+export const newQuestion = (): AskStep => ({
+  ask: "Go on with this?\n{{previous}}",
+  choices: choicesOf("Yes, No"),
+});
 /** The step to add after `last`: the same agent, with what that one answered. */
 export const nextStep = (last: Omit<TaskStep, "prompt">): TaskStep => ({
   ...agentOf(last),
@@ -99,7 +109,10 @@ export const nextStep = (last: Omit<TaskStep, "prompt">): TaskStep => ({
 });
 export function draftOf(task: TaskSettings, now: number, zone: string): Draft {
   const { schedule, ...rest } = task;
-  const draft: Draft = { ...newDraft(task, now, zone), ...rest, kind: schedule.kind };
+  const steps = task.steps?.map((step) =>
+    "ask" in step ? { ...step, choices: choicesOf(step.choices.join(", ")) } : step,
+  );
+  const draft: Draft = { ...newDraft(task, now, zone), ...rest, steps, kind: schedule.kind };
   if (schedule.kind === "interval") {
     const hours = schedule.minutes % 60 === 0;
     const every = String(hours ? schedule.minutes / 60 : schedule.minutes);
@@ -184,8 +197,11 @@ export function settingsOf(draft: Draft, zone: string): TaskSettings | string {
   if (!project) return t("Choose a project.");
   const schedule = scheduleOf(draft, zone);
   if (typeof schedule === "string") return schedule;
-  const empty = steps?.findIndex((step) => !step.prompt.trim()) ?? -1;
-  if (empty >= 0) return t("Enter a prompt for step {n}.", { n: empty + 2 });
+  for (const [i, step] of steps?.entries() ?? [])
+    if ("ask" in step ? !step.ask.trim() : !step.prompt.trim())
+      return "ask" in step
+        ? t("Enter a question for step {n}.", { n: i + 2 })
+        : t("Enter a prompt for step {n}.", { n: i + 2 });
   return {
     ...{ name, prompt, project, provider, account, model: model.trim(), access, enabled, schedule },
     ...(thread === undefined ? {} : { thread, ...(fresh && { fresh }) }),
@@ -193,7 +209,11 @@ export function settingsOf(draft: Draft, zone: string): TaskSettings | string {
     ...(gate?.trim() && onClock(schedule) && { gate }),
     ...(steps && {
       ...(retries && { retries }),
-      steps: steps.map((step) => ({ ...step, model: step.model.trim() })),
+      steps: steps.map((step) =>
+        "ask" in step
+          ? { ...step, choices: step.choices.flatMap((choice) => choice.trim() || []) }
+          : { ...step, model: step.model.trim() },
+      ),
     }),
   };
 }
@@ -255,6 +275,7 @@ export const outcomes: Record<TaskRun["outcome"] | StepRun["outcome"], string> =
   running: "Running",
   paused: "Paused",
   retrying: "Failed",
+  asking: "Waiting for your answer",
   completed: "Completed",
   failed: "Failed",
   stopped: "Stopped",
@@ -262,16 +283,30 @@ export const outcomes: Record<TaskRun["outcome"] | StepRun["outcome"], string> =
   skipped: "Skipped",
 };
 export function runLabel(run: TaskRun | StepRun) {
-  const last = "steps" in run && run.steps.at(-1);
-  if (run.outcome === "running" && last) {
-    const { step: n } = last;
-    if (last.outcome === "retrying") return t("Waiting to try step {n} again", { n });
-    return "pausing" in run && run.pausing
-      ? t("Running step {n}, then pausing", { n })
-      : t("Running step {n}", { n });
+  if (run.outcome === "running" && "steps" in run && run.steps.length) {
+    const at = (outcome: StepRun["outcome"]) =>
+      run.steps.flatMap((step) => (step.outcome === outcome ? [step.step] : [])).join(", ");
+    const working = at("running");
+    if (!working && at("retrying")) return t("Waiting to try step {n} again", { n: at("retrying") });
+    // Between two steps, the last one is shown.
+    const n = working || run.steps.at(-1)!.step;
+    return run.pausing ? t("Running step {n}, then pausing", { n }) : t("Running step {n}", { n });
   }
   return t(outcomes[run.outcome]) + (run.reason ? ": " + t(run.reason) : "");
 }
+
+/** What only the user can move on: runs that paused by themselves, and questions of any run. */
+export function needsYou(tasks: ScheduledTask[]) {
+  return tasks.flatMap((task) =>
+    task.runs.flatMap((run) => {
+      if (!("steps" in run) || (run.outcome !== "paused" && run.outcome !== "running")) return [];
+      const asking = run.steps.filter((step) => step.question);
+      const stuck = run.outcome === "paused" && !!run.reason && !asking.length;
+      return asking.length || stuck ? [{ task, run, asking }] : [];
+    }),
+  );
+}
+export type Needed = ReturnType<typeof needsYou>[number];
 
 export const deliveryLabels: Record<WebhookOutcome, string> = {
   accepted: "Accepted",

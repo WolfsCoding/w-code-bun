@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
-import type { TaskSettings, TaskStep } from "../../tasks";
-import { fillPrompt, type WebhookRequest } from "../../tasks/template";
+import { stepGroups, type FlowStep, type StepRun, type TaskSettings } from "../../tasks";
+import { fillPrompt, fillQuestion, type WebhookRequest } from "../../tasks/template";
 import type { taskSteps } from "./taskSteps";
 
 /** What a run of a workflow works with until it ends, however its task is edited meanwhile. */
@@ -30,10 +30,16 @@ type Deps = {
 // As T3 Code waits before it tries a failed step again.
 const waits = [5, 20, 80].map((minutes) => minutes * 60000);
 const cut = "W Code closed during this step.";
+const maxAnswer = 20000;
 
 /** The step with this number. The first one is the task itself. */
-export const stepOf = (task: TaskSettings, step: number): TaskStep =>
+const partOf = (task: TaskSettings, step: number): FlowStep =>
   step === 1 ? task : task.steps![step - 2];
+export function stepOf(task: TaskSettings, step: number) {
+  const part = partOf(task, step);
+  if ("ask" in part) throw Error("This step has no agent.");
+  return part;
+}
 
 /**
  * The runs of workflows, from step to step. What a run has done and what it works with are in the
@@ -61,6 +67,8 @@ export function workflowRuns(db: Database, deps: Deps) {
   // The steps of each run that this session is starting or running.
   const working = new Map<number, Set<number>>();
   const stopping = new Set<number>();
+  // Why a step of a run could not start. The run pauses once the steps beside it are done.
+  const refused = new Map<number, string>();
   function read(run: number, outcome: "running" | "paused") {
     const row = one.get(run);
     return row?.outcome === outcome
@@ -69,34 +77,60 @@ export function workflowRuns(db: Database, deps: Deps) {
   }
   function settle(run: number, outcome: "paused" | "completed" | "stopped", reason: string | null) {
     stopping.delete(run);
+    refused.delete(run);
     saveHold.run(0, run);
+    if (outcome === "stopped") steps.withdraw(run);
     deps.settle(run, outcome, reason);
   }
-  /** Starts what comes next in a run, once nothing in it works anymore, or settles it. */
+  /** Starts what comes next in a run, or settles it once nothing in it works anymore. */
   async function advance(run: number): Promise<void> {
     const flow = read(run, "running");
-    if (closed || !flow || working.get(run)?.size) return;
-    const done = steps.of(run);
-    const next = done.find((step) => step.outcome !== "completed") ?? { step: done.length + 1 };
-    if (stopping.has(run)) {
-      const at = "outcome" in next ? "At" : "Before";
-      return settle(run, "stopped", `${at} step ${next.step}.`);
+    if (closed || !flow) return;
+    const done = new Map(steps.of(run).map((step) => [step.step, step]));
+    const busy = working.get(run);
+    const open = stepGroups(flow.task.steps!)
+      .map((group) => group.filter((step) => done.get(step)?.outcome !== "completed"))
+      .find((group) => group.length);
+    const halt = stopping.has(run) || flow.hold || refused.has(run);
+    if (open && !halt) {
+      const ready = open.filter((step) => {
+        const { outcome, again = 0 } = done.get(step) ?? {};
+        return !busy?.has(step) && (!outcome || (outcome === "retrying" && again <= deps.now()));
+      });
+      if (ready.length) {
+        await Promise.all(ready.map((step) => begin(run, flow, step)));
+        return advance(run);
+      }
     }
-    if (next.step > flow.task.steps!.length + 1) return settle(run, "completed", null);
-    if (flow.hold) return settle(run, "paused", null);
-    if ("outcome" in next) {
-      if (next.outcome !== "retrying")
-        return settle(run, "paused", `Step ${next.step}: ${next.reason ?? "Stopped."}`);
-      if (next.again! > deps.now()) return deps.changed();
-    }
-    await begin(run, flow, next.step);
+    if (busy) return;
+    if (!open) return settle(run, "completed", null);
+    if (stopping.has(run))
+      return settle(run, "stopped", `${done.has(open[0]) ? "At" : "Before"} step ${open[0]}.`);
+    // A step that waits for its next try goes on beside one that is stuck.
+    if (!halt && open.some((step) => done.get(step)?.outcome === "retrying")) return deps.changed();
+    const stuck = open.find((step) => done.has(step) && done.get(step)!.outcome !== "retrying");
+    const { outcome, reason = "Stopped." } = (stuck && done.get(stuck)) || {};
+    if (refused.has(run)) settle(run, "paused", refused.get(run)!);
+    else if (outcome === "asking") settle(run, "paused", `Step ${stuck} waits for your answer.`);
+    else settle(run, "paused", stuck ? `Step ${stuck}: ${reason}` : null);
   }
   async function begin(run: number, flow: Flow, step: number) {
+    const groups = stepGroups(flow.task.steps!);
+    const before = groups.slice(
+      0,
+      groups.findIndex((group) => group.includes(step)),
+    );
+    const results: string[] = [];
+    for (const earlier of before.flat()) results[earlier - 1] = steps.result(run, earlier);
+    const filling = { request: flow.request, results, previous: before.at(-1) };
+    const part = partOf(flow.task, step);
+    if ("ask" in part) {
+      steps.ask(run, step, deps.now(), fillQuestion(part.ask, filling).slice(0, maxAnswer));
+      return deps.changed();
+    }
     enter(run, step);
     try {
-      const results = Array.from({ length: step - 1 }, (_, i) => steps.result(run, i + 1));
-      const prompt = fillPrompt(stepOf(flow.task, step).prompt, { request: flow.request, results });
-      const work = await deps.start(flow, step, prompt, (thread) => {
+      const work = await deps.start(flow, step, fillPrompt(part.prompt, filling), (thread) => {
         // The task can be removed, and the run stopped, while the step was being checked.
         if (!read(run, "running")) throw Error("The task was removed.");
         if (stopping.has(run)) throw Error("Stopped");
@@ -106,10 +140,9 @@ export function workflowRuns(db: Database, deps: Deps) {
       follow(run, step, flow, work);
     } catch (error) {
       leave(run, step);
-      if (closed || !read(run, "running")) return;
-      if (stopping.has(run)) return settle(run, "stopped", `Before step ${step}.`);
       // It would fail the same way at once, so it is not tried again.
-      settle(run, "paused", `Step ${step}: ${error instanceof Error ? error.message : String(error)}`);
+      if (!closed && one.get(run) && !refused.has(run))
+        refused.set(run, `Step ${step}: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
   function enter(run: number, step: number) {
@@ -143,7 +176,7 @@ export function workflowRuns(db: Database, deps: Deps) {
         steps
           .of(run)
           .flatMap(({ step, outcome, thread }) =>
-            outcome === "running" ? [{ run, step, thread }] : [],
+            outcome === "running" && thread ? [{ run, step, thread }] : [],
           ),
       );
   /** Goes on with the runs the last session left, in the threads of their steps where it can. */
@@ -176,7 +209,7 @@ export function workflowRuns(db: Database, deps: Deps) {
       if (!read(run, "running")) return;
       stopping.add(run);
       for (const { step, outcome, thread } of steps.of(run))
-        if (outcome === "running" && working.get(run)?.has(step)) deps.stop(thread);
+        if (outcome === "running" && thread && working.get(run)?.has(step)) deps.stop(thread);
       void advance(run);
     },
     /** Starts no further step in a run. The one that works goes on to its end. */
@@ -199,6 +232,31 @@ export function workflowRuns(db: Database, deps: Deps) {
         resume.run(run);
       })();
       await advance(run);
+    },
+    /** Answers the question of a step, and goes on with its run. */
+    async answer(run: number, step: number, input: unknown) {
+      const text = typeof input === "string" ? input.trim() : "";
+      if (!text) throw Error("Enter an answer.");
+      if (text.length > maxAnswer) throw Error("Enter a shorter answer.");
+      db.transaction(() => {
+        const paused = read(run, "paused");
+        if (!(paused ?? read(run, "running")) || !steps.answer(run, step, text))
+          throw Error("This question no longer waits for an answer.");
+        if (paused) resume.run(run);
+      })();
+      deps.changed();
+      await advance(run);
+    },
+    /** The steps of a run with what they ask. */
+    steps(run: number): StepRun[] {
+      const row = one.get(run);
+      const flow: Flow | undefined = row && JSON.parse(row.data);
+      return steps.of(run).map((step) => {
+        const part = flow && step.outcome === "asking" && partOf(flow.task, step.step);
+        return part && "ask" in part
+          ? { ...step, question: { text: steps.result(run, step.step), choices: part.choices } }
+          : step;
+      });
     },
     /** What the page shows of a run besides its steps. Undefined when it is not one of a workflow. */
     held: (run: number) => one.get(run)?.hold,

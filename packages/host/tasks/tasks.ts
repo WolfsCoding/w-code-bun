@@ -145,6 +145,7 @@ const unavailable = {
     stopRun: refuse,
     pauseRun: refuse,
     resumeRun: refuse,
+    answerRun: refuse,
     stepResult: refuse,
     pauseTasks: refuse,
     taskWebhook: refuse,
@@ -707,7 +708,7 @@ export function scheduledTasks(db: Database, deps: Deps) {
     if (outcome === "skipped" || outcome === "waiting")
       return { ...base, outcome, reason: reason ?? "" };
     const why = reason ? { reason } : {};
-    const parts = steps.of(id);
+    const parts = flows.steps(id);
     const hold = flows.held(id);
     if (parts.length || hold !== undefined || outcome === "paused" || thread === null)
       return { ...base, outcome, steps: parts, ...why, ...(hold && { pausing: true as const }) };
@@ -823,6 +824,10 @@ export function scheduledTasks(db: Database, deps: Deps) {
       },
       async resumeRun(run: number) {
         await flows.resume(run);
+        return list();
+      },
+      async answerRun(run: number, step: number, answer: unknown) {
+        await flows.answer(run, step, answer);
         return list();
       },
       async stepResult(run: number, step: number) {

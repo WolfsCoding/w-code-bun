@@ -9,8 +9,8 @@ import {
   maxSteps,
   maxTaskName,
   maxTaskPrompt,
+  type FlowStep,
   type TaskSettings,
-  type TaskStep,
 } from "../../../packages/tasks";
 import { nextRun, onClock, type TimeOfDay } from "../../../packages/tasks/schedule";
 import { defaultWebhookPrompt } from "../../../packages/tasks/template";
@@ -30,6 +30,7 @@ import {
   draftOf,
   months,
   newDraft,
+  newQuestion,
   nextStep,
   relativeLabel,
   scheduleOf,
@@ -41,7 +42,7 @@ import {
   type Start,
 } from "./model";
 import { GateField, PlaceField, type ReadBranches } from "./PlaceField";
-import { RetryField } from "./StepFields";
+import { AskFields, OrderField, RetryField } from "./StepFields";
 import { WebhookAddress, type ReadWebhook } from "./Webhook";
 import { WebhookFields } from "./WebhookFields";
 
@@ -353,8 +354,10 @@ export function TaskDialog(props: Props) {
   const known = projects.some(([id]) => id === draft.project);
   const listed = continuable(threads, draft.project).map((item) => [item.id, item.title] as const);
   const missing = draft.thread && !listed.some(([id]) => id === draft.thread);
-  const changeStep = (index: number, patch: Partial<TaskStep>) =>
-    edit({ steps: steps!.map((step, i) => (i === index ? { ...step, ...patch } : step)) });
+  const changeStep = <Step extends FlowStep>(index: number, step: Step, patch: Partial<Step>) =>
+    edit({ steps: steps!.map((old, i) => (i === index ? { ...step, ...patch } : old)) });
+  /** The agent a new step starts with: that of the last step that has one. */
+  const lastAgent = () => steps!.flatMap((step) => ("ask" in step ? [] : [step])).at(-1) ?? draft;
   const prompt = (
     <PromptField
       value={draft.prompt}
@@ -385,7 +388,7 @@ export function TaskDialog(props: Props) {
           <h2>{title}</h2>
           <p>
             {steps
-              ? t("Each step gives an agent a prompt in a new thread, once the step before it is done.")
+              ? t("Each step gives an agent a prompt in a new thread, or asks you something.")
               : t("Each run sends the prompt to an agent in the project, while W Code is open.")}
           </p>
         </div>
@@ -415,7 +418,9 @@ export function TaskDialog(props: Props) {
                   ...(follows
                     ? {
                         ...start,
-                        steps: steps?.map((step) => ({ ...step, ...agentOf(start) })),
+                        steps: steps?.map((step) =>
+                          "ask" in step ? step : { ...step, ...agentOf(start) },
+                        ),
                       }
                     : { project }),
                   thread: draft.thread && null,
@@ -504,33 +509,57 @@ export function TaskDialog(props: Props) {
                       : undefined
                   }
                 >
-                  <PromptField
-                    value={step.prompt}
-                    hint={t(
-                      "{{previous}} is the last message of the step before, and {{steps.1}} that of step 1.",
-                    )}
-                    change={(prompt) => changeStep(i, { prompt })}
+                  <OrderField
+                    number={i + 2}
+                    value={step.together}
+                    change={(together) => changeStep(i, step, { together })}
                   />
-                  <AgentFields
-                    value={step}
-                    webhook={webhook}
-                    change={(patch) => {
-                      follow(false);
-                      changeStep(i, patch);
-                    }}
-                  />
-                  <RetryField value={step.retries} change={(retries) => changeStep(i, { retries })} />
+                  {"ask" in step ? (
+                    <AskFields value={step} change={(patch) => changeStep(i, step, patch)} />
+                  ) : (
+                    <>
+                      <PromptField
+                        value={step.prompt}
+                        hint={t(
+                          "{{previous}} is the last message of the step before, and {{steps.1}} that of step 1.",
+                        )}
+                        change={(prompt) => changeStep(i, step, { prompt })}
+                      />
+                      <AgentFields
+                        value={step}
+                        webhook={webhook}
+                        change={(patch) => {
+                          follow(false);
+                          changeStep(i, step, patch);
+                        }}
+                      />
+                      <RetryField
+                        value={step.retries}
+                        change={(retries) => changeStep(i, step, { retries })}
+                      />
+                    </>
+                  )}
                 </Step>
               ))}
               {steps.length + 1 < maxSteps && (
-                <button
-                  type="button"
-                  className="pref-action"
-                  onClick={() => edit({ steps: [...steps, nextStep(steps.at(-1)!)] })}
-                >
-                  <Plus />
-                  {t("Add step")}
-                </button>
+                <div className="st-add">
+                  <button
+                    type="button"
+                    className="pref-action"
+                    onClick={() => edit({ steps: [...steps, nextStep(lastAgent())] })}
+                  >
+                    <Plus />
+                    {t("Add step")}
+                  </button>
+                  <button
+                    type="button"
+                    className="pref-action"
+                    onClick={() => edit({ steps: [...steps, newQuestion()] })}
+                  >
+                    <Plus />
+                    {t("Add question")}
+                  </button>
+                </div>
               )}
             </>
           ) : bound ? (

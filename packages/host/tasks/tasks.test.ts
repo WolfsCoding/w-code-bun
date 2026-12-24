@@ -1039,6 +1039,126 @@ test("a run whose turn cannot go on waits for the user, and a removed task start
   expect(db.query("SELECT 1 FROM workflowRuns").all()).toEqual([]);
 });
 
+test("steps that start together share what came before, and the next one gets all they answered", async () => {
+  const s = session();
+  const both = { ...review![0], together: true as const };
+  const steps = [review![0], { ...both, retries: 1 }, { ...review![0], prompt: "Weigh {{previous}}" }];
+  await s.saveTask(workflow({ steps, schedule: { kind: "manual" } }));
+  await s.runTask((await s.only()).id);
+  await s.finish(s.world.started[0], answered("Two bugs."));
+  await s.settled(() => s.world.started.length === 3);
+  const [, second, third] = s.world.started;
+  for (const { prompt } of [second, third]) expect(prompt).toMatch(/^Review <[\w-]+>Two bugs\.</);
+
+  // One that failed waits for its next try while the other one works.
+  await s.finish(third, { type: "error", value: "Overloaded" });
+  await s.advance(start + 5 * MINUTE, () => s.world.started.length === 4);
+  await s.finish(s.world.started[3], answered("Agreed."));
+  await s.finish(second, { type: "error", value: "No credit left" });
+  const run = await s.ended();
+  expect(run).toMatchObject({
+    outcome: "paused",
+    reason: "Step 2: No credit left",
+    steps: [{ outcome: "completed" }, { outcome: "failed" }, { outcome: "completed", attempt: 2 }],
+  });
+
+  // Only what failed is done again.
+  await s.resumeRun(run.id);
+  expect(s.world.started.length).toBe(5);
+  await s.finish(s.world.started[4], answered("Not sure."));
+  await s.settled(() => s.world.started.length === 6);
+  expect(s.world.started[5].prompt).toMatch(/^Weigh <([\w-]+)>Not sure\.<\/\1>\n\n<\1>Agreed\.<\/\1>\n/);
+  await s.finish(s.world.started[5], answered("Done."));
+  expect(await s.ended()).toMatchObject({ outcome: "completed" });
+});
+
+test("a step that cannot start lets the one beside it finish, and stopping ends both", async () => {
+  const s = session();
+  const steps = [{ ...review![0], together: true as const }];
+  const { id } = (await s.saveTask(workflow({ steps, schedule: { kind: "manual" } }))).tasks[0];
+  s.world.providers = { codex: false, claude: true };
+  await s.runTask(id);
+  await s.settled(() => s.world.started.length === 1);
+  expect((await s.only()).runs[0].outcome).toBe("running");
+  await s.finish(s.world.started[0], answered("Two bugs."));
+  const run = await s.ended();
+  expect(run).toMatchObject({ outcome: "paused", reason: "Step 2: Codex is not installed." });
+
+  s.world.providers.codex = true;
+  await s.resumeRun(run.id);
+  await s.finish(s.world.started[1], answered("Agreed."));
+  expect(await s.ended()).toMatchObject({ outcome: "completed" });
+
+  await s.runTask(id);
+  await s.settled(() => s.world.started.length === 4);
+  await s.stopTask(id);
+  expect(s.world.stopped.toSorted()).toEqual([s.world.started[2].id, s.world.started[3].id].toSorted());
+  expect(await s.ended()).toMatchObject({
+    outcome: "stopped",
+    steps: [{ outcome: "stopped" }, { outcome: "stopped" }],
+  });
+});
+
+test("a question waits for its answer, also over a restart, and the next step gets it", async () => {
+  const db = new Database(":memory:");
+  const first = session(db);
+  const steps = [
+    { ask: "Fix these?\n{{previous}}", choices: ["Yes", " No ", "Yes"] },
+    { ...review![0], prompt: "The user said {{previous}} to {{steps.1}}" },
+  ];
+  const { id } = (await first.saveTask(workflow({ steps, schedule: { kind: "manual" } }))).tasks[0];
+  await first.runTask(id);
+  await first.finish(first.world.started[0], answered("Two bugs."));
+  const question = { text: "Fix these?\nTwo bugs.", choices: ["Yes", "No"] };
+  const run = await first.ended();
+  expect(run).toEqual({
+    ...{ id: run.id, started: start, outcome: "paused", reason: "Step 2 waits for your answer." },
+    steps: [
+      expect.objectContaining({ step: 1, outcome: "completed" }),
+      { step: 2, started: start, outcome: "asking", attempt: 1, question },
+    ],
+  });
+  first.scheduler.close();
+
+  const second = session(db);
+  expect(await second.ended()).toEqual(run);
+  await expect(second.answerRun(run.id, 2, " ")).rejects.toThrow("Enter an answer.");
+  await expect(second.answerRun(run.id, 1, "Yes")).rejects.toThrow("no longer waits");
+  await second.answerRun(run.id, 2, "Yes\n\nThe first one only.");
+  await expect(second.answerRun(run.id, 2, "No")).rejects.toThrow("no longer waits");
+  expect(second.world.started[0].prompt).toMatch(
+    /^The user said <([\w-]+)>Yes\n\nThe first one only\.<\/\1> to <\1>Two bugs\.<\/\1>/,
+  );
+  await second.finish(second.world.started[0], answered("Fixed."));
+  expect(await second.ended()).toMatchObject({ outcome: "completed" });
+
+  // A run that ends takes its question back.
+  await second.runTask(id);
+  await second.finish(second.world.started[1], answered("One bug."));
+  const other = await second.ended();
+  const [left] = (await second.stopRun(other.id)).tasks[0].runs;
+  expect(left).toMatchObject({ outcome: "stopped", steps: [{}, { outcome: "stopped" }] });
+  await expect(second.answerRun(other.id, 2, "Yes")).rejects.toThrow("no longer waits");
+});
+
+test("a question can be answered while the step beside it works", async () => {
+  const s = session();
+  const steps = [{ ask: "Which release?", choices: [], together: true as const }, review![0]];
+  await s.saveTask(workflow({ steps, schedule: { kind: "manual" } }));
+  await s.runTask((await s.only()).id);
+  await s.settled(() => s.world.started.length === 1);
+  const [run] = (await s.only()).runs;
+  expect(run).toMatchObject({
+    outcome: "running",
+    steps: [{ outcome: "running" }, { outcome: "asking" }],
+  });
+  await s.answerRun(run.id, 2, "1.4");
+  expect(s.world.started.length).toBe(1);
+  await s.finish(s.world.started[0], answered("Two bugs."));
+  await s.settled(() => s.world.started.length === 2);
+  expect(s.world.started[1].prompt).toMatch(/>Two bugs\.<[^]*>1\.4</);
+});
+
 test("a workflow has two to ten whole steps and no thread to continue", async () => {
   const s = session();
   const refused = (patch: Partial<TaskSettings>) => expect(s.saveTask(workflow(patch))).rejects;
@@ -1047,6 +1167,8 @@ test("a workflow has two to ten whole steps and no thread to continue", async ()
   await refused({ steps: [{ ...review![0], prompt: " " }] }).toThrow("Enter a prompt.");
   await refused({ thread: null }).toThrow("Each step of a workflow has a thread of its own.");
   await refused({ steps: [{ ...review![0], retries: 4 }] }).toThrow("up to 3 times");
+  await refused({ steps: [{ ask: " ", choices: [] }] }).toThrow("Enter a question.");
+  await refused({ steps: [{ ask: "Go on?", choices: Array(7).fill("Yes") }] }).toThrow("up to 6 short");
   expect((await s.saveTask(workflow({ steps: Array(9).fill(review![0]) }))).tasks.length).toBe(1);
 });
 

@@ -1,9 +1,11 @@
 import type { Database } from "bun:sqlite";
 import type { StepRun } from "../../tasks";
 
-type Row = { [Key in keyof StepRun]-?: StepRun[Key] | null } & Pick<
-  StepRun,
-  "step" | "started" | "outcome" | "thread" | "attempt"
+type Saved = Omit<StepRun, "question">;
+
+type Row = { [Key in keyof Saved]-?: Saved[Key] | null } & Pick<
+  Saved,
+  "step" | "started" | "outcome" | "attempt"
 >;
 
 /** The steps that runs of workflows have started, with what each one answered. */
@@ -23,6 +25,16 @@ export function taskSteps(db: Database) {
       ON CONFLICT(run,step) DO UPDATE SET
       started=?3,outcome='running',reason=NULL,thread=?4,attempt=attempt+1,again=NULL`,
   );
+  // Its result is the question until the user has answered it. No thread belongs to it.
+  const ask = db.query(
+    "INSERT INTO scheduledSteps(run,step,started,outcome,thread,result) VALUES(?,?,?,'asking','',?)",
+  );
+  const answer = db.query(
+    "UPDATE scheduledSteps SET outcome='completed',result=?3 WHERE run=?1 AND step=?2 AND outcome='asking'",
+  );
+  const withdraw = db.query(
+    "UPDATE scheduledSteps SET outcome='stopped',result=NULL WHERE run=? AND outcome='asking'",
+  );
   const end = db.query(
     `UPDATE scheduledSteps SET outcome=?3,reason=?4,result=?5,again=?6
       WHERE run=?1 AND step=?2 AND outcome='running'`,
@@ -40,6 +52,12 @@ export function taskSteps(db: Database) {
     /** Notes a step as running, for the first time or once more. */
     start: (run: number, step: number, started: number, thread: string) =>
       add.run(run, step, started, thread),
+    ask: (run: number, step: number, started: number, question: string) =>
+      ask.run(run, step, started, question),
+    /** Whether the step was waiting for this answer. */
+    answer: (run: number, step: number, text: string) => !!answer.run(run, step, text).changes,
+    /** Takes back the questions of a run that ended without their answers. */
+    withdraw: (run: number) => withdraw.run(run),
     /** Ends a running step. `again` is when it is tried once more. */
     end: (
       run: number,
@@ -49,9 +67,10 @@ export function taskSteps(db: Database) {
       text = "",
       again: number | null = null,
     ) => end.run(run, step, outcome, reason, text, again),
-    of: (run: number): StepRun[] =>
-      of.all(run).map(({ reason, again, ...step }) => ({
+    of: (run: number): Saved[] =>
+      of.all(run).map(({ reason, again, thread, ...step }) => ({
         ...step,
+        ...(thread && { thread }),
         ...(reason && { reason }),
         ...(again !== null && { again }),
       })),

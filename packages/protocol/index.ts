@@ -908,6 +908,8 @@ export type Methods = {
   pauseRun: (run: number) => TaskList;
   /** Goes on with a paused run, from the step that did not complete. */
   resumeRun: (run: number) => TaskList;
+  /** Answers the question a step of a run asks. The run goes on with it. */
+  answerRun: (run: number, step: number, answer: string) => TaskList;
   /** What the agent of a workflow's step answered. Steps count from 1. */
   stepResult: (run: number, step: number) => string;
   pauseTasks: (paused: boolean) => TaskList;

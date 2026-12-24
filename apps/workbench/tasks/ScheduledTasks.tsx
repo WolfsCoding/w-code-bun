@@ -10,7 +10,8 @@ import { Group, Row, Switch } from "../settings/Controls";
 import type { SettingsController } from "../settings/preferences";
 import type { ProjectActions } from "../app/workspace";
 import { Deliveries } from "./Deliveries";
-import { relativeLabel, runLabel, scheduleLabel, taskDefaults, whenLabel } from "./model";
+import { needsYou, relativeLabel, runLabel, scheduleLabel, taskDefaults, whenLabel } from "./model";
+import { NeedsYou } from "./NeedsYou";
 import { Runs } from "./Runs";
 import { TaskDialog } from "./TaskDialog";
 import "./tasks.css";
@@ -142,6 +143,7 @@ export function ScheduledTasks(props: Props) {
   return (
     <>
       {failure && <p role="alert">{failure}</p>}
+      <NeedsYou items={needsYou(tasks)} {...{ when, apply }} />
       <Group title={text.title()} hideTitle>
         <Row
           id={workflows ? "workflows-pause" : "tasks-pause"}

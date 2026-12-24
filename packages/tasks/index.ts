@@ -16,16 +16,22 @@ export type TaskStep = {
   /** How often a step of a workflow is tried again when it fails. */
   retries?: number;
 };
+/** Whether a step starts with the one before it, rather than once that one completed. */
+type Together = { together?: true };
+/** A step that puts a question to the user. Its result is the answer. */
+export type AskStep = Together & { ask: string; choices: string[] };
+/** A step of a workflow after the first. */
+export type FlowStep = (TaskStep & Together) | AskStep;
 /** What the user enters for a scheduled task. */
 export type TaskSettings = TaskStep & {
   name: string;
   /** The project a run starts its thread in. */
   project: string;
   /**
-   * What a workflow does after its first step, which is the prompt above. Each step starts when
-   * the one before it completed, in a thread of its own.
+   * What a workflow does after its first step, which is the prompt above. Each step with an agent
+   * has a thread of its own.
    */
-  steps?: TaskStep[];
+  steps?: FlowStep[];
   schedule: Schedule;
   enabled: boolean;
   /**
@@ -50,12 +56,15 @@ export type StepRun = {
   /** Counted from 1. */
   step: number;
   started: number;
-  outcome: Started | "retrying";
+  outcome: Started | "retrying" | "asking";
   reason?: string;
-  thread: string;
+  /** Absent for a question. */
+  thread?: string;
   attempt: number;
   /** When a step that failed is tried again. */
   again?: number;
+  /** What the user is asked, while the step waits for the answer. */
+  question?: { text: string; choices: string[] };
 };
 export type TaskRun = {
   id: number;
@@ -114,6 +123,8 @@ export const maxTaskName = 100;
 export const maxTaskPrompt = 20000;
 export const maxSteps = 10;
 export const maxRetries = 3;
+export const maxChoices = 6;
+export const maxChoice = 100;
 export const maxGate = 4096;
 
 const fields = (value: unknown) =>
@@ -136,6 +147,26 @@ function parseStep(value: unknown): TaskStep {
     ...(account === undefined ? {} : { account }),
     ...(retries && { retries }),
   };
+}
+function parseFlowStep(value: unknown): FlowStep {
+  const { ask, choices, together } = fields(value);
+  const beside: Together = together === true ? { together } : {};
+  if (ask === undefined) return { ...parseStep(value), ...beside };
+  const text = typeof ask === "string" ? ask.trim() : "";
+  if (!text) throw Error("Enter a question.");
+  if (text.length > maxTaskPrompt) throw Error("Enter a shorter question.");
+  const named = Array.isArray(choices) ? choices.map((item) => String(item).trim()) : [];
+  if (named.length > maxChoices || named.some((item) => !item || item.length > maxChoice))
+    throw Error(`Enter up to ${maxChoices} short answers.`);
+  return { ask: text, choices: [...new Set(named)], ...beside };
+}
+/** The steps of a workflow in the groups that start together, counted from 1. */
+export function stepGroups(steps: FlowStep[]) {
+  const groups = [[1]];
+  for (const [i, { together }] of steps.entries())
+    if (together) groups.at(-1)!.push(i + 2);
+    else groups.push([i + 2]);
+  return groups;
 }
 function parseStart(value: unknown): TaskSettings["start"] {
   const { kind, base } = fields(value);
@@ -168,6 +199,6 @@ export function parseTask(value: unknown): TaskSettings {
     ...(thread === undefined ? {} : { thread, ...(input.fresh === true && { fresh: true }) }),
     ...(start && { start }),
     ...(gate && onClock(schedule) && { gate }),
-    ...(steps && { steps: steps.map(parseStep) }),
+    ...(steps && { steps: steps.map(parseFlowStep) }),
   };
 }

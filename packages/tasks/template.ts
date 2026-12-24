@@ -32,11 +32,11 @@ export function parseFilter(input: unknown): WebhookFilter | undefined {
   return values.every(short) ? { path: at, op, values } : undefined;
 }
 const placeholders = /\{\{([^{}]*)\}\}/g;
-const named = /^(body|headers|query)(\.|$)/;
+const ofRequest = /^(body|headers|query)(\.|$)/;
 /** Whether a template names a part of the request, so that requests can differ in it. */
 export function isKey(template: string) {
   const names = [...template.matchAll(placeholders)].map(([, inside]) => inside.trim());
-  return template.length <= 500 && !!names.length && names.every((name) => named.test(name));
+  return template.length <= 500 && !!names.length && names.every((name) => ofRequest.test(name));
 }
 /** What tells a request from others. Undefined when a part the template names is missing. */
 export function fillKey(template: string, request: WebhookRequest) {
@@ -104,20 +104,38 @@ const mention = /[\p{Sc}@]|(?<=^|\s)\/(?=[^\s/]+(?:\s|$))|webhook(?=-data)/giu;
 const defuse = (text: string) => text.replace(mention, "$&\u2060");
 export type Filling = {
   request?: WebhookRequest;
-  /** What the steps before this one answered. */
-  results?: string[];
+  /** What the steps before this one answered. Absent for one that has not. */
+  results?: (string | undefined)[];
+  /** The steps `{{previous}}` stands for, counted from 1. The last one without it. */
+  previous?: number[];
 };
+/** What a placeholder names: results of steps, or a part of the request. */
+function named({ request, results = [], previous = [results.length] }: Filling) {
+  const values = request && webhookValues(request);
+  return (inside: string): { answers: string[] } | { value: string } | undefined => {
+    const expression = inside.trim();
+    const step = +(/^steps\.(\d+)$/.exec(expression)?.[1] ?? 0);
+    const answers = (expression === "previous" ? previous : [step]).flatMap((n) => results[n - 1] ?? []);
+    if (answers.length) return { answers };
+    if (values && ofRequest.test(expression)) return { value: values(expression) ?? "" };
+  };
+}
+/** A question with its placeholders replaced. It is only shown, so nothing in it is framed. */
+export function fillQuestion(question: string, filling: Filling) {
+  const read = named(filling);
+  return question.replace(placeholders, (placeholder, inside: string) => {
+    const found = read(inside);
+    return !found ? placeholder : "value" in found ? found.value : found.answers.join("\n\n");
+  });
+}
 /**
  * The prompt with each `{{placeholder}}` replaced by its value. Values stand in tags with a name
  * their author cannot know, and the agent is told where they come from. A placeholder that names
  * neither a part of the request nor an earlier step stays as it is.
  */
-export function fillPrompt(
-  prompt: string,
-  { request, results = [] }: Filling,
-  id = crypto.randomUUID().slice(0, 8),
-) {
-  const values = request && webhookValues(request);
+export function fillPrompt(prompt: string, filling: Filling, id = crypto.randomUUID().slice(0, 8)) {
+  const { request } = filling;
+  const read = named(filling);
   const data = "webhook-data-" + id;
   const result = "step-result-" + id;
   const used = new Set<string>();
@@ -127,14 +145,11 @@ export function fillPrompt(
     return `<${tag}>${text}</${tag}>`;
   };
   const filled = prompt.replace(placeholders, (placeholder, inside: string) => {
-    const expression = inside.trim();
-    const step =
-      expression === "previous" ? results.length : +(/^steps\.(\d+)$/.exec(expression)?.[1] ?? 0);
-    const answer = results[step - 1];
+    const found = read(inside);
+    if (!found) return placeholder;
+    if ("value" in found) return frame(data, defuse(found.value));
     // An agent can repeat what a request told it.
-    if (answer !== undefined) return frame(result, request ? defuse(answer) : answer);
-    if (values && named.test(expression)) return frame(data, defuse(values(expression) ?? ""));
-    return placeholder;
+    return found.answers.map((answer) => frame(result, request ? defuse(answer) : answer)).join("\n\n");
   });
   const notes = [
     used.has(data) &&

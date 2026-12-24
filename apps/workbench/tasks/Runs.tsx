@@ -50,7 +50,7 @@ function StepRow({ run, step, when, opener }: Shared & { run: number; step: Step
             {shown ? t("Hide result") : t("Show result")}
           </button>
         )}
-        <OpenThread open={opener(step.thread)} />
+        {step.thread !== undefined && <OpenThread open={opener(step.thread)} />}
       </li>
       {shown && (
         <li className="st-result">
@@ -88,9 +88,11 @@ function RunRow({ run, when, opener, apply }: Omit<Props, "task"> & { run: TaskR
             <button className="pref-action" onClick={() => apply(call("stopRun", run.id))}>
               {t("End run")}
             </button>
-            <button className="pref-action" onClick={() => apply(call("resumeRun", run.id))}>
-              {t("Resume")}
-            </button>
+            {!run.steps.some((step) => step.question) && (
+              <button className="pref-action" onClick={() => apply(call("resumeRun", run.id))}>
+                {t("Resume")}
+              </button>
+            )}
           </>
         )}
         {"thread" in run && <OpenThread open={opener(run.thread)} />}

@@ -137,6 +137,49 @@
   width: 14px;
   height: 14px;
 }
+.st-add {
+  display: flex;
+  gap: 8px;
+}
+.st-needs {
+  flex-wrap: wrap;
+  row-gap: 12px;
+}
+.st-question {
+  display: grid;
+  flex-basis: 100%;
+  gap: 8px;
+}
+.st-question pre {
+  max-height: 320px;
+  margin: 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border-radius: 7px;
+  background: var(--raised);
+  color: var(--fg);
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.st-question textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--input-edge);
+  border-radius: 7px;
+  background: var(--raised);
+  color: var(--fg);
+  font-size: 13px;
+  line-height: 18px;
+  resize: vertical;
+}
+.st-question > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 .st-pair {
   display: grid;
   grid-template-columns: 1fr 1fr;
