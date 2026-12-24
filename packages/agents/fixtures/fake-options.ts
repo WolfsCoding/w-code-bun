@@ -14,16 +14,19 @@ export const claudeOptionModels = [
   model("default", "claude-opus-5-6", "Default (recommended)", { description: "Opus 5.6 · For all" }),
   model("opus", "claude-opus-5-6", "Opus 5.6"),
   model("fable", "claude-fable-5-2", "Fable 5.2", { supportsFastMode: true }),
+  model("claude-opus-4-6", "claude-opus-4-6", "Opus 4.6", { supportedEffortLevels: ["low", "high"] }),
 ];
 
 /**
  * Answers a control request as the real CLI does, and returns the settings it was given.
- * An account without Fast mode sets `FAKE_NO_FAST`.
+ * An account without Fast mode sets `FAKE_NO_FAST`, one without workflows `FAKE_NO_WORKFLOWS`.
  */
 export function answerControl(frame: Frame, settings: Record<string, unknown>) {
   const { subtype } = frame.request;
   let response = {};
   if (subtype === "apply_flag_settings") Object.assign(settings, frame.request.settings);
+  if (subtype === "get_settings")
+    response = { applied: { ultracodeAvailable: !process.env.FAKE_NO_WORKFLOWS } };
   if (subtype === "initialize") {
     const reason = !settings.fastMode
       ? "sdk_opt_in_required"

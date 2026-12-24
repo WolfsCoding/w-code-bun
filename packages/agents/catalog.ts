@@ -16,6 +16,8 @@ export type Model = {
   speeds?: Speed[];
   /** The speed the CLI is set to when none is passed, where it is not the normal one. */
   speed?: string;
+  /** Claude can plan the work as workflows of many agents. */
+  ultracode?: boolean;
   /** An older model, listed after the current ones. */
   legacy?: boolean;
 };
@@ -64,6 +66,8 @@ function speedTiers({ service_tiers, additional_speed_tiers }: Record<string, un
 type Account = {
   /** Claude has Fast mode for the account. */
   fast?: boolean;
+  /** Claude has workflows for the account. */
+  ultracode?: boolean;
   /** The service tier in the settings of Codex. */
   tier?: unknown;
 };
@@ -112,6 +116,7 @@ export function catalogEntries(provider: Provider, entries: unknown, account: Ac
       ...(typeof effort === "string" && EFFORT.test(effort) && { effort }),
       ...(speeds.length && { speeds }),
       ...(tier && { speed: tier }),
+      ...(account.ultracode && efforts?.some(({ id }) => id === "xhigh") && { ultracode: true }),
       ...(entry.overflow === true && { legacy: true }),
     });
   }
@@ -155,7 +160,8 @@ export async function claudeModels(launch: Launch): Promise<Model[]> {
       // Claude only says whether the account has Fast mode once it is asked for.
       stdin: new TextEncoder().encode(
         controlLine("fast", { subtype: "apply_flag_settings", settings: { fastMode: true } }) +
-          controlLine("models", { subtype: "initialize" }),
+          controlLine("models", { subtype: "initialize" }) +
+          controlLine("settings", { subtype: "get_settings" }),
       ),
       stdout: "pipe",
       stderr: "ignore",
@@ -165,14 +171,21 @@ export async function claudeModels(launch: Launch): Promise<Model[]> {
   );
   const text = await new Response(probe.stdout).text();
   if ((await probe.exited) !== 0) return [];
+  type Answer = {
+    models?: unknown;
+    fast_mode_state?: string;
+    fast_mode_disabled_reason?: string;
+    applied?: { ultracodeAvailable?: boolean };
+  };
+  const answers: Record<string, Answer | undefined> = {};
   for (const line of text.split("\n")) {
     if (!line.startsWith("{")) continue;
-    const event = JSON.parse(line);
-    if (event.type !== "control_response" || event.response?.request_id !== "models") continue;
-    const { models, fast_mode_state, fast_mode_disabled_reason } = event.response.response ?? {};
-    return catalogEntries("claude", models, {
-      fast: !!fast_mode_state && !fast_mode_disabled_reason,
-    });
+    const { type, response } = JSON.parse(line);
+    if (type === "control_response") answers[response?.request_id] = response?.response;
   }
-  return [];
+  const { models, fast_mode_state, fast_mode_disabled_reason } = answers.models ?? {};
+  return catalogEntries("claude", models, {
+    fast: !!fast_mode_state && !fast_mode_disabled_reason,
+    ultracode: answers.settings?.applied?.ultracodeAvailable === true,
+  });
 }

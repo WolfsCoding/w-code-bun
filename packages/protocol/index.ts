@@ -150,6 +150,8 @@ export type Thread = {
   effort?: string;
   /** One of the speeds the model has for the account, or `STANDARD`. */
   speed?: string;
+  /** Claude plans the work as workflows of many agents. It takes Full access. */
+  ultracode?: boolean;
   access: Access;
   sessionId?: string;
   /** The session belongs to another conversation. The next request copies it into one of its own. */
@@ -471,6 +473,7 @@ export type Job = Pick<
   | "model"
   | "effort"
   | "speed"
+  | "ultracode"
   | "sessionId"
   | "forkSession"
   | "resumeSessionAt"

@@ -1660,7 +1660,7 @@ export function startHost(options: HostOptions) {
   }
   // `claim` records what started the turn. It saves with the turn or stops it from starting.
   async function run(body: Job, claim?: () => void) {
-    const { id, provider, prompt, access, model, sessionId, effort, speed, folders } = body;
+    const { id, provider, prompt, access, model, sessionId, effort, speed, ultracode, folders } = body;
     if (
       !id ||
       typeof prompt !== "string" ||
@@ -1874,6 +1874,7 @@ export function startHost(options: HostOptions) {
                 access,
                 effort,
                 speed,
+                ultracode: ultracode === true,
                 model: model || undefined,
                 sessionId,
                 forkSession: body.forkSession === true,

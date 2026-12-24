@@ -21,7 +21,7 @@ import {
   type Choice,
   type Tab,
 } from "./models";
-import { SpeedControl } from "./ModelTraits";
+import { SpeedControl, UltracodeControl } from "./ModelTraits";
 import { permissionOptions } from "./permissions";
 import { loadModels, useLiveModels } from "./useModels";
 import type { ModelPick } from "../threads/severalModels";
@@ -139,7 +139,7 @@ export function ModelPicker(props: {
       ...(t.effort &&
         !effortsOf(choice).some((level) => level.id === t.effort) && { effort: undefined }),
       // Without this a faster and dearer speed would come back with a later model.
-      ...(t.speed && optionsFor(choice, t)),
+      ...((t.speed || t.ultracode) && optionsFor(choice, t)),
     });
     // The column renders the new model's levels on commit.
     requestAnimationFrame(focusEffort);
@@ -417,6 +417,7 @@ export function ModelPicker(props: {
       </div>
       <div className="chat-model-footer">
         <SpeedControl t={t} model={active.model} patch={patch} />
+        <UltracodeControl t={t} model={active.model} patch={patch} />
         <button
           ref={permissionTrigger}
           aria-label={"Permissions: " + permission.label}

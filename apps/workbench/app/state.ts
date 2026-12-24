@@ -18,6 +18,7 @@ export function createThread(
     ...(parent?.account !== undefined ? { account: parent.account } : {}),
     effort: parent?.effort,
     ...(parent?.speed ? { speed: parent.speed } : {}),
+    ...(parent?.ultracode ? { ultracode: true } : {}),
     model: parent?.model ?? "",
     access: parent?.access ?? defaults.defaultAccess,
     messages: parent?.messages.slice() ?? [],

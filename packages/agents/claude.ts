@@ -104,13 +104,18 @@ export function buildArgs(input: RunInput, project?: ProjectSetup): string[] {
  * Turns on what has no argument of its own. `--settings` takes it as JSON, which cmd.exe would
  * tear apart on its way to a shim.
  */
-function sessionSettings({ speed }: RunInput) {
-  if (speed !== "fast") return;
+function sessionSettings({ speed, ultracode, access }: RunInput) {
+  const settings = {
+    ...(speed === "fast" && { fastMode: true }),
+    // Below Full access Claude has no Workflow tool.
+    ...(ultracode && access === "full-access" && { ultracode: true }),
+  };
+  if (!Object.keys(settings).length) return;
   return (
     JSON.stringify({
       type: "control_request",
       request_id: "wcb-settings",
-      request: { subtype: "apply_flag_settings", settings: { fastMode: true } },
+      request: { subtype: "apply_flag_settings", settings },
     }) + "\n"
   );
 }
@@ -327,7 +332,7 @@ function reader(send: Emit) {
   });
 }
 
-// Claude reads the report of a background agent in a turn it starts by itself. It has this long.
+// Claude reads the report of a background agent or workflow in a turn it starts by itself. It has this long.
 const GRACE = 5000;
 
 async function run(input: RunInput, emit: Emit, launch: Launch) {
@@ -401,7 +406,7 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
       if (!waited) return finish();
       grace = setTimeout(finish, GRACE);
     };
-    // Whether a background agent ended since Claude last began a turn.
+    // Whether a background agent or workflow ended since Claude last began a turn.
     let waited = false;
 
     try {
@@ -437,7 +442,7 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
           const before = background.size;
           background.clear();
           for (const { task_id, task_type } of frame.tasks ?? [])
-            if (task_type === "local_agent") background.add(task_id);
+            if (task_type === "local_agent" || task_type === "local_workflow") background.add(task_id);
           waited ||= background.size < before;
           settle();
         }

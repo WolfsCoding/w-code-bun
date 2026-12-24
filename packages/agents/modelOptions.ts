@@ -1,4 +1,5 @@
 // Browser-safe: what a model offers next to its reasoning levels, and what a run takes of it.
+import type { RunAccess } from "./access";
 import type { Model } from "./catalog";
 
 /** A speed above the model's normal one. Codex calls it a service tier. */
@@ -19,8 +20,15 @@ export function threadSpeed(model: Model | undefined, speed: string | undefined)
   );
 }
 
-type Chosen = { speed?: string };
-/** The choices of a thread without those that this model does not have. */
-export const optionsFor = (model: Model | undefined, { speed }: Chosen): Chosen => ({
+type Chosen = { speed?: string; ultracode?: boolean };
+/**
+ * The choices of a thread without those that this model does not have. Ultracode starts workflows,
+ * whose agents only Full access lets run.
+ */
+export const optionsFor = (
+  model: Model | undefined,
+  { speed, ultracode, access }: Chosen & { access: RunAccess },
+): Chosen => ({
   speed: speedsOf(model).some(({ id }) => id === speed) ? speed : undefined,
+  ultracode: (ultracode && model?.ultracode && access === "full-access") || undefined,
 });

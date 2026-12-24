@@ -340,6 +340,24 @@ if (mode === "agents") {
   while (!(await lines.next()).done);
   process.exit(0);
 }
+if (mode === "workflow") {
+  // Claude rests while the workflow runs, and reads its report in a second turn.
+  const init = () => system("init", { session_id: "s-workflow", model: "claude-test-1" });
+  init();
+  system("background_tasks_changed", { tasks: [{ task_id: "w1", task_type: "local_workflow" }] });
+  system("task_started", { task_id: "w1", task_type: "local_workflow", description: "A demo" });
+  say("The workflow runs", 1000);
+  finish(1000);
+  // The end of the input ends Claude, and its workflows with it.
+  void lines.next().then(() => process.exit(0));
+  await Bun.sleep(200);
+  system("task_notification", { task_id: "w1", status: "completed" });
+  system("background_tasks_changed", { tasks: [] });
+  init();
+  say("The workflow found it", 1200);
+  finish(1200);
+  await new Promise(() => {});
+}
 if (mode === "compact") {
   system("status", { status: "compacting" });
   system("init", { session_id: "sess-1", model: "claude-test-1" });

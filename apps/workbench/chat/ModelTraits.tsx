@@ -1,6 +1,6 @@
-import { Zap } from "lucide-react";
+import { Workflow, Zap } from "lucide-react";
 import type { Model } from "../../../packages/agents/catalog";
-import { speedsOf, STANDARD, threadSpeed } from "../../../packages/agents/modelOptions";
+import { optionsFor, speedsOf, STANDARD, threadSpeed } from "../../../packages/agents/modelOptions";
 import type { Thread } from "../../../packages/protocol";
 
 type Props = { t: Thread; model: Model | undefined; patch: (change: Partial<Thread>) => void };
@@ -17,11 +17,19 @@ function Bolt({ speed }: { speed: string }) {
 /** What the model button shows after the reasoning level. */
 export function TraitIcons({ t, model }: Omit<Props, "patch">) {
   const speed = threadSpeed(model, t.speed);
-  if (!speed || speed.id === STANDARD) return null;
   return (
-    <span role="img" aria-label={speed.name + " mode on"}>
-      <Bolt speed={speed.id} />
-    </span>
+    <>
+      {speed && speed.id !== STANDARD && (
+        <span role="img" aria-label={speed.name + " mode on"}>
+          <Bolt speed={speed.id} />
+        </span>
+      )}
+      {optionsFor(model, t).ultracode && (
+        <span role="img" aria-label="Ultracode on">
+          <Workflow className="chat-ultracode" aria-hidden="true" />
+        </span>
+      )}
+    </>
   );
 }
 
@@ -57,6 +65,31 @@ export function SpeedControl({ t, model, patch }: Props) {
           {speed.name}
         </button>
       ))}
+    </div>
+  );
+}
+
+/** T3 Code's UltracodeControl, held to the mode that lets its agents work. */
+export function UltracodeControl({ t, model, patch }: Props) {
+  if (!model?.ultracode) return null;
+  const allowed = t.access === "full-access";
+  const on = !!optionsFor(model, t).ultracode;
+  return (
+    <div className="chat-model-segments">
+      <button
+        aria-pressed={on}
+        // A disabled button shows no tooltip, so this one only ignores the press.
+        aria-disabled={!allowed || undefined}
+        data-tip={
+          allowed
+            ? "Claude plans the work as workflows of many agents. Uses up your limits much sooner."
+            : "Ultracode needs Full access."
+        }
+        onClick={() => allowed && patch({ ultracode: !on })}
+      >
+        <Workflow aria-hidden="true" />
+        Ultracode
+      </button>
     </div>
   );
 }

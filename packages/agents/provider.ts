@@ -50,6 +50,8 @@ export type RunInput = {
   effort?: string;
   /** One of the speeds the model lists, or `STANDARD`. Without it the CLI decides. */
   speed?: string;
+  /** Claude plans the work as workflows of many agents. Only in Full access. */
+  ultracode?: boolean;
   sessionId?: string;
   /** Continue `sessionId` in a new session with its history. The session itself stays as it is. */
   forkSession?: boolean;

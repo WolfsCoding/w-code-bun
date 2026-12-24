@@ -129,6 +129,7 @@ export function agentThreads(db: Database, deps: Deps) {
       fresh,
       sessionId,
       speed: thread.speed,
+      ultracode: thread.ultracode,
       resumeSessionAt: sessionId ? thread.resumeSessionAt : undefined,
       folders,
       prompt: promptFor(thread, prompt),

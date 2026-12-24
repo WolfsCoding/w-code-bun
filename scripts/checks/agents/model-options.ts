@@ -85,6 +85,8 @@ try {
   await speeds.first().waitFor({ state: "detached" });
   await option("Fable 5.2").click();
   assert.deepEqual(await speeds.allTextContents(), ["Standard", "Fast"]);
+  // The picker moves the focus to the levels of a model it was given.
+  await page.waitForFunction(() => document.activeElement?.closest(".chat-model-effort"));
   await speed("Standard").focus();
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("Enter");
@@ -92,7 +94,35 @@ try {
   await icon("Fast mode on").waitFor();
   await shot("02-claude-speed");
   assert.match(await send("three"), /settings=\{"fastMode":true\}/);
+
+  // Ultracode: on for the model that has it, and only while the thread has Full access.
   await trigger.click();
+  const ultracode = picker.getByRole("button", { name: "Ultracode" });
+  const permissions = picker.getByRole("button", { name: /^Permissions/ });
+  const access = async (mode: string) => {
+    await permissions.click();
+    await picker.getByRole("menuitemradio", { name: mode }).click();
+  };
+  assert.equal(await ultracode.getAttribute("aria-pressed"), "false");
+  await ultracode.click();
+  await icon("Ultracode on").waitFor();
+  await access("Supervised");
+  assert.equal(await ultracode.getAttribute("aria-disabled"), "true");
+  assert.equal(await ultracode.getAttribute("aria-pressed"), "false");
+  await icon("Ultracode on").waitFor({ state: "detached" });
+  await shot("05-ultracode-supervised");
+  assert.match(await send("supervised"), /settings=\{"fastMode":true\}/);
+  await trigger.click();
+  await access("Full access");
+  await icon("Ultracode on").waitFor();
+  assert.match(await send("ultra"), /settings=\{"fastMode":true,"ultracode":true\}/);
+  await trigger.click();
+  await option("Opus 4.6").click();
+  await ultracode.waitFor({ state: "detached" });
+  await option("Fable 5.2").click();
+  assert.equal(await ultracode.getAttribute("aria-pressed"), "false");
+  await ultracode.click();
+  await speed("Fast").click();
   await theme("light");
   await shot("03-light");
   await page.setViewportSize({ width: 700, height: 800 });
@@ -100,6 +130,7 @@ try {
   await page.setViewportSize({ width: 1550, height: 900 });
   await theme("midnight");
   await speed("Standard").click();
+  await ultracode.click();
   assert.doesNotMatch(await send("four"), /settings=/);
 
   assert.deepEqual(errors, []);

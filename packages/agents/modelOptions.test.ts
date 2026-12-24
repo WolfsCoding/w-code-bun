@@ -10,7 +10,11 @@ import { optionsFor, STANDARD, threadSpeed } from "./modelOptions";
 const fake = join(import.meta.dir, "fixtures", "fake-cli.ts");
 const command = (provider: Provider, mode: string) => [process.execPath, fake, provider, mode];
 /** What the CLI was sent, as the fake one repeats it. */
-async function sent(provider: Provider, extra: Partial<RunInput>) {
+async function sent(
+  provider: Provider,
+  extra: Partial<RunInput>,
+  mode = provider === "claude" ? "options" : "ok",
+) {
   let text = "";
   await runAgentWith(
     {
@@ -22,7 +26,7 @@ async function sent(provider: Provider, extra: Partial<RunInput>) {
       ...extra,
     },
     (event) => event.type === "text" && (text += event.value),
-    command(provider, provider === "claude" ? "options" : "ok"),
+    command(provider, mode),
   );
   return text;
 }
@@ -56,13 +60,15 @@ test("a Codex model has the speeds its cache lists, and starts at the one in the
 });
 
 test("Claude has Fast mode for the models and accounts that its CLI names", async () => {
-  const fast = async (env = {}) =>
+  const having = async (option: "speeds" | "ultracode", env = {}) =>
     (await claudeModels({ command: command("claude", "options"), env }))
-      .filter((model) => model.speeds)
+      .filter((model) => model[option])
       .map(({ id }) => id);
-  expect(await fast()).toEqual(["claude-fable-5-2"]);
-  expect(await fast({ FAKE_NO_FAST: "1" })).toEqual([]);
-  expect(catalogEntries("claude", claudeOptionModels).some((model) => model.speeds)).toBe(false);
+  expect(await having("speeds")).toEqual(["claude-fable-5-2"]);
+  expect(await having("speeds", { FAKE_NO_FAST: "1" })).toEqual([]);
+  // Workflows need the level xhigh, which an older model lacks.
+  expect(await having("ultracode")).toEqual(["claude-opus-5-6", "claude-fable-5-2"]);
+  expect(await having("ultracode", { FAKE_NO_WORKFLOWS: "1" })).toEqual([]);
 });
 
 test("a thread runs at a speed its model has, and leaves the rest to the CLI", () => {
@@ -70,9 +76,23 @@ test("a thread runs at a speed its model has, and leaves the rest to the CLI", (
   expect(threadSpeed(astra, undefined)?.id).toBe("priority");
   expect(threadSpeed(astra, STANDARD)?.name).toBe("Standard");
   expect(threadSpeed(luna, "priority")).toBeUndefined();
-  expect(optionsFor(astra, {}).speed).toBeUndefined();
-  expect(optionsFor(astra, { speed: "ultrafast" }).speed).toBe("ultrafast");
-  expect(optionsFor(luna, { speed: "ultrafast" }).speed).toBeUndefined();
+  const access = "full-access";
+  expect(optionsFor(astra, { access }).speed).toBeUndefined();
+  expect(optionsFor(astra, { access, speed: "ultrafast" }).speed).toBe("ultrafast");
+  expect(optionsFor(luna, { access, speed: "ultrafast" }).speed).toBeUndefined();
+});
+
+test("Ultracode reaches Claude in Full access only, and its workflows run to their end", async () => {
+  const [opus] = catalogEntries("claude", claudeOptionModels, { ultracode: true });
+  const chosen = { ultracode: true, access: "full-access" } as const;
+  expect(optionsFor(opus, chosen).ultracode).toBe(true);
+  expect(optionsFor(opus, { ...chosen, access: "auto" }).ultracode).toBeUndefined();
+  expect(optionsFor({ ...opus, ultracode: undefined }, chosen).ultracode).toBeUndefined();
+  expect(await sent("claude", { ...chosen, speed: "fast" })).toContain(
+    '|settings={"fastMode":true,"ultracode":true}|',
+  );
+  expect(await sent("claude", { ...chosen, access: "auto" })).not.toContain("settings=");
+  expect(await sent("claude", chosen, "workflow")).toBe("The workflow runs\n\nThe workflow found it");
 });
 
 test("the speed reaches the CLI in every permission mode", async () => {

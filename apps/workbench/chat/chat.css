@@ -789,7 +789,7 @@ a.chat-mention:hover {
 .chat-bolt {
   display: inline-flex;
 }
-.agent-chat .chat-bolt svg.lucide {
+.agent-chat :is(.chat-bolt svg.lucide, svg.chat-ultracode) {
   width: 12px;
   height: 12px;
 }
@@ -1538,6 +1538,10 @@ a.chat-mention:hover {
   border-radius: 6px;
   color: var(--muted);
   font-size: 12px;
+}
+.chat-models .chat-model-segments button[aria-disabled] {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 .chat-models .chat-model-segments button:is(:hover, [aria-checked="true"], [aria-pressed="true"]) {
   color: var(--fg);
