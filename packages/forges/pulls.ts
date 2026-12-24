@@ -4,10 +4,12 @@ import type {
   PullFile,
   PullFilters,
   PullLink,
+  PullOptions,
   PullRef,
   PullRow,
   PullThread,
 } from "../pulls/model";
+import { readAction, type ServiceAction } from "./actions";
 import { count } from "./patch";
 
 /** A filter as the services take it: the words, and the labels or number typed among them. */
@@ -25,11 +27,15 @@ export type PullEvent = {
   state?: string;
   location?: string;
   resolved?: boolean;
+  /** The conversation it is part of, where the service tells several on one line apart. */
+  thread?: { id: string } & Partial<Pick<PullThread, "side" | "canReply" | "canResolve">>;
 };
+type Offers = Pick<PullDetail, "can" | "merge" | "verdicts">;
 export type ServiceDetail = Omit<
   PullDetail,
-  Known | "service" | "viewer" | "can" | "merge" | "verdicts" | "events" | "threads"
-> & { events: PullEvent[] };
+  Known | "service" | "viewer" | keyof Offers | "events" | "threads"
+> &
+  Partial<Offers> & { events: PullEvent[] };
 export type NewRequest = {
   title: string;
   body: string;
@@ -61,6 +67,9 @@ export type PullService = {
   /** The open pull request of a branch of this repository. */
   openFor(branch: string): Promise<Pick<PullLink, "number" | "title" | "draft"> | undefined>;
   create(request: NewRequest): Promise<number>;
+  /** Runs one of the writes that `can` listed. Left out where nothing can be changed from here. */
+  act?(number: number, action: ServiceAction): Promise<unknown>;
+  options?(search: string): Promise<PullOptions>;
   url(number: number): string;
 };
 
@@ -93,11 +102,11 @@ function read(filters: PullFilters): PullSearch {
   return { state, involvement, sort, labels, text, ...(number && { number: Number(number) }) };
 }
 
-/** The conversations on lines, one per place, apart from the other comments and reviews. */
+/** The conversations on lines, one per place unless the service has its own, apart from the other comments and reviews. */
 function conversations(found: PullEvent[]) {
   const events: PullDetail["events"] = [];
   const threads = new Map<string, PullThread>();
-  for (const { location, resolved = false, ...event } of found.toSorted((a, b) =>
+  for (const { location, resolved = false, thread: own, ...event } of found.toSorted((a, b) =>
     a.date.localeCompare(b.date),
   )) {
     const comment = { id: [event.date, event.author, location].join(" "), ...event };
@@ -106,8 +115,8 @@ function conversations(found: PullEvent[]) {
       continue;
     }
     const [, path, line] = /^(.+?)(?::(\d+))?$/.exec(location)!;
-    const thread = threads.get(location) ?? {
-      id: location,
+    const id = own?.id ?? location;
+    const thread = threads.get(id) ?? {
       path,
       side: "right",
       ...(line && { line: Number(line) }),
@@ -117,12 +126,14 @@ function conversations(found: PullEvent[]) {
       canResolve: false,
       comments: [],
       partial: false,
+      ...own,
+      id,
     };
     thread.resolved &&= resolved;
     thread.comments.push(comment);
     // The one with the latest comment goes first.
-    threads.delete(location);
-    threads.set(location, thread);
+    threads.delete(id);
+    threads.set(id, thread);
   }
   return { events, threads: [...threads.values()].reverse() };
 }
@@ -161,13 +172,13 @@ export function pullsOf(service: PullService): PullProvider {
     async detail(ref) {
       const detail = await service.detail(numberOf(ref));
       return {
+        can: [],
+        merge: { methods: [], queue: false },
+        verdicts: [],
         ...detail,
         ...known,
         service: service.service,
         viewer,
-        can: [],
-        merge: { methods: [], queue: false },
-        verdicts: [],
         ...conversations(detail.events),
       };
     },
@@ -175,17 +186,25 @@ export function pullsOf(service: PullService): PullProvider {
       numberOf(ref);
       return {};
     },
-    async options() {
-      return { labels: [], people: [], more: { labels: false, people: false } };
+    async options(search) {
+      if (typeof search !== "string" || search.length > 256) throw Error("Invalid search.");
+      return (
+        (await service.options?.(search)) ?? {
+          labels: [],
+          people: [],
+          more: { labels: false, people: false },
+        }
+      );
     },
     async files(ref, page) {
       const number = numberOf(ref);
       if (!Number.isInteger(page) || page < 1 || page > 100) throw Error("Invalid file page.");
       return (await service.files(number, page)).map((file) => ({ ...count(file.patch), ...file }));
     },
-    async act(ref) {
-      numberOf(ref);
-      throw Error(`Open the pull request on ${service.service} to change it.`);
+    async act(ref, action) {
+      const number = numberOf(ref);
+      if (!service.act) throw Error(`Open the pull request on ${service.service} to change it.`);
+      await service.act(number, readAction(action));
     },
     // The text comes from the commits alone, so nothing from the chat reaches the service.
     async draft(work: Branch, base) {

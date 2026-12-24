@@ -16,7 +16,22 @@ const patch = `@@ -7,3 +7,4 @@ export function search(query: string) {
  }
 `;
 
-export function fakeGitlab(repository: string, site = "https://git.acme.com") {
+/** The lines of the patch as "old:new", which is how a position has to name them. */
+const lines = ["7:", ":7", ":8", "8:9", "9:10"];
+const rights = {
+  canMerge: true,
+  createNote: true,
+  updateMergeRequest: true,
+  adminMergeRequest: true,
+};
+
+type Input = Record<string, unknown> & { position?: Record<string, unknown> };
+/** `pull` and `project` change the first merge request and the rules of the project. */
+export function fakeGitlab(
+  repository: string,
+  site = "https://git.acme.com",
+  { pull = {}, project = {} }: { pull?: object; project?: object } = {},
+) {
   const web = `${site}/${repository}/-`;
   const mergeRequest = (iid: number, title: string, more: object = {}) => ({
     iid: String(iid),
@@ -37,6 +52,11 @@ export function fakeGitlab(repository: string, site = "https://git.acme.com") {
     targetBranch: "main",
     diffHeadSha: "8c29a6c1",
     assignees: nodes({ username: "maya" }),
+    userPermissions: rights,
+    detailedMergeStatus: "MERGEABLE",
+    squashOnMerge: false,
+    autoMergeEnabled: false,
+    availableAutoMergeStrategies: [] as string[],
     ...more,
   });
   const requests = [
@@ -47,11 +67,14 @@ export function fakeGitlab(repository: string, site = "https://git.acme.com") {
         mergeRequestInteraction: { reviewState: "APPROVED" },
       }),
       headPipeline: { status: "FAILED" },
+      ...pull,
     }),
     mergeRequest(40, "Draft: Keep filters between projects", {
       draft: true,
       author: { username: "sam" },
       headPipeline: { status: "RUNNING" },
+      detailedMergeStatus: "DRAFT_STATUS",
+      availableAutoMergeStrategies: ["merge_when_checks_pass"],
     }),
     mergeRequest(38, "Rename the activity feed", {
       reviewers: nodes({
@@ -59,6 +82,7 @@ export function fakeGitlab(repository: string, site = "https://git.acme.com") {
         mergeRequestInteraction: { reviewState: "REQUESTED_CHANGES" },
       }),
       conflicts: true,
+      detailedMergeStatus: "CONFLICT",
       headPipeline: null,
     }),
     mergeRequest(35, "Drop the old search index", { state: "merged", author: null }),
@@ -73,41 +97,182 @@ export function fakeGitlab(repository: string, site = "https://git.acme.com") {
     position: null,
     ...more,
   });
-  const discussions = {
-    pageInfo: page,
-    ...nodes(
-      {
-        resolvable: false,
-        resolved: false,
-        notes: {
-          pageInfo: page,
-          ...nodes(note("kai", 9, "approved this merge request", { system: true })),
+  const discussion = (id: string, first: ReturnType<typeof note>, more: object = {}) => ({
+    id: `gid://gitlab/Discussion/${id}`,
+    resolvable: false,
+    resolved: false,
+    userPermissions: { resolveNote: true },
+    notes: { pageInfo: page, ...nodes(first) },
+    ...more,
+  });
+  const discussions = nodes(
+    discussion("a1", note("kai", 9, "approved this merge request", { system: true })),
+    discussion("a2", note("maya", 50, "added 2 commits", { system: true })),
+    discussion(
+      "a3",
+      note("kai", 40, "Can we also cover empty input?", {
+        position: {
+          newPath: "src/search.ts",
+          oldPath: "src/search.ts",
+          newLine: 8,
+          oldLine: null,
         },
-      },
-      {
-        resolvable: false,
-        resolved: false,
-        notes: { pageInfo: page, ...nodes(note("maya", 50, "added 2 commits", { system: true })) },
-      },
-      {
-        resolvable: true,
-        resolved: true,
-        notes: {
-          pageInfo: page,
-          ...nodes(
-            note("kai", 40, "Can we also cover empty input?", {
-              position: {
-                newPath: "src/search.ts",
-                oldPath: "src/search.ts",
-                newLine: 8,
-                oldLine: null,
-              },
-            }),
-          ),
-        },
-      },
+      }),
+      { resolvable: true, resolved: true },
     ),
-  };
+  );
+  let latest = 100;
+  const say = (body: unknown, more: object = {}, resolvable = false) =>
+    discussions.nodes.push(
+      discussion(
+        `b${++latest}`,
+        note("sam", 0, String(body), { id: `gid://gitlab/Note/${latest}`, ...more }),
+        { resolvable },
+      ),
+    );
+  const refuse = (status: number, message: unknown) => Response.json({ message }, { status });
+
+  /** What the REST API does to one merge request. */
+  function change(item: (typeof requests)[number], route: string, input: Input) {
+    const { position, sha, body } = input;
+    const talk = /^(\w+) \/discussions\/(\w+)(\/notes)?$/.exec(route);
+    const found = talk && discussions.nodes.find(({ id }) => id.endsWith("/" + talk[2]));
+    if (talk && !found) return;
+    if (found && talk[1] === "PUT") {
+      found.resolved = input.resolved === true;
+      return {};
+    }
+    if (found && talk[1] === "POST" && talk[3]) {
+      const [{ position }] = found.notes.nodes;
+      found.notes.nodes.push(note("sam", 0, String(body), { position }));
+      return {};
+    }
+    switch (route) {
+      case "GET ":
+        return {
+          title: item.title,
+          description: item.description,
+          draft: item.draft,
+          sha: item.diffHeadSha,
+          squash: item.squashOnMerge,
+          detailed_merge_status: item.detailedMergeStatus.toLowerCase(),
+          rebase_in_progress: false,
+          merge_error: null,
+        };
+      case "PUT ": {
+        const { state_event, title, description, squash, add_labels, remove_labels } = input;
+        if (state_event) item.state = state_event === "close" ? "closed" : "opened";
+        if (title) {
+          item.title = String(title);
+          item.draft = item.title.startsWith("Draft: ");
+        }
+        if (typeof description === "string") item.description = description;
+        if (typeof squash === "boolean") item.squashOnMerge = squash;
+        const names = (value: unknown) => (value ? String(value).split(",") : []);
+        item.labels.nodes = [
+          ...item.labels.nodes.filter((other) => !names(remove_labels).includes(other.title)),
+          ...labels.nodes.filter((other) => names(add_labels).includes(other.title)),
+        ];
+        return {};
+      }
+      case "PUT /rebase":
+        item.diffHeadSha = "5e1fbad0";
+        item.detailedMergeStatus = "MERGEABLE";
+        return Response.json({ rebase_in_progress: true }, { status: 202 });
+      case "PUT /merge":
+        if (!item.userPermissions.canMerge) return refuse(401, "401 Unauthorized");
+        if (sha !== item.diffHeadSha) return refuse(409, "SHA does not match HEAD of source branch");
+        if (input.auto_merge) {
+          item.autoMergeEnabled = true;
+          item.squashOnMerge ||= input.squash === true;
+          return {};
+        }
+        if (item.detailedMergeStatus !== "MERGEABLE") return refuse(405, "405 Method Not Allowed");
+        item.state = "merged";
+        item.squashOnMerge ||= input.squash === true;
+        return {};
+      case "POST /cancel_merge_when_pipeline_succeeds":
+        item.autoMergeEnabled = false;
+        return Response.json({}, { status: 201 });
+      case "POST /notes":
+        say(body);
+        return Response.json({}, { status: 201 });
+      case "GET /versions":
+        return [
+          {
+            id: 2,
+            head_commit_sha: item.diffHeadSha,
+            base_commit_sha: "b0",
+            start_commit_sha: "b1",
+          },
+        ];
+      case "GET /versions/2":
+        return {
+          diffs: [
+            { old_path: "src/search.ts", new_path: "src/search.ts", deleted_file: false, diff: patch },
+          ],
+        };
+      case "POST /discussions": {
+        const { old_line, new_line, old_path, new_path, head_sha, base_sha, start_sha } = position ?? {};
+        if (
+          !lines.includes(`${old_line ?? ""}:${new_line ?? ""}`) ||
+          [head_sha, base_sha, start_sha].join() !== [item.diffHeadSha, "b0", "b1"].join()
+        )
+          return refuse(400, '400 Bad request - Note {:line_code=>["can\'t be blank"]}');
+        say(
+          body,
+          {
+            position: {
+              newPath: new_path,
+              oldPath: old_path,
+              newLine: new_line ?? null,
+              oldLine: old_line ?? null,
+            },
+          },
+          true,
+        );
+        return Response.json({}, { status: 201 });
+      }
+      case "POST /approve":
+        if (sha !== item.diffHeadSha) return refuse(409, "SHA does not match HEAD of source branch");
+        if (item.approvedBy.nodes.some(({ username }) => username === "sam"))
+          return refuse(401, "401 Unauthorized");
+        item.approvedBy.nodes.push({ username: "sam" });
+        say("approved this merge request", { system: true });
+        return Response.json({}, { status: 201 });
+    }
+  }
+  /** What a GraphQL mutation does to one merge request. */
+  function mutate(name: string, input: Record<string, unknown>) {
+    const item = requests.find(({ iid }) => iid === input.iid);
+    if (!item || input.projectPath !== repository)
+      return { errors: [{ message: "The resource that you are attempting to access does not exist" }] };
+    const people = { mergeRequestSetReviewers: "reviewers", mergeRequestSetAssignees: "assignees" }[
+      name
+    ] as "reviewers" | undefined;
+    if (people) {
+      const names = (input.reviewerUsernames ?? input.assigneeUsernames) as string[];
+      const kept = (item[people].nodes as { username: string }[]).filter(
+        ({ username }) => !names.includes(username),
+      );
+      const added = input.operationMode === "APPEND" ? names : [];
+      item[people].nodes = [
+        ...kept,
+        ...added.map((username) => ({ username, mergeRequestInteraction: { reviewState: null } })),
+      ];
+    } else if (name === "mergeRequestSetDraft") {
+      item.draft = input.draft === true;
+      item.title = (item.draft ? "Draft: " : "") + item.title.replace(/^Draft: /, "");
+    } else if (name === "mergeRequestRequestChanges") {
+      for (const person of item.reviewers.nodes as { username: string }[])
+        if (person.username === "sam")
+          Object.assign(person, { mergeRequestInteraction: { reviewState: "REQUESTED_CHANGES" } });
+      say("requested changes", { system: true });
+    } else return { errors: [{ message: `Field '${name}' doesn't exist on type 'Mutation'` }] };
+    return {
+      data: { change: { errors: [], mergeRequest: { people: people && item[people] } } },
+    };
+  }
   const issue = (iid: number, title: string, more: object = {}) => ({
     iid: String(iid),
     title,
@@ -157,6 +322,8 @@ export function fakeGitlab(repository: string, site = "https://git.acme.com") {
     if (route === "GET /api/v4/user") return { username: "sam" };
     if (route === "POST /api/graphql") {
       const { query, variables: v } = (await request.json()) as { query: string; variables: Variables };
+      const mutation = /change: (\w+)\(/.exec(query)?.[1];
+      if (mutation) return mutate(mutation, v.input as unknown as Record<string, unknown>);
       if (v.path !== repository) return { data: { project: null } };
       if (query.includes("mergeRequests(")) {
         const found = requests.filter(
@@ -182,7 +349,7 @@ export function fakeGitlab(repository: string, site = "https://git.acme.com") {
         const mergeRequest = found && {
           ...found,
           headPipeline: found.headPipeline && { ...found.headPipeline, jobs },
-          discussions,
+          discussions: { pageInfo: page, ...discussions },
         };
         return { data: { project: { mergeRequest: mergeRequest ?? null } } };
       }
@@ -223,7 +390,20 @@ export function fakeGitlab(repository: string, site = "https://git.acme.com") {
         };
       return { errors: [{ message: "Unknown query" }] };
     }
-    if (route === `GET ${api}`) return { id: 7, default_branch: "main" };
+    if (route === `GET ${api}`)
+      return {
+        id: 7,
+        default_branch: "main",
+        merge_method: "merge",
+        squash_option: "default_off",
+        ...project,
+      };
+    const [, iid, rest = ""] = /\/merge_requests\/(\d+)(\/.*)?$/.exec(url.pathname) ?? [];
+    const target = requests.find((item) => item.iid === iid);
+    if (target && url.pathname.startsWith(api + "/") && rest !== "/diffs") {
+      const input = request.method === "GET" ? {} : ((await request.json()) as Input);
+      return change(target, `${request.method} ${rest}`, input);
+    }
     if (/^GET .*\/merge_requests\/\d+\/diffs$/.test(route))
       return url.searchParams.get("page") === "1"
         ? [

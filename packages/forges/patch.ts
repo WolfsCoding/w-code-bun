@@ -11,6 +11,26 @@ export function count(patch = "") {
   return { additions, deletions };
 }
 
+/** The numbers a line of a patch has on both sides, or undefined when it is not in there. */
+export function lineIn(patch: string, side: "left" | "right", line: number) {
+  let old = 0;
+  let next = 0;
+  for (const text of patch.split("\n")) {
+    const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(text);
+    if (hunk) {
+      old = Number(hunk[1]);
+      next = Number(hunk[2]);
+      continue;
+    }
+    if ((!old && !next) || text[0] === "\\") continue;
+    const at = {
+      ...(text[0] !== "+" && { old: old++ }),
+      ...(text[0] !== "-" && { next: next++ }),
+    };
+    if ((side === "left" ? at.old : at.next) === line) return at;
+  }
+}
+
 const unquote = (name: string) =>
   name.startsWith('"')
     ? new TextDecoder().decode(

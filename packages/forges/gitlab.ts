@@ -1,7 +1,10 @@
 import type { PullRow } from "../pulls/model";
 import type { ServiceContext } from "./index";
+import { mergeChoice, offered } from "./actions";
+import { gitlabActions, obstacle, undrafted } from "./gitlabActions";
+import { gitlabIssues } from "./gitlabIssues";
 import { ServiceError, path, type Api } from "./http";
-import type { PullEvent, PullService } from "./pulls";
+import type { PullEvent, PullService, ServiceDetail } from "./pulls";
 
 export type Nodes<T> = { nodes: (T | null)[] };
 export type Person = { username: string } | null;
@@ -35,6 +38,14 @@ type Note = {
   } | null;
 };
 type Detail = Row & {
+  userPermissions: Record<
+    "canMerge" | "createNote" | "updateMergeRequest" | "adminMergeRequest",
+    boolean
+  >;
+  detailedMergeStatus: string | null;
+  squashOnMerge: boolean;
+  autoMergeEnabled: boolean;
+  availableAutoMergeStrategies: string[] | null;
   description: string | null;
   sourceBranch: string;
   targetBranch: string;
@@ -47,10 +58,18 @@ type Detail = Row & {
     };
   } | null;
   discussions: Nodes<{
+    id: string;
+    userPermissions: { resolveNote: boolean };
     resolvable: boolean;
     resolved: boolean;
     notes: Nodes<Note> & { pageInfo: { hasNextPage: boolean } };
   }> & { pageInfo: { hasPreviousPage: boolean } };
+};
+
+type Project = {
+  default_branch: string | null;
+  merge_method: "merge" | "rebase_merge" | "ff";
+  squash_option?: "never" | "always" | "default_on" | "default_off";
 };
 
 // Every field is in the free edition too. A server refuses a whole query for one it lacks.
@@ -75,13 +94,15 @@ const detail = `query Pull($path: ID!, $iid: String!) {
   project(fullPath: $path) {
     mergeRequest(iid: $iid) {
       ${fields}
-      description sourceBranch targetBranch diffHeadSha
+      description sourceBranch targetBranch diffHeadSha detailedMergeStatus
+      squashOnMerge autoMergeEnabled availableAutoMergeStrategies
+      userPermissions { canMerge createNote updateMergeRequest adminMergeRequest }
       assignees(first: 20) { nodes { username } }
       headPipeline { status jobs(first: 100) { pageInfo { hasNextPage } nodes { name status webPath } } }
       discussions(last: 50) {
         pageInfo { hasPreviousPage }
         nodes {
-          resolvable resolved
+          id resolvable resolved userPermissions { resolveNote }
           notes(first: 20) {
             pageInfo { hasNextPage }
             nodes { author { username } createdAt body system position { newPath oldPath newLine oldLine } }
@@ -119,7 +140,8 @@ const runs: Record<string, string> = { FAILED: "FAILURE", RUNNING: "IN_PROGRESS"
 const states = { open: "opened", closed: "closed", merged: "merged", all: "all" };
 const sorts = { updated: "UPDATED_DESC", newest: "CREATED_DESC", oldest: "CREATED_ASC" };
 
-export function gitlabPulls({ api, site, host, repository, login }: ServiceContext): PullService {
+export function gitlabPulls(context: ServiceContext): PullService {
+  const { api, site, host, repository, login } = context;
   const project = path`/v4/projects/${repository}`;
   const url = (number: number) => `${site}/${repository}/-/merge_requests/${number}`;
   function row(item: Row): Omit<PullRow, "host" | "repository"> {
@@ -127,7 +149,7 @@ export function gitlabPulls({ api, site, host, repository, login }: ServiceConte
     const number = Number(item.iid);
     return {
       number,
-      title: item.title.replace(/^\s*(?:\[draft\]|draft:|\(draft\))\s*/i, ""),
+      title: undrafted(item.title),
       url: url(number),
       state: item.state === "merged" ? "merged" : item.state === "closed" ? "closed" : "open",
       draft: item.draft && item.state === "opened",
@@ -154,7 +176,7 @@ export function gitlabPulls({ api, site, host, repository, login }: ServiceConte
     };
   }
   function events(item: Detail): PullEvent[] {
-    return present(item.discussions).flatMap(({ notes, resolvable, resolved }) =>
+    return present(item.discussions).flatMap(({ id, notes, resolvable, resolved, userPermissions }) =>
       present(notes).flatMap(({ author, createdAt, body, system, position }): PullEvent[] => {
         const event = { author: author?.username ?? gone, date: createdAt };
         if (system)
@@ -171,10 +193,63 @@ export function gitlabPulls({ api, site, host, repository, login }: ServiceConte
             body,
             ...(file && { location: file + (line ? ":" + line : "") }),
             ...(file && resolvable && { resolved }),
+            ...(file && {
+              thread: {
+                // The rest of the API takes the end of "gid://gitlab/DiffDiscussion/6a9c…".
+                id: id.slice(id.lastIndexOf("/") + 1),
+                side: position?.newLine ? "right" : "left",
+                canReply: item.userPermissions.createNote,
+                canResolve: resolvable && userPermissions.resolveNote,
+              },
+            }),
           },
         ];
       }),
     );
+  }
+  function offers(item: Detail, { merge_method, squash_option }: Project, found: PullEvent[]) {
+    const open = item.state === "opened";
+    const { canMerge, createNote, updateMergeRequest, adminMergeRequest } = item.userPermissions;
+    const usual = merge_method === "merge" ? "merge" : "rebase";
+    const squash = item.squashOnMerge ? "squash" : usual;
+    const choice = mergeChoice(
+      {
+        merge: usual === "merge" && squash_option !== "always",
+        rebase: usual === "rebase" && squash_option !== "always",
+        squash: squash_option !== "never",
+      },
+      squash,
+    );
+    const mergeable = open && canMerge && !item.draft && !item.autoMergeEnabled;
+    const blocked = obstacle(item.detailedMergeStatus ?? "");
+    return {
+      merge: {
+        ...choice,
+        ...(item.autoMergeEnabled && { waiting: squash }),
+        ...(blocked && { blocked }),
+      },
+      verdicts:
+        item.author?.username === login
+          ? ["comment", "approve"]
+          : ["comment", "approve", "request changes"],
+      can: offered({
+        merge: mergeable,
+        autoMerge: mergeable && !!item.availableAutoMergeStrategies?.length,
+        cancelAutoMerge: open && item.autoMergeEnabled && canMerge,
+        close: open && updateMergeRequest,
+        reopen: item.state === "closed" && updateMergeRequest,
+        ready: open && item.draft && updateMergeRequest,
+        draft: open && !item.draft && updateMergeRequest,
+        comment: createNote,
+        review: open && createNote,
+        reply: found.some(({ thread }) => thread?.canReply),
+        resolve: found.some(({ thread }) => thread?.canResolve),
+        edit: updateMergeRequest,
+        labels: adminMergeRequest,
+        assignees: adminMergeRequest,
+        reviewers: open && adminMergeRequest,
+      }),
+    } satisfies Partial<ServiceDetail>;
   }
   return {
     service: "GitLab",
@@ -211,13 +286,17 @@ export function gitlabPulls({ api, site, host, repository, login }: ServiceConte
       };
     },
     async detail(number) {
-      const data = await graphql<{ project: { mergeRequest: Detail | null } | null }>(api, detail, {
-        path: repository,
-        iid: String(number),
-      });
+      const [data, rules] = await Promise.all([
+        graphql<{ project: { mergeRequest: Detail | null } | null }>(api, detail, {
+          path: repository,
+          iid: String(number),
+        }),
+        api.get<Project>(project),
+      ]);
       const item = data.project?.mergeRequest;
       if (!item) throw Error("Pull request unavailable. Check the number and repository access.");
       const jobs = item.headPipeline?.jobs;
+      const found = events(item);
       return {
         ...row(item),
         body: item.description ?? "",
@@ -227,7 +306,8 @@ export function gitlabPulls({ api, site, host, repository, login }: ServiceConte
         changedFiles: item.diffStatsSummary?.fileCount ?? 0,
         assignees: present(item.assignees).map((person) => person.username),
         requested: present(item.reviewers).map((person) => person.username),
-        events: events(item),
+        events: found,
+        ...offers(item, rules, found),
         partial:
           item.discussions.pageInfo.hasPreviousPage ||
           present(item.discussions).some(({ notes }) => notes.pageInfo.hasNextPage),
@@ -251,8 +331,12 @@ export function gitlabPulls({ api, site, host, repository, login }: ServiceConte
         ...(file.diff && { patch: file.diff.replace(/\n$/, "") }),
       }));
     },
-    defaultBranch: async () =>
-      (await api.get<{ default_branch: string | null }>(project)).default_branch ?? "",
+    act: gitlabActions(context),
+    async options() {
+      const { labels, assignees, moreLabels, moreAssignees } = await gitlabIssues(context).options();
+      return { labels, people: assignees, more: { labels: moreLabels, people: moreAssignees } };
+    },
+    defaultBranch: async () => (await api.get<Project>(project)).default_branch ?? "",
     async openFor(branch) {
       type Open = {
         iid: number;

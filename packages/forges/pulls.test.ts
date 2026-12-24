@@ -67,7 +67,6 @@ test("reads a GitLab merge request, its discussion and its files", async () => {
   expect(item).toMatchObject({
     service: "GitLab",
     viewer: "sam",
-    can: [],
     base: "main",
     head: "search-tags",
     sha: "8c29a6c1",
