@@ -1,6 +1,7 @@
 import type { Chromium } from "./chromium";
 import {
   webAddress,
+  type FileRequest,
   type LogEntry,
   type PageDialog,
   type PageInput,
@@ -29,6 +30,7 @@ export type PageState = {
   error?: string;
   notice?: string;
   dialog?: PageDialog;
+  files?: FileRequest;
   picking: boolean;
 };
 export type PageEvents = {
@@ -108,6 +110,10 @@ export function createPage(chromium: Chromium, session: string, target: string, 
   /** Counts documents, so a reference read from one page never points into the next. */
   let documents = 0;
   let dialog: PageDialog | undefined;
+  /** The file field that waits for an answer. */
+  let field: number | undefined;
+  /** Frames inside the page, whose downloads are the page's. */
+  const inner = new Set<string>();
   let picking = false;
   let queue: Promise<unknown> = Promise.resolve();
   let cursorTimer: Timer | undefined;
@@ -233,6 +239,22 @@ export function createPage(chromium: Chromium, session: string, target: string, 
       if (casting) startCast();
     }
   }
+  async function askForFiles(node: number | undefined, multiple: boolean) {
+    const wants =
+      node !== undefined &&
+      (await callOn<{ accept: string; folder: boolean }>(
+        await resolveNode(node, await world()),
+        function (this: HTMLInputElement) {
+          return { accept: this.accept, folder: this.webkitdirectory };
+        },
+      ));
+    if (!wants || wants.folder)
+      return on.change({
+        notice: `The page asked for ${wants ? "a folder" : "a file"} in a way that does not work here.`,
+      });
+    field = node;
+    on.change({ files: { multiple, accept: clip(wants.accept, 1000) }, notice: undefined });
+  }
   async function pickNode(backendNodeId: number) {
     const url = (await history().then(({ currentIndex, entries }) => entries[currentIndex])).url;
     const node = await resolveNode(backendNodeId, await world());
@@ -290,6 +312,7 @@ export function createPage(chromium: Chromium, session: string, target: string, 
         if (frame.parentId) break;
         documents++;
         on.options(null);
+        if (field !== undefined) on.change({ files: (field = undefined) });
         if (picking) void setPicking(false).catch(() => {});
         if (frame.unreachableUrl) on.change({ url: frame.unreachableUrl, title: "" });
         else if (frame.url !== "about:blank")
@@ -317,7 +340,14 @@ export function createPage(chromium: Chromium, session: string, target: string, 
         on.change({ dialog });
         break;
       case "Page.fileChooserOpened":
-        on.change({ notice: "The page asked for a file. Choosing files is not available here." });
+        void askForFiles(params.backendNodeId, params.mode === "selectMultiple").catch(() => {});
+        break;
+      case "Page.frameAttached":
+        inner.add(params.frameId);
+        break;
+      case "Page.frameDetached":
+        // A frame that only moved to another process keeps its id.
+        if (params.reason !== "swap") inner.delete(params.frameId);
         break;
       case "Overlay.inspectNodeRequested":
         void setPicking(false).catch(() => {});
@@ -476,6 +506,7 @@ export function createPage(chromium: Chromium, session: string, target: string, 
 
   return {
     handle,
+    holds: (frame: string) => inner.has(frame),
     async setup(userAgent: string) {
       await Promise.all([
         send("Page.enable"),
@@ -525,7 +556,13 @@ export function createPage(chromium: Chromium, session: string, target: string, 
       const address = webAddress(url);
       if (!address) throw Error("Only http and https pages open in the built-in browser.");
       on.change({ url: address, error: undefined, notice: undefined, loading: true });
-      const { errorText } = await within(send("Page.navigate", { url: address }), 30_000);
+      const { errorText, isDownload } = await within(send("Page.navigate", { url: address }), 30_000);
+      if (isDownload) {
+        // The page before is still there. A new tab has none and goes back to its start.
+        const { currentIndex, entries } = await history();
+        on.change({ url: entries[currentIndex]?.url ?? "", loading: false });
+        return;
+      }
       // Aborted means a download or a newer navigation took its place.
       if (errorText && errorText !== "net::ERR_ABORTED")
         on.change({ error: failure(errorText), loading: false });
@@ -552,6 +589,12 @@ export function createPage(chromium: Chromium, session: string, target: string, 
     },
     pick: setPicking,
     copy: () => run(selectedText),
+    async files(paths: string[]) {
+      const backendNodeId = field;
+      if (backendNodeId === undefined) throw Error("The page no longer asks for a file.");
+      on.change({ files: (field = undefined) });
+      if (paths.length) await send("DOM.setFileInputFiles", { files: paths, backendNodeId });
+    },
     answer: (accept: boolean, promptText?: string) =>
       send("Page.handleJavaScriptDialog", { accept, promptText }),
 

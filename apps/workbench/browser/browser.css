@@ -335,6 +335,15 @@
 .wb-saved > button {
   flex: none;
 }
+.wb-saved small {
+  margin-left: 6px;
+  opacity: 0.8;
+}
+.wb-downloads {
+  flex: none;
+  max-height: 114px;
+  overflow: auto;
+}
 .workbench .wb-import {
   margin-top: 16px;
   color: var(--muted);

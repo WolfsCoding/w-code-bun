@@ -4,6 +4,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { findChromium, launchChromium, type CdpEvent, type Chromium } from "./chromium";
 import { createPage, defaultSize, type Page } from "./page";
+import { downloads } from "./downloads";
 import { localServers } from "./servers";
 import { signInCookies, signInProfiles, signInSites } from "./signIns";
 import {
@@ -63,7 +64,8 @@ const maxLogs = 200;
 export type BrowserService = ReturnType<typeof browserService>;
 /**
  * The pages of every thread, in a Chromium of our own that starts with the first page. `folder`
- * holds its cookies and storage, and videos go to a folder next to it. `ports` are the app's own, which are not offered as dev servers.
+ * holds its cookies and storage, and videos and downloads go to folders next to it. `ports` are
+ * the app's own, which are not offered as dev servers.
  */
 export function browserService(options: {
   db: Database;
@@ -88,6 +90,7 @@ export function browserService(options: {
   const sessions = new Map<string, { tab: Tab; page: Page }>();
   /** The tab whose page last opened a window. A link with noopener does not name its opener. */
   let opener: { tab: Tab; at: number } | undefined;
+  const files = downloads(folder + "-downloads", changed);
 
   for (const { thread, data } of db.query("SELECT * FROM browserTabs").all() as {
     thread: string;
@@ -144,13 +147,17 @@ export function browserService(options: {
   };
   const broadcast = (event: BrowserEvent) => sockets.forEach((ws) => send(ws, event));
   const viewers = (tab: Tab) => [...sockets].filter((ws) => ws.data.view?.tab === tab.state.id);
-  const stateOf = ({ tabs, active, agent, stopped, ask, recording }: Thread): ThreadBrowser => ({
+  const stateOf = (
+    id: string,
+    { tabs, active, agent, stopped, ask, recording }: Thread,
+  ): ThreadBrowser => ({
     tabs: tabs.map((tab) => tab.state),
     active,
     agent,
     stopped,
     ask,
     recording,
+    downloads: files.list(id),
   });
   const unsaved = new Set<string>();
   let saving: Timer | undefined;
@@ -179,7 +186,7 @@ export function browserService(options: {
   }
   function changed(id: string) {
     if (closed) return;
-    broadcast({ type: "thread", thread: id, state: stateOf(threadOf(id)) });
+    broadcast({ type: "thread", thread: id, state: stateOf(id, threadOf(id)) });
     unsaved.add(id);
     saving ??= setTimeout(save, 400);
   }
@@ -201,12 +208,14 @@ export function browserService(options: {
       for (const wait of arrivals.values()) wait.reject(Error("The browser closed"));
       arrivals.clear();
       if (closed) return;
+      files.interrupt();
       for (const tab of tabs())
         if (tab.page) {
           tab.page = tab.target = undefined;
           update(tab, {
             loading: false,
             dialog: undefined,
+            files: undefined,
             picking: false,
             error: "The browser closed. Reload to start it again.",
           });
@@ -222,7 +231,11 @@ export function browserService(options: {
         flatten: true,
         filter: [{ type: "page" }],
       }),
-      chromium.send("Browser.setDownloadBehavior", { behavior: "deny", eventsEnabled: true }),
+      chromium.send("Browser.setDownloadBehavior", {
+        behavior: "allowAndName",
+        downloadPath: files.folder,
+        eventsEnabled: true,
+      }),
     ]);
     // A person reads these pages, so sites should not get the name of a browser without a window.
     return { chromium, userAgent: (userAgent as string).replaceAll("Headless", "") };
@@ -251,15 +264,28 @@ export function browserService(options: {
         break;
       }
       case "Browser.downloadWillBegin": {
-        const tab = byTarget(params.frameId);
+        const { frameId, guid, url, suggestedFilename } = params;
+        const tab =
+          byTarget(frameId) ?? [...sessions.values()].find(({ page }) => page.holds(frameId))?.tab;
+        if (tab) update(tab, { loading: false });
+        if (tab && files.begin(tab.thread, guid, url, String(suggestedFilename))) break;
+        cancelDownload(guid);
         if (tab)
           update(tab, {
-            loading: false,
-            notice: `The page tried to download ${String(params.suggestedFilename).slice(0, 120)}. Downloads are off here, so open it in your own browser.`,
+            notice: "The page tried to download another file. Save or discard the ones that wait first.",
           });
+        break;
+      }
+      case "Browser.downloadProgress": {
+        const { guid, state, receivedBytes, totalBytes } = params;
+        if (!files.progress(guid, state, receivedBytes, totalBytes)) cancelDownload(guid);
       }
     }
   }
+  const cancelDownload = (guid: string) =>
+    void running
+      ?.then(({ chromium }) => chromium.send("Browser.cancelDownload", { guid }))
+      .catch(() => {});
   async function arrived(session: string, info: { targetId: string; type: string; openerId?: string }) {
     const { chromium, userAgent } = await browser();
     await Promise.allSettled(creating);
@@ -384,11 +410,16 @@ export function browserService(options: {
     if (thread.ask?.tab === tab.state.id) thread.answer?.(false, false);
     changed(tab.thread);
     void closeTarget(tab);
-    if (!tabs().some((tab) => tab.page)) {
-      clearTimeout(idle);
-      idle = setTimeout(() => void running?.then(({ chromium }) => chromium.close()), 30_000);
-      idle.unref();
-    }
+    if (!tabs().some((tab) => tab.page)) rest();
+  }
+  /** Ends a browser without pages after a while. */
+  function rest() {
+    clearTimeout(idle);
+    idle = setTimeout(() => {
+      if (files.running) return rest();
+      void running?.then(({ chromium }) => chromium.close());
+    }, 30_000);
+    idle.unref();
   }
   function open(id: string, url?: string) {
     const thread = threadOf(id);
@@ -489,6 +520,11 @@ export function browserService(options: {
         return (await live(find(message.tab))).pick(message.on);
       case "dialog":
         return void (await (await live(find(message.tab))).answer(message.accept, message.value));
+      case "files":
+        return (await live(find(message.tab))).files(message.paths);
+      case "dropDownload":
+        cancelDownload(message.id);
+        return files.drop(message.id);
       case "viewport": {
         const tab = find(message.tab);
         if (message.size && !validSize(message.size))
@@ -623,7 +659,7 @@ export function browserService(options: {
         return send(ws, {
           type: "ready",
           available: !!program,
-          threads: Object.fromEntries([...threads].map(([id, thread]) => [id, stateOf(thread)])),
+          threads: Object.fromEntries([...threads].map(([id, thread]) => [id, stateOf(id, thread)])),
         });
       }
       request(ws, message).catch((error) => {
@@ -725,7 +761,7 @@ export function browserService(options: {
   }
   const agent = {
     step,
-    tabs: (id: string) => stateOf(threadOf(id)),
+    tabs: (id: string) => stateOf(id, threadOf(id)),
     live,
     logs: (tab: Tab) => tab.logs,
     async view(tab: Tab, size: Size | null | undefined, scheme: BrowserTab["scheme"] | undefined) {
@@ -752,12 +788,15 @@ export function browserService(options: {
   return {
     websocket,
     agent,
+    download: files.file,
     /** Drops the tabs of a deleted thread. */
     forget(id: string) {
       const thread = threads.get(id);
       if (!thread) return;
       clearTimeout(thread.resting);
       thread.halt.abort();
+      for (const { id: download } of files.list(id)) cancelDownload(download);
+      files.forget(id);
       for (const tab of [...thread.tabs]) remove(tab);
       save();
       threads.delete(id);
@@ -773,6 +812,7 @@ export function browserService(options: {
       for (const ws of sockets) ws.close(1001, "Closed");
       const started = await running?.catch(() => undefined);
       await started?.chromium.close();
+      files.close();
     },
   };
 }

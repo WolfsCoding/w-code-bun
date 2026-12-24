@@ -8,6 +8,18 @@ export type PageDialog = {
   message: string;
   value: string;
 };
+/** A file field of the page that waits for the user. */
+export type FileRequest = { multiple: boolean; accept: string };
+/** A file a page sent. It waits in a folder of the app until the user says where it goes. */
+export type Download = {
+  id: string;
+  name: string;
+  site: string;
+  /** 0 while the site has not said. */
+  size: number;
+  received: number;
+  state: "running" | "done" | "failed";
+};
 export type BrowserTab = {
   id: string;
   url: string;
@@ -17,9 +29,10 @@ export type BrowserTab = {
   forward: boolean;
   /** Why the page could not be shown. */
   error?: string;
-  /** Something the page tried that is off here, such as a download. */
+  /** Something the page tried that is off here. */
   notice?: string;
   dialog?: PageDialog;
+  files?: FileRequest;
   /** A fixed page size. Without one the page fills the panel. */
   viewport?: Size;
   scheme: Scheme;
@@ -40,6 +53,7 @@ export type ThreadBrowser = {
   ask?: Ask;
   /** The last video, until it is dismissed. */
   recording?: Recording;
+  downloads: Download[];
 };
 export type LogEntry = {
   level: "log" | "info" | "warning" | "error";
@@ -102,6 +116,9 @@ export type BrowserRequest =
   | { type: "input"; tab: string; input: PageInput }
   | { type: "pick"; tab: string; on: boolean }
   | { type: "dialog"; tab: string; accept: boolean; value?: string }
+  /** Copies on the host of what the user chose. None is a cancel. */
+  | { type: "files"; tab: string; paths: string[] }
+  | { type: "dropDownload"; id: string }
   | { type: "viewport"; tab: string; size: Size | null }
   | { type: "scheme"; tab: string; scheme: Scheme }
   | { type: "console"; tab: string | null }

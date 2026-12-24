@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { rm } from "node:fs/promises";
+import { readdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { firefoxFixture } from "../../scripts/fixtures/firefox";
 import { fixture } from "../../scripts/fixtures/fixture";
@@ -38,6 +38,12 @@ const pages: Record<string, string> = {
   "/scheme": `<script>const dark=matchMedia('(prefers-color-scheme: dark)');
     const tell=()=>document.title=innerWidth+(dark.matches?' dark':' light');
     onresize=dark.onchange=tell;tell()</script>`,
+  "/upload": `<title>Upload</title><button onclick="ask(true)">One</button><button onclick="ask(false)">Hidden</button>
+    <input type="file" id="one" accept=".txt" hidden><script>
+    async function show({target:{files}}){document.title=files.length>1?files.length+' files':files[0].name+' '+await files[0].text()}
+    one.onchange=show
+    function ask(shown){if(shown)return one.click();const field=document.createElement('input');
+      Object.assign(field,{type:'file',multiple:true,onchange:show}).click()}</script>`,
   "/second": "<title>Second</title><h1>The second page</h1>",
   "/hang": "<title>Hang</title><button onclick='for(;;);'>Hang</button>",
 };
@@ -297,15 +303,90 @@ describe.skipIf(!findChromium())("the built-in browser", () => {
     delete process.env.WCB_FIREFOX_PROFILES;
   });
 
-  test("a window opens as a tab and a download is refused", async () => {
+  test("a window opens as a tab", async () => {
     await open("popup", "/form");
     const at = context("popup");
-    await use("browser_click", { ref: await refOf("File", at) }, at);
-    const refused = await client.until(() => client.active("popup")?.notice);
-    expect(refused).toContain("a.exe");
     await use("browser_click", { ref: await refOf("New window", at) }, at);
     await client.until(() => client.active("popup")?.title === "Second");
     expect(client.threads.popup.tabs).toHaveLength(2);
+  });
+
+  test("a download waits under a name of ours until the user takes or drops it", async () => {
+    const folder = join(project.profile, "browser-downloads");
+    const token = new URL(host.url).hash.slice(1);
+    const fetchFile = (id: string, bearer = token) =>
+      fetch(host.origin + "/api/browserDownload", {
+        method: "POST",
+        headers: { authorization: "Bearer " + bearer, origin: host.origin },
+        body: JSON.stringify([id]),
+      });
+    const { id: tab, url } = await open("downloads", "/form");
+    const at = context("downloads");
+    const done = (count: number) =>
+      client.until(() => {
+        const list = client.threads.downloads.downloads;
+        return list.length === count && list.every((item) => item.state === "done") && list;
+      });
+    const clicked = await use("browser_click", { ref: await refOf("File", at) }, at);
+    expect(clicked.text).toContain('Download "a.exe" waits for the user');
+    const [first] = await done(1);
+    expect(first).toMatchObject({ name: "a.exe", site: site.url.origin, received: 1 });
+    // The name of the page is on no file, so nothing there can be run by a click.
+    expect(await readdir(folder)).toEqual([first.id]);
+
+    // An address that turns out to be a file leaves the page where it was.
+    client.send({ type: "go", tab, url: site.url.origin + "/file" });
+    const [, second] = await done(2);
+    await client.until(
+      () => client.active("downloads")?.url === url && !client.active("downloads")!.loading,
+    );
+    client.send({ type: "new", thread: "downloads", url: site.url.origin + "/file" });
+    const blank = await client.until(
+      () => client.active("downloads")?.url === site.url.origin + "/file" && client.active("downloads"),
+    );
+    client.send({ type: "view", tab: blank.id, width: 800, height: 600 });
+    await done(3);
+    await client.until(() => client.active("downloads")?.url === "");
+
+    expect((await fetchFile(first.id, "wrong")).status).toBe(403);
+    expect(await (await fetchFile(first.id)).text()).toBe("x");
+    client.send({ type: "dropDownload", id: first.id });
+    await done(2);
+    expect((await fetchFile(first.id)).status).toBe(400);
+    expect((await fetchFile("../browser/Local State")).status).toBe(400);
+    host.browser!.forget("downloads");
+    expect((await fetchFile(second.id)).status).toBe(400);
+  });
+
+  test("a file the user chose reaches the page that asked", async () => {
+    const chosen = join(project.profile, "my notes.txt");
+    await Bun.write(chosen, "hello");
+    const { id: tab } = await open("upload", "/upload");
+    const at = context("upload");
+    const asked = async (name: string) => {
+      const { text } = await use("browser_click", { ref: await refOf(name, at) }, at);
+      expect(text).toContain("The page waits for a file");
+      return client.active("upload")!.files;
+    };
+    expect(await asked("One")).toEqual({ multiple: false, accept: ".txt" });
+    client.send({ type: "files", tab, paths: [chosen] });
+    await client.until(() => client.active("upload")?.title === "my notes.txt hello");
+    expect(client.active("upload")!.files).toBeUndefined();
+    // Upload buttons often use a field that is not on the page.
+    expect(await asked("Hidden")).toEqual({ multiple: true, accept: "" });
+    client.send({ type: "files", tab, paths: [] });
+    await client.until(() => !client.active("upload")!.files);
+    await asked("Hidden");
+    client.send({ type: "files", tab, paths: [chosen, join(project.root, "src/search.ts")] });
+    await client.until(() => client.active("upload")?.title.startsWith("2 files"));
+    await asked("One");
+    client.send({ type: "go", tab, url: site.url.origin + "/second" });
+    await client.until(() => client.active("upload")?.title === "Second");
+    expect(client.active("upload")!.files).toBeUndefined();
+    client.send({ type: "files", tab, paths: [chosen] });
+    await client.until(() =>
+      client.events.some((event) => event.type === "error" && event.message.includes("no longer asks")),
+    );
   });
 
   test("a person's clicks, keys and lists reach the page", async () => {

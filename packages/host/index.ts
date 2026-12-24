@@ -1973,6 +1973,7 @@ export function startHost(options: HostOptions) {
       return new Response(new Uint8Array(await devices.frame(args[0])), {
         headers: { "Content-Type": "image/png", "Cache-Control": "no-store" },
       });
+    if (method === "browserDownload" && browser && !device) return browser.download(args[0]);
     if (Object.hasOwn(scoped, method)) {
       const [root, ...rest] = args;
       const at = await checkout(root);

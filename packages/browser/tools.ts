@@ -90,11 +90,16 @@ export function browserTools({ agent }: BrowserService): BrowserTool[] {
     if (!tab?.state.url) throw Error("No page is open in this thread. Open one with browser_open.");
     return agent.live(tab);
   }
-  const status = ({ state }: Tab) =>
+  const status = ({ state, thread }: Tab) =>
     [
       `${state.title || "Untitled"} · ${state.url}`,
       ...(state.error ? ["Not shown: " + state.error] : []),
       ...(state.notice ? [state.notice] : []),
+      ...(state.files ? ["The page waits for a file. Only the user can choose one, in the panel."] : []),
+      ...agent
+        .tabs(thread)
+        .downloads.filter((download) => download.state !== "failed")
+        .map(({ name }) => `Download ${quote(name)} waits for the user to save it.`),
       ...(state.dialog
         ? [
             `Dialog open (${state.dialog.type}): ${quote(state.dialog.message)}. Answer it with browser_dialog.`,

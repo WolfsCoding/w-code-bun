@@ -16,6 +16,7 @@ import { addressOf, type BrowserTab, type LocalServer } from "../../../packages/
 import { call } from "../app/api";
 import { browser, useBrowserState } from "./client";
 import { AgentBar } from "./AgentBar";
+import { ChooseFiles, Downloads } from "./Files";
 import { canRecord } from "./recording";
 import { SavedRecording } from "./SavedRecording";
 import { ConsoleDrawer, PageTools, SizeBar } from "./PageTools";
@@ -170,6 +171,8 @@ export function BrowserPane({
       {state?.recording && (
         <SavedRecording thread={thread} recording={state.recording} desktop={desktop} attach={attach} />
       )}
+      {state && <Downloads downloads={state.downloads} />}
+      {tab?.files && <ChooseFiles key={tab.id + "-files"} tab={tab} request={tab.files} />}
       <div className="wb-body fill">
         {!available ? (
           <div className="welcome fill">
