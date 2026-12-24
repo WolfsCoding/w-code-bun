@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { fixture } from "../../fixtures/fixture";
 import { draftOf, tip } from "../../fixtures/ui";
 import { startHost } from "../../../packages/host";
+import { expandQuotes } from "../../../packages/protocol/mentions";
 
 const shots = resolve(process.argv[2] ?? "artifacts/replies");
 await mkdir(shots, { recursive: true });
@@ -363,15 +364,20 @@ notes.md,"Say ""hello""",3`,
   await page.screenshot({ path: join(shots, "quote.png") });
   await quote.click();
   // The space between a checkbox and its text is part of the selection.
-  const items = "> Trim the query\n>  Match tags\n>  Ignore case\n\n";
-  assert.equal(await draftOf(draft), items);
+  const items = "> Trim the query\n>  Match tags\n>  Ignore case";
+  assert.equal(
+    await draft.locator(".chat-mention").innerText(),
+    "“Trim the query Match tags Ignore case”",
+  );
+  assert.equal(expandQuotes(await draftOf(draft)), items);
   await page.keyboard.type("Why both?");
   await answer.getByText("Rename the module").dblclick();
   await quote.click();
   await page.keyboard.type("Fine.");
-  const word = /> (\w+)\n\nFine\.$/.exec(await draftOf(draft))?.[1];
+  const both = expandQuotes(await draftOf(draft));
+  const word = /> (\w+)\n\nFine\.$/.exec(both)?.[1];
   assert.ok(word && "Rename the module".includes(word));
-  assert.ok((await draftOf(draft)).startsWith(items + "Why both?\n\n> "));
+  assert.ok(both.startsWith(items + "\n\nWhy both?\n\n> "));
   // What the user wrote and a selection across messages are not a part of one reply.
   await chat.locator(".chat-bubble > div").last().dblclick();
   assert.equal(await page.evaluate(() => getSelection()!.isCollapsed), false);

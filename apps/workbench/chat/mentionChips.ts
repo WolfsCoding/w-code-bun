@@ -8,27 +8,35 @@ import {
   type DecorationSet,
   type ViewUpdate,
 } from "@codemirror/view";
-import { mentionPattern, readMention } from "../../../packages/protocol/mentions";
+import { mentionPattern, readMention, type Mention } from "../../../packages/protocol/mentions";
+import { openQuote, quoteTip } from "./reply/quotes";
 
 class Chip extends WidgetType {
   constructor(
     readonly label: string,
-    readonly kind: string,
+    readonly mention: Mention,
+    readonly source: string,
   ) {
     super();
   }
   eq(other: Chip) {
-    return other.label === this.label && other.kind === this.kind;
+    return other.source === this.source;
   }
   toDOM() {
+    const { mention } = this;
     const node = document.createElement("span");
     node.className = "chat-mention";
-    node.dataset.kind = this.kind;
+    node.dataset.kind = mention.kind;
     node.textContent = this.label;
+    if (mention.kind === "quote") {
+      node.dataset.tip = quoteTip(mention);
+      node.onmousedown = (e) => e.preventDefault();
+      node.onclick = () => openQuote(node, mention);
+    }
     return node;
   }
   ignoreEvent() {
-    return false;
+    return this.mention.kind === "quote";
   }
 }
 
@@ -37,7 +45,7 @@ const matcher = new MatchDecorator({
   decorate(add, from, to, match) {
     const found = readMention(match);
     if (found)
-      add(from, to, Decoration.replace({ widget: new Chip(found.label, found.mention.kind) }));
+      add(from, to, Decoration.replace({ widget: new Chip(found.label, found.mention, match[0]) }));
   },
 });
 

@@ -1,15 +1,6 @@
 import { useEffect, useState, type RefObject } from "react";
 import { Quote } from "lucide-react";
-
-/** Text as a Markdown quote with room for a comment below it. */
-export const quoted = (text: string) =>
-  text
-    .trim()
-    .replace(/\r/g, "")
-    .replace(/\n{3,}/g, "\n\n")
-    .split("\n")
-    .map((line) => ("> " + line).trimEnd())
-    .join("\n") + "\n\n";
+import { quoteLink } from "../../../../packages/protocol/mentions";
 
 /** The selected part of one reply, or nothing when the selection holds anything else. */
 function selected(log: Element) {
@@ -33,6 +24,7 @@ function selected(log: Element) {
   const above = rect.top - 36;
   return {
     text,
+    message: Number(reply.closest("article")!.dataset.message),
     left: Math.min(Math.max(rect.left + rect.width / 2, view.left + 48), view.right - 48),
     top: above > view.top ? above : Math.min(rect.bottom + 6, view.bottom - 36),
   };
@@ -83,7 +75,7 @@ export function QuoteSelection({
       onClick={() => {
         getSelection()?.removeAllRanges();
         setPart(undefined);
-        quote(quoted(part.text));
+        quote(quoteLink(part.text, part.message));
       }}
     >
       <Quote />

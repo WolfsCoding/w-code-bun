@@ -7,12 +7,15 @@ export type Mention =
   /** `id` is the full path of the project's folder. */
   | { kind: "project"; id: string }
   | { kind: "model"; provider: string; id: string }
-  | { kind: "pull" | "issue"; repository: string; number: number };
+  | { kind: "pull" | "issue"; repository: string; number: number }
+  /** A part of a reply. `message` is its place in the thread it was quoted from. */
+  | { kind: "quote"; message: number; text: string };
+export type QuoteMention = Extract<Mention, { kind: "quote" }>;
 export type FoundMention = { mention: Mention; label: string; start: number; end: number };
 
 /** One mention. GitHub links count only with a `#` label, so a link someone wrote stays a link. */
 export const mentionPattern = () =>
-  /\[(?:(@[^[\]\n]+)\]\(wcb:(thread|project|model)\/([^\s()]+)|(#\d+[^[\]\n]*)\]\(https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/(pull|issues)\/([1-9]\d{0,8}))\)/g;
+  /\[(?:([@“][^[\]\n]+)\]\(wcb:(thread|project|model|quote)\/([^\s()]+)|(#\d+[^[\]\n]*)\]\(https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/(pull|issues)\/([1-9]\d{0,8}))\)/g;
 
 export function readMention(match: RegExpMatchArray): Omit<FoundMention, "start" | "end"> | undefined {
   const [, name, kind, target, reference, repository, type, number] = match;
@@ -30,6 +33,10 @@ export function readMention(match: RegExpMatchArray): Omit<FoundMention, "start"
   if (kind === "model")
     return parts.length === 2
       ? { label: name, mention: { kind, provider: parts[0], id: parts[1] } }
+      : undefined;
+  if (kind === "quote")
+    return parts.length === 2
+      ? { label: name, mention: { kind, message: Number(parts[0]), text: parts[1] } }
       : undefined;
   if (parts.length === 1 && (kind === "thread" || kind === "project"))
     return { label: name, mention: { kind, id: parts[0] } };
@@ -55,8 +62,40 @@ export function replaceMentions(text: string, replace: (found: FoundMention) => 
 /** The text as someone reads it, with labels in place of links. */
 export const plainMentions = (text: string) => replaceMentions(text, ({ label }) => label);
 
+/** Text as a Markdown quote. */
+export const quoteBlock = (text: string) =>
+  text
+    .trim()
+    .replace(/\r/g, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .split("\n")
+    .map((line) => ("> " + line).trimEnd())
+    .join("\n");
+/** Puts what each quote stands for in its place, as a paragraph of its own. */
+export function expandQuotes(text: string) {
+  const parts: string[] = [];
+  let at = 0;
+  for (const { mention, start, end } of findMentions(text)) {
+    if (mention.kind !== "quote") continue;
+    parts.push(text.slice(at, start).trim(), quoteBlock(mention.text));
+    at = end;
+  }
+  return at ? [...parts, text.slice(at).trim()].filter(Boolean).join("\n\n") : text;
+}
+/** The message box and Markdown read a link of this length well. */
+const longestQuote = 16000;
+/** A quote for the message box: a chip, or the text itself when it is long. */
+export function quoteLink(text: string, message: number) {
+  const link = `(wcb:quote/${message}/${encode(text.trim().toWellFormed())})`;
+  if (link.length > longestQuote) return quoteBlock(text) + "\n\n";
+  // A backtick would open code that runs past the link.
+  const label = text.replace(/[[\]\\\s`]+/g, " ").trim();
+  const short = label.length > 60 ? label.slice(0, 59).toWellFormed().trimEnd() + "…" : label;
+  return `[“${short || "Quote"}”]${link} `;
+}
+
 const encode = (part: string) => encodeURIComponent(part).replaceAll("(", "%28").replaceAll(")", "%29");
-export function mentionLink(name: string, mention: Mention) {
+export function mentionLink(name: string, mention: Exclude<Mention, QuoteMention>) {
   const label = name.replace(/[[\]\\\s]+/g, " ").trim();
   const short = label.length > 80 ? label.slice(0, 79).trimEnd() + "…" : label;
   switch (mention.kind) {

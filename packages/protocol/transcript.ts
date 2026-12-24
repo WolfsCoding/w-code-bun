@@ -1,6 +1,6 @@
 import type { AgentEvent, Attachment, Message, Thread } from "./index";
 import type { ToolStep } from "../agents";
-import { plainMentions } from "./mentions";
+import { expandQuotes, plainMentions } from "./mentions";
 
 // Match wc-threads launch.ts for both new requests and journal replay.
 export function titleSeed(value: string) {
@@ -26,7 +26,7 @@ export function promptFor(thread: Pick<Thread, "sessionId" | "messages" | "fresh
   const prior = thread.messages
     .slice(Math.max(0, cleared))
     .filter((m) => m.role !== "error")
-    .map((m) => m.role + ": " + (m.text || attachedNames(m.attachments)))
+    .map((m) => m.role + ": " + (expandQuotes(m.text) || attachedNames(m.attachments)))
     .join("\n")
     .slice(-24000);
   return "Earlier conversation for context:\n" + prior + "\n\nCurrent request:\n" + prompt;

@@ -29,6 +29,7 @@ import { Visuals } from "./reply/Frame";
 import { onGrown } from "./reply/grown";
 import { projectPath } from "./reply/paths";
 import { QuoteSelection } from "./reply/QuoteSelection";
+import { useQuoteSources } from "./reply/quotes";
 import { ReplyMarkdown } from "./reply/ReplyMarkdown";
 import { sentHere } from "./rewind";
 import { SubagentWork } from "./Subagents";
@@ -60,6 +61,8 @@ type Actions = {
   fork: (through?: number) => void;
   root: string;
   view: View;
+  /** Called when the reply a quote is from is not in this conversation. */
+  quoteMissing: () => void;
   onReviewTurn?: (turnId: string) => void;
   rewind?: (index: number, edit: boolean) => void;
 };
@@ -431,7 +434,10 @@ const Row = memo(function Row({
   const stepsOnly = (!busy || pending) && !m.text && items.length && !changes.size;
   const long = user && (m.text.length > 750 || m.text.split("\n").length > 8);
   return (
-    <article className={user ? "chat-user" : stepsOnly ? "chat-agent chat-steps-only" : "chat-agent"}>
+    <article
+      className={user ? "chat-user" : stepsOnly ? "chat-agent chat-steps-only" : "chat-agent"}
+      data-message={index}
+    >
       {!user && (
         <Work
           actions={actions}
@@ -567,6 +573,9 @@ export function Timeline({
   const [away, setAway] = useState(false);
   const [count, show] = useState(80);
   const start = Math.max(0, thread.messages.length - count);
+  const load = (from: number) => show(thread.messages.length - from);
+  const { messages } = thread;
+  useQuoteSources({ log, messages, start, load, missing: actions.quoteMissing });
   useLayoutEffect(() => {
     const el = log.current!;
     const sent = openAtLastMessage && Array.from(el.querySelectorAll(".chat-user")).at(-1);
@@ -669,13 +678,7 @@ export function Timeline({
           </Fragment>
         ))}
       </div>
-      <Find
-        log={log}
-        messages={thread.messages}
-        busy={busy}
-        start={start}
-        load={(from) => show(thread.messages.length - from)}
-      />
+      <Find log={log} messages={messages} busy={busy} start={start} load={load} />
       {!thread.settled && <QuoteSelection log={log} quote={reuse} />}
       {away && (
         <button className="chat-bottom" data-tip aria-label="Scroll to bottom" onClick={bottom}>

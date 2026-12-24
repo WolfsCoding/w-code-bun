@@ -312,6 +312,7 @@ export function Chat(props: ChatProps) {
       open: (path: string, line?: number) => latest.current.open(path, line),
       fork: (through?: number) => latest.current.fork(through),
       view: (items: Attachment[], index: number) => setViewed({ items, index }),
+      quoteMissing: () => warn("The quoted reply is not in this thread."),
       onReviewTurn: props.onReviewTurn ? (id: string) => latest.current.onReviewTurn?.(id) : undefined,
       rewind: isClosed(t) ? undefined : (index: number, edit: boolean) => void rewind(index, edit),
     }),

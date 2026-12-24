@@ -308,7 +308,8 @@
   min-height: 0;
   padding: 0;
 }
-::highlight(chat-find) {
+::highlight(chat-find),
+::highlight(chat-quoted) {
   background-color: color-mix(in srgb, var(--blue) 35%, transparent);
 }
 ::highlight(chat-find-active) {

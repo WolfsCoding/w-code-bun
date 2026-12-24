@@ -1,6 +1,7 @@
 // Run after build:web. What the user wrote reads as Markdown: line breaks, HTML, mentions, links to
-// files, the fold and find in thread. No provider is contacted.
+// files, the fold and find in thread. Quotes lead back to their reply. No provider is contacted.
 // Screenshots go to the folder given, or artifacts/own-messages.
+import { Database } from "bun:sqlite";
 import assert from "node:assert/strict";
 import { mkdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -12,6 +13,18 @@ import { draftOf } from "../../fixtures/ui";
 const shots = resolve(process.argv[2] ?? "artifacts/own-messages");
 await mkdir(shots, { recursive: true });
 const project = await fixture();
+{
+  const db = new Database(project.database);
+  const { data } = db.query("SELECT data FROM projects").get() as { data: string };
+  const state = JSON.parse(data);
+  state.threads[1].messages = Array.from({ length: 122 }, (_, i) =>
+    i % 2 ? { role: "assistant", text: `Reply ${(i - 1) / 2}` } : { role: "user", text: `Ask ${i / 2}` },
+  );
+  state.threads[1].messages[1].text =
+    "The first reply about keys.\n\n- Use **bold** keys\n- Keep `Ctrl+K` free";
+  db.run("UPDATE projects SET data = ?", [JSON.stringify(state)]);
+  db.close();
+}
 const prompts: string[] = [];
 const host = startHost({
   database: project.database,
@@ -103,8 +116,63 @@ try {
   await page.getByRole("textbox", { name: "Find in thread" }).fill("it misses <Button>");
   await page.getByRole("search", { name: "Find in thread" }).getByText("1/1").waitFor();
   await page.keyboard.press("Escape");
+
+  // A quote from the start of a long thread is a chip in the message box.
+  const open = (title: string) =>
+    page.locator(".threadbar").getByRole("button", { name: title, exact: true }).click();
+  const source = chat.getByText("The first reply about keys.", { exact: true });
+  const inView = () =>
+    page.waitForFunction(() => {
+      const marked = CSS.highlights.get("chat-quoted");
+      if (!marked) return false;
+      const [range] = marked as unknown as Iterable<Range>;
+      const log = document.querySelector(".chat-log")!.getBoundingClientRect();
+      const { top, bottom } = range.getBoundingClientRect();
+      return top >= log.top && bottom <= log.bottom && range.toString().endsWith("Ctrl+K free");
+    });
+  await open("Add keyboard shortcuts");
+  await chat.getByText("Reply 60", { exact: true }).waitFor();
+  assert.equal(await source.count(), 0);
+  await chat.getByRole("button", { name: "Load earlier messages" }).click();
+  await source.scrollIntoViewIfNeeded();
+  await source.evaluate((first) => {
+    const items = first.closest(".chat-markdown")!.querySelectorAll("li");
+    getSelection()!.setBaseAndExtent(first, 0, items[1], items[1].childNodes.length);
+  });
+  await chat.getByRole("button", { name: "Quote selection in message" }).click();
+  const chip = box.locator(".chat-mention");
+  assert.equal(await chip.innerText(), "“The first reply about keys. Use bold keys Keep Ctrl+K free”");
+  await page.keyboard.type("Is **this** right?");
+  await shot("quote-draft");
+  await chat.getByRole("button", { name: "Scroll to bottom" }).click();
+  await chip.click();
+  await inView();
+  await shot("quote-source");
+
+  // The agent reads the quote itself. The sent chip still finds its source after a reload.
+  await box.press("Enter");
+  await chat.getByText(`Done with turn 2.`, { exact: true }).waitFor();
+  assert.ok(
+    prompts[1].endsWith(
+      "> The first reply about keys.\n>\n> Use bold keys\n> Keep Ctrl+K free\n\nIs **this** right?",
+    ),
+    prompts[1].slice(-300),
+  );
+  await page.reload();
+  const sent = last.getByRole("button", { name: "“The first reply about keys." });
+  await sent.waitFor();
+  assert.equal(await source.count(), 0);
+  await shot("quote-sent");
+  await sent.click();
+  await inView();
+
+  // In another thread there is nothing to go to.
+  await open("Improve project search");
+  await box.fill("[“The first reply”](wcb:quote/1/The%20first%20reply) ");
+  await chip.click();
+  await chat.getByText("The quoted reply is not in this thread.").waitFor();
   assert.deepEqual(errors, []);
-  console.log("Own messages read as Markdown.");
+  console.log("Own messages read as Markdown, and quotes lead to their source.");
 } catch (error) {
   if (errors.length) console.error("Page errors:", errors);
   await browser

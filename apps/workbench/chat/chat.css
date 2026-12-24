@@ -758,6 +758,14 @@
 a.chat-mention:hover {
   text-decoration: underline;
 }
+.agent-chat .chat-mention[data-kind="quote"] {
+  min-height: 0;
+  text-align: start;
+  cursor: pointer;
+}
+.agent-chat .chat-mention[data-kind="quote"]:hover {
+  background: color-mix(in srgb, var(--blue) 28%, transparent);
+}
 .agent-chat .compose-tools {
   margin-top: 8px;
   gap: 6px;

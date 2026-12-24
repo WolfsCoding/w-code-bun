@@ -2,6 +2,7 @@ import { Fragment, type ReactNode } from "react";
 import { pullReference } from "../../../packages/pulls/model";
 import { findMentions } from "../../../packages/protocol/mentions";
 import { usePreferences } from "../settings/context";
+import { openQuote, quoteTip } from "./reply/quotes";
 
 /** A sent message with its mentions as chips. Pull requests and issues stay links. */
 export function MentionText({ text }: { text: string }) {
@@ -11,6 +12,19 @@ export function MentionText({ text }: { text: string }) {
   for (const { mention, label, start, end } of findMentions(text)) {
     parts.push(text.slice(at, start));
     at = end;
+    if (mention.kind === "quote") {
+      parts.push(
+        <button
+          className="chat-mention"
+          data-kind="quote"
+          data-tip={quoteTip(mention)}
+          onClick={(e) => openQuote(e.currentTarget, mention)}
+        >
+          {label}
+        </button>,
+      );
+      continue;
+    }
     if (mention.kind !== "pull" && mention.kind !== "issue") {
       parts.push(
         <span className="chat-mention" data-kind={mention.kind}>
