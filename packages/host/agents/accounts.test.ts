@@ -109,6 +109,8 @@ test("an agent the user adds needs a program, and gets its arguments as they are
     command: [program],
     args: ["acp", "--print-logs"],
   });
+  // It has the name of a provider that is off, which cannot be turned on next to it.
+  await expect(store.save({ ...firstAccount("opencode"), enabled: true })).rejects.toThrow("this name");
   await expect(store.launch({ provider: "acp" })).rejects.toThrow("was removed");
 });
 

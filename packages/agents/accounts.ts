@@ -120,7 +120,9 @@ export function accountProblem(
   if (name.length > 60 || control.test(name))
     return { field: "name", message: "Use a shorter name on one line." };
   const shown = accountName(input).toLowerCase();
-  if (others.some((other) => accountName(other).toLowerCase() === shown))
+  // An agent the user added keeps its name when W Code learns to run that agent itself.
+  const named = others.filter((other) => other.enabled || !providerInfo[other.provider].optional);
+  if (named.some((other) => accountName(other).toLowerCase() === shown))
     return { field: "name", message: "Another account already has this name." };
   if (custom && !binary)
     return { field: "binary", message: "Enter the command that starts the agent, such as opencode." };

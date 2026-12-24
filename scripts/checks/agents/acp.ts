@@ -94,7 +94,7 @@ try {
   await button("Add account…").click();
   await choose(page.getByRole("dialog").getByRole("combobox", { name: "Provider" }), "acp");
   const add = page.getByRole("dialog", { name: "Add agent", exact: true });
-  await add.getByLabel("Name", { exact: true }).fill("OpenCode");
+  await add.getByLabel("Name", { exact: true }).fill("Gateway");
   await add.getByText("W Code Bun can't hold it to a permission mode").waitFor();
   await add.getByRole("button", { name: "Add agent" }).click();
   await add.getByText("Enter the command that starts the agent").waitFor();
@@ -106,13 +106,13 @@ try {
   await add.getByLabel("Value of variable 1").fill(SECRET);
   await add.getByRole("button", { name: "Add agent" }).click();
   await add.waitFor({ state: "detached" });
-  await row("OpenCode").getByText("CLI detected").waitFor();
+  await row("Gateway").getByText("CLI detected").waitFor();
   await shot("02-providers");
   await page.keyboard.press("Escape");
 
   // A thread runs on it with its own models, asks, and goes on with its session.
   await tip(page, "New Thread").first().click();
-  await pick("OpenCode", "Small");
+  await pick("Gateway", "Small");
   await page.locator("button.model", { hasText: "Small" }).waitFor();
   assert.deepEqual(await modes(), ["Supervised", "Full access"]);
   await menu().getByRole("menuitemradio", { name: "Supervised" }).click();
@@ -179,10 +179,10 @@ try {
   await tip(page, "Settings").click();
   await button("Providers").click();
   await shot("08-light-providers");
-  await tip(settings(), "Remove OpenCode").click();
-  const confirm = page.getByRole("alertdialog", { name: "Remove OpenCode?" });
+  await tip(settings(), "Remove Gateway").click();
+  const confirm = page.getByRole("alertdialog", { name: "Remove Gateway?" });
   await confirm.getByRole("button", { name: "Remove agent" }).click();
-  await row("OpenCode").waitFor({ state: "detached" });
+  await row("Gateway").waitFor({ state: "detached" });
   assert.equal(secrets.size, 0);
   assert.deepEqual(errors, []);
   console.log(

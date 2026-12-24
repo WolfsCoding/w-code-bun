@@ -53,7 +53,8 @@ const off: Record<Provider, string> = {
   antigravity: ownRules,
   kiro: ownRules,
   fx: ownRules,
-  opencode: "OpenCode starts no subagents in this mode. Its plugins and what you always allowed in it still apply.",
+  opencode:
+    "OpenCode starts no subagents in this mode. Its plugins and what you always allowed in it still apply.",
   acp: "The agent decides what it asks about. W Code Bun can't hold it to this mode.",
 };
 export function permissionOptions(provider: Provider) {
