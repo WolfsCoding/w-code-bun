@@ -595,8 +595,36 @@
   width: 14px;
   height: 14px;
 }
+.us-next {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.us-next b {
+  font-weight: 500;
+  color: var(--fg);
+}
+/* As many accounts next to each other as have room for a name and a reset. */
+.us-pools {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 10px;
+  min-width: 0;
+}
 .us-pool {
   min-width: 0;
+}
+.us-member {
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.us-member b {
+  flex: none;
+  font-weight: 500;
+  color: var(--fg);
 }
 .usage-page .us-window-bar {
   position: relative;

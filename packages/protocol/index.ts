@@ -843,7 +843,8 @@ export type Methods = {
   redeemReset: (provider: Provider, option?: string, account?: string) => ResetOutcome;
   /** The quota sources the user added. Never a token. */
   limitSources: () => LimitSource[];
-  addLimitSource: (source: LimitSourceInput) => LimitSource[];
+  /** Changes the source with the ID, or adds one. An empty token keeps the saved one. */
+  saveLimitSource: (source: LimitSourceInput, id?: string) => LimitSource[];
   removeLimitSource: (id: string) => LimitSource[];
   /** What the added sources report. Kept for a minute as `usageLimits` is. */
   sourceLimits: (fresh?: boolean) => SourceLimits[];

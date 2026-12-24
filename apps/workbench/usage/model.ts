@@ -443,7 +443,16 @@ export function wait(then: number, now: number) {
   return minutes ? minutes + "m" : undefined;
 }
 
+/** How much of a window's time is left, from 1 to 0. Undefined when it has no clock. */
+export const shareLeft = ({ resetsAt, minutes }: UsageWindow, now: number) =>
+  resetsAt === undefined || !minutes
+    ? undefined
+    : Math.min(1, Math.max(0, (resetsAt - now) / (minutes * 60000)));
 export type Pace = "ahead" | "on" | "under";
+export function paceOf(usedPercent: number, share: number): Pace {
+  const gap = usedPercent - (1 - share) * 100;
+  return gap > 5 ? "ahead" : gap < -5 ? "under" : "on";
+}
 /** What is left of a window, and where the allowance would stand if it were spent evenly. */
 export function allowance(
   window: UsageWindow,
@@ -452,13 +461,12 @@ export function allowance(
   const left = Math.round(100 - window.usedPercent);
   if (window.resetsAt === undefined) return { left };
   const refill = wait(window.resetsAt, now);
-  if (!window.minutes) return { left, refill };
-  const share = Math.min(1, Math.max(0, (window.resetsAt - now) / (window.minutes * 60000)));
-  const gap = window.usedPercent - (1 - share) * 100;
+  const share = shareLeft(window, now);
+  if (share === undefined) return { left, refill };
   return {
     left,
     refill,
     timeLeft: Math.round(share * 100),
-    pace: gap > 5 ? "ahead" : gap < -5 ? "under" : "on",
+    pace: paceOf(window.usedPercent, share),
   };
 }

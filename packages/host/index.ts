@@ -1280,7 +1280,7 @@ export function startHost(options: HostOptions) {
       return outcome;
     },
     limitSources: async () => quotaSources().list(),
-    addLimitSource: async (source) => quotaSources().add(source),
+    saveLimitSource: async (source, id) => quotaSources().save(source, id),
     removeLimitSource: async (id) => quotaSources().remove(id),
     sourceLimits: (fresh) => quotaReads(fresh === true),
     diagnostics: async () => ownHealth().read(),

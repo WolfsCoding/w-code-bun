@@ -2,15 +2,19 @@ import {
   claudeWindows,
   codexWindows,
   isLimitProvider,
+  personOf,
   type LimitProvider,
   type UsageWindow,
 } from "./limits";
 
 /** An address that reports quotas: a small JSON endpoint, or a CLIProxyAPI hub that pools accounts. */
 export type LimitSourceKind = "http" | "hub";
-export type SourceAccount = { id: string; label: string; provider?: LimitProvider } & (
-  { windows: UsageWindow[] } | { error: string }
-);
+export type SourceAccount = {
+  id: string;
+  label: string;
+  provider?: LimitProvider;
+  person?: string;
+} & ({ windows: UsageWindow[] } | { error: string });
 /** `skipped` names the hub's providers whose accounts cannot be read here. */
 export type SourceReading = { accounts: SourceAccount[]; skipped?: string[] };
 
@@ -188,7 +192,13 @@ async function readHub(base: URL, key: string, signal?: AbortSignal): Promise<So
       continue;
     }
     const at = accounts.length;
-    const account = { id, label: text(file.email) || text(id) || "Account", provider };
+    const person = personOf(provider, file.email);
+    const account = {
+      id,
+      label: text(file.email) || text(id) || "Account",
+      provider,
+      ...(person && { person }),
+    };
     accounts.push({ ...account, windows: [] });
     waiting.push(async () => {
       const { url, header, windows } = reader;

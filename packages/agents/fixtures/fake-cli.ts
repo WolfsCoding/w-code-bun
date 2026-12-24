@@ -18,6 +18,8 @@ if (mode?.startsWith("resets")) {
     const { id, method, params } = JSON.parse(line);
     const answer = (result: unknown) => console.log(JSON.stringify({ id, result }));
     if (method === "initialize") answer({});
+    if (method === "account/read")
+      answer({ account: { type: "chatgpt", email: "Person1@example.com", planType: "pro" } });
     if (method === "account/rateLimits/read")
       answer({
         rateLimits: { limitId: "codex", primary: { usedPercent: 90, windowDurationMins: 300 } },

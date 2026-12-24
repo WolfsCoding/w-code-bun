@@ -1,9 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Gauge, Ticket, TrendingDown, TrendingUp, TriangleAlert } from "lucide-react";
 import type {
-  Provider,
   ProviderLimits,
-  ResetCredits,
   ResetOutcome,
   SourceLimits,
   UsageAgent,
@@ -16,17 +14,7 @@ import { ConfirmDialog } from "../ui/dialogs";
 import { Popover } from "../ui/popover";
 import { clock, type TimeFormat } from "../app/time";
 import { allowance, plural, wait, type Pace } from "./model";
-
-/** An account's windows, from its CLI or from a source the user added. Only a CLI's has resets. */
-type Report = {
-  id: string;
-  name: string;
-  source?: string;
-  provider?: Provider;
-  account?: string;
-  windows: UsageWindow[];
-  resets?: ResetCredits | "unread";
-};
+import { poolAllowance, poolsOf, type Member, type Report } from "./pools";
 
 const paces: Record<Pace, readonly [string, typeof Gauge]> = {
   ahead: ["Ahead of pace: spending faster than the window elapses", TrendingUp],
@@ -112,6 +100,18 @@ function Details({
         {name}
       </p>
       <dl>
+        {report.source && (
+          <>
+            <dt>Via</dt>
+            <dd>{report.source}</dd>
+          </>
+        )}
+        {report.also && (
+          <>
+            <dt>Also in</dt>
+            <dd>{report.also.join(", ")}</dd>
+          </>
+        )}
         <dt>Left</dt>
         <dd>{left}%</dd>
         {window.resetsAt !== undefined && (
@@ -159,8 +159,11 @@ function Details({
 }
 
 const HOVER = 300;
-/** The bar of one window. Resting on it shows its details, and a click keeps them open. */
-function WindowBar(props: Parameters<typeof Details>[0]) {
+/**
+ * The bar of one account's window. Resting on it shows its details, and a click keeps them open.
+ * One of several in a pool names its account.
+ */
+function WindowBar({ pooled, ...props }: Parameters<typeof Details>[0] & { pooled: boolean }) {
   const { report, window, now, redeem } = props;
   const { left, refill, timeLeft } = allowance(window, now);
   const [shown, show] = useState<{ anchor: HTMLElement; focus: "none" | "surface" }>();
@@ -180,13 +183,19 @@ function WindowBar(props: Parameters<typeof Details>[0]) {
   const banked = !report.resets || report.resets === "unread" ? 0 : report.resets.count;
   const resets = window.resetsAt === undefined ? "" : refill ? "resets in " + refill : "resets now";
   const label = [
-    window.label + ": " + left + "% left",
+    (pooled ? report.name + ", " : "") + window.label + ": " + left + "% left",
     resets,
     timeLeft !== undefined && timeLeft + "% of the window left",
     banked > 0 && plural(banked, "reset credit") + " banked",
   ];
   return (
     <div className="us-pool">
+      {pooled && (
+        <p className="us-member row">
+          <span className="clip">{report.name}</span>
+          <b>{left}%</b>
+        </p>
+      )}
       <button
         className="us-window-bar"
         data-provider={report.provider}
@@ -244,6 +253,44 @@ function WindowBar(props: Parameters<typeof Details>[0]) {
           </div>
         </Popover>
       )}
+    </div>
+  );
+}
+
+/** One window over every account of a pool, with a bar for each of them. */
+function WindowCard({
+  label,
+  members,
+  ...props
+}: { label: string; members: Member[] } & Omit<Parameters<typeof Details>[0], keyof Member>) {
+  const { left, pace, next } = poolAllowance(members, props.now);
+  const [hint, Icon] = paces[pace ?? "on"];
+  return (
+    <div className="us-card">
+      <div>
+        <h4>{label}</h4>
+        <p className="us-left">
+          <b>{left}%</b>{" "}
+          <span className="row">
+            left
+            {pace && (
+              <span role="img" data-tip aria-label={hint}>
+                <Icon />
+              </span>
+            )}
+          </span>
+        </p>
+        {next && (
+          <p className="us-next">
+            <b>↻ +{next.restores}%</b> in {wait(next.at, props.now)}
+          </p>
+        )}
+      </div>
+      <div className="us-pools">
+        {members.map((member) => (
+          <WindowBar key={member.report.id} pooled={members.length > 1} {...member} {...props} />
+        ))}
+      </div>
     </div>
   );
 }
@@ -309,40 +356,25 @@ export function Limits({
   const failed = shown.filter((item) => "error" in item);
   return (
     <div className="us-limits">
-      {reports.map((report) => (
-        <section key={report.id} aria-label={report.name + " limits"}>
+      {poolsOf(reports).map((pool) => (
+        <section key={pool.id} aria-label={pool.name + " limits"}>
           <h3 className="row">
-            {report.provider && <Mark provider={report.provider} />}
-            {report.name}
-            {report.source && <small>{report.source}</small>}
+            {pool.provider && <Mark provider={pool.provider} />}
+            {pool.name}
+            {pool.reports.length > 1 && <small>{pool.reports.length} accounts</small>}
+            {pool.source && <small>{pool.source}</small>}
           </h3>
-          {report.windows.map((window) => {
-            const { left, pace } = allowance(window, now);
-            const [hint, Icon] = paces[pace ?? "on"];
-            return (
-              <div key={window.label} className="us-card">
-                <div>
-                  <h4>{window.label}</h4>
-                  <p className="us-left">
-                    <b>{left}%</b>{" "}
-                    <span className="row">
-                      left
-                      {pace && (
-                        <span role="img" data-tip aria-label={hint}>
-                          <Icon />
-                        </span>
-                      )}
-                    </span>
-                  </p>
-                </div>
-                <WindowBar {...{ report, window, now, timeFormat, busy }} redeem={confirm} />
-              </div>
-            );
-          })}
-          {status?.account === report.id && (
-            <p role="status" className="us-note">
-              {status.text}
-            </p>
+          {pool.windows.map((window) => (
+            <WindowCard key={window.label} {...window} {...{ now, timeFormat, busy }} redeem={confirm} />
+          ))}
+          {pool.reports.map(
+            ({ id, name }) =>
+              status?.account === id && (
+                <p key={id} role="status" className="us-note">
+                  {pool.reports.length > 1 && name + ": "}
+                  {status.text}
+                </p>
+              ),
           )}
         </section>
       ))}

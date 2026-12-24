@@ -1,5 +1,6 @@
-// Run after build:web. A made-up CLIProxyAPI hub and HTTP source are added in Settings, show on
-// the Usage page and are removed again. Screenshots go to the folder given, or artifacts/quota-sources.
+// Run after build:web. A made-up CLIProxyAPI hub and HTTP source are added in Settings, edited, pooled
+// with the CLIs' accounts on the Usage page and removed again. Screenshots go to the folder given, or
+// artifacts/quota-sources.
 import { chromium } from "playwright";
 import { mkdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -8,16 +9,42 @@ import { fixture } from "../../fixtures/fixture";
 import { startHost } from "../../../packages/host";
 import { memorySecrets, type SecretStore } from "../../../packages/connect/secrets";
 import { quotaSources } from "../../../packages/agents/fixtures/quota-sources";
+import { personOf } from "../../../packages/agents/limits";
 
 const shots = resolve(process.argv[2] ?? "artifacts/quota-sources");
 await mkdir(shots, { recursive: true });
 const project = await fixture();
-const fake = quotaSources();
+const now = Date.now();
+const hour = 3600000;
+const fake = quotaSources({ now });
 const kept = new Map<string, SecretStore>();
 const host = startHost({
   database: project.database,
   assets: resolve("dist"),
   run: async () => {},
+  // Codex has an account of its own here, and Claude Code one that the hub has as well.
+  limits: async () => [
+    {
+      provider: "codex",
+      checkedAt: now,
+      person: personOf("codex", "sam@example.com"),
+      resets: { count: 1 },
+      windows: [
+        { label: "Session", usedPercent: 60, minutes: 300, resetsAt: now + hour },
+        { label: "Weekly", usedPercent: 25, minutes: 10080, resetsAt: now + 30 * hour },
+      ],
+    },
+    {
+      provider: "claude",
+      checkedAt: now,
+      person: personOf("claude", "person2@example.com"),
+      windows: [
+        { label: "Session", usedPercent: 10, minutes: 300, resetsAt: now + hour },
+        { label: "Weekly", usedPercent: 90, minutes: 10080, resetsAt: now + 48 * hour },
+        { label: "Fable", usedPercent: 5, minutes: 10080 },
+      ],
+    },
+  ],
   mcpSecrets: (key) => kept.get(key) ?? kept.set(key, memorySecrets()).get(key)!,
 });
 const browser = await chromium.launch();
@@ -56,9 +83,25 @@ try {
   await settings.getByText("CLIProxyAPI hub · 3 accounts, 1 could not be read").waitFor();
   await settings.getByRole("button", { name: "Add HTTP source…", exact: true }).click();
   const http = page.getByRole("dialog", { name: "Add an HTTP quota source", exact: true });
-  await http.getByLabel("Endpoint URL", { exact: true }).fill(fake.origin + "/quota");
+  await http.getByLabel("Endpoint URL", { exact: true }).fill(fake.origin + "/page");
   await http.getByLabel("Bearer token (optional)", { exact: true }).fill(fake.token);
+  await http.getByLabel("Label (optional)", { exact: true }).fill("Quotas");
   await http.getByRole("button", { name: "Add source", exact: true }).click();
+  await settings.getByText("HTTP source · The source did not answer with JSON.").waitFor();
+
+  // Editing keeps the token, which is not shown, unless the address moves to another server.
+  await settings.getByRole("button", { name: "Edit Quotas", exact: true }).click();
+  const editor = page.getByRole("dialog", { name: "Edit HTTP quota source", exact: true });
+  const token = editor.getByLabel("Bearer token (optional)", { exact: true });
+  assert.equal(await token.inputValue(), "");
+  await editor.getByLabel("Endpoint URL", { exact: true }).fill("http://127.0.0.1:1/quota");
+  await editor.getByRole("button", { name: "Save source", exact: true }).click();
+  await editor.getByText("The address is on another server.").waitFor();
+  await shot("05-edit");
+  await editor.getByLabel("Endpoint URL", { exact: true }).fill(fake.origin + "/quota");
+  await editor.getByLabel("Label (optional)", { exact: true }).fill("My quotas");
+  await editor.getByRole("button", { name: "Save source", exact: true }).click();
+  await settings.getByText("My quotas", { exact: true }).waitFor();
   await settings.getByText("HTTP source · 1 account", { exact: true }).waitFor();
   await shot("02-sources");
   await settings.getByRole("button", { name: "Close", exact: true }).click();
@@ -66,20 +109,49 @@ try {
   await page.keyboard.press("Control+u");
   const left = (name: string) =>
     usage.getByRole("region", { name: name + " limits", exact: true }).locator(".us-left b");
-  await left("person1@example.com").first().waitFor();
-  assert.deepEqual(await left("person1@example.com").allInnerTexts(), ["80%", "45%"]);
-  assert.deepEqual(await left("person2@example.com").allInnerTexts(), ["90%", "10%", "95%"]);
+  await left("My coding plan").waitFor();
+  // 40% and 80% of the sessions are left, and 75% and 45% of the weeks.
+  assert.deepEqual(await left("Codex").allInnerTexts(), ["60%", "60%"]);
+  const pool = usage.getByRole("region", { name: "Codex limits", exact: true });
+  await pool.getByText("2 accounts", { exact: true }).waitFor();
+  assert.match(await pool.locator(".us-next").first().innerText(), /^↻ \+30% in (1h 0m|59m)$/);
+  await pool.getByRole("button", { name: /^person1@example\.com, Session: 80% left, / }).click();
+  const details = page.getByRole("dialog", { name: "person1@example.com Session", exact: true });
+  await details.getByText("Team hub", { exact: true }).waitFor();
+  await shot("06-pool-details");
+  await page.keyboard.press("Escape");
+  // Claude's account is on this computer and in the hub, and counts once.
+  assert.deepEqual(await left("Claude Code").allInnerTexts(), ["90%", "10%", "95%"]);
+  await usage.getByRole("button", { name: /^Session: 90% left/ }).click();
+  const claude = page.getByRole("dialog", { name: "Claude Code Session", exact: true });
+  await claude.getByText("Also in", { exact: true }).waitFor();
+  await page.keyboard.press("Escape");
   assert.deepEqual(await left("My coding plan").allInnerTexts(), ["65%"]);
   await usage.getByText("person3@example.com: The provider refused the hub (HTTP 403).").waitFor();
   await usage.getByText("Team hub also has accounts that can't be read here: xai.").waitFor();
   await shot("03-limits");
   await usage.locator(".scroll").evaluate((el) => el.scrollTo(0, el.scrollHeight));
   await shot("04-limits-end");
+  await usage.locator(".scroll").evaluate((el) => el.scrollTo(0, 0));
+  await page.setViewportSize({ width: 480, height: 1000 });
+  await shot("07-narrow");
+  await page.setViewportSize({ width: 1450, height: 1000 });
   await usage.getByLabel("Provider", { exact: true }).click();
   await page.getByRole("option", { name: "Claude Code", exact: true }).click();
   await left("My coding plan").waitFor({ state: "detached" });
-  assert.equal(await left("person1@example.com").count(), 0);
-  assert.equal(await left("person2@example.com").count(), 3);
+  assert.equal(await left("Codex").count(), 0);
+  assert.equal(await left("Claude Code").count(), 3);
+  await page.keyboard.press("Escape");
+  await usage.waitFor({ state: "detached" });
+
+  await page.keyboard.press("Control+,");
+  await settings.getByRole("button", { name: "Appearance", exact: true }).click();
+  await settings.getByRole("button", { name: "Light", exact: true }).click();
+  await page.locator('.workbench[data-theme="light"]').waitFor();
+  await settings.getByRole("button", { name: "Close", exact: true }).click();
+  await page.keyboard.press("Control+u");
+  await left("Codex").first().waitFor();
+  await shot("08-light");
   await page.keyboard.press("Escape");
   await usage.waitFor({ state: "detached" });
 

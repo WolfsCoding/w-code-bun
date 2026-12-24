@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Plus, RefreshCw, Trash2 } from "lucide-react";
+import { Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
 import type { LimitSource, LimitSourceInput, SourceLimits } from "../../../packages/protocol";
 import { call } from "../app/api";
 import { ConfirmDialog, Modal } from "../ui/dialogs";
@@ -14,6 +14,7 @@ const wordsOf = {
     placeholder: "https://hub.example.com:8318",
     token: t("Management key"),
     add: t("Add hub"),
+    edit: t("Edit CLIProxyAPI hub"),
   }),
   http: () => ({
     title: t("Add an HTTP quota source"),
@@ -22,22 +23,29 @@ const wordsOf = {
     placeholder: "https://example.com/quota.json",
     token: t("Bearer token (optional)"),
     add: t("Add source"),
+    edit: t("Edit HTTP quota source"),
   }),
 };
+type Editing = { kind: LimitSource["kind"]; source?: LimitSource };
 
-function AddDialog({
+function SourceDialog({
   kind,
+  source,
   save,
   close,
-}: {
-  kind: LimitSource["kind"];
-  save: (source: LimitSourceInput) => Promise<void>;
+}: Editing & {
+  save: (input: LimitSourceInput) => Promise<void>;
   close: () => void;
 }) {
-  const [draft, setDraft] = useState({ url: "", token: "", label: "" });
+  const [draft, setDraft] = useState({
+    url: source?.url ?? "",
+    token: "",
+    label: source?.label ?? "",
+  });
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
   const words = wordsOf[kind]();
+  const title = source ? words.edit : words.title;
   const field = (key: keyof typeof draft, label: string, placeholder = "", type = "text") => (
     <label className="pj-picker-field">
       <span className="pj-picker-label">{label}</span>
@@ -69,17 +77,22 @@ function AddDialog({
     }
   }
   return (
-    <Modal label={words.title} className="wc-confirm pj-action" dismissable={false} close={close}>
+    <Modal label={title} className="wc-confirm pj-action" dismissable={false} close={close}>
       <form onSubmit={submit}>
         <div className="wc-confirm-copy">
-          <h2>{words.title}</h2>
+          <h2>{title}</h2>
           <p>
             {words.about} {t("Your key or token is kept in this computer's credential store.")}
           </p>
         </div>
         <div className="pj-picker-body">
           {field("url", words.url, words.placeholder)}
-          {field("token", words.token, "", "password")}
+          {field(
+            "token",
+            words.token,
+            source?.token ? t("Leave empty to keep the saved one") : "",
+            "password",
+          )}
           {field("label", t("Label (optional)"), t("The address's host name"))}
           {problem && <p role="alert">{problem}</p>}
         </div>
@@ -88,7 +101,7 @@ function AddDialog({
             {t("Cancel")}
           </button>
           <button className="wc-primary" aria-disabled={busy}>
-            {words.add}
+            {source ? t("Save source") : words.add}
           </button>
         </div>
       </form>
@@ -109,7 +122,7 @@ function state(limits?: SourceLimits) {
 export function QuotaSources() {
   const [sources, setSources] = useState<LimitSource[]>();
   const [limits, setLimits] = useState<SourceLimits[]>();
-  const [adding, add] = useState<LimitSource["kind"]>();
+  const [editing, edit] = useState<Editing>();
   const [removing, remove] = useState<LimitSource>();
   const [failure, setFailure] = useState("");
   const [busy, setBusy] = useState(false);
@@ -162,6 +175,13 @@ export function QuotaSources() {
           >
             <button
               data-tip
+              aria-label={t("Edit {name}", { name: source.label })}
+              onClick={() => edit({ kind: source.kind, source })}
+            >
+              <Pencil />
+            </button>
+            <button
+              data-tip
               aria-label={t("Remove {name}", { name: source.label })}
               onClick={() => remove(source)}
             >
@@ -176,25 +196,25 @@ export function QuotaSources() {
             "Show quotas on the Usage page that the installed CLIs don't report, from a CLIProxyAPI hub or an address of your own.",
           )}
         >
-          <button className="pref-action" onClick={() => add("hub")}>
+          <button className="pref-action" onClick={() => edit({ kind: "hub" })}>
             <Plus />
             {t("Add hub…")}
           </button>
-          <button className="pref-action" onClick={() => add("http")}>
+          <button className="pref-action" onClick={() => edit({ kind: "http" })}>
             <Plus />
             {t("Add HTTP source…")}
           </button>
         </Row>
       </Group>
       {failure && <p role="alert">{failure}</p>}
-      {adding && (
-        <AddDialog
-          kind={adding}
-          save={async (source) => {
-            setSources(await call("addLimitSource", source));
+      {editing && (
+        <SourceDialog
+          {...editing}
+          save={async (input) => {
+            setSources(await call("saveLimitSource", input, editing.source?.id));
             void check();
           }}
-          close={() => add(undefined)}
+          close={() => edit(undefined)}
         />
       )}
       {removing && (

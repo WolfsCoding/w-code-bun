@@ -111,7 +111,10 @@ export function claudeAccount(
   // The usage endpoint soon answers 429, as every client of the account asks it. What it last
   // said is kept for that, until a claim.
   let last: ResetCredits | undefined;
+  const signedIn = async () =>
+    record((await file(join(folder ?? homedir(), ".claude.json"))).oauthAccount);
   return {
+    email: async () => text((await signedIn()).emailAddress),
     async resets(executable: How, signal?: AbortSignal) {
       const path = `/api/oauth/usage?${PROGRAM}=1&skip_spend=1`;
       const response = await request(executable, path, signal);
@@ -127,8 +130,7 @@ export function claudeAccount(
       signal?: AbortSignal,
     ): Promise<ResetOutcome> {
       if (!grant || !GRANT.test(grant)) throw new SettledError("Unknown reset.");
-      const { oauthAccount } = await file(join(folder ?? homedir(), ".claude.json"));
-      const organization = text(record(oauthAccount).organizationUuid);
+      const organization = text((await signedIn()).organizationUuid);
       if (!organization) throw new SettledError("Sign in to Claude again to use resets.");
       const path = `/api/organizations/${encodeURIComponent(organization)}/reset_rate_limits`;
       const body = { program: PROGRAM, grant_id: grant, request_id: key };

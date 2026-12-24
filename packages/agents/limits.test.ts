@@ -8,6 +8,7 @@ import {
   codexClaim,
   codexResets,
   codexWindows,
+  personOf,
   readLimitsWith,
   redeemer,
   type ProviderLimits,
@@ -264,6 +265,9 @@ test("Codex's banked resets are read with the soonest expiry", async () => {
   expect(read).toMatchObject([
     { windows: [{ label: "Session" }], resets: { count: 2, expiresAt: 1_800_000_000_000 } },
   ]);
+  // The account's address is compared with those of other sources, and never handed on.
+  expect(read[0]).toHaveProperty("person", personOf("codex", " person1@example.com"));
+  expect(JSON.stringify(read)).not.toContain("example.com");
   expect(codexResets({ rateLimitResetCredits: { availableCount: 0, credits: [] } })).toEqual({
     count: 0,
   });

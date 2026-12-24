@@ -125,7 +125,7 @@ try {
   assert.doesNotMatch(said, /gateway-secret/);
   await shot("05-thread");
 
-  // Usage names both accounts with a window of their own.
+  // Usage pools both accounts and names each one's window.
   await page
     .getByRole("button", { name: /^Usage/ })
     .first()
@@ -136,8 +136,15 @@ try {
     .click()
     .catch(() => {});
   await tip(usage, "Refresh limits").click();
-  await usage.getByRole("region", { name: "Work limits" }).getByText("20%").first().waitFor();
-  await usage.getByRole("region", { name: "Claude Code limits" }).getByText("90%").first().waitFor();
+  const pool = usage.getByRole("region", { name: "Claude Code limits" });
+  await pool
+    .getByRole("button", { name: /^Work, .*: 20% left/ })
+    .first()
+    .waitFor();
+  await pool
+    .getByRole("button", { name: /^Claude Code, .*: 90% left/ })
+    .first()
+    .waitFor();
   await shot("06-limits");
   await page.keyboard.press("Escape");
 

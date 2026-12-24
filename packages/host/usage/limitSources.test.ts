@@ -23,7 +23,7 @@ afterEach(async () => {
 });
 
 test("an HTTP source reports its windows, and its token stays in the credential store", async () => {
-  const [added] = await sources.add({
+  const [added] = await sources.save({
     kind: "http",
     label: "",
     url: fake.origin + "/quota",
@@ -50,8 +50,31 @@ test("an HTTP source reports its windows, and its token stays in the credential 
   expect(await sources.read()).toEqual([]);
 });
 
+test("an edited source keeps its place, and its token only for the server it was entered for", async () => {
+  const http = { kind: "http", label: "Quotas", url: fake.origin + "/page", token: fake.token };
+  const [{ id }] = await sources.save(http);
+  await sources.save({ ...http, label: "Other", url: "http://127.0.0.1:1/", token: "" });
+  const [first] = kept.values();
+  const moved = { ...http, label: "Mine", url: fake.origin + "/quota", token: "" };
+  expect(await sources.save(moved, id)).toMatchObject([
+    { id, label: "Mine", url: moved.url, token: true },
+    { label: "Other", token: false },
+  ]);
+  expect((await sources.read())[0]).toMatchObject({ accounts: [{ label: "My coding plan" }] });
+  // Another server would get to know the token.
+  const away = { ...moved, url: "http://127.0.0.1:2/quota" };
+  await expect(sources.save(away, id)).rejects.toThrow("The address is on another server.");
+  await expect(sources.save({ ...moved, kind: "hub" }, id)).rejects.toThrow("Invalid quota source");
+  await expect(sources.save(moved, "gone")).rejects.toThrow("no longer exists");
+  expect(sources.list()[0]).toMatchObject({ url: moved.url });
+  // A new token replaces the old one, which is deleted.
+  await sources.save({ ...away, token: "new-token" }, id);
+  expect(await first.get()).toBeNull();
+  expect(await [...kept.values()].at(-1)!.get()).toBe("new-token");
+});
+
 test("a hub reports each Codex and Claude account, and the ones it cannot read", async () => {
-  await sources.add({ kind: "hub", label: "Team hub", url: fake.hub, token: fake.key });
+  await sources.save({ kind: "hub", label: "Team hub", url: fake.hub, token: fake.key });
   const [hub] = await sources.read();
   expect(hub).toMatchObject({
     label: "Team hub",
@@ -105,7 +128,7 @@ test("a failure is named without the address, the answer or the key", async () =
 
 test("addresses that hold a password, other schemes and a hub without a key are refused", async () => {
   const add = (patch: object) =>
-    sources.add({ kind: "http", label: "", url: fake.origin, token: "", ...patch });
+    sources.save({ kind: "http", label: "", url: fake.origin, token: "", ...patch });
   for (const url of ["", "file:///etc/passwd", "http://me:secret@example.com/"])
     await expect(add({ url })).rejects.toThrow("Enter an http or https address without a user name.");
   await expect(add({ kind: "hub" })).rejects.toThrow("A hub needs its management key.");
