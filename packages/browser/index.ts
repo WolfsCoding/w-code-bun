@@ -467,7 +467,8 @@ export function browserService(options: {
     if (ws.data.view !== view) return;
     await page.resize(tab.state.viewport ?? view.size);
     if (ws.data.view !== view) return;
-    send(ws, { type: "viewing", tab: view.tab, ...page.drawn });
+    // Another window that shows the page has to know its new size too.
+    for (const ws of viewers(tab)) send(ws, { type: "viewing", tab: view.tab, ...page.drawn });
     if (page.casting && before?.tab === view.tab) return;
     for (const ack of tab.waitingFrames.splice(0)) ack();
     await page.cast(true);

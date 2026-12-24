@@ -1,4 +1,4 @@
-import { chromium } from "playwright";
+import { chromium, type Page } from "playwright";
 import { mkdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
@@ -45,7 +45,22 @@ export async function inBrowserPane(
     ...project,
     assets: resolve("dist"),
     browser: join(project.profile, "browser"),
+    // Pages stand in for the desktop's windows.
+    popouts: {
+      async open(name, path) {
+        if (windows.has(name)) return void windows.get(name)!.bringToFront();
+        const page = await browser.contexts()[0].newPage();
+        windows.set(name, page);
+        page.on("close", () => windows.delete(name));
+        await page.setViewportSize({ width: 760, height: 860 });
+        await page.goto(host.origin + path);
+      },
+      close: (name) => void windows.get(name)?.close(),
+      setTitle: () => {},
+      showMain: () => {},
+    },
   });
+  const windows = new Map<string, Page>();
   const browser = await chromium.launch();
   const watchdog = setTimeout(() => {
     console.error(`The ${name} check took too long`);

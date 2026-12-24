@@ -28,6 +28,8 @@ import {
 } from "lucide-react";
 import { EditorGroups } from "./editor/editorGroups";
 import { BrowserPane } from "./browser/BrowserPane";
+import { FloatingPage } from "./browser/FloatingPage";
+import { PageWindow } from "./browser/PageWindow";
 import { useBrowser } from "./browser/useBrowser";
 import { hasSource, showsPreview } from "./previews/kinds";
 import { groupsOf, updateGroups, type GroupAction } from "../../packages/editor/groups";
@@ -245,7 +247,8 @@ export function Workbench({ info }: { info: Info }) {
   const terminal = useTerminal(info, preferences, workspace && selected.id, workspace?.root);
   const browser = useBrowser({
     enabled: !!info.browser,
-    desktop: info.desktop,
+    windowed: !!info.popouts,
+    view: { preferences, look: settings.look, desktop: info.desktop },
     thread: at,
     linkTarget: preferences.browserLinkTarget,
     reveal: () => page && view("Threads"),
@@ -1867,6 +1870,11 @@ export function Workbench({ info }: { info: Info }) {
                   thread={at}
                   desktop={info.desktop}
                   attach={browser.attach}
+                  float={() => {
+                    browser.float(true);
+                    view("Threads");
+                  }}
+                  popOut={browser.popOut}
                   close={() => browser.show(false)}
                 />
               )}
@@ -2058,6 +2066,14 @@ export function Workbench({ info }: { info: Info }) {
                   }
                 />
               </WorkspaceContext.Provider>
+            )}
+            {browser.floating && sideShown && panel === "Threads" && (
+              <FloatingPage
+                thread={at}
+                expand={() => browser.show(true)}
+                popOut={browser.popOut}
+                close={() => browser.float(false)}
+              />
             )}
             {device && deviceFloats && sideShown && panel === "Threads" && (
               <DeviceCard
@@ -2399,7 +2415,9 @@ if (!container.firstChild) {
   noteProblems();
   const root = createRoot(container);
   const poppedOut = new URLSearchParams(location.search).get("thread");
+  const pages = new URLSearchParams(location.search).get("browser");
   if (poppedOut) root.render(<Popout id={poppedOut} />);
+  else if (pages) root.render(<PageWindow thread={pages} />);
   else
     call("init")
       .then(async (info) => {

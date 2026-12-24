@@ -70,6 +70,61 @@
 .wb-find button {
   flex: none;
 }
+.workbench.wb-window > .wb-browser {
+  flex: 1;
+  margin: 4px;
+}
+.pane:has(> .wb-float) {
+  position: relative;
+}
+.wb-float {
+  position: absolute;
+  z-index: 5;
+  overflow: hidden;
+  background: var(--raised);
+  border-radius: 10px;
+  box-shadow:
+    0 0 0 1px var(--input-edge),
+    0 8px 28px var(--shadow);
+}
+.wb-float > .row {
+  height: 32px;
+  padding: 0 4px 0 10px;
+  gap: 2px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.wb-float > .row:active {
+  cursor: grabbing;
+}
+.wb-float-page {
+  position: relative;
+  display: flex;
+}
+.wb-float > i {
+  position: absolute;
+  bottom: 0;
+  width: 14px;
+  height: 14px;
+  touch-action: none;
+}
+.wb-float > i[data-side="left"] {
+  left: 0;
+  cursor: nesw-resize;
+}
+.wb-float > i[data-side="right"] {
+  right: 0;
+  cursor: nwse-resize;
+}
+.workbench .wb-float-waits {
+  position: absolute;
+  inset: auto 8px 8px;
+  width: auto;
+  justify-content: center;
+  border: 1px solid var(--input-edge);
+  background: var(--raised);
+}
 .wb-loading {
   animation: wb-turn 1s linear infinite;
 }

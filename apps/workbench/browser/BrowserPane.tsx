@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import {
+  AppWindow,
   ArrowLeft,
   ArrowRight,
   ExternalLink,
   Globe,
+  PictureInPicture,
+  PictureInPicture2,
   Plus,
   RefreshCw,
   RotateCw,
@@ -15,6 +18,7 @@ import type { Attachment } from "../../../packages/protocol";
 import { addressOf, type BrowserTab, type LocalServer } from "../../../packages/browser/types";
 import { commandOf } from "../../../packages/preferences/keys";
 import { call } from "../app/api";
+import type { MenuItem } from "../ui/popover";
 import { browser, useBrowserState } from "./client";
 import { AgentBar } from "./AgentBar";
 import { ChooseFiles, Downloads } from "./Files";
@@ -27,18 +31,27 @@ import { Surface } from "./Surface";
 import "./browser.css";
 
 const siteName = (url: string) => url.replace(/^https?:\/\//, "").replace(/\/$/, "");
-const nameOf = (tab: BrowserTab) => tab.title || siteName(tab.url) || "New tab";
+export const nameOf = (tab: BrowserTab) => tab.title || siteName(tab.url) || "New tab";
 const percent = (zoom: number) => Math.round(zoom * 100) + "%";
 
 export function BrowserPane({
   thread,
   desktop,
   attach,
+  float,
+  popOut,
+  ownWindow = false,
   close,
 }: {
   thread: string;
   desktop: boolean;
   attach: (thread: string, attachment: Attachment) => void;
+  /** Shows the page over the conversation. */
+  float?: () => void;
+  /** Shows the browser in its own window. */
+  popOut?: () => void;
+  /** The browser has a window to itself, and closing brings it back. */
+  ownWindow?: boolean;
   close: () => void;
 }) {
   const { ready, available, threads } = useBrowserState(true);
@@ -98,6 +111,19 @@ export function BrowserPane({
   }, []);
   const narrow = width < 400;
   const tiny = width < 260;
+  const places = [
+    ...(float
+      ? [
+          {
+            label: "Float over the chat",
+            icon: <PictureInPicture />,
+            disabled: !tab?.url,
+            action: float,
+          },
+        ]
+      : []),
+    ...(popOut ? [{ label: "Open in its own window", icon: <AppWindow />, action: popOut }] : []),
+  ] satisfies MenuItem[];
   return (
     <section className="pane fill wb-browser" aria-label="Browser" ref={pane} onKeyDownCapture={keys}>
       <div className="tabs">
@@ -127,8 +153,18 @@ export function BrowserPane({
             <Plus />
           </button>
         </div>
-        <button data-tip aria-label="Hide browser" onClick={close}>
-          <X />
+        {!narrow &&
+          places.map(({ label, icon, disabled, action }) => (
+            <button key={label} data-tip aria-label={label} disabled={disabled} onClick={action}>
+              {icon}
+            </button>
+          ))}
+        <button
+          data-tip
+          aria-label={ownWindow ? "Return to main window" : "Hide browser"}
+          onClick={close}
+        >
+          {ownWindow ? <PictureInPicture2 /> : <X />}
         </button>
       </div>
       <div className="wb-bar">
@@ -217,6 +253,7 @@ export function BrowserPane({
               : []),
             ...(narrow
               ? [
+                  ...places,
                   { label: "Open in your browser", icon: <ExternalLink />, action: openOutside },
                   {
                     label: tab?.picking ? "Stop picking" : "Pick an element",

@@ -928,9 +928,9 @@ export type Methods = {
   deviceDetail: DeviceMethods["deviceDetail"];
   /** `thread` names the window of that thread. Without it the title is the main window's. */
   windowTitle: (title: string, thread?: string) => boolean;
-  /** Shows a thread in a window of its own, or raises the one it has. */
-  popOut: (thread: string) => boolean;
-  /** Closes the window of a thread and raises the main window. */
+  /** Shows a thread, or only its browser, in a window of its own, or raises the one it has. */
+  popOut: (thread: string, part?: "browser") => boolean;
+  /** Closes the window of a thread, or of "browser:" and a thread, and raises the main window. */
   popIn: (thread: string) => boolean;
   showMainWindow: () => boolean;
   respond: (id: string, requestId: string, reply: AgentReply) => boolean;

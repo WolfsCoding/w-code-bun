@@ -14,6 +14,9 @@ import { record } from "./recording";
 const held = (e: { altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }) =>
   (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.metaKey ? 4 : 0) | (e.shiftKey ? 8 : 0);
 const buttons = ["left", "middle", "right"] as const;
+/** The room of the last panel. A floating page is laid out for it, so it does not change. */
+let lastRoom: Size = { width: 1280, height: 800 };
+export const pageRoom = () => lastRoom;
 
 /** The picture of a page that runs in the host, and the pointer and keys sent back to it. */
 export function Surface({
@@ -22,6 +25,7 @@ export function Surface({
   focusRequest,
   recording,
   recorded,
+  floating = false,
 }: {
   tab: BrowserTab;
   /** An agent uses the browser, so its pointer shows. */
@@ -30,6 +34,8 @@ export function Surface({
   recording: boolean;
   /** A recording ends with its page: when it is stopped, and when another tab is shown. */
   recorded: () => void;
+  /** Draws the page as large as it fits and leaves its size alone. */
+  floating?: boolean;
 }) {
   const { id } = tab;
   const space = useRef<HTMLDivElement>(null);
@@ -59,8 +65,10 @@ export function Surface({
     return () => observer.disconnect();
   }, []);
   useEffect(() => {
-    if (room) browser.send({ type: "view", tab: id, ...room });
-  }, [id, room]);
+    if (!room) return;
+    if (!floating) lastRoom = room;
+    browser.send({ type: "view", tab: id, ...lastRoom });
+  }, [id, floating ? !!room : room]);
   useEffect(() => () => browser.send({ type: "view", tab: null, width: 0, height: 0 }), [id]);
   useEffect(() => {
     let last = Promise.resolve();

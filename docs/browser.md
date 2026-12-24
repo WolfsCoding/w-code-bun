@@ -17,6 +17,8 @@ Use the globe in the rail or **Ctrl+Shift+J** to open web pages beside a thread'
 
 The buttons beside the address pick an element for the agent, record a video, set the page size, set light or dark, and show the console. A picked element goes into the message with its selector, its source file when the page's framework names it, and a picture. A recording ends when you stop it or show another tab. It is an MP4 where the window can write one and a WebM otherwise, and is kept in `browser-recordings` in the profile folder.
 
+Two buttons at the top right move the page elsewhere. **Float over the chat** shows it small over the conversation, where you can drag it, resize it at its lower corners and still use it. The page keeps the size it had in the panel. **Open in its own window** is in the desktop app. What you pick there goes into the message in the main window.
+
 ## Files
 
 When a page asks for a file, the panel shows a bar with **Choose a file…**. Only you can answer it, never an agent. The page gets a copy of what you choose. It cannot ask for a whole folder.

@@ -1354,9 +1354,10 @@ export function startHost(options: HostOptions) {
       options.snapShots?.pause(on === true);
       return !!options.snapShots;
     },
-    async popOut(thread) {
+    async popOut(thread, part) {
       if (typeof thread !== "string" || !thread) throw Error("Unknown thread");
-      windows().open(thread, "/?thread=" + encodeURIComponent(thread) + "#" + token);
+      const [name, query] = part === "browser" ? ["browser:" + thread, "browser"] : [thread, "thread"];
+      windows().open(name, `/?${query}=${encodeURIComponent(thread)}#${token}`);
       return true;
     },
     async popIn(thread) {

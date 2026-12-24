@@ -358,9 +358,19 @@ describe.skipIf(!findChromium())("the built-in browser", () => {
     const take = (site: string, from = profile) =>
       status({ type: "importSignIns", profile: from, sites: [site] });
     const { id: tab } = await open("signIns", "/cookies");
-    const shows = (title: string) => {
+    const shows = async (title: string) => {
+      const before = client.events.length;
       client.send({ type: "reload", tab });
-      return client.until(() => client.active("signIns")?.title === title);
+      // Chromium refuses a reload while the one before is under way.
+      await client.until(() =>
+        client.events
+          .slice(before)
+          .some((event) => event.type === "thread" && event.state.tabs[0]?.loading),
+      );
+      return client.until(() => {
+        const now = client.active("signIns");
+        return !now?.loading && now?.title === title;
+      });
     };
     await shows("Cookies null");
     expect(await take("bank.example")).toStartWith("1 cookie imported");
