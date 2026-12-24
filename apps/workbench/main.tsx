@@ -250,22 +250,20 @@ export function Workbench({ info }: { info: Info }) {
     thread: at,
     linkTarget: preferences.browserLinkTarget,
     reveal: () => page && view("Threads"),
-    picked: attachTo,
+    picked(id, attachment) {
+      const thread = latestState.current.threads.find((x) => x.id === id);
+      if (!thread) return;
+      try {
+        patch(
+          { attachments: checkAttachments(addAttachments(thread.attachments ?? [], [attachment])) },
+          id,
+        );
+      } catch (error) {
+        report(error);
+      }
+    },
     report,
   });
-  function attachTo(id: string, attachment: Attachment) {
-    const thread = latestState.current.threads.find((x) => x.id === id);
-    if (!thread) return;
-    try {
-      patch(
-        { attachments: checkAttachments(addAttachments(thread.attachments ?? [], [attachment])) },
-        id,
-      );
-      return true;
-    } catch (error) {
-      report(error);
-    }
-  }
   const toggleHiddenFiles = () =>
     settings.write("device", { showHiddenFiles: !preferences.showHiddenFiles });
   const rootOf = (thread: Home) =>
@@ -868,6 +866,16 @@ export function Workbench({ info }: { info: Info }) {
     );
   });
   useAgentEvents({ threads: state.threads, status, rootOf, set, follow, projects: relist });
+  async function addOutput(id: string, output: Promise<Attachment>) {
+    try {
+      const file = await output;
+      const { attachments = [] } = latestState.current.threads.find((x) => x.id === id) ?? {};
+      patch({ attachments: checkAttachments([...attachments, file]) }, id);
+      notify("Added to your next message.");
+    } catch (error) {
+      report(error);
+    }
+  }
   const attachSnapShot = ({ image, source }: SnapShot) =>
     attachPicture({ name: snapShotName(source), image, source });
   function attachPicture(file: Attachment) {
@@ -2186,15 +2194,7 @@ export function Workbench({ info }: { info: Info }) {
               if (page) view("Threads");
               s?.open(...place);
             }}
-            addToChat={
-              s && !isClosed(s.thread)
-                ? (id, output) =>
-                    void output.then(
-                      (file) => attachTo(id, file) && notify("Added to your next message."),
-                      report,
-                    )
-                : undefined
-            }
+            addToChat={s && !isClosed(s.thread) ? addOutput : undefined}
           />
           <ActivityRail
             panel={right ? panel : null}
