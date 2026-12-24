@@ -9,6 +9,7 @@ import { deviceName, platform } from "./platform/device";
 import { vault } from "./platform/vault";
 import { Changes } from "./screens/Changes";
 import { Conversation } from "./screens/Conversation";
+import { Files, FileView } from "./screens/Files";
 import { NewThread } from "./screens/NewThread";
 import { Pair } from "./screens/Pair";
 import { Settings } from "./screens/Settings";
@@ -27,6 +28,10 @@ function Open({ route, session }: { route: OfComputer; session: Session }) {
       return <Conversation {...props} id={route.id} message={route.message} />;
     case "changes":
       return <Changes {...props} id={route.id} />;
+    case "files":
+      return <Files {...props} id={route.id} path={route.path} />;
+    case "file":
+      return <FileView {...props} id={route.id} path={route.path} line={route.line} />;
   }
 }
 function Shown({ route, sessions }: { route: Route; sessions: Session[] }) {
@@ -35,7 +40,7 @@ function Shown({ route, sessions }: { route: Route; sessions: Session[] }) {
   if (route.name === "new") return <NewThread phone={phone} />;
   const session = "host" in route && sessions.find(({ computer }) => computer.id === route.host);
   if (!session || !("host" in route)) return <Threads phone={phone} />;
-  return <Open key={[route.name, route.host, route.id].join("/")} route={route} session={session} />;
+  return <Open key={JSON.stringify(route)} route={route} session={session} />;
 }
 export function App() {
   const { loaded, sessions, stack } = useSyncExternalStore(phone.watch, phone.get);

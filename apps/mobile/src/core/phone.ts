@@ -21,7 +21,10 @@ export type Route =
   | { name: "threads" | "new" | "pair" | "settings" }
   /** `message` is the one to open the thread at, counted from its first. */
   | { name: "thread"; host: string; id: string; message?: number }
-  | { name: "changes"; host: string; id: string };
+  | { name: "changes"; host: string; id: string }
+  /** `id` is the thread whose folder it is, and `path` starts there. */
+  | { name: "files"; host: string; id: string; path: string }
+  | { name: "file"; host: string; id: string; path: string; line?: number };
 export type PhoneView = {
   /** False until the secure storage was read. */
   loaded: boolean;

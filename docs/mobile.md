@@ -15,7 +15,7 @@ You can pair several computers. The list shows the threads of all of them, and t
 
 Swipe a thread to the left to settle or snooze it. A swipe over most of the row settles it at once. A long press also offers **Pin**, **Rename** and **Archive**. Each of them can be undone for six seconds. The app cannot delete a thread.
 
-A thread takes messages, approvals, answers and **Stop**. A message sent while the agent works joins the turn or waits for its end, like in the workbench. **New thread** asks for the computer, project, agent, model, reasoning and permissions. **Menu → Changes** shows what is not committed in the thread's folder. It is read-only.
+A thread takes messages, approvals, answers and **Stop**. A message sent while the agent works joins the turn or waits for its end, like in the workbench. **New thread** asks for the computer, project, agent, model, reasoning and permissions. **Menu → Changes** shows what is not committed in the thread's folder, and **Menu → Files** opens its files, with a search by name and by text. Both are read-only.
 
 **+** attaches photos, a new photo or files. They are copied to the computer, up to 100 files of 2 GB each, and short text files go into the message. Photos become JPEG, since agents cannot read the format iPhones save them in. The computer removes copies that no message uses after a day. On Android 9 and older **Take a photo** does not work, because it would need access to all files.
 

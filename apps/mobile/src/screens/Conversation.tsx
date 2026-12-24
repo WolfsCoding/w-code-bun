@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import {
   FlatList,
   KeyboardAvoidingView,
@@ -14,6 +14,7 @@ import { changeDraft, draftOf, dropDraft } from "../core/drafts";
 import { ownText } from "../core/files";
 import { accessTitle } from "../core/modes";
 import { Button, Header, kit, Label, Problem, useWork } from "../ui/kit";
+import { useStart } from "../ui/load";
 import { color } from "../ui/theme";
 import { AttachButton, DraftFiles, Files, useDraft } from "./Attach";
 import { Message } from "./Message";
@@ -27,13 +28,10 @@ export function Conversation(props: ScreenProps & { id: string; message?: number
   const { text, files, copying } = useDraft(id);
   const { busy: isSending, problem, run } = useWork();
   const [menu, setMenu] = useState(false);
-  const list = useRef<FlatList>(null);
-  const count = thread?.messages.length ?? 0;
+  const newest = (thread?.messages ?? []).map((message, i) => ({ message, i })).reverse();
   // A thread opened from a search starts at the message that matched.
-  useEffect(() => {
-    if (target !== undefined && target < count)
-      list.current?.scrollToIndex({ index: count - 1 - target, viewPosition: 0.5, animated: false });
-  }, [target, !count]);
+  const at = newest.findIndex(({ i }) => i === target);
+  const start = useStart<(typeof newest)[number]>(at < 0 ? undefined : at, newest.length > 0);
   if (!thread)
     return (
       <Box style={kit.body}>
@@ -48,7 +46,6 @@ export function Conversation(props: ScreenProps & { id: string; message?: number
   const [request] = view.requests[id] ?? [];
   const isReady = view.phase === "ready";
   const queue = thread.queue ?? [];
-  const newest = thread.messages.map((message, i) => ({ message, i })).reverse();
   const isEmpty = !text.trim() && !files.length;
   const send = () =>
     run(async () => {
@@ -79,17 +76,9 @@ export function Conversation(props: ScreenProps & { id: string; message?: number
         </Button>
       </Header>
       <FlatList
-        ref={list}
+        {...start}
         inverted
         data={newest}
-        onScrollToIndexFailed={({ index, averageItemLength }) => {
-          // Rows between here and there have no height yet. Going near draws them.
-          list.current?.scrollToOffset({ offset: averageItemLength * index, animated: false });
-          setTimeout(
-            () => list.current?.scrollToIndex({ index, viewPosition: 0.5, animated: false }),
-            50,
-          );
-        }}
         keyExtractor={({ message, i }) => (message.turnId ?? i) + message.role}
         renderItem={({ item: { message, i } }) => (
           <Message
@@ -188,7 +177,10 @@ export function Conversation(props: ScreenProps & { id: string; message?: number
           busy={doing}
           place={(edit) => session.place(id, edit)}
           close={() => setMenu(false)}
-          open={[{ title: "Changes", run: () => phone.go({ name: "changes", host, id }) }]}
+          open={[
+            { title: "Changes", run: () => phone.go({ name: "changes", host, id }) },
+            { title: "Files", run: () => phone.go({ name: "files", host, id, path: "" }) },
+          ]}
         />
       )}
     </KeyboardAvoidingView>

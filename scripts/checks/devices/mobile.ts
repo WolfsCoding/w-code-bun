@@ -314,6 +314,24 @@ try {
   await button(phone, "Back").click();
   await button(phone, "Back").click();
 
+  // The thread's folder: through its folders, by name and by what is written.
+  await button(phone, "Menu").click();
+  await row("Files").click();
+  await row("src/").click();
+  await row("project.ts").click();
+  await phone.getByText("export interface Project").waitFor();
+  await button(phone, "Back").click();
+  await button(phone, "Back").click();
+  await phone.getByLabel("Search files").fill("matches");
+  await row("function matches").click();
+  await phone.getByText("function matches(project: Project, term: string) {").waitFor();
+  await shot(phone, "7-file");
+  await button(phone, "Back").click();
+  await phone.getByLabel("Search files").fill("search");
+  await row("search.ts").waitFor();
+  await shot(phone, "7-files");
+  await button(phone, "Back").click();
+
   // Files go along: a photo as a copy with a preview, short text in the message, the rest as copies.
   const photo = await workbench.screenshot({ type: "jpeg" });
   await attach("Photos", { name: "Kitchen.jpg", mimeType: "image/jpeg", buffer: photo });
