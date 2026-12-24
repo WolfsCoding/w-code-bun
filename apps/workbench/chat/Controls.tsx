@@ -250,7 +250,7 @@ export function Queue({
   const [text, change] = useState("");
   if (!queue.length) return null;
   return (
-    <div className="chat-queue scroll">
+    <div className="chat-banner chat-queue scroll">
       <div className="row">
         <strong>{queue.length} queued</strong>
         <span className="fill chat-queue-note">

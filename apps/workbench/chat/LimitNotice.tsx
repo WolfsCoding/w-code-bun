@@ -3,15 +3,16 @@ import { Gauge } from "lucide-react";
 import type { Thread } from "../../../packages/protocol";
 import { usePreferences } from "../settings/context";
 import { upcoming } from "../usage/LimitsTab";
+import { Banner } from "./Banner";
 import { limitStop, resumeTime } from "./limitStop";
 
 export function LimitNotice({
   thread,
-  schedule,
+  patch,
   resume,
 }: {
   thread: Thread;
-  schedule: (resumeAtReset: boolean) => void;
+  patch: (changes: Pick<Partial<Thread>, "resumeAtReset" | "snoozedUntil">) => void;
   resume: () => void;
 }) {
   const { timeFormat } = usePreferences();
@@ -29,25 +30,33 @@ export function LimitNotice({
   const passed = !resetsAt || resetsAt <= now;
   const label = (time: number) => upcoming(time, now, timeFormat);
   return (
-    <div role="status" className="row chat-limit">
-      <Gauge />
-      <span className="fill">
-        {stop.window ? `Usage limit reached (${stop.window}).` : "Usage limit reached."}{" "}
-        <small>
-          {!resetsAt
-            ? "Reset time unavailable; retry manually"
-            : resumesAt
-              ? "Resumes " + label(resumesAt)
-              : (passed ? "Reset " : "Resets ") + label(resetsAt)}
-        </small>
-      </span>
+    <Banner
+      tone="warning"
+      className="chat-limit"
+      icon={<Gauge />}
+      title={stop.window ? `Usage limit reached (${stop.window})` : "Usage limit reached"}
+      detail={
+        !resetsAt
+          ? "Reset time unavailable; retry manually"
+          : resumesAt
+            ? "Resumes " + label(resumesAt)
+            : (passed ? "Reset " : "Resets ") + label(resetsAt)
+      }
+    >
       {resumesAt ? (
-        <button onClick={() => schedule(false)}>Cancel auto-resume</button>
+        <button onClick={() => patch({ resumeAtReset: false })}>Cancel auto-resume</button>
       ) : passed ? (
         <button onClick={resume}>Resume now</button>
       ) : (
-        <button onClick={() => schedule(true)}>Resume at reset</button>
+        <button onClick={() => patch({ resumeAtReset: true })}>Resume at reset</button>
       )}
-    </div>
+      {!passed &&
+        !thread.side &&
+        (thread.snoozedUntil === resetsAt ? (
+          <button onClick={() => patch({ snoozedUntil: undefined })}>Wake now</button>
+        ) : (
+          <button onClick={() => patch({ snoozedUntil: resetsAt })}>Snooze until reset</button>
+        ))}
+    </Banner>
   );
 }

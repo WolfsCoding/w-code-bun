@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Message } from "../../../packages/protocol";
-import { limitStop, resumeTime } from "./limitStop";
+import { afterLimit, limitStop, resumeTime } from "./limitStop";
 
 const stoppedAt = Date.UTC(2026, 0, 1);
 const reset = stoppedAt + 3_600_000;
@@ -28,6 +28,17 @@ test("a thread goes on a little after the reset, and not before its snooze ends"
   expect(resumeTime({ ...thread, resumeAtReset: false })).toBeUndefined();
   expect(resumeTime({ ...thread, settled: true })).toBeUndefined();
   expect(resumeTime({ ...thread, archivedAt: stoppedAt })).toBeUndefined();
+});
+test("a limit snoozes its thread until the reset, unless the reset is unknown or over", () => {
+  const on = { resumeAfterLimits: true, snoozeAfterLimits: true };
+  expect(afterLimit({ resetsAt: reset }, on, stoppedAt)).toEqual({
+    resumeAtReset: true,
+    snoozedUntil: reset,
+  });
+  expect(afterLimit({}, on, stoppedAt)).toEqual({ resumeAtReset: true });
+  expect(afterLimit({ resetsAt: stoppedAt }, on, stoppedAt)).toEqual({ resumeAtReset: true });
+  const off = { resumeAfterLimits: false, snoozeAfterLimits: false };
+  expect(afterLimit({ resetsAt: reset }, off, stoppedAt)).toEqual({ resumeAtReset: false });
 });
 test("a reset that was over when the thread stopped starts nothing", () => {
   const messages = [stopped(stoppedAt)];

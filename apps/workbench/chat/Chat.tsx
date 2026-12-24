@@ -15,6 +15,7 @@ import { flushSync } from "react-dom";
 import {
   ArchiveRestore,
   ArrowUp,
+  CircleAlert,
   Ellipsis,
   Eraser,
   FileCode,
@@ -52,6 +53,7 @@ import {
   rewound,
 } from "./rewind";
 import { Timeline } from "./Timeline";
+import { Banner } from "./Banner";
 import { EffortGlyph, Logo, Permissions, Queue, Request } from "./Controls";
 import { LimitNotice } from "./LimitNotice";
 import { Subagents, type DelegateActions } from "./Subagents";
@@ -639,44 +641,6 @@ export function Chat(props: ChatProps) {
               {t.group && <p className="th-side-note">In group {t.group.name}</p>}
             </div>
           )}
-          {trouble && <p className="warning">{trouble}</p>}
-          {error && (
-            <div role="alert" className="row warning">
-              <span className="fill">{error}</span>
-              <button onClick={() => warn("")}>
-                <X />
-              </button>
-            </div>
-          )}
-          {t.fresh && (
-            <div role="status" className="row chat-fresh">
-              <Eraser />
-              <span className="fill">
-                Your next message starts a fresh session.{" "}
-                <small>The agent won’t see earlier messages in this thread.</small>
-              </span>
-              <button
-                data-tip
-                aria-label="Keep the current session"
-                onClick={() => {
-                  patch({ fresh: undefined });
-                  input.current?.focus();
-                }}
-              >
-                <X />
-              </button>
-            </div>
-          )}
-          {!busy && !trouble && (
-            <LimitNotice
-              thread={t}
-              schedule={(resumeAtReset) => patch({ resumeAtReset })}
-              resume={props.resume}
-            />
-          )}
-          <Subagents thread={t} status={status} delegates={props.delegates} />
-          <Watching t={t} stop={() => patch({ watching: undefined })} />
-          <Queue t={t} patch={patch} busy={!!busy} disabled={!!trouble} sendNow={startQueued} />
           {!pending && (
             <StashMenu
               entries={stash}
@@ -691,6 +655,27 @@ export function Chat(props: ChatProps) {
               remove={removeStashed}
             />
           )}
+          {trouble && <Banner tone="error" icon={<CircleAlert />} title={trouble} />}
+          {error && (
+            <Banner tone="error" icon={<CircleAlert />} title={error} dismiss={() => warn("")} />
+          )}
+          {t.fresh && (
+            <Banner
+              className="chat-fresh"
+              icon={<Eraser />}
+              title="Your next message starts a fresh session."
+              detail="The agent won’t see earlier messages in this thread."
+              dismissLabel="Keep the current session"
+              dismiss={() => {
+                patch({ fresh: undefined });
+                input.current?.focus();
+              }}
+            />
+          )}
+          {!busy && !trouble && <LimitNotice thread={t} patch={patch} resume={props.resume} />}
+          <Subagents thread={t} status={status} delegates={props.delegates} />
+          <Watching t={t} stop={() => patch({ watching: undefined })} />
+          <Queue t={t} patch={patch} busy={!!busy} disabled={!!trouble} sendNow={startQueued} />
           {request && <Request key={request.id} request={request} respond={respond} />}
           <div
             className={"composer" + (drag ? " drop" : "")}

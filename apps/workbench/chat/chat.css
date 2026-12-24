@@ -4,6 +4,7 @@
   --chat-rule: color-mix(in srgb, var(--fg) 10%, transparent);
   --chat-widget: var(--raised);
   --chat-muted: color-mix(in srgb, var(--fg) 25%, #999);
+  --chat-warning: #f2bd6d;
   display: flex;
   flex-direction: column;
   margin-inline-end: 1px;
@@ -25,6 +26,7 @@
 }
 [data-theme="light"] .agent-chat {
   --chat-muted: var(--muted);
+  --chat-warning: #965700;
 }
 .agent-chat.draft {
   overflow: auto;
@@ -111,19 +113,9 @@
   height: 1px;
   background: var(--edge);
 }
-.chat-divider svg.lucide,
-.agent-chat :is(.chat-fresh, .chat-limit) svg.lucide {
+.chat-divider svg.lucide {
   width: 13px;
   height: 13px;
-}
-.agent-chat :is(.chat-fresh, .chat-limit) {
-  gap: 8px;
-  margin: 0 10px 6px;
-  font-size: 12px;
-}
-:is(.chat-fresh, .chat-limit) small {
-  color: var(--muted);
-  font-size: inherit;
 }
 .chat-log .chat-user {
   display: flex;
@@ -448,6 +440,27 @@
   margin-bottom: 8px;
   white-space: pre-wrap;
 }
+.chat-log .chat-error.failed {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  column-gap: 9px;
+}
+.chat-error.failed > span {
+  grid-column: 2;
+  font-weight: 500;
+}
+/* The reason reads as text under the red heading. */
+.chat-error.failed > span + span {
+  grid-column: 2 / -1;
+  font-weight: 400;
+  color: color-mix(in srgb, var(--fg) 80%, transparent);
+}
+.chat-error.failed > button {
+  grid-area: 1 / 3;
+}
+.chat-log .chat-limited {
+  color: var(--chat-warning);
+}
 .chat-agent > .chat-error {
   margin: -2px -4px 10px;
 }
@@ -532,6 +545,75 @@
 }
 [data-theme="light"] .agent-chat .composer {
   box-shadow: 0 14px 32px -18px var(--shadow);
+}
+/* A card on top of the message box. Its lower end goes under what follows, so the round corners
+   there show no gap. */
+.agent-chat .chat-banner {
+  --tuck: 15px;
+  margin: 0 10px;
+  padding: 5px 8px calc(5px + var(--tuck));
+  background: var(--menu);
+  border: 1px solid var(--edge);
+  border-radius: 12px 12px 0 0;
+  font-size: 12px;
+}
+.agent-chat .chat-banner + .chat-banner {
+  border-radius: 0;
+}
+.agent-chat .chat-banner + :is(.chat-banner, .composer, .chat-approval, .chat-request) {
+  margin-top: -15px;
+}
+/* The message box is translucent, and the card under its edge must not show. */
+.agent-chat .chat-banner + .composer {
+  background: linear-gradient(var(--composer) 0 0) var(--surface);
+}
+.agent-chat .chat-banner[data-tone] {
+  --tone: var(--negative);
+  background: color-mix(in srgb, var(--tone) 8%, var(--menu));
+  border-color: color-mix(in srgb, var(--tone) 28%, var(--menu));
+}
+.agent-chat .chat-banner[data-tone="warning"] {
+  --tone: var(--chat-warning);
+}
+.agent-chat .chat-notice {
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0 8px;
+}
+.chat-notice > svg.lucide {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  margin: 5.5px 0 0 2px;
+  color: var(--tone, var(--muted));
+}
+.chat-notice-text {
+  flex: 1 1 180px;
+  min-width: 0;
+  padding-block: 3px;
+  line-height: 18px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.chat-notice-text strong {
+  font-weight: 500;
+}
+.chat-notice-text small {
+  margin-inline-start: 6px;
+  color: var(--muted);
+  font-size: inherit;
+}
+.chat-notice-actions {
+  flex: none;
+  gap: 2px;
+  margin-inline-start: auto;
+}
+.chat-notice-actions button {
+  min-height: 24px;
+}
+.chat-notice-actions svg.lucide {
+  width: 13px;
+  height: 13px;
 }
 .agent-chat .composer:focus-within {
   border-color: color-mix(in srgb, currentColor 9%, transparent);
@@ -643,7 +725,9 @@
   padding: 1px 5px;
   border: 1px solid var(--edge);
   border-radius: 4px;
-  font: 11px/1.4 Inter, sans-serif;
+  font:
+    11px/1.4 Inter,
+    sans-serif;
 }
 .chat-mention {
   display: inline-block;
@@ -824,14 +908,6 @@ a.chat-mention:hover {
 .agent-chat .chat-stash-tab:hover {
   color: var(--fg);
 }
-.agent-chat .chat-stash {
-  background: var(--menu);
-  border: 1px solid var(--edge);
-  border-radius: 12px 12px 0 0;
-  margin: 0 10px -1px;
-  padding: 4px;
-  font-size: 12px;
-}
 .agent-chat .chat-stash > .row {
   width: 100%;
   padding: 4px 6px;
@@ -878,24 +954,21 @@ a.chat-mention:hover {
   color: var(--muted);
   font-size: 12px;
 }
-.agent-chat .chat-suggestions,
 .agent-chat .chat-queue {
-  background: var(--menu);
-  border: 1px solid var(--edge);
-  border-radius: 12px 12px 0 0;
-  margin: 0 10px -1px;
-  padding: 6px 8px 8px;
   max-height: 22vh;
-  font-size: 12px;
 }
 .agent-chat .chat-suggestions {
   position: absolute;
   inset-inline: 0;
   bottom: 100%;
   z-index: 2;
-  margin-bottom: 0;
+  margin: 0 10px;
+  padding: 6px 8px;
   max-height: min(28vh, 240px);
-  padding-bottom: 6px;
+  background: var(--menu);
+  border: 1px solid var(--edge);
+  border-radius: 12px 12px 0 0;
+  font-size: 12px;
 }
 .chat-suggestions .group {
   padding: 6px 8px 3px;
@@ -1032,13 +1105,6 @@ a.chat-mention:hover {
   border-radius: 6px;
   padding: 6px;
   margin-block: 4px;
-}
-.agent-chat .chat-watching {
-  gap: 8px;
-  color: var(--muted);
-}
-.chat-watching button {
-  flex: none;
 }
 .chat-queue .chat-queue-note {
   margin-inline: 8px;

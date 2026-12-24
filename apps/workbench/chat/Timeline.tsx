@@ -18,6 +18,8 @@ import { CONTINUE_PROMPT } from "../../../packages/protocol/transcript";
 import type { ToolStep } from "../../../packages/agents";
 import { usePreferences } from "../settings/context";
 import { promptLink } from "../threads/promptLinks";
+import { upcoming } from "../usage/LimitsTab";
+import { limitReset } from "./limitStop";
 import { MentionText } from "./MentionText";
 import { clock } from "../app/time";
 import { isPending, shownWork, streamedMessage } from "./display";
@@ -380,11 +382,27 @@ const Row = memo(function Row({
     rewindable && m.turnId && m.finishedAt && onReviewTurn ? () => onReviewTurn(m.turnId!) : undefined;
   function errorRow(message: Message, at: number) {
     const stopped = isUserStop(message);
+    const { limit } = message;
+    const resetsAt = limitReset(message);
     return (
-      <div className={"chat-error chat-activity " + (stopped ? "chat-stopped" : "failed")}>
+      <div
+        className={
+          "chat-error chat-activity " +
+          (stopped ? "chat-stopped" : limit ? "failed chat-limited" : "failed")
+        }
+      >
         <WorkIcon name={stopped ? "tool" : "failed"} />
-        <span>{stopped ? "Stopped" : "Failed"}</span>
-        <span className="fill">{stopped ? "Stopped by user" : message.text}</span>
+        {limit ? (
+          <span className="fill">
+            Usage limit reached.
+            {resetsAt && ` Retry after ${upcoming(resetsAt, Date.now(), preferences.timeFormat)}.`}
+          </span>
+        ) : (
+          <>
+            <span>{stopped ? "Stopped" : "Failed"}</span>
+            <span className="fill">{stopped ? "Stopped by user" : message.text}</span>
+          </>
+        )}
         <button onClick={() => reuse("", at)} data-tip aria-label="Restore prompt">
           <RotateCcw />
         </button>
@@ -542,6 +560,7 @@ export function Timeline({
   const { openAtLastMessage } = usePreferences();
   const log = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
+  const top = useRef(0);
   const [away, setAway] = useState(false);
   const [count, show] = useState(80);
   const start = Math.max(0, thread.messages.length - count);
@@ -560,14 +579,22 @@ export function Timeline({
   }, [prompts]);
   const visible = transcriptRows(thread.messages, start);
   function updatePosition(el: HTMLDivElement) {
+    top.current = el.scrollTop;
     pinned.current = el.scrollHeight - el.clientHeight - el.scrollTop < 36;
     setAway(!pinned.current);
   }
   function bottom() {
     const el = log.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+      top.current = el.scrollTop;
+    }
     pinned.current = true;
     setAway(false);
+  }
+  function scrolled(el: HTMLDivElement) {
+    // The event of our own scroll can come after more text. Only going up leaves the end.
+    if (!pinned.current || el.scrollTop < top.current) updatePosition(el);
   }
   useLayoutEffect(() => {
     if (pinned.current) bottom();
@@ -597,7 +624,7 @@ export function Timeline({
         role="log"
         aria-live="off"
         aria-label="Conversation"
-        onScroll={(e) => updatePosition(e.currentTarget)}
+        onScroll={(e) => scrolled(e.currentTarget)}
       >
         {start > 0 && (
           <button

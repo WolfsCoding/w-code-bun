@@ -243,6 +243,7 @@ test("only the latest terminal result counts, and live work and read actions mas
   expect(label(failed, "Starting")).toBe("Setting up");
   expect(label(failed, "Working")).toBe("Working");
   expect(label({ ...failed, unread: false })).toBe("");
+  expect(label({ ...failed, messages: [{ ...failure, limit: {} }] })).toBe("Limited");
   const next = { role: "user", text: "Retry", turnId: "b" } as const;
   const reply = {
     role: "assistant" as const,

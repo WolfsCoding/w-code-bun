@@ -42,6 +42,7 @@ export const statuses = {
   Input: InputIcon,
   Done: CircleCheck,
   Failed: CircleAlert,
+  Limited: CircleAlert,
   Woke: Bell,
 };
 type Props = {

@@ -993,6 +993,14 @@ export const background: Field[] = [
     terms: "rate limit quota reset",
   },
   {
+    kind: "switch",
+    id: "snoozeAfterLimits",
+    title: "Snooze until limits reset",
+    description:
+      "Move threads that reach a usage limit to Snoozed until it resets. You can wake each thread earlier.",
+    terms: "rate limit quota usage wake",
+  },
+  {
     kind: "number",
     id: "gitFetchSeconds",
     title: "Git fetch interval",

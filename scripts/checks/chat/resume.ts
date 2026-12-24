@@ -61,6 +61,7 @@ try {
   const thread = (name: string) =>
     page.locator(".threadbar").getByRole("button", { name, exact: true }).click();
   const notice = chat.locator(".chat-limit");
+  const snoozed = page.locator(".threadbar .tb-toggle", { hasText: "Snoozed" });
   const continued = chat.getByRole("separator").filter({ hasText: "Continued where it left off" });
   const saved = () =>
     page.waitForResponse((response) => response.url().endsWith("/api/persist") && response.ok());
@@ -123,42 +124,54 @@ try {
   await answer("On it: going on").waitFor();
   assert.equal(runs.length, 3);
 
-  // A usage limit: the thread waits for the reset only when asked to.
+  // A usage limit: the thread is snoozed until the reset and then goes on by itself.
   await send("Limit with a time");
-  await notice.getByText("Usage limit reached (5-hour).").waitFor();
-  await notice.getByText("Resets", { exact: false }).waitFor();
-  await shot("limit");
-  await button("Resume at reset").click();
+  await notice.getByText("Usage limit reached (5-hour)").waitFor();
   await notice.getByText("Resumes", { exact: false }).waitFor();
-  await shot("limit-scheduled");
-  await button("Cancel auto-resume").click();
-  await page.clock.fastForward(HOUR + 60_000);
-  await button("Resume now").waitFor();
+  await chat.getByText("Usage limit reached. Retry after", { exact: false }).waitFor();
+  await snoozed.waitFor();
+  await shot("limit");
   assert.equal(runs.length, 4);
-  await button("Resume now").click();
-  await idle();
+  await page.clock.fastForward(HOUR + 60_000);
   await continued.nth(1).waitFor();
+  await idle();
+  await snoozed.waitFor({ state: "detached" });
+  await notice.waitFor({ state: "detached" });
   assert.equal(runs.length, 5);
   assert.equal(last().prompt, CONTINUE_PROMPT);
-  await notice.waitFor({ state: "detached" });
+  assert.equal(last().sessionId, "session-" + last().provider);
+
+  // Woken and cancelled, it waits for the user.
+  await page.clock.setSystemTime(Date.now());
+  await send("Limit with a time");
+  await button("Wake now").click();
+  await snoozed.waitFor({ state: "detached" });
+  await button("Cancel auto-resume").click();
+  await notice.getByText(/^Resets /).waitFor();
+  await button("Snooze until reset").waitFor();
+  await shot("limit-woken");
+  await page.clock.fastForward(HOUR + 60_000);
+  await button("Resume now").waitFor();
+  assert.equal(runs.length, 6);
+  await button("Resume now").click();
+  await continued.nth(2).waitFor();
+  await idle();
+  assert.equal(runs.length, 7);
 
   await send("Limit without a time");
   await notice.getByText("Reset time unavailable; retry manually").waitFor();
   await button("Resume now").waitFor();
+  assert.equal(await snoozed.count(), 0);
 
-  // With the setting on it goes on by itself.
+  // With the settings off, nothing happens until the user asks.
   await page.clock.setSystemTime(Date.now());
-  await flip("Resume after usage limits", "setting");
+  await flip("Resume after usage limits");
+  await flip("Snooze until limits reset", "setting");
   await thread("Improve project search");
   await send("Limit with a time");
-  await button("Cancel auto-resume").waitFor();
-  const before = runs.length;
-  await page.clock.fastForward(HOUR + 60_000);
-  await continued.nth(2).waitFor();
-  await idle();
-  assert.equal(runs.length, before + 1);
-  assert.equal(last().prompt, CONTINUE_PROMPT);
-  assert.equal(last().sessionId, "session-" + last().provider);
+  await button("Resume at reset").waitFor();
+  await button("Snooze until reset").waitFor();
+  assert.equal(await snoozed.count(), 0);
 
   // With the setting for restarts off, a thread that was cut short stays stopped.
   await flip("Continue threads after restarts");

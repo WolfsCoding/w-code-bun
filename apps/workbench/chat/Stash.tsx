@@ -51,7 +51,7 @@ export function StashMenu({
       </button>
     ) : null;
   return (
-    <div className="chat-stash" onMouseDown={(e) => e.preventDefault()}>
+    <div className="chat-banner chat-stash" onMouseDown={(e) => e.preventDefault()}>
       <button className="row" aria-label="Close stash" aria-expanded onClick={toggle}>
         <Bookmark />
         <span className="fill">Stash</span>
@@ -62,7 +62,8 @@ export function StashMenu({
         {!entries.length && (
           <p>
             Nothing stashed yet.
-            {shownKey("stash") && ` Press ${shownKey("stash")} with a prompt in the composer to stash it.`}
+            {shownKey("stash") &&
+              ` Press ${shownKey("stash")} with a prompt in the composer to stash it.`}
           </p>
         )}
         {entries.map((entry, i) => {
