@@ -2,7 +2,7 @@
 // toolkits. See NOTICE.md.
 import { modelPattern } from "../../preferences";
 import type { Provider } from "../../agents";
-import type { AccountEntry, AccountRef } from "../../agents/accounts";
+import { accountId, type AccountEntry, type AccountRef } from "../../agents/accounts";
 import { heldAccess } from "../../agents/providers";
 import { accessModes, isAccess, type Access } from "../../agents/access";
 import type { Model } from "../../agents/catalog";
@@ -267,7 +267,9 @@ export function agentTools(deps: Deps): AgentTool[] {
         "Send a message to another thread. It starts a turn in an idle thread and goes into a running one. The thread's permission mode must be within yours.",
       effect: async ({ thread: id }, caller) => {
         const thread = await find(id);
-        return deps.rootOf(thread) === caller.root && !thread.folders?.length ? "app" : "outside";
+        const here = deps.rootOf(thread) === caller.root && !thread.folders?.length;
+        const { provider } = thread;
+        return here && !loose({ provider, account: accountId(thread) }, caller) ? "app" : "outside";
       },
       fields: { thread: { type: "string" }, message: { type: "string" } },
       required: ["thread", "message"],

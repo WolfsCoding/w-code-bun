@@ -170,7 +170,7 @@ test("a task goes to another account or an agent the user added", async () => {
     [
       "CALL list_models",
       to({ account: id("Work") }),
-      to({ account: id("OpenCode") }),
+      to({ account: id("OpenCode"), access: "approval-required" }),
       to({ provider: "codex" }),
       to({ account: id("Old") }),
       to({ account: "nobody" }),
@@ -197,4 +197,19 @@ test("a task goes to another account or an agent the user added", async () => {
       ["codex", undefined, "", undefined],
     ].sort(),
   );
+
+  // Nothing holds the added agent to a mode, so a message to it is asked about too.
+  const added = tasks.find((thread) => thread.provider === "acp")!;
+  const response = await post("run", {
+    ...{ workspace: root, project: root, id: "other", provider: "claude", access: "auto" },
+    ...{ prompt: "CALL send_message " + JSON.stringify({ thread: added.id, message: "SAY Hi" }) },
+    userText: "Write to it",
+  });
+  let told = "";
+  for await (const chunk of response.body!.pipeThrough(new TextDecoderStream())) {
+    told += chunk;
+    const asked = told.split("\n").find((line) => line.startsWith('{"type":"approval"'));
+    if (asked) await api("respond", "other", JSON.parse(asked).value.id, { allow: false });
+  }
+  expect(agent.answers.at(-1)!.text).toBe("The user declined this.");
 });
