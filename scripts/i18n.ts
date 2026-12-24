@@ -7,6 +7,7 @@ import { providerIds } from "../packages/agents/providers";
 import { services } from "../packages/forges/services";
 import { commands, conditions } from "../packages/preferences/keymap";
 import { languages } from "../packages/preferences/languages";
+import { rowItems, rowLineNames } from "../packages/preferences/rowLayout";
 import { snoozeDays } from "../packages/preferences/snooze";
 import { roleGroups } from "../packages/themes";
 import { permissionOptions } from "../apps/workbench/chat/permissions";
@@ -51,6 +52,7 @@ function tableTexts() {
     ]),
     "tasks/model.ts": Object.values(outcomes),
     "forges/services.ts": Object.values(services).map(({ offers }) => offers),
+    "preferences/rowLayout.ts": [...Object.values(rowItems), ...Object.values(rowLineNames)],
     "preferences/snooze.ts": [
       ...snoozeDays.map((day) => day[0].toUpperCase() + day.slice(1)),
       "Later today",

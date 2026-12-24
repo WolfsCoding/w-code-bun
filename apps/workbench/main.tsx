@@ -97,6 +97,7 @@ import { useAutoSettle } from "./threadbar/useAutoSettle";
 import { useTaskEvents } from "./tasks/useTaskEvents";
 import { useAgentEvents } from "./agents/useAgentEvents";
 import { Sidebar } from "./threadbar/Sidebar";
+import { useRowFacts } from "./threadbar/useRowFacts";
 import { createGroup } from "./threadbar/groups";
 import { placement } from "./threadbar/model";
 import { ImportDialog } from "./threads/ImportDialog";
@@ -337,6 +338,11 @@ export function Workbench({ info }: { info: Info }) {
     if (thread !== at) select(thread);
     setPullTarget(target);
     view("Pull Requests", false, thread);
+  }
+  function showIssue(link: IssueRef, thread = at) {
+    if (thread !== at) select(thread);
+    selectIssue(link);
+    view("Issues", false, thread);
   }
   function openPage(name: "Threads" | Page) {
     if (name === "Pull Requests") return showPulls(null);
@@ -841,6 +847,14 @@ export function Workbench({ info }: { info: Info }) {
   );
   usePullWatches(state.threads, status, rootOf, patch, wake);
   useAutoSettle(state, set, status, preferences, rootOf);
+  const rowFacts = useRowFacts({
+    threads: state.threads,
+    status,
+    drawers: terminal.drawers,
+    branch: workspace && repos[workspace.root]?.branch,
+    scratch,
+    rootOf,
+  });
   const configs = useProjectConfigs(projects, workspace?.project);
   const actionRuns = useActionRuns({
     terminal,
@@ -1839,6 +1853,8 @@ export function Workbench({ info }: { info: Info }) {
               projects={projectActions}
               update={set}
               openPullRequest={showPulls}
+              openIssue={showIssue}
+              rowFacts={rowFacts}
               remove={removeThread}
               report={report}
             />

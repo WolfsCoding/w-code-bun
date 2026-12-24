@@ -6,6 +6,7 @@ import { createConnect, type WindowDirectory } from "../connect";
 import { realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, isAbsolute, sep } from "node:path";
 import { Workspace } from "../workspace";
+import { checkedOutBranch } from "../workspace/branch";
 import { fetchRemote, resolveWorktree, worktreePaths, worktrees } from "../workspace/worktrees";
 import { locate, savedSessions, sessionHomes, type SessionHomes } from "./threads/savedSessions";
 import { findRepositories, repositories, requireRepository } from "../workspace/repositories";
@@ -1446,6 +1447,13 @@ export function startHost(options: HostOptions) {
     async takePromptLinks() {
       requireBuiltin();
       return options.promptLinks?.() ?? [];
+    },
+    async checkedOut() {
+      requireBuiltin();
+      const found = await Promise.all(
+        [...checkouts.keys()].map(async (root) => [root, await checkedOutBranch(root)] as const),
+      );
+      return Object.fromEntries(found.filter((entry): entry is [string, string] => !!entry[1]));
     },
     async projectRepositories() {
       requireBuiltin();

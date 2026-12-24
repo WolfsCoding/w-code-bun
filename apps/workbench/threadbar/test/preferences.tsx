@@ -92,6 +92,8 @@ function Harness() {
         editSnoozes={() => {}}
         titles={{ writing: {}, name: () => {}, regenerate: () => {} }}
         openPullRequest={() => {}}
+        openIssue={() => {}}
+        rowFacts={() => ({ terminals: 0, subagents: 0 })}
         remove={async (id) =>
           update((s) => ({ ...s, threads: s.threads.filter((thread) => thread.id !== id) }))
         }

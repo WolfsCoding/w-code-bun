@@ -718,6 +718,8 @@ export type Methods = {
    * raises a `prompt-link` event on the page when there are new ones.
    */
   takePromptLinks: () => string[];
+  /** The branch each open checkout has checked out, by its root. */
+  checkedOut: () => Record<string, string>;
   /** The GitHub `owner/name` of each open project that has one, by project id. */
   projectRepositories: () => Record<string, string>;
   /** Creates a private GitHub repository for a new project, pushes to it and returns its name. */

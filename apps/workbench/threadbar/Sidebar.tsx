@@ -38,10 +38,12 @@ import {
   Trash2,
   Ungroup,
 } from "lucide-react";
+import type { IssueLink } from "../../../packages/issues/types";
 import { defaults } from "../../../packages/preferences";
 import { commandOf, shownKey } from "../../../packages/preferences/keys";
 import { snoozeForever, snoozeOptions } from "../../../packages/preferences/snooze";
 import type { Info, Project, State, Thread, ThreadGroup } from "../../../packages/protocol";
+import type { PullLink } from "../../../packages/pulls/model";
 import { ConfirmDialog } from "../ui/dialogs";
 import { clock } from "../app/time";
 import type { ProjectActions } from "../app/workspace";
@@ -69,6 +71,7 @@ import { ProjectIcon } from "../projects/ProjectIcon";
 import { AddToGroup, EditGroup, GroupIcon } from "../threads/GroupDialogs";
 import { SnoozeDialog } from "../threads/SnoozeDialog";
 import { blocks, groupLabel, joinable, type Block } from "./groups";
+import type { RowFacts } from "./RowItems";
 import { statuses, ThreadRow } from "./ThreadRow";
 import "./sidebar.css";
 
@@ -92,7 +95,10 @@ type Props = {
   editSnoozes: () => void;
   titles: Titles;
   /** Shows a pull request linked to `thread`. */
-  openPullRequest: (link: NonNullable<ReturnType<typeof linkedPull>>, thread: string) => void;
+  openPullRequest: (link: PullLink, thread: string) => void;
+  openIssue: (link: IssueLink, thread: string) => void;
+  /** What a row shows besides what its thread holds. */
+  rowFacts: (thread: Thread) => RowFacts;
   /** Deletes a thread and its turn history. */
   remove: (id: string) => Promise<void>;
   report: (error: unknown) => void;
@@ -117,6 +123,8 @@ export function Sidebar({
   editSnoozes,
   titles,
   openPullRequest,
+  openIssue,
+  rowFacts,
   remove,
   report,
 }: Props) {
@@ -691,6 +699,12 @@ export function Sidebar({
         selected={selection.includes(t.id)}
         compact={!!row.nested || (!!grouped(section) && !t.group)}
         details={!row.nested && (!grouped(section) || !!t.group || !!preferences.twoLineFolderRows)}
+        layout={preferences.sidebarRowLayout ?? defaults.sidebarRowLayout}
+        facts={rowFacts(t)}
+        links={{
+          openPull: (link) => openPullRequest(link, t.id),
+          openIssue: (link) => openIssue(link, t.id),
+        }}
         timeFormat={timeFormat}
         renaming={renaming === t.id}
         rename={(title) => {

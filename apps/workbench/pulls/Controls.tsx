@@ -63,7 +63,7 @@ export function Menu({
   );
 }
 
-const signals: Record<string, [string, LucideIcon, string]> = {
+export const signals: Record<string, [string, LucideIcon, string]> = {
   open: ["Open", GitPullRequest, "good"],
   closed: ["Closed", GitPullRequestClosed, "bad"],
   merged: ["Merged", GitMerge, "merged"],

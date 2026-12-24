@@ -1,5 +1,6 @@
 // Placement follows wc-threads/src/inbox.ts and navigation.ts. See licenses/code-oss.txt.
 import type { Project, State, Thread } from "../../../packages/protocol";
+import type { RowLayout } from "../../../packages/preferences/rowLayout";
 import type { SnoozePreset } from "../../../packages/preferences/snooze";
 import { isUserStop } from "../chat/work";
 import type { TimeFormat } from "../app/time";
@@ -19,6 +20,7 @@ export type SidebarPreferences = {
   snoozePresets?: SnoozePreset[];
   timeFormat?: TimeFormat;
   twoLineFolderRows?: boolean;
+  sidebarRowLayout?: RowLayout;
 };
 type RowPreferences = {
   folders?: boolean;
@@ -44,8 +46,7 @@ export type Row = ReturnType<typeof describe> & {
   nested?: boolean;
 };
 
-// Linked pull requests arrive from the optional forge integration.
-export function linkedPull(thread: Thread & { pullRequests?: { number: number }[] }) {
+export function linkedPull(thread: Thread) {
   return thread.pullRequests?.[0];
 }
 

@@ -11,6 +11,7 @@ import {
 import type { Bindings } from "./keymap";
 import type { Language } from "./languages";
 import type { OwnPrices } from "./prices";
+import { defaultRowLayout, type RowLayout } from "./rowLayout";
 import type { SnoozePreset } from "./snooze";
 import type { CustomShell } from "./shells";
 
@@ -44,6 +45,7 @@ export type Preferences = {
   projectGrouping: boolean;
   projectOrder: "updated_at" | "created_at" | "manual";
   workingSection: boolean;
+  sidebarRowLayout: RowLayout;
   startSidebar: "auto" | "open" | "closed";
   language: "system" | Language;
   timeFormat: "locale" | "12-hour" | "24-hour";
@@ -162,6 +164,7 @@ export const defaults: Preferences = {
   projectGrouping: true,
   projectOrder: "updated_at",
   workingSection: true,
+  sidebarRowLayout: defaultRowLayout,
   notifications: false,
   startSidebar: "auto",
   language: "system",

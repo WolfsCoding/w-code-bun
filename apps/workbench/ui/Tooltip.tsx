@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { place } from "./popover";
 import { shortcutText } from "./shortcut";
 import "./ui.css";
@@ -7,7 +7,15 @@ const OPEN_DELAY = 600;
 const REOPEN_WINDOW = 400;
 const LONGEST = 1000;
 
-type Tip = { anchor: HTMLElement; text: string; keys: string[]; instant: boolean };
+type Tip = {
+  anchor: HTMLElement;
+  text: string;
+  keys: string[];
+  instant: boolean;
+  card?: ReactNode;
+};
+/** What an element shows beside it in place of its `data-tip`, whose changes still refresh it. */
+export const tipCards = new WeakMap<HTMLElement, ReactNode>();
 
 // React renders a bare `data-tip` as "true", the DOM as "".
 const named = (anchor: HTMLElement) => anchor.dataset.tip === "true" || anchor.dataset.tip === "";
@@ -19,6 +27,7 @@ function read(anchor: HTMLElement) {
   return {
     text: text.slice(0, LONGEST),
     keys: keys.map(shortcutText),
+    card: tipCards.get(anchor),
   };
 }
 
@@ -165,7 +174,7 @@ export function Tooltip() {
     if (!node || !tip) return;
     // Showing it again lifts it above a dialog or popover opened since.
     node.showPopover();
-    place(node, tip.anchor, "top", "center");
+    place(node, tip.anchor, tip.card ? "right" : "top", tip.card ? "start" : "center");
     return () => node.hidePopover();
   }, [tip]);
 
@@ -178,7 +187,7 @@ export function Tooltip() {
       className="wc-tooltip"
       data-instant={tip?.instant}
     >
-      {tip?.text}
+      {tip?.card ?? tip?.text}
       {tip?.keys.map((chord) => (
         <kbd key={chord}>{chord}</kbd>
       ))}

@@ -19,6 +19,7 @@ import { validBindings } from "../../preferences/keymap";
 import { validShellName, validShells } from "../../preferences/shells";
 import { languages, type Language } from "../../preferences/languages";
 import { validOwnPrices } from "../../preferences/prices";
+import { validRowLayout } from "../../preferences/rowLayout";
 import { validSnoozePresets } from "../../preferences/snooze";
 import { accelerator, isGlobalKey } from "../../snapshots";
 import { isCustomTheme, isThemeId, maxCustomThemes } from "../../themes";
@@ -126,6 +127,8 @@ export function validPreference(key: keyof Preferences, value: unknown) {
       return value === "" || validShellName(value);
     case "terminalShells":
       return validShells(value);
+    case "sidebarRowLayout":
+      return validRowLayout(value);
     case "snoozePresets":
       return validSnoozePresets(value);
     case "bindings":
