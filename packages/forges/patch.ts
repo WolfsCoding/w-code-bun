@@ -69,6 +69,12 @@ export function splitPatch(diff: string): PullFile[] {
         : unquote(
             named("rename to ") ?? /^diff --git (?:"?a\/.*?"?) ("?b\/.*"?)$/m.exec(header)?.[1] ?? "",
           ).replace(/^b\//, "");
-      return { filename, ...count(patch), ...(patch !== undefined && { patch }) };
+      const from = named("rename from ");
+      return {
+        filename,
+        ...count(patch),
+        ...(patch !== undefined && { patch }),
+        ...(from && { from: unquote(from) }),
+      };
     });
 }

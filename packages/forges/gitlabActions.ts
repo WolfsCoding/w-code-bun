@@ -225,6 +225,7 @@ export function gitlabActions({ api, repository, login }: ServiceContext) {
       case "reviewers":
         if (action.remove.length) await assign(action.kind, "REMOVE", action.remove);
         if (action.add.length) await assign(action.kind, "APPEND", action.add);
+        return;
     }
   };
 }

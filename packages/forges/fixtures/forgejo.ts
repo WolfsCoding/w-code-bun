@@ -22,7 +22,15 @@ deleted file mode 100644
 Binary files a/old/index.bin and /dev/null differ
 `;
 
-export function fakeForgejo(repository: string, site = "https://code.acme.com") {
+type Input = Record<string, unknown> & {
+  comments?: { path: string; body: string; old_position: number; new_position: number }[];
+};
+/** `pull` and `rules` change the first pull request and the repository. */
+export function fakeForgejo(
+  repository: string,
+  site = "https://code.acme.com",
+  { pull: first = {}, rules = {} }: { pull?: object; rules?: object } = {},
+) {
   const web = `${site}/${repository}`;
   const labels = [
     { id: 3, name: "bug", color: "d9534f" },
@@ -35,6 +43,7 @@ export function fakeForgejo(repository: string, site = "https://code.acme.com") 
     state: "open",
     draft: title.startsWith("WIP: "),
     merged: false,
+    mergeable: true,
     user: user("maya") as { login: string } | null,
     labels: [labels[0]],
     assignees: [user("maya")],
@@ -51,9 +60,12 @@ export function fakeForgejo(repository: string, site = "https://code.acme.com") 
     ...more,
   });
   const pulls = [
-    pull(41, "Match tags in project search", "search-tags", { updated_at: ago(6) }),
+    pull(41, "Match tags in project search", "search-tags", { updated_at: ago(6), ...first }),
     pull(40, "WIP: Keep filters between projects", "filters", { user: user("sam") }),
-    pull(38, "Rename the activity feed", "feed", { requested_reviewers: [user("sam")] }),
+    pull(38, "Rename the activity feed", "feed", {
+      requested_reviewers: [user("sam")],
+      mergeable: false,
+    }),
     pull(36, "Try another index", "index", { state: "closed" }),
     pull(35, "Drop the old search index", "old-index", { state: "closed", merged: true, user: null }),
   ];
@@ -85,6 +97,102 @@ export function fakeForgejo(repository: string, site = "https://code.acme.com") 
     html_url: `${web}/issues/12#issuecomment-${id}`,
     ...more,
   });
+  const comments = [comment(1, "maya", 50, "Ready for another look.")];
+  const review = (id: number, author: string, minutes: number, state: string, body: string) => ({
+    ...comment(id, author, minutes, body),
+    state,
+    submitted_at: ago(minutes),
+    comments_count: 0,
+  });
+  const reviews = [
+    { ...review(7, "kai", 40, "REQUEST_CHANGES", ""), comments_count: 1 },
+    review(8, "kai", 9, "APPROVED", "Good now."),
+  ];
+  const inline = new Map<string, object[]>([
+    [
+      "7",
+      [
+        comment(2, "kai", 40, "Can we also cover empty input?", {
+          path: "src/search.ts",
+          position: 8,
+          original_position: 0,
+          resolver: user("maya"),
+        }),
+      ],
+    ],
+  ]);
+  const timeline: { type: string }[] = [];
+  let latest = 100;
+  const refuse = (status: number, message: string) => Response.json({ message }, { status });
+  const done = () => new Response(null, { status: 204 });
+  /** What a write does to one pull request. */
+  function change(item: (typeof pulls)[number], route: string, input: Input) {
+    const people = (value: unknown) => (value as string[]).map(user);
+    switch (route) {
+      case "PATCH /pulls/N": {
+        const { state, title, body } = input as Record<string, string | undefined>;
+        if (state) item.state = state;
+        if (title) Object.assign(item, { title, draft: /^WIP: /.test(title) });
+        if (body !== undefined) item.body = body;
+        return Response.json(item, { status: 201 });
+      }
+      case "POST /pulls/N/merge":
+        if (input.head_commit_id !== item.head.sha) return refuse(409, "head out of date");
+        if (input.merge_when_checks_succeed) {
+          timeline.push({ type: "pull_scheduled_merge" });
+          return new Response(null, { status: 201 });
+        }
+        if (!item.mergeable) return refuse(405, "Please try again later");
+        Object.assign(item, { merged: true, state: "closed" });
+        // The merge is done before the branch, which this account may not delete.
+        return input.delete_branch_after_merge ? refuse(403, "branch is protected") : new Response("");
+      case "DELETE /pulls/N/merge":
+        timeline.push({ type: "pull_cancel_scheduled_merge" });
+        return done();
+      case "POST /issues/N/comments":
+        comments.push(comment(++latest, "sam", 0, String(input.body)));
+        return Response.json({}, { status: 201 });
+      case "POST /pulls/N/reviews": {
+        const { event, body, commit_id, comments = [] } = input;
+        if (event !== "COMMENT" && item.user?.login === "sam")
+          return refuse(422, "approve your own pull is not allowed");
+        if (commit_id !== item.head.sha) return refuse(404, "The target couldn't be found.");
+        const made = review(++latest, "sam", 0, String(event), String(body));
+        reviews.push({ ...made, comments_count: comments.length });
+        inline.set(
+          String(latest),
+          comments.map(({ path, body, old_position, new_position }) =>
+            comment(++latest, "sam", 0, body, {
+              path,
+              position: new_position,
+              original_position: old_position,
+              resolver: null,
+            }),
+          ),
+        );
+        return {};
+      }
+      case "POST /issues/N/labels":
+        item.labels.push(...labels.filter(({ id }) => (input.labels as number[]).includes(id)));
+        return item.labels;
+      case "PATCH /issues/N":
+        item.assignees = people(input.assignees);
+        return Response.json({}, { status: 201 });
+      case "POST /pulls/N/requested_reviewers":
+        item.requested_reviewers = [...(item.requested_reviewers ?? []), ...people(input.reviewers)];
+        return Response.json([], { status: 201 });
+      case "DELETE /pulls/N/requested_reviewers":
+        item.requested_reviewers = (item.requested_reviewers ?? []).filter(
+          ({ login }) => !(input.reviewers as string[]).includes(login),
+        );
+        return done();
+    }
+    const label = /^DELETE \/issues\/N\/labels\/(\d+)$/.exec(route)?.[1];
+    if (label) {
+      item.labels = item.labels.filter(({ id }) => id !== Number(label));
+      return done();
+    }
+  }
   const asIssue = ({ draft, merged, head: _, ...item }: ReturnType<typeof pull>) => ({
     ...item,
     repository: { full_name: repository },
@@ -97,7 +205,18 @@ export function fakeForgejo(repository: string, site = "https://code.acme.com") 
     const route = `${request.method} ${url.pathname.replace(api, "")}`;
     const number = Number(/\/(\d+)/.exec(route)?.[1]);
     if (route === "GET /api/v1/user") return user("sam");
-    if (route === "GET ") return { full_name: repository, default_branch: "main" };
+    if (route === "GET ")
+      return {
+        full_name: repository,
+        default_branch: "main",
+        permissions: { push: true },
+        allow_merge_commits: true,
+        allow_squash_merge: true,
+        allow_rebase: true,
+        default_merge_style: "merge",
+        default_delete_branch_after_merge: true,
+        ...rules,
+      };
     if (route === "GET /labels") return labels;
     if (route === "GET /assignees") return ["sam", "kai", "maya"].map(user);
     if (route === "GET /issues" || route === "GET /api/v1/repos/issues/search") {
@@ -159,6 +278,10 @@ export function fakeForgejo(repository: string, site = "https://code.acme.com") 
       issues.unshift(made);
       return Response.json(made, { status: 201 });
     }
+    if (item && request.method !== "GET") {
+      const text = await request.text();
+      return change(item, route.replace(/\d+/, "N"), text ? JSON.parse(text) : {});
+    }
     if (item)
       switch (route.replace(/\d+/, "N")) {
         case "GET /pulls/N":
@@ -168,32 +291,14 @@ export function fakeForgejo(repository: string, site = "https://code.acme.com") 
         case "GET /pulls/N.diff":
           return new Response(diff);
         case "GET /issues/N/comments":
-          return [comment(1, "maya", 50, "Ready for another look.")];
+          return comments;
+        case "GET /issues/N/timeline":
+          return timeline;
         case "GET /pulls/N/reviews":
-          return [
-            {
-              ...comment(7, "kai", 40, ""),
-              state: "REQUEST_CHANGES",
-              submitted_at: ago(40),
-              comments_count: 1,
-            },
-            {
-              ...comment(8, "kai", 9, "Good now."),
-              state: "APPROVED",
-              submitted_at: ago(9),
-              comments_count: 0,
-            },
-          ];
-        case "GET /pulls/N/reviews/7/comments":
-          return [
-            comment(2, "kai", 40, "Can we also cover empty input?", {
-              path: "src/search.ts",
-              position: 8,
-              original_position: 0,
-              resolver: user("maya"),
-            }),
-          ];
+          return reviews;
       }
+    const given = /^GET \/pulls\/\d+\/reviews\/(\d+)\/comments$/.exec(route)?.[1];
+    if (given) return inline.get(given);
     if (route.startsWith("GET /statuses/8c29a6c"))
       return [
         { context: "unit tests", status: "failure", target_url: `/${repository}/actions/runs/2` },
