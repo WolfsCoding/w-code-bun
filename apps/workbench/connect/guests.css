@@ -98,6 +98,41 @@
     overflow-wrap: anywhere;
     user-select: text;
   }
+  & ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 0 0 10px;
+    padding: 0;
+    list-style: none;
+  }
+  & li {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    max-width: 100%;
+    padding: 4px 8px;
+    border: 1px solid color-mix(in srgb, var(--fg) 14%, transparent);
+    border-radius: 8px;
+  }
+  & li span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  & li small {
+    flex: none;
+    color: var(--muted);
+  }
+  & li img {
+    width: 40px;
+    height: 40px;
+    border-radius: 4px;
+    object-fit: cover;
+  }
+  & > p[role="alert"] {
+    margin: 8px 0 0;
+    color: var(--negative);
+  }
   & .guest-choice {
     display: flex;
     gap: 8px;

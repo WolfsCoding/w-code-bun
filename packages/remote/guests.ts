@@ -1,6 +1,8 @@
 import type { Database } from "bun:sqlite";
 import type { Message } from "../protocol";
 import { smallJson } from "./gateway";
+import { guestFiles, guestForm } from "./guestFiles";
+import { guestFileLimits } from "./guestLimits";
 import { hashOf, newSecret, Refused, tries } from "./store";
 import type { GuestAction, GuestLink, GuestThread } from "./types";
 
@@ -15,6 +17,8 @@ type Deps = {
   title: (id: string) => string | undefined;
   /** The owner's pages ask for the links again. */
   changed: () => void;
+  /** Gets the files that wait. */
+  folder: string;
   now?: () => number;
 };
 type Row = {
@@ -24,9 +28,11 @@ type Row = {
   expires: number;
   joined: number;
   messages: number;
+  files: number;
   proposed: string;
 };
 type View = Omit<GuestThread, "version">;
+const proposedOf = (row: Row) => JSON.parse(row.proposed) as GuestLink["proposed"];
 
 /** Text to show and maybe send later, without characters that hide some of it. */
 const visible = (text: string) =>
@@ -39,19 +45,22 @@ const visible = (text: string) =>
  * Links that show one thread to one browser. Nothing here takes or gives a device session, and a
  * guest's session is worth nothing outside the three routes in `answer`.
  */
-export function guestLinks(db: Database, { thread, title, changed, now = Date.now }: Deps) {
+export function guestLinks(db: Database, { thread, title, changed, folder, now = Date.now }: Deps) {
   // `secret` is the link's until someone opens it, and the session's from then on.
   db.exec(`CREATE TABLE IF NOT EXISTS remoteGuests(
     id TEXT PRIMARY KEY, thread TEXT NOT NULL UNIQUE, secret TEXT NOT NULL UNIQUE,
     created INTEGER NOT NULL, expires INTEGER NOT NULL, joined INTEGER NOT NULL DEFAULT 0,
-    messages INTEGER NOT NULL, proposed TEXT NOT NULL DEFAULT '[]')`);
-  const columns = "id,thread,created,expires,joined,messages,proposed";
+    messages INTEGER NOT NULL, proposed TEXT NOT NULL DEFAULT '[]', files INTEGER NOT NULL DEFAULT 0)`);
+  const known = db.query<{ name: string }, []>("PRAGMA table_info(remoteGuests)").all();
+  if (!known.some(({ name }) => name === "files"))
+    db.run("ALTER TABLE remoteGuests ADD COLUMN files INTEGER NOT NULL DEFAULT 0");
+  const columns = "id,thread,created,expires,joined,messages,files,proposed";
   const all = db.query<Row, []>(`SELECT ${columns} FROM remoteGuests ORDER BY created DESC,rowid DESC`);
   const bySecret = db.query<Row, [string, number, number]>(
     `SELECT ${columns} FROM remoteGuests WHERE secret=? AND joined=? AND expires>?`,
   );
   const insert = db.query(
-    "INSERT INTO remoteGuests(id,thread,secret,created,expires,messages) VALUES(?,?,?,?,?,?)",
+    "INSERT INTO remoteGuests(id,thread,secret,created,expires,messages,files) VALUES(?,?,?,?,?,?,?)",
   );
   const join = db.query("UPDATE remoteGuests SET secret=?,joined=1 WHERE id=?");
   const propose = db.query("UPDATE remoteGuests SET proposed=? WHERE id=?");
@@ -59,15 +68,22 @@ export function guestLinks(db: Database, { thread, title, changed, now = Date.no
   const dropThread = db.query("DELETE FROM remoteGuests WHERE thread=?");
   const limit = tries(now);
   const shown = new Map<string, { at: number; version: string; view: View }>();
+  const files = guestFiles(folder);
+  const waiting = () => all.all().flatMap((row) => proposedOf(row).flatMap((item) => item.files ?? []));
+  /** Deletes what no waiting message names any more. */
+  const tidy = () => files.keep(new Set(waiting().map(({ id }) => id)));
+  /** Links whose message is on its way, so a guest cannot fill the memory with many at once. */
+  const sending = new Set<string>();
   const ended = () => new Refused(401, "This link has ended. Ask for a new one.");
 
   function links(): GuestLink[] {
-    db.run("DELETE FROM remoteGuests WHERE expires<=?", [now()]);
-    return all.all().map(({ joined, messages, proposed, ...row }) => ({
+    if (db.run("DELETE FROM remoteGuests WHERE expires<=?", [now()]).changes) tidy();
+    return all.all().map(({ joined, messages, files, proposed, ...row }) => ({
       ...row,
       title: title(row.thread) ?? "",
       joined: !!joined,
       messages: !!messages,
+      files: !!files,
       proposed: JSON.parse(proposed),
     }));
   }
@@ -78,6 +94,7 @@ export function guestLinks(db: Database, { thread, title, changed, now = Date.no
     const found = thread(row.thread);
     if (!found) {
       drop.run(row.id);
+      tidy();
       shown.delete(row.id);
       throw ended();
     }
@@ -86,7 +103,11 @@ export function guestLinks(db: Database, { thread, title, changed, now = Date.no
       running: found.running,
       expires: row.expires,
       mayAsk: !!row.messages,
-      asked: (JSON.parse(row.proposed) as GuestLink["proposed"]).map((item) => item.text),
+      mayAttach: !!row.files,
+      asked: proposedOf(row).map(({ text, files = [] }) => ({
+        text,
+        files: files.map(({ name }) => name),
+      })),
       // Named field by field, so nothing new in a message reaches a guest by itself.
       messages: found.messages.map(({ role, text, workMessages, steps }) =>
         role === "error"
@@ -110,6 +131,19 @@ export function guestLinks(db: Database, { thread, title, changed, now = Date.no
     const next = { at: now(), version, view };
     shown.set(row.id, next);
     return next;
+  }
+  async function message(request: Request, { id, files }: Row) {
+    // Four bytes a character, and the rest for JSON.
+    if (!request.headers.get("content-type")?.startsWith("multipart/form-data"))
+      return { text: (await smallJson(request, MAX_TEXT * 4 + 1000)).text, files: [] };
+    if (!files) throw new Refused(403, "This link takes no files.");
+    if (sending.has(id)) throw new Refused(429, "Wait until your last message arrived.");
+    sending.add(id);
+    try {
+      return await guestForm(request);
+    } finally {
+      sending.delete(id);
+    }
   }
   async function answer(request: Request, path: string, who: string) {
     if (path === "/guest/join") {
@@ -135,18 +169,29 @@ export function guestLinks(db: Database, { thread, title, changed, now = Date.no
     }
     if (path === "/guest/message") {
       if (!row.messages) throw new Refused(403, "This link is for reading only.");
-      // Four bytes a character, and the rest for JSON.
-      const { text } = await smallJson(request, MAX_TEXT * 4 + 1000);
+      const { text, files: sent } = await message(request, row);
       const clean = typeof text === "string" ? visible(text) : "";
-      if (!clean || clean.length > MAX_TEXT)
+      if ((!clean && !sent.length) || clean.length > MAX_TEXT)
         throw new Refused(403, `Write up to ${MAX_TEXT} characters.`);
       // Read again: the body took time, and the link may have ended or another message arrived.
       const fresh = bySecret.get(hashOf(token), 1, now());
       if (!fresh) throw ended();
-      const proposed: GuestLink["proposed"] = JSON.parse(fresh.proposed);
+      const proposed = proposedOf(fresh);
       if (proposed.length >= MAX_PROPOSED)
         throw new Refused(429, "Your earlier messages wait for an answer first.");
-      proposed.push({ id: crypto.randomUUID(), text: clean, at: now() });
+      const size = [...proposed.flatMap((item) => item.files ?? []), ...sent].reduce(
+        (sum, file) => sum + file.size,
+        0,
+      );
+      if (size > guestFileLimits.waiting)
+        throw new Refused(429, "Your earlier files wait for an answer first.");
+      const kept = files.write(sent);
+      proposed.push({
+        id: crypto.randomUUID(),
+        text: clean,
+        at: now(),
+        ...(kept.length && { files: kept }),
+      });
       propose.run(JSON.stringify(proposed), row.id);
       shown.delete(row.id);
       changed();
@@ -155,8 +200,14 @@ export function guestLinks(db: Database, { thread, title, changed, now = Date.no
     return new Response(null, { status: 404 });
   }
 
+  tidy();
   return {
     links,
+    /** The bytes of a file that waits. */
+    file(id: unknown) {
+      if (!waiting().some((file) => file.id === id)) throw Error("This file is gone.");
+      return files.read(id as string);
+    },
     /** Answers a guest, or nothing when the path is not a guest's. */
     answer: (request: Request, path: string, who: string) =>
       path.startsWith("/guest/") ? answer(request, path, who) : undefined,
@@ -175,13 +226,24 @@ export function guestLinks(db: Database, { thread, title, changed, now = Date.no
           if (links().length >= MAX_LINKS) throw Error("Too many guest links. Stop sharing one first.");
           const secret = newSecret();
           const expires = now() + hours * 3600_000;
-          const allowed = action.messages === true ? 1 : 0;
-          insert.run(crypto.randomUUID(), action.thread, hashOf(secret), now(), expires, allowed);
+          const allowed = action.messages === true;
+          const attach = allowed && action.files === true;
+          insert.run(
+            crypto.randomUUID(),
+            action.thread,
+            hashOf(secret),
+            now(),
+            expires,
+            Number(allowed),
+            Number(attach),
+          );
+          tidy();
           changed();
           return secret;
         }
         case "stop":
           drop.run(String(action.id));
+          tidy();
           shown.delete(String(action.id));
           changed();
           return;
@@ -190,6 +252,7 @@ export function guestLinks(db: Database, { thread, title, changed, now = Date.no
           if (!link) return;
           const rest = link.proposed.filter((item) => item.id !== action.message);
           propose.run(JSON.stringify(rest), link.id);
+          tidy();
           shown.delete(link.id);
           changed();
           return;

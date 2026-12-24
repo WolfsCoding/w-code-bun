@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { join } from "node:path";
 import { renderSVG } from "uqr";
 import { osSecrets, type SecretStore } from "../connect/secrets";
 import { expoPush, phoneAlerts, type PushSender } from "./alerts";
@@ -64,7 +65,11 @@ export function createRemote(db: Database, options: RemoteOptions, deps: Deps) {
     devices: store.devices,
     send: options.push ?? expoPush(),
   });
-  const guests = guestLinks(db, { ...deps.guests, now: options.now });
+  const guests = guestLinks(db, {
+    ...deps.guests,
+    folder: join(options.profile, "guest-files"),
+    now: options.now,
+  });
   const gateway = createGateway({
     ...deps,
     guest: guests.answer,
@@ -90,7 +95,7 @@ export function createRemote(db: Database, options: RemoteOptions, deps: Deps) {
     checked = Date.now();
   }
   let relayed: ReturnType<typeof joinRelay> | undefined;
-  const join = (relay: { url: string; key: string }) =>
+  const joinAt = (relay: { url: string; key: string }) =>
     joinRelay(relay, { publicKey: store.publicKey, privateKey: store.privateKey }, () =>
       gateway.ensure(),
     );
@@ -98,7 +103,7 @@ export function createRemote(db: Database, options: RemoteOptions, deps: Deps) {
   const started = (async () => {
     const { network, relay } = store.settings();
     if (network === "off" && !needed()) return;
-    if (relay) relayed = join(relay);
+    if (relay) relayed = joinAt(relay);
     await checkTailscale();
     if (!closed) await gateway.set(network, needed());
   })().catch((error) => console.error("Could not start remote access.", error));
@@ -159,7 +164,7 @@ export function createRemote(db: Database, options: RemoteOptions, deps: Deps) {
         break;
       case "relay": {
         const relay = { url: relayUrl(action.url), key: String(action.key).trim() };
-        const next = join(relay);
+        const next = joinAt(relay);
         const { state, error } = await next.settled;
         if (closed || state !== "online") {
           next.close();
@@ -222,6 +227,7 @@ export function createRemote(db: Database, options: RemoteOptions, deps: Deps) {
         }),
       };
     },
+    guestFile: guests.file,
     alerts,
     /** Whether paired devices may use the built-in browser and reach local ports. */
     get devServers() {

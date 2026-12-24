@@ -95,6 +95,8 @@ export type MachineReply = {
   url?: string;
 };
 
+/** A file a guest sent along. It waits on the host until the owner takes or dismisses it. */
+export type GuestFile = { id: string; name: string; size: number };
 /** A link that shows one thread to one browser. */
 export type GuestLink = {
   id: string;
@@ -106,12 +108,14 @@ export type GuestLink = {
   joined: boolean;
   /** Whether the guest may propose messages. */
   messages: boolean;
+  /** Whether files may come along with them. */
+  files: boolean;
   /** Messages that wait for the owner. None runs by itself. */
-  proposed: { id: string; text: string; at: number }[];
+  proposed: { id: string; text: string; at: number; files?: GuestFile[] }[];
 };
 export type GuestAction =
   | { type: "list" }
-  | { type: "share"; thread: string; hours: number; messages: boolean }
+  | { type: "share"; thread: string; hours: number; messages: boolean; files?: boolean }
   | { type: "stop"; id: string }
   /** Takes a proposed message off the list, used or not. */
   | { type: "answer"; id: string; message: string };
@@ -127,8 +131,9 @@ export type GuestThread = {
   running: boolean;
   expires: number;
   mayAsk: boolean;
-  /** The guest's own messages that wait. */
-  asked: string[];
+  mayAttach: boolean;
+  /** The guest's own messages that wait, with the names of their files. */
+  asked: { text: string; files: string[] }[];
   messages: {
     role: Message["role"];
     /** Empty for an error, which can name files and accounts. */

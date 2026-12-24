@@ -183,7 +183,7 @@ The host the desktop app starts listens on loopback, with a token only its own w
 | The app's own window | A token made at start, in the URL fragment. Loopback listener only | Everything |
 | The `w-code` command | A token in `host.json` in the profile, readable by the user only, gone when the host stops. Loopback listener only, and never from a web page | Status, codes, devices, network, opening a project, stopping the host. `window` returns the window's address, so this token is worth as much as the window's |
 | A paired device: a browser, the mobile app, or W Code on another machine | A device session from a one-time code | Everything the workbench does, terminals included. It uses the built-in browser and local ports only while **Dev servers** is on. It cannot create codes, list or revoke other devices, change network access, share threads, or use this computer's connections to other machines. Methods in `localOnly` in `packages/remote/policy.ts` are refused, and native dialogs never open for it |
-| A guest | A guest session from a link for one thread | Read that thread. With **Allow messages**, propose a message, which runs only when the owner sends it. A guest session is not a device session: it is checked by other code, and no `/api/` route accepts it |
+| A guest | A guest session from a link for one thread | Read that thread. With **Allow messages**, propose a message, which runs only when the owner sends it. With **Allow files** too, files can come along. A guest session is not a device session: it is checked by other code, and no `/api/` route accepts it |
 
 A new protocol method is open to devices unless it is added to `localOnly`. That is safe because a device already has a shell. It is never open to guests, whose routes are written out by hand.
 
@@ -258,6 +258,8 @@ The machine that has the thread sends it over that connection. The conversation 
 A link carries 32 random bytes in its fragment. The first browser swaps them for a session of its own, and the host keeps a hash of whichever is current. `POST /guest/join`, `/guest/thread` and `/guest/message` are all there is, in `packages/remote/guests.ts`. The page asks for the thread every second and a half, so a link that ended shows nothing from the next request on.
 
 What a guest gets is built field by field in `view`, so a new field on a thread or message stays private until someone adds it there. Tools are only counted, and an error is only named as one, because both can hold paths, accounts and secrets. A proposed message is stored with the link, not in the thread. Characters that hide text are removed from it, since the owner decides by what they see.
+
+Files are taken only for a link that allows them, one message at a time, and a body that grows past the limit is not read on. They wait in `guest-files` in the profile under a random id, so a name the guest chose never becomes a path. Whatever no waiting message names is deleted, at start too. Only the owner's own window can read them.
 
 ### What crosses a relay
 

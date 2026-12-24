@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import Markdown from "react-markdown";
+import { guestFileLimits } from "../../packages/remote/guestLimits";
 import type { GuestThread } from "../../packages/remote/types";
 
 const secret = location.hash.slice(1);
@@ -8,13 +9,15 @@ history.replaceState(null, "", location.pathname);
 
 class Ended extends Error {}
 async function post<T>(path: string, body: object, token?: string): Promise<T> {
+  const form = body instanceof FormData;
   const response = await fetch("/guest/" + path, {
     method: "POST",
     headers: {
-      "Content-Type": "application/json",
+      // The browser adds the type of a form itself, with what separates its fields.
+      ...(form ? {} : { "Content-Type": "application/json" }),
       ...(token ? { authorization: "Bearer " + token } : {}),
     },
-    body: JSON.stringify(body),
+    body: form ? body : JSON.stringify(body),
   });
   if (response.status === 401) throw new Ended(await response.text());
   if (!response.ok) throw Error((await response.text()) || "That computer refused the request.");
@@ -96,8 +99,27 @@ function Text({ text }: { text: string }) {
   );
 }
 
-function Ask({ send, waiting }: { send: (text: string) => Promise<void>; waiting: string[] }) {
+function Ask({
+  send,
+  waiting,
+  mayAttach,
+}: {
+  send: (text: string, files: File[]) => Promise<void>;
+  waiting: GuestThread["asked"];
+  mayAttach: boolean;
+}) {
   const [text, setText] = useState("");
+  const [files, setFiles] = useState<File[]>([]);
+  const picker = useRef<HTMLInputElement>(null);
+  function add(picked: File[]) {
+    const next = [...files, ...picked];
+    if (next.length > guestFileLimits.count)
+      return setProblem(`Attach up to ${guestFileLimits.count} files to one message.`);
+    if (next.reduce((sum, file) => sum + file.size, 0) > guestFileLimits.message)
+      return setProblem("Attach up to 10 MB to one message.");
+    setProblem("");
+    setFiles(next);
+  }
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
   async function submit(event: FormEvent) {
@@ -105,8 +127,9 @@ function Ask({ send, waiting }: { send: (text: string) => Promise<void>; waiting
     setBusy(true);
     setProblem("");
     try {
-      await send(text);
+      await send(text, files);
       setText("");
+      setFiles([]);
     } catch (error) {
       setProblem((error as Error).message);
     }
@@ -117,7 +140,14 @@ function Ask({ send, waiting }: { send: (text: string) => Promise<void>; waiting
       {waiting.map((item, i) => (
         <div className="guest-waiting" key={i}>
           <small>Waits for the owner</small>
-          {item}
+          {item.text}
+          <div>
+            {item.files.map((name, j) => (
+              <span className="guest-file" key={j}>
+                {name}
+              </span>
+            ))}
+          </div>
         </div>
       ))}
       <form onSubmit={submit}>
@@ -127,13 +157,58 @@ function Ask({ send, waiting }: { send: (text: string) => Promise<void>; waiting
           maxLength={4000}
           value={text}
           onChange={(event) => setText(event.target.value)}
+          onPaste={(event) => {
+            const pasted = [...event.clipboardData.files];
+            if (!mayAttach || !pasted.length) return;
+            event.preventDefault();
+            add(pasted);
+          }}
         />
+        {files.length > 0 && (
+          <div>
+            {files.map((file, i) => (
+              <span className="guest-file" key={i}>
+                {file.name}
+                <button
+                  type="button"
+                  aria-label={"Remove " + file.name}
+                  disabled={busy}
+                  onClick={() => setFiles(files.filter((_, j) => j !== i))}
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
         {problem && (
           <p role="alert" className="guest-problem">
             {problem}
           </p>
         )}
-        <button disabled={busy || !text.trim()}>Ask the owner</button>
+        <div className="guest-send">
+          {mayAttach && (
+            <>
+              <input
+                ref={picker}
+                type="file"
+                multiple
+                hidden
+                aria-label="Files"
+                onChange={(event) => {
+                  add([...event.target.files!]);
+                  event.target.value = "";
+                }}
+              />
+              <button type="button" disabled={busy} onClick={() => picker.current!.click()}>
+                Attach files
+              </button>
+            </>
+          )}
+          <button disabled={busy || (!text.trim() && !files.length)}>
+            {busy ? "Sending…" : "Ask the owner"}
+          </button>
+        </div>
       </form>
     </>
   );
@@ -193,8 +268,15 @@ function Guest() {
       {thread.mayAsk && (
         <Ask
           waiting={thread.asked}
-          send={async (text) => {
-            await post("message", { text }, token);
+          mayAttach={thread.mayAttach}
+          send={async (text, files) => {
+            let body: object = { text };
+            if (files.length) {
+              const form = (body = new FormData());
+              form.set("text", text);
+              for (const file of files) form.append("file", file);
+            }
+            await post("message", body, token);
             refresh();
           }}
         />

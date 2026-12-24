@@ -84,6 +84,7 @@ Choose **Share with a guest…** from a thread's menu and send the link to one p
 - The link opens in one browser, once. It ends after an hour, a day or a week, when you choose **Stop sharing**, when you make a new link for the thread, and when the thread is archived or deleted.
 - The guest reads the messages and what the agent writes, as it is written. They do not get files, commands, tool output, error texts, drafts, queued messages or other threads. Anything you or the agent wrote into the conversation is visible, so look through it first.
 - With **Allow messages** the guest can ask for up to three things at a time. Each waits over your composer. **Put in composer** adds it to your draft, and nothing runs until you send it. The agent then works with the thread's own permissions, so read the message as you would a stranger's.
+- With **Allow files** as well, up to four files and 10 MB can come with a message, pasted pictures included. They wait on this computer, next to the message, with a preview of pictures. **Put in composer** attaches them to your draft. Dismissing the message or ending the link deletes them.
 
 **W Connect → Sharing & access** lists every guest link.
 

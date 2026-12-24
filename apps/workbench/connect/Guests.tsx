@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { Eye } from "lucide-react";
+import { Eye, File as FileIcon } from "lucide-react";
 import type { Thread } from "../../../packages/protocol";
-import type { GuestAction, GuestLink, GuestReply } from "../../../packages/remote/types";
-import { call, hostChanges } from "../app/api";
+import type { GuestAction, GuestFile, GuestLink, GuestReply } from "../../../packages/remote/types";
+import { call, guestFile, hostChanges } from "../app/api";
 import { Modal } from "../ui/dialogs";
 import { Select } from "../ui/Select";
 import { Row } from "./Connections";
@@ -35,13 +35,14 @@ function useGuests() {
 export function ShareThread({ thread, close }: { thread: Thread; close: () => void }) {
   const [hours, setHours] = useState("24");
   const [messages, setMessages] = useState(false);
+  const [files, setFiles] = useState(false);
   const [urls, setUrls] = useState<GuestReply["urls"]>();
   const [error, setError] = useState("");
   const [copied, setCopied] = useState("");
   async function share() {
     setError("");
     try {
-      const share = { thread: thread.id, hours: Number(hours), messages };
+      const share = { thread: thread.id, hours: Number(hours), messages, files: messages && files };
       setUrls((await call("guests", { type: "share", ...share })).urls);
     } catch (reason) {
       setError((reason as Error).message);
@@ -110,6 +111,19 @@ export function ShareThread({ thread, close }: { thread: Thread; close: () => vo
                 <p>They wait here for you. Nothing runs until you send it yourself.</p>
               </span>
             </label>
+            {messages && (
+              <label>
+                <input
+                  type="checkbox"
+                  checked={files}
+                  onChange={(event) => setFiles(event.target.checked)}
+                />
+                <span>
+                  <strong>Allow files</strong>
+                  <p>Up to 4 files and 10 MB with a message. They wait on this computer too.</p>
+                </span>
+              </label>
+            )}
           </>
         )}
         {error && <p role="alert">{error}</p>}
@@ -131,12 +145,67 @@ export function ShareThread({ thread, close }: { thread: Thread; close: () => vo
   );
 }
 
+const imageTypes: Record<string, string> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+};
+const typeOf = (name: string) => imageTypes[name.split(".").at(-1)!.toLowerCase()];
+const sizeOf = (bytes: number) =>
+  bytes < 1024 * 1024 ? Math.ceil(bytes / 1024) + " KB" : (bytes / 1024 / 1024).toFixed(1) + " MB";
+const load = async ({ id, name }: GuestFile) =>
+  new File([await guestFile(id)], name, { type: typeOf(name) ?? "" });
+
+/** A file that waits, with its picture if it is one. */
+function Waiting({ file }: { file: GuestFile }) {
+  const [picture, show] = useState<string>();
+  useEffect(() => {
+    if (!typeOf(file.name)) return;
+    let url: string | undefined;
+    let live = true;
+    void load(file).then(
+      (loaded) => live && show((url = URL.createObjectURL(loaded))),
+      () => {},
+    );
+    return () => {
+      live = false;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [file.id]);
+  return (
+    <li>
+      {picture ? <img src={picture} alt="" onError={() => show(undefined)} /> : <FileIcon />}
+      <span>{file.name}</span>
+      <small>{sizeOf(file.size)}</small>
+    </li>
+  );
+}
+
 /** Over the composer: that a guest reads along, and what they ask for. */
-export function GuestBar({ thread, use }: { thread: Thread; use?: (text: string) => void }) {
+export function GuestBar({
+  thread,
+  use,
+}: {
+  thread: Thread;
+  use?: (text: string, files: File[]) => void;
+}) {
   const { links, act } = useGuests();
+  const [problem, setProblem] = useState("");
   const link = links.find((link) => link.thread === thread.id);
   if (!link) return null;
   const done = (message: string) => void act({ type: "answer", id: link.id, message });
+  async function take({ id, text, files = [] }: GuestLink["proposed"][number]) {
+    setProblem("");
+    try {
+      const loaded = await Promise.all(files.map(load));
+      use!(text, loaded);
+      done(id);
+    } catch (error) {
+      setProblem((error as Error).message);
+    }
+  }
   return (
     <aside className="guest-bar" aria-label="Guest">
       <div>
@@ -147,25 +216,24 @@ export function GuestBar({ thread, use }: { thread: Thread; use?: (text: string)
         </span>
         <button onClick={() => void act({ type: "stop", id: link.id })}>Stop sharing</button>
       </div>
-      {link.proposed.map(({ id, text }) => (
-        <section key={id} aria-label="Message from the guest">
+      {link.proposed.map((item) => (
+        <section key={item.id} aria-label="Message from the guest">
           <strong>The guest asks</strong>
-          <p>{text}</p>
+          {item.text && <p>{item.text}</p>}
+          {item.files && (
+            <ul>
+              {item.files.map((file) => (
+                <Waiting key={file.id} file={file} />
+              ))}
+            </ul>
+          )}
           <div className="guest-choice">
-            {use && (
-              <button
-                onClick={() => {
-                  use(text);
-                  done(id);
-                }}
-              >
-                Put in composer
-              </button>
-            )}
-            <button onClick={() => done(id)}>Dismiss</button>
+            {use && <button onClick={() => void take(item)}>Put in composer</button>}
+            <button onClick={() => done(item.id)}>Dismiss</button>
           </div>
         </section>
       ))}
+      {problem && <p role="alert">{problem}</p>}
     </aside>
   );
 }
@@ -185,7 +253,11 @@ export function GuestLinks() {
               key={link.id}
               title={title}
               detail={`${link.joined ? "Opened" : "Not opened yet"} · ${
-                link.messages ? "May ask for things" : "Reads only"
+                link.files
+                  ? "May ask for things and send files"
+                  : link.messages
+                    ? "May ask for things"
+                    : "Reads only"
               } · until ${until(link.expires)}`}
             >
               <button

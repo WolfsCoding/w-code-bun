@@ -1978,6 +1978,10 @@ export function startHost(options: HostOptions) {
       return new Response(new Uint8Array(await devices.frame(args[0])), {
         headers: { "Content-Type": "image/png", "Cache-Control": "no-store" },
       });
+    if (method === "guestFile" && remote && !device)
+      return new Response(new Uint8Array(remote.guestFile(args[0])), {
+        headers: { "Content-Type": "application/octet-stream", "Cache-Control": "no-store" },
+      });
     if (Object.hasOwn(scoped, method)) {
       const [root, ...rest] = args;
       const at = await checkout(root);

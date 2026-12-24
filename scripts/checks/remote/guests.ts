@@ -7,10 +7,13 @@ import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
 import { startHost } from "../../../packages/host";
 import { fixture } from "../../fixtures/fixture";
+import { noClis } from "../../fixtures/noClis";
+import { inLight } from "../../fixtures/ui";
 
 const shots = resolve(process.argv[2] ?? "artifacts/guests");
 await mkdir(shots, { recursive: true });
 const project = await fixture();
+await noClis(project.profile);
 const prompts: string[] = [];
 let finish = () => {};
 const host = startHost({
@@ -63,7 +66,9 @@ try {
   await owner.getByRole("button", { name: "Thread actions" }).click();
   await owner.getByText("Share with a guest…").click();
   const dialog = owner.getByRole("dialog", { name: "Share with a guest" });
+  assert.equal(await dialog.getByLabel("Allow files").count(), 0);
   await dialog.getByLabel("Allow messages").check();
+  await dialog.getByLabel("Allow files").check();
   await shot(owner, "dialog");
   await dialog.getByRole("button", { name: "Create link" }).click();
   const link = (await dialog.locator("output").innerText()).trim();
@@ -83,18 +88,36 @@ try {
   await guest.getByText("What happens when the query is empty?").waitFor();
 
   await guest.getByLabel("Message").fill("Could it also search tags?");
+  const picture = await guest.screenshot();
+  await guest.getByLabel("Files", { exact: true }).setInputFiles([
+    { name: "sketch.png", mimeType: "image/png", buffer: picture },
+    { name: "tags.csv", mimeType: "text/csv", buffer: Buffer.from("tag,count\nmaps,3\n") },
+    { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("not this one") },
+  ]);
+  await guest.getByRole("button", { name: "Remove notes.txt" }).click();
+  await shot(guest, "attaching");
   await guest.getByRole("button", { name: "Ask the owner" }).click();
   await guest.getByText("Waits for the owner").waitFor();
   await shot(guest, "guest");
   await owner.getByText("The guest asks").waitFor();
+  await owner.waitForFunction(() => {
+    const image = document.querySelector<HTMLImageElement>(".guest-bar li img");
+    return image?.complete && image.naturalWidth > 0;
+  });
   await shot(owner, "asked");
+  await inLight(owner, host.url, () => shot(owner, "asked-light-narrow"));
   assert.deepEqual(prompts, [], "Asking runs nothing");
   await owner.getByRole("button", { name: "Put in composer" }).click();
   await owner.getByText("The guest asks").waitFor({ state: "detached" });
+  for (const name of ["sketch.png", "tags.csv"])
+    await owner.locator(".composer").getByText(name).first().waitFor();
+  await shot(owner, "taken");
   await owner.locator(".composer textarea, .composer [contenteditable]").first().press("Enter");
   await guest.getByText("Reading").waitFor();
   await guest.getByText("The agent is working").waitFor();
   assert.equal(prompts.length, 1);
+  assert.match(prompts[0], /sketch\.png/);
+  assert.match(prompts[0], /maps,3/);
   await shot(guest, "guest-live");
   finish();
   await guest.getByText("It works now.").waitFor();
