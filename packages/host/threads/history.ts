@@ -12,12 +12,12 @@ import type { Database } from "bun:sqlite";
 import type {
   Job,
   Message,
-  OutputFrame,
   Thread,
   TurnEvent,
   TurnChange,
   TurnSummary,
   WireEvent,
+  OutputFrame,
 } from "../../protocol";
 import type { Workspace } from "../../workspace";
 

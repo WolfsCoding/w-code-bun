@@ -343,6 +343,13 @@ if (mode === "agents") {
   while (!(await lines.next()).done);
   process.exit(0);
 }
+if (mode === "compact") {
+  system("status", { status: "compacting" });
+  system("init", { session_id: "sess-1", model: "claude-test-1" });
+  system("compact_boundary", { compact_metadata: { trigger: "manual", post_tokens: 2600 } });
+  finish(0);
+  process.exit(0);
+}
 if (mode === "tasks") {
   // Keeps the list in files, and tells of each change only that it happened.
   const folder = join(process.env.CLAUDE_CONFIG_DIR!, "tasks/s-tasks");
@@ -405,13 +412,6 @@ if (mode === "output") {
     tool_use_result: { stdout: line + "more\n".repeat(4000), stderr: "" },
   });
   finish(10);
-  process.exit(0);
-}
-if (mode === "compact") {
-  system("status", { status: "compacting" });
-  system("init", { session_id: "sess-1", model: "claude-test-1" });
-  system("compact_boundary", { compact_metadata: { trigger: "manual", post_tokens: 2600 } });
-  finish(0);
   process.exit(0);
 }
 if (mode === "limit") {
