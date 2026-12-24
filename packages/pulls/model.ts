@@ -41,6 +41,8 @@ export type PullDraft = Stats & {
   body: string;
   /** The open pull request this branch already has. */
   existing?: PullLink;
+  /** The open pull request that merges the base branch, so a new one can be stacked on it. */
+  below?: PullLink;
 };
 export type NewPull = {
   /** The reviewed commit. */

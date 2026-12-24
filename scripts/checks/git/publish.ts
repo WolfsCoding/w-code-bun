@@ -40,18 +40,29 @@ git("push", "--quiet", "origin", "main", "main:develop");
 
 const bin = join(profile, "bin");
 const posted = join(profile, "posted.json");
+const stacked = join(profile, "stacked.json");
+const noStacks = join(profile, "no-stacks");
 await Bun.write(
   join(bin, "gh.ts"),
   `const [, method, target] = [0, process.argv[6], process.argv[7]];
 const posted = Bun.file(${JSON.stringify(posted)});
-if (method === "POST") {
-  if (process.argv[7] !== "repos/northstar/orbit/pulls") throw Error("Unexpected write");
+const say = (value) => console.log(JSON.stringify(value));
+const tags = { number: 285, title: "Give every project tags" };
+const base = (ref) => ({ base: { ref, repo: { default_branch: "main" } } });
+if (method === "POST" && target === "repos/northstar/orbit/stacks") {
+  if (await Bun.file(${JSON.stringify(noStacks)}).exists()) { console.error("gh: Stacks are off (HTTP 422)"); process.exit(1); }
+  await Bun.write(${JSON.stringify(stacked)}, await Bun.stdin.text());
+  say({ number: 1 });
+} else if (method === "POST") {
+  if (target !== "repos/northstar/orbit/pulls") throw Error("Unexpected write");
   const pull = await Bun.stdin.json();
   if (pull.title.includes("fail")) { console.error("gh: Validation Failed (HTTP 422)"); process.exit(1); }
   await Bun.write(posted, JSON.stringify(pull));
-  console.log(JSON.stringify({ number: 285, title: pull.title, draft: pull.draft }));
+  say({ number: pull.base === "main" ? 285 : 286, title: pull.title, draft: pull.draft });
 } else if (target === "repos/northstar/orbit") console.log('{"default_branch":"main"}');
-else if (target.startsWith("repos/northstar/orbit/pulls?")) console.log("[]");
+else if (/pulls\\?.*head=northstar%3Afeature%2Ftags&/.test(target)) say([{ ...tags, ...base("main") }]);
+else if (target.endsWith("/pulls/286")) say({ number: 286, ...base("feature/tags") });
+else if (/\\/(pulls|stacks)\\?/.test(target)) say([]);
 else { console.error("HTTP 404"); process.exit(1); }
 `,
 );
@@ -233,8 +244,38 @@ try {
   await button("Push Branch").click();
   await ahead.waitFor({ state: "detached" });
   assert.equal(gitIn(origin, "rev-parse", "feature/tags"), git("rev-parse", "HEAD"));
+
+  // A pull request into the branch of another one joins its stack. It is open even if it cannot.
+  await Bun.write(noStacks, "");
+  for (const [branch, outcome] of [
+    ["feature/search", "It is not in a stack: Stacks are off"],
+    ["feature/colors", "Stacked on #285."],
+  ]) {
+    git("switch", "--quiet", "--create", branch, "feature/tags");
+    git("commit", "--quiet", "--allow-empty", "-m", "Work on " + branch);
+    await title("Refresh").click();
+    await button("Branch: " + branch).waitFor();
+    await button("Create Pull Request").click();
+    await dialog.getByText("against main", { exact: false }).waitFor();
+    assert.equal(await dialog.getByLabel(/^Stack on/).count(), 0);
+    await choose(dialog.getByRole("combobox", { name: "Base branch" }), "feature/tags");
+    const stack = dialog.getByLabel("Stack on #285 Give every project tags");
+    await stack.waitFor();
+    assert(await stack.isChecked());
+    await capture("stack-pull");
+    await dialog.getByRole("button", { name: "Push & create" }).click();
+    await page.getByText("Pull request created", { exact: true }).waitFor();
+    await page.getByRole("status").getByText(outcome, { exact: false }).waitFor();
+    await capture(branch.replace("/", "-"));
+    assert.equal(await Bun.file(stacked).exists(), branch === "feature/colors");
+    await rm(noStacks, { force: true });
+    await button("Close").click();
+  }
+  assert.deepEqual(await Bun.file(stacked).json(), { pull_requests: [285, 286] });
   assert.deepEqual(failures, []);
-  console.log("Publish UI passed: settings, pull request from main, retry, commit and push, push.");
+  console.log(
+    "Publish UI passed: settings, pull request from main, retry, commit and push, push, stack.",
+  );
 } finally {
   await browser.close();
   await host.close();

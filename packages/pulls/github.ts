@@ -566,13 +566,18 @@ export async function pullDraft(client: GitHub, work: Branch, base?: string): Pr
     throw Error("Fetch origin first. It has no branches here to open a pull request against.");
   const { commits, ...compared } = await work.comparison(target);
   const { branch } = compared;
-  const open = branch
-    ? await client.get<RestPull[]>("pulls", {
-        head: client.repository.split("/")[0] + ":" + branch,
-        state: "open",
-        per_page: "1",
-      })
-    : [];
+  const openFrom = async (head: string) => {
+    const [found] = await client.get<RestPull[]>("pulls", {
+      head: client.repository.split("/")[0] + ":" + head,
+      state: "open",
+      per_page: "1",
+    });
+    return found && linkTo(client, found, head);
+  };
+  const [existing, below] = await Promise.all([
+    branch ? openFrom(branch) : undefined,
+    target === main ? undefined : openFrom(target),
+  ]);
   return {
     ...compared,
     repository: client.repository,
@@ -584,7 +589,8 @@ export async function pullDraft(client: GitHub, work: Branch, base?: string): Pr
       commits.length > 1
         ? commits.map(({ subject }) => "- " + subject).join("\n")
         : (commits[0]?.body ?? ""),
-    existing: open[0] && linkTo(client, open[0], branch),
+    existing,
+    below,
   };
 }
 

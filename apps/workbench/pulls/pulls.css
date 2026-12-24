@@ -154,6 +154,9 @@
 .pr-choices {
   max-height: 140px;
 }
+.pr-choices small {
+  flex: none;
+}
 .pulls .pr-row {
   width: 100%;
   padding: 10px 12px;
