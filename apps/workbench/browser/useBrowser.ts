@@ -1,16 +1,10 @@
 import { useEffect, useEffectEvent, useState } from "react";
 import { call } from "../app/api";
 import type { Attachment } from "../../../packages/protocol";
-import { pickPrompt, webAddress, type Pick } from "../../../packages/browser/types";
+import { webAddress } from "../../../packages/browser/types";
 import { browser, useBrowserState } from "./client";
 import { usePageWindows, type WindowView } from "./pageWindows";
 
-/** A picked element as a part of the message. */
-export function pickedElement(pick: Pick): Attachment {
-  const { tag, text, image } = pick;
-  const name = [tag, text.replace(/\s+/g, " ").slice(0, 40).trim()].filter(Boolean).join(" · ");
-  return { name, text: pickPrompt(pick), image };
-}
 type Place = "panel" | "float";
 /**
  * Where threads show their browser, and where links of the workbench open. The pages live in the
@@ -35,7 +29,7 @@ export function useBrowser({
   linkTarget: "system" | "app";
   /** Uncovers the middle of the window. */
   reveal: () => void;
-  /** Adds a picked element to the message being written in a thread. */
+  /** Adds what was marked on a page to the message being written in a thread. */
   picked: (thread: string, attachment: Attachment) => void;
   report: (error: unknown) => void;
 }) {
@@ -95,13 +89,11 @@ export function useBrowser({
     if (id !== thread && asks)
       report("An agent in another thread waits for your answer in its browser.");
   });
-  const attach = useEffectEvent(picked);
   const failed = useEffectEvent(report);
   useEffect(
     () =>
       browser.listen((event) => {
         if (event.type === "show") shows(event.thread);
-        if (event.type === "picked") attach(event.thread, pickedElement(event.pick));
         if (event.type === "error") failed(Error(event.message));
       }),
     [],

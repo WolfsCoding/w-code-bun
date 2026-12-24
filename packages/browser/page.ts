@@ -1,11 +1,15 @@
 import type { Chromium } from "./chromium";
 import {
   webAddress,
+  type Box,
   type FileRequest,
   type LogEntry,
+  type MarkedBox,
+  type MarkedElement,
+  type MarkStep,
+  type Markup,
   type PageDialog,
   type PageInput,
-  type Pick,
   type Scheme,
   type SelectMenu,
   type Size,
@@ -20,6 +24,7 @@ import {
   watchTitle,
 } from "./scripts";
 import { findText } from "./find";
+import { markedElement, markPage } from "./markup";
 import { outline, type AxNode } from "./outline";
 
 export type PageState = {
@@ -32,13 +37,11 @@ export type PageState = {
   notice?: string;
   dialog?: PageDialog;
   files?: FileRequest;
-  picking: boolean;
 };
 export type PageEvents = {
   change: (patch: Partial<PageState>) => void;
   frame: (image: Buffer, ack: () => void) => void;
   log: (entry: LogEntry) => void;
-  picked: (pick: Pick) => void;
   pointer: (x: number, y: number, press: boolean) => void;
   options: (menu: SelectMenu | null) => void;
   cursor: (cursor: string) => void;
@@ -113,8 +116,6 @@ export function createPage(chromium: Chromium, session: string, target: string, 
   let drawUntil = 0;
   let captures = 0;
   let drawing: Promise<void> | undefined;
-  /** The picker has the overlay to itself. */
-  let overlayTaken = false;
   /**
    * Pictures and size changes take turns. Chromium changes the size for a picture and then puts
    * back the one before, so two at once leave a wrong one. The pointer of a zoomed page waits too.
@@ -127,7 +128,6 @@ export function createPage(chromium: Chromium, session: string, target: string, 
   let field: number | undefined;
   /** Frames inside the page, whose downloads are the page's. */
   const inner = new Set<string>();
-  let picking = false;
   let queue: Promise<unknown> = Promise.resolve();
   let cursorTimer: Timer | undefined;
   let hover = { x: 0, y: 0 };
@@ -232,7 +232,7 @@ export function createPage(chromium: Chromium, session: string, target: string, 
   }
   async function keepDrawing() {
     const color = { r: 0, g: 0, b: 0, a: 0 };
-    for (let x = 0; !overlayTaken && (captures || performance.now() < drawUntil); x = 1 - x) {
+    for (let x = 0; captures || performance.now() < drawUntil; x = 1 - x) {
       await send("Overlay.highlightRect", { x, y: 0, width: 1, height: 1, color });
       await Bun.sleep(16);
     }
@@ -240,7 +240,7 @@ export function createPage(chromium: Chromium, session: string, target: string, 
   }
   async function capture(params: Record<string, unknown>): Promise<string> {
     captures++;
-    if (!overlayTaken) draw();
+    draw();
     try {
       return (await within(send("Page.captureScreenshot", params), 10_000)).data;
     } finally {
@@ -249,30 +249,10 @@ export function createPage(chromium: Chromium, session: string, target: string, 
   }
   async function resized() {
     await turn(metrics);
-    if (casting && !overlayTaken) draw(200);
+    if (casting) draw(200);
   }
-  async function setPicking(next: boolean) {
-    overlayTaken = true;
-    try {
-      await drawing;
-      await send("Overlay.setInspectMode", {
-        mode: next ? "searchForNode" : "none",
-        highlightConfig: {
-          showInfo: true,
-          contentColor: { r: 53, g: 116, b: 204, a: 0.25 },
-          borderColor: { r: 117, g: 170, b: 255, a: 1 },
-        },
-      });
-      // Only now does a click pick and no longer reach the page.
-      picking = next;
-      on.change({ picking });
-    } finally {
-      overlayTaken = picking;
-    }
-  }
-  const screenshot = (format: "png" | "jpeg", area?: { x: number; y: number } & Size) =>
-    turn(() => picture(format, area));
-  async function picture(format: "png" | "jpeg", area?: { x: number; y: number } & Size) {
+  const screenshot = (format: "png" | "jpeg", area?: Box) => turn(() => picture(format, area));
+  async function picture(format: "png" | "jpeg", area?: Box) {
     if (!casting) await within(send("Page.bringToFront"));
     const options = { format, ...(format === "jpeg" ? { quality: 80 } : {}) };
     // What an agent gets is at most 1280 pixels wide, however large the page is shown.
@@ -308,40 +288,56 @@ export function createPage(chromium: Chromium, session: string, target: string, 
     field = node;
     on.change({ files: { multiple, accept: clip(wants.accept, 1000) }, notice: undefined });
   }
-  async function pickNode(backendNodeId: number) {
-    const url = (await history().then(({ currentIndex, entries }) => entries[currentIndex])).url;
-    const node = await resolveNode(backendNodeId, await world());
-    const found = await callOn<ReturnType<typeof describeElement>>(node, describeElement);
+  async function describe({ id, changes }: MarkedBox, limit: number): Promise<MarkedElement> {
+    const { result } = await within(
+      send("Runtime.callFunctionOn", {
+        functionDeclaration: markedElement.toString(),
+        executionContextId: await within(world()),
+        arguments: [{ value: id }],
+      }),
+    );
+    if (!result.objectId) throw Error("A marked element is no longer on the page.");
+    const found = await callOn<ReturnType<typeof describeElement>>(result.objectId, describeElement);
     // Frameworks keep their source hints in the page's own world, so the page can forge them.
-    const hint = await resolveNode(backendNodeId)
+    const hint = await within(send("DOM.describeNode", { objectId: result.objectId }))
+      .then(({ node }) => resolveNode(node.backendNodeId))
       .then((object) => callOn<ReturnType<typeof sourceOf>>(object, sourceOf))
       .catch(() => undefined);
-    const { x, y, width, height } = found.box;
-    const left = Math.max(0, x - 8);
-    const top = Math.max(0, y - 8);
+    return {
+      selector: clip(found.selector, 500),
+      tag: clip(found.tag, 60),
+      text: clip(found.text, 500),
+      html: clip(found.html, limit),
+      box: found.box,
+      components: Array.isArray(hint?.components)
+        ? hint.components.slice(0, 6).map((name) => clip(name, 80))
+        : [],
+      source: hint?.source ? clip(hint.source, 300) : undefined,
+      changes: changes.map((change) => clip(change, 300)),
+    };
+  }
+  async function markup(areas: Box[]): Promise<Markup> {
+    const { currentIndex, entries } = await history();
+    const { marks } = (await run(markPage, { do: "look" })) ?? { marks: [] };
+    const elements: MarkedElement[] = [];
+    // One element may take more room in the message than each of many.
+    for (const mark of marks) elements.push(await describe(mark, marks.length > 1 ? 500 : 2000));
+    const boxes = [...elements.map(({ box }) => box), ...areas];
+    const left = Math.max(0, Math.min(...boxes.map(({ x }) => x)) - 8);
+    const top = Math.max(0, Math.min(...boxes.map(({ y }) => y)) - 8);
+    const right = Math.max(...boxes.map(({ x, width }) => x + width)) + 8;
+    const bottom = Math.max(...boxes.map(({ y, height }) => y + height)) + 8;
     const area = {
       x: left,
       y: top,
-      width: Math.min(size.width, x + width + 8) - left,
-      height: Math.min(size.height, y + height + 8) - top,
+      width: Math.min(size.width, right) - left,
+      height: Math.min(size.height, bottom) - top,
     };
     const image =
       area.width > 0 && area.height > 0
         ? await screenshot("png", area).catch(() => undefined)
         : undefined;
-    on.picked({
-      url: clip(url, 2000),
-      selector: clip(found.selector, 500),
-      tag: clip(found.tag, 60),
-      text: clip(found.text, 500),
-      html: clip(found.html, 2000),
-      size: { width: Math.round(width), height: Math.round(height) },
-      components: Array.isArray(hint?.components)
-        ? hint.components.slice(0, 6).map((name) => clip(name, 80))
-        : [],
-      source: hint?.source ? clip(hint.source, 300) : undefined,
-      image,
-    });
+    return { url: clip(entries[currentIndex]?.url, 2000), view: size, elements, area, image };
   }
 
   function handle(method: string, params: any) {
@@ -366,7 +362,6 @@ export function createPage(chromium: Chromium, session: string, target: string, 
         documents++;
         on.options(null);
         if (field !== undefined) on.change({ files: (field = undefined) });
-        if (picking) void setPicking(false).catch(() => {});
         if (frame.unreachableUrl) on.change({ url: frame.unreachableUrl, title: "" });
         else if (frame.url !== "about:blank")
           on.change({ url: frame.url + (frame.urlFragment ?? ""), title: "", error: undefined });
@@ -401,12 +396,6 @@ export function createPage(chromium: Chromium, session: string, target: string, 
       case "Page.frameDetached":
         // A frame that only moved to another process keeps its id.
         if (params.reason !== "swap") inner.delete(params.frameId);
-        break;
-      case "Overlay.inspectNodeRequested":
-        void setPicking(false).catch(() => {});
-        void pickNode(params.backendNodeId).catch((error) =>
-          on.change({ notice: String(error.message) }),
-        );
         break;
       case "Inspector.targetCrashed":
         on.change({ error: "This page crashed. Reload it to try again.", loading: false });
@@ -471,7 +460,7 @@ export function createPage(chromium: Chromium, session: string, target: string, 
     switch (event.type) {
       case "mouse": {
         const { x, y, modifiers, button, buttons, clicks } = event;
-        if (event.action === "down" && button === "left" && !picking && !dialog) {
+        if (event.action === "down" && button === "left" && !dialog) {
           if (await guardSelect(x, y)) return;
         }
         if (event.action === "up" && guarded) return void (guarded = false);
@@ -639,12 +628,13 @@ export function createPage(chromium: Chromium, session: string, target: string, 
       if (!show) return;
       await send("Page.bringToFront");
       startCast();
-      if (!overlayTaken) draw(200);
+      draw(200);
     },
     input(event: PageInput) {
       queue = queue.then(() => input(event)).catch(() => {});
     },
-    pick: setPicking,
+    mark: (step: MarkStep) => run(markPage, step),
+    markup,
     copy: () => run(selectedText),
     async files(paths: string[]) {
       const backendNodeId = field;

@@ -65,6 +65,10 @@ export function BrowserPane({
   const [signIns, showSignIns] = useState(false);
   /** Counts how often find was asked for. 0 is closed. */
   const [finding, find] = useState(0);
+  /** The tab that is being marked up. */
+  const [marked, mark] = useState<string>();
+  const marking = !!tab?.url && !tab.error && marked === tab.id;
+  const toggleMarking = () => mark(marking ? undefined : tab!.id);
   const pane = useRef<HTMLElement>(null);
   const [width, measure] = useState(1000);
   const newTab = () => {
@@ -101,7 +105,6 @@ export function BrowserPane({
   }
   const step = (delta: -1 | 1) => browser.send({ type: "history", tab: tab!.id, delta });
   const zoom = (step: -1 | 0 | 1) => browser.send({ type: "zoom", tab: tab!.id, step });
-  const pick = () => browser.send({ type: "pick", tab: tab!.id, on: !tab!.picking });
   const openOutside = () =>
     desktop ? void call("openLink", tab!.url) : void window.open(tab!.url, "_blank", "noopener");
   useEffect(() => {
@@ -205,12 +208,12 @@ export function BrowserPane({
         )}
         {!narrow && (
           <button
-            data-tip={tab?.picking ? "Stop picking" : "Pick an element for the agent"}
-            aria-label="Pick an element"
-            aria-pressed={!!tab?.picking}
-            className={tab?.picking ? "selected" : ""}
+            data-tip={marking ? "Stop marking up" : "Mark up the page for the agent"}
+            aria-label="Mark up the page"
+            aria-pressed={marking}
+            className={marking ? "selected" : ""}
             disabled={!tab?.url || !!tab.error}
-            onClick={pick}
+            onClick={toggleMarking}
           >
             <SquareMousePointer />
           </button>
@@ -256,10 +259,10 @@ export function BrowserPane({
                   ...places,
                   { label: "Open in your browser", icon: <ExternalLink />, action: openOutside },
                   {
-                    label: tab?.picking ? "Stop picking" : "Pick an element",
+                    label: marking ? "Stop marking up" : "Mark up the page",
                     icon: <SquareMousePointer />,
                     disabled: !!tab?.error,
-                    action: pick,
+                    action: toggleMarking,
                   },
                   {
                     label: "Record a video",
@@ -300,6 +303,17 @@ export function BrowserPane({
               focusRequest={focusRequest}
               recording={recording}
               recorded={() => record(false)}
+              markup={
+                marking
+                  ? {
+                      attach: (attachment) => attach(thread, attachment),
+                      close() {
+                        mark(undefined);
+                        focusPage((n) => n + 1);
+                      },
+                    }
+                  : undefined
+              }
             />
             {finding > 0 && !tab.error && (
               <FindBar

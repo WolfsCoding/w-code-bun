@@ -7,8 +7,10 @@ import {
   type PointerEvent,
 } from "react";
 import type { BrowserTab, PageInput, SelectMenu, Size } from "../../../packages/browser/types";
+import type { Attachment } from "../../../packages/protocol";
 import { ActionMenu } from "../ui/popover";
 import { browser } from "./client";
+import { Markup } from "./Markup";
 import { record } from "./recording";
 
 const held = (e: { altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }) =>
@@ -25,6 +27,7 @@ export function Surface({
   focusRequest,
   recording,
   recorded,
+  markup,
   floating = false,
 }: {
   tab: BrowserTab;
@@ -34,6 +37,8 @@ export function Surface({
   recording: boolean;
   /** A recording ends with its page: when it is stopped, and when another tab is shown. */
   recorded: () => void;
+  /** The page is being marked up, and this takes what comes of it. */
+  markup?: { attach: (attachment: Attachment) => void; close: () => void };
   /** Draws the page as large as it fits and leaves its size alone. */
   floating?: boolean;
 }) {
@@ -43,6 +48,7 @@ export function Surface({
   const keys = useRef<HTMLTextAreaElement>(null);
   const move = useRef<PageInput>(null);
   const cut = useRef<PageInput>(null);
+  const painted = useRef<() => void>(null);
   const press = useRef({ at: 0, x: 0, y: 0, count: 0 });
   const [room, measure] = useState<Size>();
   const turned = useRef(0);
@@ -83,6 +89,7 @@ export function Surface({
             setFrame({ width, height });
           }
           target.getContext("2d")!.drawImage(bitmap, 0, 0);
+          painted.current?.();
         }
         bitmap?.close();
         browser.send({ type: "ack" });
@@ -157,6 +164,7 @@ export function Surface({
     move.current = null;
   }
   const wheel = useEffectEvent((e: WheelEvent) => {
+    if (!(e.target as Element).closest(".wb-page, .wb-marks")) return;
     e.preventDefault();
     const lines = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? (room?.height ?? 800) : 1;
     if (e.ctrlKey || e.metaKey) {
@@ -171,7 +179,7 @@ export function Surface({
     send({ type: "wheel", ...point(e), modifiers: held(e), dx: e.deltaX * unit, dy: e.deltaY * unit });
   });
   useEffect(() => {
-    const node = canvas.current!;
+    const node = space.current!;
     const listener = (e: WheelEvent) => wheel(e);
     node.addEventListener("wheel", listener, { passive: false });
     return () => node.removeEventListener("wheel", listener);
@@ -181,10 +189,6 @@ export function Surface({
     if (e.defaultPrevented || e.nativeEvent.isComposing) return;
     // The field below keeps dead keys, input methods and pasted text, and sends what they make.
     if (e.key === "Process" || e.key === "Dead" || e.key === "Unidentified") return;
-    if (tab.picking && e.key === "Escape") {
-      e.preventDefault();
-      return browser.send({ type: "pick", tab: id, on: false });
-    }
     const shortcut = (e.ctrlKey || e.metaKey) && !e.altKey;
     if (shortcut && e.key.toLowerCase() === "v") return;
     const altGraph = e.getModifierState("AltGraph");
@@ -222,7 +226,7 @@ export function Surface({
           style={{
             width: (frame?.width ?? 0) * drawn,
             height: (frame?.height ?? 0) * drawn,
-            cursor: tab.picking ? "crosshair" : cursor,
+            cursor,
           }}
           onPointerDown={(e) => {
             e.preventDefault();
@@ -270,6 +274,7 @@ export function Surface({
           />
         )}
       </div>
+      {markup && room && page && <Markup {...{ tab, room, page, fit, painted }} {...markup} />}
     </div>
   );
 }

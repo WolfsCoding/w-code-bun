@@ -8,7 +8,7 @@ import type { AgentContext } from "./index";
 import { findChromium } from "./chromium";
 import { jpegSize } from "./page";
 import { browserTools } from "./tools";
-import type { BrowserEvent, BrowserRequest, BrowserTab, ThreadBrowser } from "./types";
+import type { BrowserEvent, BrowserRequest, BrowserTab, Marks, MarkStep, ThreadBrowser } from "./types";
 
 const pages: Record<string, string> = {
   "/form": `<title>Form</title>
@@ -30,7 +30,7 @@ const pages: Record<string, string> = {
     <select style="top:100px" onchange="document.title='Size '+value"><option>Small<option>Large</select>
     <button style="top:150px" onclick="document.title='Answer '+confirm('Really?')">Ask</button>
     <script>const name1=document.getElementById('name')</script>`,
-  "/picked": `<title>Untouched</title><style>*{margin:0}</style>
+  "/marked": `<title>Untouched</title><style>*{margin:0}</style>
     <form data-testid="login" onclick="document.title='Clicked'" style="position:absolute;top:50px;left:20px;width:200px;height:100px">
       <input value="hunter2"></form>
     <script>const App=()=>{},LoginForm=()=>{};document.forms[0]['__reactFiber$x']={type:'form',
@@ -506,32 +506,79 @@ describe.skipIf(!findChromium())("the built-in browser", () => {
     await client.until(() => client.active("input")?.title === "Answer true");
   });
 
-  test("a picked element comes with its selector, source and picture", async () => {
-    const { id: tab } = await open("pick", "/picked");
-    client.send({ type: "pick", tab, on: true });
-    await client.until(() => client.active("pick")?.picking);
-    const at = { x: 60, y: 120, buttons: 0, modifiers: 0 };
-    for (const action of ["move", "down", "up"] as const)
-      client.send({
-        type: "input",
-        tab,
-        input: { type: "mouse", action, ...at, button: action === "move" ? "none" : "left", clicks: 1 },
-      });
-    const { pick } = (await client.until(() =>
-      client.events.find((event) => event.type === "picked" && event.thread === "pick"),
-    )) as Extract<BrowserEvent, { type: "picked" }>;
-    expect(pick).toMatchObject({
+  test("a marked element comes with its selector, source, tried styles and picture", async () => {
+    const { id: tab } = await open("mark", "/marked");
+    async function mark(step: MarkStep) {
+      const seen = client.events.length;
+      client.send({ type: "mark", tab, step });
+      const event = await client.until(() =>
+        client.events.slice(seen).find((event) => event.type === "marks"),
+      );
+      return (event as Extract<BrowserEvent, { type: "marks" }>).marks;
+    }
+    expect(await mark({ do: "look" })).toBeNull();
+    await mark({ do: "start" });
+    const looked = await mark({ do: "look", at: { x: 60, y: 120 } });
+    expect(looked).toMatchObject({ marks: [], hover: { label: "form", x: 20, y: 50 } });
+    const empty = { x: 300, y: 300, width: 40, height: 40 };
+    expect((await mark({ do: "area", area: empty }))!.region).toEqual(empty);
+    await mark({ do: "toggle", x: 60, y: 120, more: false });
+    await mark({ do: "style", property: "width", value: "nonsense" });
+    await mark({ do: "style", property: "width", value: "250px" });
+    const styled = await mark({ do: "style", property: "width", value: "300px" });
+    expect(styled).toMatchObject({ marks: [{ width: 300 }], styles: { width: "300px" } });
+
+    client.send({ type: "markup", tab, areas: [empty] });
+    const { markup } = (await client.until(() =>
+      client.events.find((event) => event.type === "markup"),
+    )) as Extract<BrowserEvent, { type: "markup" }>;
+    expect(markup.area).toEqual({ x: 12, y: 42, width: 336, height: 306 });
+    expect(markup.elements).toHaveLength(1);
+    const [element] = markup.elements;
+    expect(element).toMatchObject({
       tag: "form",
       selector: 'form[data-testid="login"]',
       components: ["LoginForm", "App"],
       source: "src/LoginForm.tsx:12",
-      size: { width: 200, height: 100 },
+      box: { width: 300, height: 100 },
+      changes: ["width: 200px → 300px"],
     });
     // What was typed into the page is not sent along.
-    expect(pick.html).toContain("<input");
-    expect(pick.html).not.toContain("hunter2");
-    expect(pick.image).toStartWith("data:image/png;base64,");
-    expect(client.active("pick")).toMatchObject({ picking: false, title: "Untouched" });
+    expect(element.html).toContain("<input");
+    expect(element.html).not.toContain("hunter2");
+    expect(markup.image).toStartWith("data:image/png;base64,");
+
+    // The page gets its own style back, and never saw a click.
+    client.send({ type: "mark", tab, step: { do: "end" } });
+    await mark({ do: "start" });
+    const after = await mark({ do: "look", at: { x: 60, y: 120 } });
+    expect(after).toMatchObject({ marks: [], hover: { width: 200 } });
+    expect(client.active("mark")).toMatchObject({ title: "Untouched" });
+  });
+
+  test("a window that closes takes the styles it tried out with it", async () => {
+    const { id: tab } = await open("left", "/marked");
+    const second = await connect();
+    await second.until(() => second.threads.left);
+    second.send({ type: "view", tab, width: 800, height: 600 });
+    client.send({ type: "view", tab: null, width: 0, height: 0 });
+    second.send({ type: "mark", tab, step: { do: "start" } });
+    second.send({ type: "mark", tab, step: { do: "toggle", x: 60, y: 120, more: false } });
+    second.send({ type: "mark", tab, step: { do: "style", property: "width", value: "300px" } });
+    await second.until(() =>
+      second.events.some((event) => event.type === "marks" && event.marks?.marks[0]?.width === 300),
+    );
+    second.ws.close();
+    await second.closed;
+    // The host can hear of the closed window after the first question.
+    for (let marks: Marks | null | undefined; marks !== null;) {
+      const seen = client.events.length;
+      client.send({ type: "mark", tab, step: { do: "look" } });
+      const event = await client.until(() =>
+        client.events.slice(seen).find((event) => event.type === "marks"),
+      );
+      marks = (event as Extract<BrowserEvent, { type: "marks" }>).marks;
+    }
   });
 
   test("an agent reads, types, waits and is told what it cannot do", async () => {

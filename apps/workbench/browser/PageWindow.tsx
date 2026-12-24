@@ -17,7 +17,6 @@ import {
   type ToWindow,
   type WindowView,
 } from "./pageWindows";
-import { pickedElement } from "./useBrowser";
 
 /** The page of a window that only shows the browser of one thread. */
 export function PageWindow({ thread }: { thread: string }) {
@@ -46,13 +45,6 @@ export function PageWindow({ thread }: { thread: string }) {
     });
     const stop = browser.listen((event) => {
       if (event.type === "error") setProblem(event.message);
-      if (event.type === "picked")
-        post({
-          to: "main",
-          thread: event.thread,
-          type: "attach",
-          attachment: pickedElement(event.pick),
-        });
     });
     return () => {
       stop();

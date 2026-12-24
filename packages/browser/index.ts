@@ -131,7 +131,6 @@ export function browserService(options: {
         forward: false,
         zoom: 1,
         scheme: "system",
-        picking: false,
         errors: 0,
         ...state,
       },
@@ -219,7 +218,6 @@ export function browserService(options: {
             loading: false,
             dialog: undefined,
             files: undefined,
-            picking: false,
             error: "The browser closed. Reload to start it again.",
           });
         }
@@ -345,9 +343,6 @@ export function browserService(options: {
             send(ws, { type: "console", tab: tab.state.id, entries: [entry], reset: false });
         if (entry.level === "error") update(tab, { errors: tab.state.errors + 1 });
       },
-      picked(pick) {
-        for (const ws of viewers(tab)) send(ws, { type: "picked", thread: tab.thread, pick });
-      },
       pointer: (x, y, press) => {
         for (const ws of viewers(tab)) send(ws, { type: "pointer", tab: tab.state.id, x, y, press });
       },
@@ -456,7 +451,10 @@ export function browserService(options: {
       const old = tabs().find((tab) => tab.state.id === before.tab);
       if (old && !viewers(old).length && old.page) {
         for (const ack of old.waitingFrames.splice(0)) ack();
-        void old.page.then((page) => page.cast(false)).catch(() => {});
+        // A window that closed cannot take back the styles it tried out.
+        void old.page
+          .then((page) => Promise.all([page.cast(false), page.mark({ do: "end" })]))
+          .catch(() => {});
       }
     }
     if (!view) return;
@@ -535,8 +533,18 @@ export function browserService(options: {
         return void (await (await live(find(message.tab))).stop());
       case "copy":
         return send(ws, { type: "clipboard", text: await (await live(find(message.tab))).copy() });
-      case "pick":
-        return (await live(find(message.tab))).pick(message.on);
+      case "mark": {
+        const { tab, step } = message;
+        const page = await find(tab).page;
+        const marks = (await page?.mark(step).catch(() => null)) ?? null;
+        if (step.do !== "end") send(ws, { type: "marks", tab, marks });
+        return;
+      }
+      case "markup": {
+        const { tab, areas } = message;
+        const markup = await (await live(find(tab))).markup(areas);
+        return send(ws, { type: "markup", tab, markup });
+      }
       case "dialog":
         return void (await (await live(find(message.tab))).answer(message.accept, message.value));
       case "files":

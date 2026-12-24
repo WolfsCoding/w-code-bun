@@ -209,10 +209,12 @@ async function tabsCheck(page: Page) {
   await pane.getByRole("button", { name: "Cancel" }).click();
 
   // An element goes to the message being written.
-  await pane.getByRole("button", { name: "Pick an element" }).click();
-  await canvas.hover({ position: { x: 90, y: 324 } });
+  await pane.getByRole("button", { name: "Mark up the page" }).click();
+  const layer = pane.getByRole("application", { name: "Page to mark up" });
+  await layer.hover({ position: { x: 90, y: 324 } });
   await shot("picking");
-  await canvas.click({ position: { x: 90, y: 325 } });
+  await layer.click({ position: { x: 90, y: 325 } });
+  await pane.getByRole("button", { name: "Attach" }).click();
   await page.locator(".chat-files").getByRole("button", { name: "button · Remove Atlas" }).waitFor();
   await shot("picked");
   await shows(400, 20, header);

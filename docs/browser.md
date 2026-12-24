@@ -15,9 +15,20 @@ Use the globe in the rail or **Ctrl+Shift+J** to open web pages beside a thread'
 
 **Settings → Open links in** chooses where links of the conversation open. Ctrl-click uses the other place.
 
-The buttons beside the address pick an element for the agent, record a video, set the page size, set light or dark, and show the console. A picked element goes into the message with its selector, its source file when the page's framework names it, and a picture. A recording ends when you stop it or show another tab. It is an MP4 where the window can write one and a WebM otherwise, and is kept in `browser-recordings` in the profile folder.
+The buttons beside the address mark up the page for the agent, record a video, set the page size, set light or dark, and show the console. A recording ends when you stop it or show another tab. It is an MP4 where the window can write one and a WebM otherwise, and is kept in `browser-recordings` in the profile folder.
 
-Two buttons at the top right move the page elsewhere. **Float over the chat** shows it small over the conversation, where you can drag it, resize it at its lower corners and still use it. The page keeps the size it had in the panel. **Open in its own window** is in the desktop app. What you pick there goes into the message in the main window.
+Two buttons at the top right move the page elsewhere. **Float over the chat** shows it small over the conversation, where you can drag it, resize it at its lower corners and still use it. The page keeps the size it had in the panel. **Open in its own window** is in the desktop app. What you mark up there goes into the message in the main window.
+
+## Marking up a page
+
+| Tool                                                                     | Key |
+| ------------------------------------------------------------------------ | --- |
+| Select an element, or more with Shift                                    | V   |
+| Mark a region. If it has buttons, links or text in it, they are selected | R   |
+| Draw                                                                     | D   |
+| Remove a mark                                                            | E   |
+
+Say what should change and press **Enter**. The message gets your comment, a picture with the marks, and each element's selector and size, with its source file when the page's framework names it. **Styles** tries out fonts, colors, sizes and spacing on the selected elements. The agent gets the values before and after, and the page goes back to its own look. **Esc** leaves without attaching anything.
 
 ## Files
 

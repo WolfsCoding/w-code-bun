@@ -41,9 +41,9 @@ await inBrowserPane(
     await title("Pressed");
     await shot("zoomed", { looks: true });
     await title("Load 1 at 125%");
-    await button("Pick an element").click();
-    await pane.getByRole("button", { name: "Pick an element", pressed: true }).waitFor();
-    await canvas.click({ position: { x: 80, y: 60 } });
+    await button("Mark up the page").click();
+    await pane.locator(".wb-marks").click({ position: { x: 80, y: 60 } });
+    await button("Attach").click();
     await page.getByText("h1 · Orbit planner").waitFor();
     await shot("picked");
     await canvas.focus();
@@ -86,7 +86,7 @@ await inBrowserPane(
 
     // A narrow panel keeps the address readable and puts its other buttons into the menu.
     await page.setViewportSize({ width: 1000, height: 700 });
-    await button("Pick an element").waitFor({ state: "detached" });
+    await button("Mark up the page").waitFor({ state: "detached" });
     await button("More").click();
     await shot("more-narrow");
     await more.getByRole("menuitem", { name: "Zoom in" }).click();

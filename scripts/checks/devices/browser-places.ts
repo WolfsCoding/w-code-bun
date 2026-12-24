@@ -80,10 +80,10 @@ await inBrowserPane(
       return canvas.width > 0 && Math.abs(canvas.clientWidth - room.clientWidth) < 2;
     });
     await other.screenshot({ path: "artifacts/browser/places/window.png" });
-    // It is the same page, and what is picked there still goes into the message here.
-    await own.getByRole("button", { name: "Pick an element" }).click();
-    await own.getByRole("button", { name: "Pick an element", pressed: true }).waitFor();
-    await own.locator("canvas").click({ position: { x: 80, y: 40 } });
+    // It is the same page, and what is marked there still goes into the message here.
+    await own.getByRole("button", { name: "Mark up the page" }).click();
+    await own.locator(".wb-marks").click({ position: { x: 80, y: 40 } });
+    await own.getByRole("button", { name: "Attach" }).click();
     await page.getByText("h1 · Orbit planner").waitFor();
     // Asking for the browser raises its window in place of a second view.
     await page.keyboard.press("Control+Shift+j");
