@@ -20,16 +20,16 @@ export type Delegate = {
 };
 
 const maxResult = 20000;
-const clip = (text: string) =>
-  text.length > maxResult ? text.slice(0, maxResult) + "\n… The rest was cut off." : text;
+const clip = (text: string, most: number) =>
+  text.length > most ? text.slice(0, most) + "\n… The rest was cut off." : text;
 
 /** How a turn ended, from what its thread shows of it. */
-export function endingOf(thread: Thread | undefined, turn: string): Ending {
+export function endingOf(thread: Thread | undefined, turn: string, most = maxResult): Ending {
   const find = (role: Message["role"]) =>
     thread?.messages.find((message) => message.turnId === turn && message.role === role);
   const answer = find("assistant");
   const error = find("error");
-  const text = clip(answer?.text ?? "");
+  const text = clip(answer?.text ?? "", most);
   if (answer?.finishedAt && !error) return { outcome: "completed", text };
   const outcome = error?.stoppedByUser ? "stopped" : "failed";
   return { outcome, text, error: error?.text || "The agent stopped." };

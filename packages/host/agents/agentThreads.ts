@@ -32,6 +32,7 @@ export function agentThreads(db: Database, deps: Deps) {
     "SELECT project,data FROM agentThreads ORDER BY rowid",
   );
   const saveSeed = db.query("INSERT INTO agentThreads VALUES(?,?,?)");
+  const seeded = db.query<{ thread: string }, []>("SELECT thread FROM agentThreads");
   const dropSeed = db.query("DELETE FROM agentThreads WHERE thread=?");
 
   let version = 0;
@@ -52,7 +53,7 @@ export function agentThreads(db: Database, deps: Deps) {
   }
 
   /**
-   * Starts a turn with `prompt` and returns once it runs. A `created` thread is saved with it, and
+   * Starts a turn with `prompt` and returns its id once it runs. A `created` thread is saved with it, and
    * so is what `claim` writes.
    */
   async function start(
@@ -64,7 +65,7 @@ export function agentThreads(db: Database, deps: Deps) {
     if (closed) throw Error("Workspace closed");
     if (working.size >= maxAgentRuns)
       throw Error(
-        `Agents already started ${maxAgentRuns} runs that still work. Wait for one to finish.`,
+        `Agents and scripts already started ${maxAgentRuns} runs that still work. Wait for one to finish.`,
       );
     const workspace = deps.rootOf(thread);
     if (!workspace) throw Error("The thread's project is no longer open.");
@@ -82,6 +83,7 @@ export function agentThreads(db: Database, deps: Deps) {
       access,
       fresh,
       sessionId,
+      forkSession: sessionId ? thread.forkSession : undefined,
       resumeSessionAt: sessionId ? thread.resumeSessionAt : undefined,
       folders,
       prompt: promptFor(thread, prompt),
@@ -114,6 +116,7 @@ export function agentThreads(db: Database, deps: Deps) {
     changed();
     // The journal keeps the answer, and `ended` says when it is there.
     void response.body?.cancel();
+    return turnId;
   }
 
   const find = async (id: string) => (await deps.threads()).find((item) => item.id === id);
@@ -237,8 +240,9 @@ export function agentThreads(db: Database, deps: Deps) {
     /** Called in the transaction that saves these threads. */
     delivered(threads: Thread[]) {
       const ended = new Set<string>();
+      const waiting = new Set(seeded.all().map((seed) => seed.thread));
       for (const thread of threads) {
-        if (thread.agent) dropSeed.run(thread.id);
+        if (waiting.has(thread.id)) dropSeed.run(thread.id);
         for (const message of turns.length ? thread.messages : [])
           if (message.turnId && isEnd(message)) ended.add(message.turnId);
       }

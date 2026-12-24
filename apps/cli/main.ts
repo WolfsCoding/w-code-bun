@@ -11,6 +11,7 @@ import { backgroundService } from "../../packages/remote/service";
 import type { AccessSnapshot, NetworkMode } from "../../packages/remote/types";
 import { runRelay } from "./relay";
 import { serve, stopWaiting } from "./serve";
+import { threadCommand, threadHelp, threadOptions, threadOptionsHelp } from "./thread";
 
 const help = `w-code: W Code without its window, and access from other devices
 
@@ -33,10 +34,12 @@ const help = `w-code: W Code without its window, and access from other devices
 
   w-code relay [--host <address>] [--port <number>]
                                    Run a relay in this terminal, on 127.0.0.1:4790 unless told
+${threadHelp}
 
 Options
   --profile <folder>               Use another profile than ~/.w-code-bun
-  --json                           Print status, pair and devices as JSON
+  --json                           Print status, pair, devices and threads as JSON
+${threadOptionsHelp}
 `;
 
 const { values, positionals } = parseArgs({
@@ -51,6 +54,7 @@ const { values, positionals } = parseArgs({
     pair: { type: "boolean" },
     service: { type: "boolean" },
     help: { type: "boolean", short: "h" },
+    ...threadOptions,
   },
 });
 const [command = "help", ...rest] = positionals;
@@ -238,6 +242,7 @@ const commands: Record<string, () => Promise<unknown>> = {
     await control(profile, "access", { type: "revoke", id: found[0].id });
     say(found[0].name + " is out.");
   },
+  thread: () => threadCommand(profile, rest, values),
   relay: () =>
     runRelay({
       profile,
