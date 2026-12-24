@@ -1,4 +1,4 @@
-import { counted, hasContent, slide, type Block, type Mark, type Run } from "./blocks";
+import { listNumber, hasContent, slide, type Block, type Mark, type Run } from "./blocks";
 import { attr, kid, kids, resolvePath, type Package } from "./package";
 import { grid, type SheetData } from "./sheet";
 
@@ -109,7 +109,7 @@ function reader(styles: Map<string, Element>) {
     return kids(node, "list-item").flatMap((item) => {
       const marker = numbered
         ? (attr(level, "num-prefix") ?? "") +
-          counted(count++, attr(level, "num-format") ?? "1") +
+          listNumber(count++, attr(level, "num-format") ?? "1") +
           (attr(level, "num-suffix") ?? "")
         : "•";
       let first = true;

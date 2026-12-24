@@ -1,4 +1,4 @@
-import { counted, hasContent, type Block, type Mark, type Run } from "./blocks";
+import { listNumber, hasContent, type Block, type Mark, type Run } from "./blocks";
 import { all, attr, kid, kids, mainPart, on, relation, type Package } from "./package";
 
 type Numbering = { id: string; depth: number };
@@ -85,7 +85,7 @@ export async function readDocx(file: Package): Promise<Block[]> {
     if (level.format === "none") return;
     return level.text.replace(/%(\d)/g, (_, digit) => {
       const at = Number(digit) - 1;
-      return counted(count[at] ?? levels[at]?.start ?? 1, levels[at]?.format ?? "");
+      return listNumber(count[at] ?? levels[at]?.start ?? 1, levels[at]?.format ?? "");
     });
   }
 

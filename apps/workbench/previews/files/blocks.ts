@@ -45,7 +45,7 @@ function roman(number: number) {
 const letters = (number: number) =>
   String.fromCharCode(97 + ((number - 1) % 26)).repeat(Math.min(10, Math.ceil(number / 26)));
 /** The number of a list item, in the way that Word and OpenDocument name it. */
-export function counted(number: number, format: string) {
+export function listNumber(number: number, format: string) {
   if (number < 1 || number > 3999) return String(number);
   if (format === "lowerLetter" || format === "a") return letters(number);
   if (format === "upperLetter" || format === "A") return letters(number).toUpperCase();

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { counted, type Block } from "./blocks";
+import { listNumber, type Block } from "./blocks";
 import { formatNumber } from "./numberFormat";
 import { decoded, resolvePath } from "./package";
 import { readRtf } from "./rtf";
@@ -9,9 +9,9 @@ const textOf = (block: Block) =>
   block.kind === "text" ? block.runs.map((run) => run.text).join("") : block.kind;
 
 test("list numbers count like Word", () => {
-  expect([1, 26, 27, 53].map((n) => counted(n, "lowerLetter"))).toEqual(["a", "z", "aa", "aaa"]);
-  expect([4, 9, 1994].map((n) => counted(n, "upperRoman"))).toEqual(["IV", "IX", "MCMXCIV"]);
-  expect(counted(1e9, "lowerLetter")).toBe("1000000000");
+  expect([1, 26, 27, 53].map((n) => listNumber(n, "lowerLetter"))).toEqual(["a", "z", "aa", "aaa"]);
+  expect([4, 9, 1994].map((n) => listNumber(n, "upperRoman"))).toEqual(["IV", "IX", "MCMXCIV"]);
+  expect(listNumber(1e9, "lowerLetter")).toBe("1000000000");
 });
 test("numbers look like in the spreadsheet", () => {
   const us = (value: number, code: string) => formatNumber(value, code).replace(",", ".");
