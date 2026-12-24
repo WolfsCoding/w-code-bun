@@ -134,6 +134,8 @@ type ChatProps = {
   respond: (id: string, answer: RequestAnswer) => Promise<void>;
   delegates: DelegateActions;
   onReviewTurn?: (turnId: string) => void;
+  /** Runs a command from a reply. Absent where there is no terminal to run it in. */
+  runCommand?: (command: string, language: string) => void;
   /** Whether a workspace file has unsaved editor changes. */
   unsaved?: (path: string) => boolean;
   /** Called after a rewind wrote files, with the paths it removed. */
@@ -281,9 +283,12 @@ export function Chat(props: ChatProps) {
       open: (path: string, line?: number) => latest.current.open(path, line),
       fork: (through?: number) => latest.current.fork(through),
       onReviewTurn: props.onReviewTurn ? (id: string) => latest.current.onReviewTurn?.(id) : undefined,
+      runCommand: props.runCommand
+        ? (command: string, language: string) => latest.current.runCommand?.(command, language)
+        : undefined,
       rewind: isClosed(t) ? undefined : (index: number, edit: boolean) => void rewind(index, edit),
     }),
-    [ws.root, !!props.onReviewTurn, isClosed(t)],
+    [ws.root, !!props.onReviewTurn, !!props.runCommand, isClosed(t)],
   );
   const reuse = useCallback((text: string, before?: number) => {
     const { thread, patch } = latest.current;

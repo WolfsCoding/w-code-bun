@@ -8,6 +8,7 @@ import { usePreferences } from "../../settings/context";
 import { isClosed, splitBlocks } from "./blocks";
 import { CodeBlock } from "./CodeBlock";
 import { useCopy } from "./Copy";
+import { fenceTitle, shellCommand } from "./fence";
 import { Diagram } from "./Diagram";
 import { Formula } from "./Formula";
 import { GalleryContext, ImageViewer, ReplyImage, showsImage, type Gallery } from "./images";
@@ -16,7 +17,12 @@ import { projectPath } from "./paths";
 import { tableCsv, tableHtml } from "./table";
 import "./reply.css";
 
-export type ReplyActions = { root: string; open: (path: string, line?: number) => void };
+export type ReplyActions = {
+  root: string;
+  open: (path: string, line?: number) => void;
+  /** Types a command from a code block into a new terminal. Absent where there is none. */
+  runCommand?: (command: string, language: string) => void;
+};
 const ActionsContext = createContext<ReplyActions>({ root: "", open: () => {} });
 /** The Markdown a block was read from. */
 const SourceContext = createContext("");
@@ -34,10 +40,22 @@ function Pre({ node, children }: Tag<"pre">) {
   const source = useSource(node);
   const { className = "", children: content } = (children as { props: ComponentProps<"code"> }).props;
   const language = /language-(\S+)/.exec(className)?.[1] ?? "";
+  const { runCommand } = use(ActionsContext);
   const text = String(content ?? "");
-  if (/^(?:mermaid|math)$/i.test(language) && isClosed(source, node?.position?.start.column ?? 1))
+  const closed = isClosed(source, node?.position?.start.column ?? 1);
+  if (/^(?:mermaid|math)$/i.test(language) && closed)
     return language === "math" ? <Formula tex={text} display /> : <Diagram source={text} />;
-  return <CodeBlock language={language} text={text} />;
+  const [code] = node?.children ?? [];
+  const meta = code?.type === "element" ? (code.data as { meta?: string } | undefined)?.meta : undefined;
+  const command = runCommand && closed ? shellCommand(language, text) : undefined;
+  return (
+    <CodeBlock
+      language={language}
+      title={fenceTitle(meta)}
+      text={text}
+      run={command ? () => runCommand!(command, language) : undefined}
+    />
+  );
 }
 
 function Code({ node, className, children }: Tag<"code">) {

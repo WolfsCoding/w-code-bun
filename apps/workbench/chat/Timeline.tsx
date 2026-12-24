@@ -29,7 +29,7 @@ import { Visuals } from "./reply/Frame";
 import { onGrown } from "./reply/grown";
 import { projectPath } from "./reply/paths";
 import { QuoteSelection } from "./reply/QuoteSelection";
-import { ReplyMarkdown } from "./reply/ReplyMarkdown";
+import { ReplyMarkdown, type ReplyActions } from "./reply/ReplyMarkdown";
 import { sentHere } from "./rewind";
 import { SubagentWork } from "./Subagents";
 import {
@@ -55,10 +55,8 @@ import {
   workDuration,
 } from "./work";
 
-type Actions = {
-  open: (path: string, line?: number) => void;
+type Actions = ReplyActions & {
   fork: (through?: number) => void;
-  root: string;
   onReviewTurn?: (turnId: string) => void;
   rewind?: (index: number, edit: boolean) => void;
 };

@@ -79,6 +79,7 @@ import { moveThread } from "./connect/moveThread";
 import { ShareThread } from "./connect/Guests";
 import { Chat, type ChatHandle } from "./chat/Chat";
 import { Announcer } from "./chat/Announcer";
+import { fenceShell } from "./chat/reply/fence";
 import { delegatesOf } from "./chat/delegates";
 import { addAttachments } from "./chat/attachments";
 import { checkAttachments } from "./chat/files";
@@ -2017,6 +2018,16 @@ export function Workbench({ info }: { info: Info }) {
                       : undefined
                   }
                   onReviewTurn={reviewTurn}
+                  runCommand={
+                    s && terminal.profiles.length
+                      ? (command, language) =>
+                          terminal.add(undefined, fenceShell(terminal.profiles, language), undefined, {
+                            id: "chat-code-block",
+                            name: "Chat code block",
+                            command,
+                          })
+                      : undefined
+                  }
                   unsaved={(path) =>
                     !!s &&
                     Object.keys(s.files).some(
