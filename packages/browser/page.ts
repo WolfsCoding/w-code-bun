@@ -653,6 +653,8 @@ export function createPage(chromium: Chromium, session: string, target: string, 
     input(event: PageInput) {
       queue = queue.then(() => input(event)).catch(() => {});
     },
+    /** What the panel shows, in full size. */
+    picture: () => screenshot("png", { x: 0, y: 0, ...size }),
     mark: (step: MarkStep) => run(markPage, step),
     markup,
     copy: () => run(selectedText),

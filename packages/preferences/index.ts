@@ -1,4 +1,5 @@
 import { heldAccess } from "../agents/providers";
+import type { Scheme, SearchEngine } from "../browser/types";
 import type { Thread } from "../protocol";
 import { managedValues, withinLimits, type Policy } from "../policy";
 import {
@@ -77,6 +78,13 @@ export type Preferences = {
   openPullsInApp: boolean;
   /** Where a plain click on a link goes. A modified click goes to the other place. */
   browserLinkTarget: "system" | "app";
+  browserSearch: SearchEngine | "custom";
+  /** An address with %s in place of the words. */
+  browserSearchUrl: string;
+  /** What a new tab starts with. The size is "fill" or a preset, and the zoom is in percent. */
+  browserSize: string;
+  browserZoom: number;
+  browserScheme: Scheme;
   providerCheckSeconds: number;
   addProjectFolder: string;
   defaultProvider: "last" | Thread["provider"];
@@ -191,6 +199,11 @@ export const defaults: Preferences = {
   wrapDiff: true,
   openPullsInApp: true,
   browserLinkTarget: "system",
+  browserSearch: "duckduckgo",
+  browserSearchUrl: "",
+  browserSize: "fill",
+  browserZoom: 100,
+  browserScheme: "system",
   providerCheckSeconds: 300,
   addProjectFolder: "",
   defaultProvider: "last",
@@ -259,6 +272,7 @@ export const ranges = {
   promptFontSize: [11, 24],
   fontSize: [11, 24],
   terminalFontSize: [8, 24],
+  browserZoom: [30, 300],
   providerCheckSeconds: [0, 86400],
   autoSettleDays: [1, 90],
   worktreeCleanupDays: [0, 365],

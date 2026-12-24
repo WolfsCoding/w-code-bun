@@ -16,7 +16,7 @@ import { terminalServer } from "./terminal/terminal";
 import { previewServer } from "./pages/previews";
 import { socketRouter } from "./system/sockets";
 import { browserService } from "../browser";
-import { webAddress } from "../browser/types";
+import { presetSize, webAddress } from "../browser/types";
 import { keepAwake } from "./system/awake";
 import { previewReady } from "./pages/preview";
 import { projectConfigs } from "./projects/projectConfig";
@@ -675,6 +675,11 @@ export function startHost(options: HostOptions) {
         folder: options.browser,
         token,
         ports: (): number[] => [server.port!],
+        defaults() {
+          const settings = resolvePreferences(preferences.read(), "device");
+          const { browserSize, browserZoom, browserScheme: scheme } = settings;
+          return { viewport: presetSize(browserSize), zoom: browserZoom / 100, scheme };
+        },
         reveal: options.revealEntry,
       })
     : undefined;

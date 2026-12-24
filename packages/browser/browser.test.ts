@@ -536,6 +536,37 @@ describe.skipIf(!findChromium())("the built-in browser", () => {
     await client.until(() => client.active("input")?.title === "Answer true");
   });
 
+  test("pages that opened are remembered until they are forgotten, and failed ones are not", async () => {
+    async function recent(message: BrowserRequest = { type: "recent" }) {
+      const seen = client.events.length;
+      client.send(message);
+      const event = await client.until(() =>
+        client.events.slice(seen).find((event) => event.type === "recent"),
+      );
+      return (event as Extract<BrowserEvent, { type: "recent" }>).pages.map(
+        ({ url, title }) => title + " " + url,
+      );
+    }
+    const form = `Form ${site.url.origin}/form`;
+    const second = `Second ${site.url.origin}/second`;
+    const { id: tab } = await open("recent", "/form");
+    client.send({ type: "go", tab, url: site.url.origin + "/second" });
+    await client.until(() => client.active("recent")?.title === "Second");
+    await client.until(() => !client.active("recent")?.loading);
+    expect((await recent()).slice(0, 2)).toEqual([second, form]);
+    client.send({ type: "go", tab, url: "http://127.0.0.1:9/" });
+    await client.until(() => client.active("recent")?.error);
+    client.send({ type: "go", tab, url: site.url.origin + "/form" });
+    await client.until(() => {
+      const now = client.active("recent");
+      return now?.title === "Form" && !now.loading;
+    });
+    expect((await recent()).slice(0, 2)).toEqual([form, second]);
+    const left = await recent({ type: "forgetRecent", url: site.url.origin + "/form" });
+    expect(left).not.toContain(form);
+    expect(left[0]).toBe(second);
+  });
+
   test("a marked element comes with its selector, source, tried styles and picture", async () => {
     const { id: tab } = await open("mark", "/marked");
     async function mark(step: MarkStep) {

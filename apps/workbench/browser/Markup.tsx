@@ -29,6 +29,7 @@ import {
   type Size,
 } from "../../../packages/browser/types";
 import { browser } from "./client";
+import { asWebp } from "./pictures";
 import { StylePanel } from "./StylePanel";
 
 type Point = { x: number; y: number };
@@ -62,18 +63,14 @@ const inside = (value: number, low: number, high: number) => Math.max(low, Math.
 const count = (number: number, name: string) =>
   number ? [`${number} ${name}${number === 1 ? "" : "s"}`] : [];
 
-/** The picture of the marked part with the marks on it. */
-async function draw({ image, area, elements }: Read, shapes: Shape[], color: string) {
-  if (!image) return;
-  const picture = new Image();
-  picture.src = image;
-  await picture.decode();
-  const canvas = document.createElement("canvas");
-  canvas.width = picture.naturalWidth;
-  canvas.height = picture.naturalHeight;
-  const context = canvas.getContext("2d")!;
-  context.drawImage(picture, 0, 0);
-  const scale = canvas.width / area.width;
+/** Draws the marks on the picture of the marked part. */
+function draw(
+  context: CanvasRenderingContext2D,
+  { area, elements }: Read,
+  shapes: Shape[],
+  color: string,
+) {
+  const scale = context.canvas.width / area.width;
   context.scale(scale, scale);
   context.translate(-area.x, -area.y);
   context.strokeStyle = context.fillStyle = color;
@@ -104,7 +101,6 @@ async function draw({ image, area, elements }: Read, shapes: Shape[], color: str
     context.stroke();
     context.lineWidth = 2;
   }
-  return canvas.toDataURL("image/webp", 0.92);
 }
 
 async function asAttachment(read: Read, shapes: Shape[], comment: string, color: string) {
@@ -123,7 +119,7 @@ async function asAttachment(read: Read, shapes: Shape[], comment: string, color:
   return {
     name,
     text: markupPrompt(read, comment, { regions, drawings }),
-    image: await draw(read, shapes, color),
+    image: read.image && (await asWebp(read.image, (context) => draw(context, read, shapes, color))),
     ...(comment ? { comment } : {}),
   } satisfies Attachment;
 }

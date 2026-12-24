@@ -154,7 +154,8 @@ async function open(
       await page.setViewportSize({ width: 900, height: 700 });
       await page.screenshot({ path: join(shots, name + "-narrow.png"), animations: "disabled" });
       await page.setViewportSize({ width: 1550, height: 900 });
-      await at.painted();
+      // The start page has no picture.
+      if (await canvas.count()) await at.painted();
     },
   };
   return at;

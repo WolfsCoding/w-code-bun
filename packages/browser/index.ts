@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { findChromium, launchChromium, type CdpEvent, type Chromium } from "./chromium";
 import { createPage, defaultSize, type Page } from "./page";
 import { downloads } from "./downloads";
+import { recentPages } from "./recent";
 import { localServers } from "./servers";
 import { signInCookies, signInProfiles, signInSites } from "./signIns";
 import {
@@ -73,6 +74,8 @@ export function browserService(options: {
   folder: string;
   token: string;
   ports: () => number[];
+  /** What a new tab starts with. */
+  defaults?: () => Pick<BrowserTab, "viewport" | "zoom" | "scheme">;
   reveal?: (file: string) => void;
 }) {
   const { db, folder, token } = options;
@@ -92,6 +95,7 @@ export function browserService(options: {
   /** The tab whose page last opened a window. A link with noopener does not name its opener. */
   let opener: { tab: Tab; at: number } | undefined;
   const files = downloads(folder + "-downloads", changed);
+  const recent = recentPages(db);
 
   for (const { thread, data } of db.query("SELECT * FROM browserTabs").all() as {
     thread: string;
@@ -329,7 +333,13 @@ export function browserService(options: {
   ) {
     tab.target = target;
     const page = createPage(chromium, session, target, {
-      change: (patch) => update(tab, patch),
+      change(patch) {
+        update(tab, patch);
+        // The title comes before or after the page is loaded, and some pages change it later.
+        const { loading, error, url, title } = tab.state;
+        const settled = patch.title || patch.loading === false;
+        if (settled && title && !loading && !error) recent.visit(url, title);
+      },
       frame(image, ack) {
         const seen = viewers(tab).filter((ws) => ws.getBufferedAmount() < 8 * 1024 * 1024);
         if (!seen.length) return ack();
@@ -424,7 +434,7 @@ export function browserService(options: {
   function open(id: string, url?: string) {
     const thread = threadOf(id);
     if (thread.tabs.length >= maxTabs) throw Error("This thread has too many tabs. Close one first.");
-    const tab = newTab(id, { url: url ?? "" });
+    const tab = newTab(id, { ...options.defaults?.(), url: url ?? "" });
     thread.tabs.push(tab);
     thread.active = tab.state.id;
     changed(id);
@@ -580,6 +590,16 @@ export function browserService(options: {
       }
       case "servers":
         return send(ws, { type: "servers", servers: await localServers(options.ports()) });
+      case "recent":
+        return send(ws, { type: "recent", pages: recent.list() });
+      case "forgetRecent":
+        recent.forget(message.url);
+        return send(ws, { type: "recent", pages: recent.list() });
+      case "screenshot": {
+        const { tab } = message;
+        const image = await (await live(find(tab))).picture();
+        return send(ws, { type: "screenshot", tab, image });
+      }
       case "record": {
         const { thread, state } = find(message.tab);
         const before = finishRecording(ws);

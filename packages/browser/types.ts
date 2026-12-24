@@ -104,6 +104,7 @@ export type Markup = {
 export type Found = { active: number; total: number };
 export type SignInProfile = { id: string; name: string };
 export type SignInSite = { site: string; cookies: number };
+export type RecentPage = { url: string; title: string; at: number };
 export type LocalServer = { port: number; url: string; title: string };
 export type SelectMenu = Size & {
   x: number;
@@ -159,7 +160,9 @@ export type BrowserRequest =
   | { type: "viewport"; tab: string; size: Size | null }
   | { type: "scheme"; tab: string; scheme: Scheme }
   | { type: "console"; tab: string | null }
-  | { type: "servers" }
+  | { type: "servers" | "recent" }
+  | { type: "forgetRecent"; url: string }
+  | { type: "screenshot"; tab: string }
   /** The binary messages that follow, up to "recorded", are the video. */
   | { type: "record"; tab: string; format: "mp4" | "webm" }
   | { type: "recorded" }
@@ -183,6 +186,8 @@ export type BrowserEvent =
   | { type: "console"; tab: string; entries: LogEntry[]; reset: boolean }
   | { type: "pointer"; tab: string; x: number; y: number; press: boolean }
   | { type: "servers"; servers: LocalServer[] }
+  | { type: "recent"; pages: RecentPage[] }
+  | { type: "screenshot"; tab: string; image: string }
   | { type: "signIns"; profiles?: SignInProfile[]; sites?: SignInSite[]; status?: string }
   | { type: "clipboard"; text: string }
   | { type: "cursor"; cursor: string }
@@ -198,6 +203,9 @@ export const presets: Record<string, Size> = {
   "Laptop · 1280 × 800": { width: 1280, height: 800 },
   "Desktop · 1920 × 1080": { width: 1920, height: 1080 },
 };
+/** How a preset is written in the settings, where "fill" fits the panel. */
+export const sizeKey = ({ width, height }: Size) => `${width}x${height}`;
+export const presetSize = (key: string) => Object.values(presets).find((size) => sizeKey(size) === key);
 export const zooms = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5];
 export function nextZoom(zoom: number, step: -1 | 0 | 1) {
   if (!step) return 1;
@@ -217,8 +225,30 @@ export function webAddress(url: string) {
     ? parsed.href
     : undefined;
 }
+/** Where words from the address bar go. %s is their place. */
+export const searchEngines = {
+  duckduckgo: { name: "DuckDuckGo", url: "https://duckduckgo.com/?q=%s" },
+  google: { name: "Google", url: "https://www.google.com/search?q=%s" },
+  bing: { name: "Bing", url: "https://www.bing.com/search?q=%s" },
+  brave: { name: "Brave", url: "https://search.brave.com/search?q=%s" },
+  kagi: { name: "Kagi", url: "https://kagi.com/search?q=%s" },
+  ecosia: { name: "Ecosia", url: "https://www.ecosia.org/search?q=%s" },
+};
+export type SearchEngine = keyof typeof searchEngines;
+/** The words belong in the path or behind it, never in the name of the site. */
+export function validSearchUrl(url: string) {
+  const [a, b] = ["a", "b"].map((words) => webAddress(url.replaceAll("%s", words)));
+  return !!a && !!b && a !== b && new URL(a).origin === new URL(b).origin && !new URL(a).username;
+}
+export const searchUrl = (engine: SearchEngine | "custom", custom: string) =>
+  engine !== "custom"
+    ? searchEngines[engine].url
+    : validSearchUrl(custom)
+      ? custom
+      : searchEngines.duckduckgo.url;
+
 /** Reads what was typed in the address bar: an address, a local port or words to search for. */
-export function addressOf(typed: string) {
+export function addressOf(typed: string, search = searchEngines.duckduckgo.url) {
   const text = typed.trim();
   if (!text) return;
   if (/^https?:\/\//i.test(text)) return webAddress(text);
@@ -228,7 +258,8 @@ export function addressOf(typed: string) {
   if (host && (isLoopback(host[1]) || host[2] || /^[\w-]+(\.[\w-]+)+$/.test(host[1])))
     return webAddress((isLoopback(host[1]) ? "http://" : "https://") + text);
   if (/^[a-z][a-z\d+.-]*:/i.test(text) && !/\s/.test(text)) return;
-  return "https://duckduckgo.com/?q=" + encodeURIComponent(text);
+  // A function, since a replacement text gives $ a meaning.
+  return search.replaceAll("%s", () => encodeURIComponent(text));
 }
 export const siteOf = (url: string) => {
   const address = webAddress(url);

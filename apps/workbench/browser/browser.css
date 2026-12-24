@@ -402,7 +402,24 @@
 }
 .workbench .wb-start .wb-servers button {
   width: 100%;
+  min-width: 0;
   justify-content: space-between;
+}
+.wb-start .wb-servers kbd {
+  max-width: 55%;
+}
+.wb-servers .clip:first-child {
+  flex: 0 1 auto;
+}
+.workbench .wb-start .wb-servers button[aria-label] {
+  width: auto;
+  opacity: 0;
+}
+.workbench .wb-start .wb-servers .row:is(:hover, :focus-within) button[aria-label] {
+  opacity: 1;
+}
+.wb-servers + strong {
+  margin-top: 18px;
 }
 .wb-options {
   max-height: 320px;
@@ -558,7 +575,8 @@
   max-height: 114px;
   overflow: auto;
 }
-.workbench .wb-import {
+.workbench .wb-start .wb-import {
+  width: auto;
   margin-top: 16px;
   color: var(--muted);
 }

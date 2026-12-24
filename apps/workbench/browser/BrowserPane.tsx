@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type KeyboardEvent } from "react";
 import {
   AppWindow,
   ArrowLeft,
   ArrowRight,
+  Camera,
   ExternalLink,
   Globe,
   PictureInPicture,
@@ -15,9 +16,10 @@ import {
   X,
 } from "lucide-react";
 import type { Attachment } from "../../../packages/protocol";
-import { addressOf, type BrowserTab, type LocalServer } from "../../../packages/browser/types";
+import { addressOf, searchUrl, type BrowserTab } from "../../../packages/browser/types";
 import { commandOf } from "../../../packages/preferences/keys";
 import { call } from "../app/api";
+import { usePreferences } from "../settings/context";
 import type { MenuItem } from "../ui/popover";
 import { browser, useBrowserState } from "./client";
 import { AgentBar } from "./AgentBar";
@@ -26,11 +28,12 @@ import { FindBar } from "./FindBar";
 import { canRecord } from "./recording";
 import { SavedRecording } from "./SavedRecording";
 import { ConsoleDrawer, PageTools, SizeBar } from "./PageTools";
+import { asWebp } from "./pictures";
 import { SignIns } from "./SignIns";
+import { siteName, StartPage } from "./StartPage";
 import { Surface } from "./Surface";
 import "./browser.css";
 
-const siteName = (url: string) => url.replace(/^https?:\/\//, "").replace(/\/$/, "");
 export const nameOf = (tab: BrowserTab) => tab.title || siteName(tab.url) || "New tab";
 const percent = (zoom: number) => Math.round(zoom * 100) + "%";
 
@@ -75,8 +78,9 @@ export function BrowserPane({
     browser.send({ type: "new", thread });
     address.current?.focus();
   };
+  const { browserSearch, browserSearchUrl } = usePreferences();
   function go(typed: string) {
-    const url = addressOf(typed);
+    const url = addressOf(typed, searchUrl(browserSearch, browserSearchUrl));
     if (!url) return;
     browser.send(tab ? { type: "go", tab: tab.id, url } : { type: "new", thread, url });
     focusPage((n) => n + 1);
@@ -107,11 +111,30 @@ export function BrowserPane({
   const zoom = (step: -1 | 0 | 1) => browser.send({ type: "zoom", tab: tab!.id, step });
   const openOutside = () =>
     desktop ? void call("openLink", tab!.url) : void window.open(tab!.url, "_blank", "noopener");
+  const screenshot = () => browser.send({ type: "screenshot", tab: tab!.id });
+  const attachScreenshot = useEffectEvent(async (id: string, image: string) => {
+    const shown = tabs.find((tab) => tab.id === id);
+    if (!shown) return;
+    attach(thread, {
+      name: "Screenshot · " + nameOf(shown),
+      text: `Screenshot of ${shown.url} in the built-in browser.`,
+      image: await asWebp(image),
+    });
+  });
+  useEffect(
+    () =>
+      browser.listen((event) => {
+        if (event.type === "screenshot") void attachScreenshot(event.tab, event.image);
+      }),
+    [],
+  );
   useEffect(() => {
     const observer = new ResizeObserver(([{ contentRect }]) => measure(contentRect.width));
     observer.observe(pane.current!);
     return () => observer.disconnect();
   }, []);
+  /** There is room for every button and an address one can read. */
+  const wide = width >= 520;
   const narrow = width < 400;
   const tiny = width < 260;
   const places = [
@@ -218,6 +241,16 @@ export function BrowserPane({
             <SquareMousePointer />
           </button>
         )}
+        {wide && (
+          <button
+            data-tip="Add a screenshot to the message"
+            aria-label="Screenshot"
+            disabled={!tab?.url || !!tab.error}
+            onClick={screenshot}
+          >
+            <Camera />
+          </button>
+        )}
         {/* A recording that runs always shows, since it has to be stopped here. */}
         {canRecord && (!narrow || recording) && (
           <button
@@ -272,6 +305,16 @@ export function BrowserPane({
                   },
                 ]
               : []),
+            ...(wide
+              ? []
+              : [
+                  {
+                    label: "Screenshot",
+                    icon: <Camera />,
+                    disabled: !!tab?.error,
+                    action: screenshot,
+                  },
+                ]),
           ]}
         />
         {tab?.url && !narrow && (
@@ -395,56 +438,6 @@ function Address({
         }}
       />
     </form>
-  );
-}
-
-function StartPage({
-  ready,
-  open,
-  signIn,
-}: {
-  ready: boolean;
-  open: (url: string) => void;
-  signIn: () => void;
-}) {
-  const [servers, found] = useState<LocalServer[]>();
-  useEffect(() => {
-    if (!ready) return;
-    const look = () => browser.send({ type: "servers" });
-    const stop = browser.listen((event) => event.type === "servers" && found(event.servers));
-    look();
-    // A dev server that starts now should show up without a click.
-    const timer = setInterval(look, 5000);
-    return () => {
-      stop();
-      clearInterval(timer);
-    };
-  }, [ready]);
-  return (
-    <div className="welcome fill wb-start">
-      <Globe />
-      {servers?.length ? (
-        <>
-          <strong>Local servers</strong>
-          <div className="wb-servers">
-            {servers.map(({ port, url, title }) => (
-              <button key={port} onClick={() => open(url)}>
-                <span className="clip">{title}</span>
-                <kbd>localhost:{port}</kbd>
-              </button>
-            ))}
-          </div>
-        </>
-      ) : (
-        <>
-          <strong>No page open</strong>
-          <p>Enter an address above, or run a dev script. Local servers show up here.</p>
-        </>
-      )}
-      <button className="wb-import" disabled={!ready} onClick={signIn}>
-        Import sign-ins…
-      </button>
-    </div>
   );
 }
 

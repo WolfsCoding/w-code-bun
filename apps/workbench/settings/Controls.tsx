@@ -15,6 +15,7 @@ import {
 } from "../../../packages/preferences";
 import type { Access } from "../../../packages/agents/access";
 import { cliProviders, providerNames } from "../../../packages/agents/providers";
+import { validSearchUrl } from "../../../packages/browser/types";
 import { allowsAccess, allowsProvider, isDecided } from "../../../packages/policy";
 import { t } from "../i18n";
 import { Held, ManagedBy, usePolicy } from "../policy/Managed";
@@ -134,6 +135,10 @@ function textProblem(id: TextKey, text: string) {
   if (!text) return;
   if (id === "onePasswordAccount")
     return accountPattern.test(text) ? undefined : t("Enter an account that op account list shows.");
+  if (id === "browserSearchUrl")
+    return validSearchUrl(text)
+      ? undefined
+      : t("Enter a web address with %s where the words go, like https://example.com/?q=%s.");
   if (id === "branchPrefix")
     return /^-|[\s~^:?*[\\]|\.\.|\/\//.test(text)
       ? t("Use characters that Git allows in a branch name.")

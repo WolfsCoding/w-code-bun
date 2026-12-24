@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { isAccess } from "../../agents/access";
 import { cliProviders, isProvider } from "../../agents/providers";
+import { presets, searchEngines, sizeKey, validSearchUrl, type SearchEngine } from "../../browser/types";
 import {
   applyPatch,
   defaults,
@@ -26,6 +27,9 @@ import { isCustomTheme, isThemeId, maxCustomThemes } from "../../themes";
 const choices: { [K in keyof Preferences]?: readonly Preferences[K][] } = {
   mode: ["dark", "light", "system"],
   browserLinkTarget: ["system", "app"],
+  browserSearch: [...(Object.keys(searchEngines) as SearchEngine[]), "custom"],
+  browserSize: ["fill", ...Object.values(presets).map(sizeKey)],
+  browserScheme: ["system", "light", "dark"],
   snapShotSound: ["whoosh", "click", "off"],
   chatWidth: ["comfortable", "wide", "full"],
   effortDisplay: ["word", "bars"],
@@ -110,6 +114,8 @@ export function validPreference(key: keyof Preferences, value: unknown) {
     case "addProjectFolder":
     case "worktreeFolder":
       return text(value, 1000);
+    case "browserSearchUrl":
+      return text(value, 2000) && (!value || validSearchUrl(value));
     case "onePasswordAccount":
       return typeof value === "string" && (!value || accountPattern.test(value));
     case "branchPrefix":

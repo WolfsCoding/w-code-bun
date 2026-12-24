@@ -1,6 +1,6 @@
 # Built-in browser
 
-Use the globe in the rail or **Ctrl+Shift+J** to open web pages beside a thread's conversation. Each thread has its own tabs, and they come back after a restart. The start page lists the dev servers that run on this computer. It needs Microsoft Edge, Google Chrome or Chromium installed.
+Use the globe in the rail or **Ctrl+Shift+J** to open web pages beside a thread's conversation. Each thread has its own tabs, and they come back after a restart. The start page lists the dev servers that run on this computer and the pages opened last in any thread, which you can forget one by one. The browser needs Microsoft Edge, Google Chrome or Chromium installed.
 
 | Action                         | Windows                              |
 | ------------------------------ | ------------------------------------ |
@@ -13,9 +13,9 @@ Use the globe in the rail or **Ctrl+Shift+J** to open web pages beside a thread'
 | Next, previous match           | Enter, Shift+Enter                   |
 | Zoom in, zoom out, actual size | Ctrl++, Ctrl+-, Ctrl+0 or Ctrl+wheel |
 
-**Settings → Open links in** chooses where links of the conversation open. Ctrl-click uses the other place.
+**Settings → Open links in** chooses where links of the conversation open. Ctrl-click uses the other place. **Settings → General → Built-in browser** has the search engine for words in the address field, and the page size, zoom and appearance a new tab starts with. A search page of your own needs `%s` where the words go.
 
-The buttons beside the address mark up the page for the agent, record a video, set the page size, set light or dark, and show the console. A recording ends when you stop it or show another tab. It is an MP4 where the window can write one and a WebM otherwise, and is kept in `browser-recordings` in the profile folder.
+The buttons beside the address mark up the page for the agent, add a picture of it to the message, record a video, set the page size, set light or dark, and show the console. A recording ends when you stop it or show another tab. It is an MP4 where the window can write one and a WebM otherwise, and is kept in `browser-recordings` in the profile folder.
 
 Two buttons at the top right move the page elsewhere. **Float over the chat** shows it small over the conversation, where you can drag it, resize it at its lower corners and still use it. The page keeps the size it had in the panel. **Open in its own window** is in the desktop app. What you mark up there goes into the message in the main window.
 

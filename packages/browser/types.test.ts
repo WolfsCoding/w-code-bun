@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { addressOf, markupPrompt, nextZoom, pageActionRule } from "./types";
+import { addressOf, markupPrompt, nextZoom, pageActionRule, searchUrl } from "./types";
 import { listeningPorts } from "./servers";
 import { outline } from "./outline";
 
@@ -24,6 +24,20 @@ test("the address bar reads addresses, local ports and searches", () => {
   };
   for (const [typed, url] of Object.entries(cases))
     expect([typed, addressOf(typed)]).toEqual([typed, url]);
+});
+
+test("words go to the chosen search page, and an address without a place for them is not used", () => {
+  expect(addressOf("a $& b", searchUrl("google", ""))).toBe(
+    "https://www.google.com/search?q=a%20%24%26%20b",
+  );
+  expect(addressOf("two words", searchUrl("custom", "http://find.test/%s?all"))).toBe(
+    "http://find.test/two%20words?all",
+  );
+  for (const unusable of ["", "https://find.test/", "https://%s.find.test/", "file:///%s", "%s"])
+    expect([unusable, addressOf("two words", searchUrl("custom", unusable))]).toEqual([
+      unusable,
+      "https://duckduckgo.com/?q=two%20words",
+    ]);
 });
 
 test("zoom moves from one level to the next and stops at the ends", () => {
