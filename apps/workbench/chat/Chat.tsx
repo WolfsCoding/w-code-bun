@@ -145,6 +145,7 @@ type ChatProps = {
 export type ChatHandle = {
   /** Opens the picker of W Code's Rewind, Fork or Start a Side Chat command. */
   forks: () => void;
+  attach: (files: File[]) => void;
 };
 // Labels of wc-threads forks.ts.
 const forkActions = {
@@ -212,6 +213,7 @@ export function Chat(props: ChatProps) {
     }
   }
   useImperativeHandle(props.ref, () => ({
+    attach: (files) => void upload(files),
     forks() {
       const { thread, openParent, askAside } = latest.current;
       const actions = (["edit", "rewind", "fork"] as const).filter(

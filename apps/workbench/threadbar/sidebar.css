@@ -445,6 +445,11 @@
   top: auto;
   bottom: 0;
 }
+:is(.tb-row, .tb-group):is([data-drop="files"], [data-drop="into"])::after {
+  inset: 0;
+  border: 2px solid var(--blue);
+  border-radius: 6px;
+}
 .threadbar .tb-rename {
   grid-area: 1 / 1 / 2 / -1;
   width: calc(100% - 10px);

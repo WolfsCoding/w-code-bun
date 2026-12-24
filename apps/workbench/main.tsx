@@ -178,7 +178,8 @@ export function Workbench({ info }: { info: Info }) {
   const latestState = useRef(state);
   latestState.current = state;
   const [importing, setImporting] = useState(false);
-  const [moving, askMove] = useState<Thread>();
+  const [moving, setMoving] = useState<{ thread: Thread; to?: string }>();
+  const askMove = (thread: Thread, to?: string) => setMoving({ thread, to });
   const [everyProject, setProjects] = useState(info.projects);
   // An archived project is only seen in Settings. Its threads are not loaded and never saved.
   const projects = useMemo(() => everyProject.filter((project) => !project.archived), [everyProject]);
@@ -908,7 +909,10 @@ export function Workbench({ info }: { info: Info }) {
   const send = useOwnFolders({
     ...{ scratch, patch, report },
     threads: state.threads,
-    send: runs.send,
+    send: (thread, how) =>
+      thread.id === at && missingFolder.root
+        ? notify("The folder of this thread is missing. Choose where it goes on first.")
+        : runs.send(thread, how),
   });
   const rowFacts = useRowFacts({
     threads: state.threads,
@@ -1056,6 +1060,18 @@ export function Workbench({ info }: { info: Info }) {
   const copy = ({ label, text }: Copy) =>
     void navigator.clipboard.writeText(text).then(() => notify(label + " copied."), report);
   const copyLink = (thread: Thread) => copy({ label: "Link", text: threadLink(thread.id) });
+  /** Files dropped on the row of a thread. A folder does not say where it is. */
+  function attachTo(id: string, data: DataTransfer) {
+    if ([...data.items].some((item) => item.webkitGetAsEntry()?.isDirectory))
+      return notify("A dropped folder does not say where it is. Use Attach folder… instead.");
+    if (popouts.has(id)) return notify("This thread is in its own window. Drop the files there.");
+    const files = [...data.files];
+    flushSync(() => {
+      if (id !== at) select(id);
+      view("Threads", false, id);
+    });
+    chat.current?.attach(files);
+  }
   const missingFolder = useMissingFolder(
     workspace?.root,
     at,
@@ -1966,13 +1982,13 @@ export function Workbench({ info }: { info: Info }) {
             <Sidebar
               {...{ info, status, state, select, preferences, fork, titles, canMove }}
               {...{ askMove, canPopOut, popOut }}
-              {...{ canBecomeProject, turnIntoProject, copies, copy, copyLink }}
               editSnoozes={() => settings.openPage("Threads")}
               projects={projectActions}
               update={set}
               openPullRequest={showPulls}
               openIssue={showIssue}
-              rowFacts={rowFacts}
+              {...{ canBecomeProject, turnIntoProject, copies, copy, copyLink, rowFacts }}
+              attach={attachTo}
               remove={removeThread}
               report={report}
             />
@@ -2131,11 +2147,9 @@ export function Workbench({ info }: { info: Info }) {
                   }}
                   sendToModels={(picks) => sendToSeveral(chatThread, picks)}
                   send={(how) =>
-                    missingFolder.root
-                      ? notify("The folder of this thread is missing. Choose where it goes on first.")
-                      : actionRuns.waiting(chatThread.id)
-                        ? patch(holdDraft, chatThread.id)
-                        : send(chatThread, how)
+                    actionRuns.waiting(chatThread.id)
+                      ? patch(holdDraft, chatThread.id)
+                      : send(chatThread, how)
                   }
                   sendQueued={(item) => sendQueued(chatThread, item)}
                   resume={() => resume(chatThread)}
@@ -2478,11 +2492,12 @@ export function Workbench({ info }: { info: Info }) {
         )}
         {moving && (
           <MoveDialog
-            thread={moving}
-            folder={rootOf(moving) ?? ""}
+            thread={moving.thread}
+            to={moving.to}
+            folder={rootOf(moving.thread) ?? ""}
             {...{ projects, scratch }}
-            move={(project) => void moveToProject(moving, project).catch(report)}
-            close={() => askMove(undefined)}
+            move={(project) => void moveToProject(moving.thread, project).catch(report)}
+            close={() => setMoving(undefined)}
           />
         )}
         {adding && (

@@ -5,6 +5,7 @@ import { Modal } from "../ui/dialogs";
 
 export function MoveDialog({
   thread,
+  to,
   folder,
   projects,
   scratch,
@@ -12,6 +13,8 @@ export function MoveDialog({
   close,
 }: {
   thread: Thread;
+  /** The project that is chosen at first. */
+  to?: string;
   /** Where the thread works now. */
   folder: string;
   projects: Project[];
@@ -21,7 +24,7 @@ export function MoveDialog({
 }) {
   const descriptionId = useId();
   const [search, setSearch] = useState("");
-  const [picked, pick] = useState<string>();
+  const [picked, pick] = useState(to);
   const term = search.trim().toLowerCase();
   const label = (project: Project) => (project.id === scratch ? "No project" : project.name);
   // A thread in a worktree can also go to the folder of its own project.

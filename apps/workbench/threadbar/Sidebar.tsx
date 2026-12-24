@@ -82,6 +82,7 @@ import { SnoozeDialog } from "../threads/SnoozeDialog";
 import { blocks, groupLabel, joinable, type Block } from "./groups";
 import type { RowFacts } from "./RowItems";
 import { statuses, ThreadRow } from "./ThreadRow";
+import { useSweep } from "./useSweep";
 import "./sidebar.css";
 
 type Props = {
@@ -96,7 +97,9 @@ type Props = {
   /** Whether neither the thread nor one of its side chats runs. */
   canMove: (thread: Thread) => boolean;
   /** Opens the dialog that moves a thread to another project. */
-  askMove: (thread: Thread) => void;
+  askMove: (thread: Thread, project?: string) => void;
+  /** Attaches dropped files to the message of a thread and shows it. */
+  attach: (thread: string, data: DataTransfer) => void;
   /** Whether the thread works alone in a folder that can become a project. */
   canBecomeProject: (thread: Thread) => boolean;
   turnIntoProject: (thread: Thread) => Promise<void>;
@@ -134,6 +137,7 @@ export function Sidebar({
   fork,
   canMove,
   askMove,
+  attach,
   canBecomeProject,
   turnIntoProject,
   copyLink,
@@ -207,6 +211,7 @@ export function Sidebar({
   // The project folder that is dragged, by its groupId.
   const [folder, dragFolder] = useState<string>();
   const [marker, highlight] = useState<{ id: string; side: string }>();
+  const { swept, start: sweep } = useSweep((ids, action) => move(ids, action));
   const searching = !!query.trim();
   const empty = !threads.length;
   const buckets = projectRows(threads, names, status, prefs, query, now);
@@ -724,7 +729,19 @@ export function Sidebar({
     highlight(undefined);
     dragFolder(undefined);
   }
+  const withFiles = (e: DragEvent) => e.dataTransfer.types.includes("Files");
+  /** Files over the row of a thread that takes them, or over anything else in the sidebar. */
+  function overFiles(e: DragEvent, id?: string) {
+    const t = id === undefined ? undefined : byId.get(id);
+    const takes = !!t && !t.settled && !t.archivedAt && !t.movedTo;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = takes ? "copy" : "none";
+    if (marker?.id !== (takes ? id : undefined))
+      highlight(takes ? { id: t.id, side: "files" } : undefined);
+  }
   function over(e: DragEvent, section: Section, id?: string) {
+    if (withFiles(e)) return overFiles(e, id);
     if (
       !dragging.length ||
       !(section === "Active" || section === "Pinned" || section === "Settled") ||
@@ -740,6 +757,11 @@ export function Sidebar({
   }
   /** `id` is the row under the pointer, or the heading of `heading`. */
   function drop(e: DragEvent, section: Section, id?: string, heading?: ThreadGroup) {
+    if (withFiles(e)) {
+      e.preventDefault();
+      if (id !== undefined && marker?.id === id) attach(id, e.dataTransfer);
+      return endDrag();
+    }
     if (!dragging.length || marker?.id !== (id ?? section)) return;
     e.preventDefault();
     if (section === "Settled") move(dragging, section);
@@ -776,7 +798,8 @@ export function Sidebar({
         parent={t.parent ? byId.get(t.parent)?.title : undefined}
         busy={!!status[t.id]}
         titling={titles.writing[t.id]}
-        selected={selection.includes(t.id)}
+        selected={selection.includes(t.id) || swept.includes(t.id)}
+        sweep={sweep}
         compact={!!row.nested || (!!grouped(section) && !t.group)}
         details={!row.nested && (!grouped(section) || !!t.group || !!preferences.twoLineFolderRows)}
         layout={preferences.sidebarRowLayout ?? defaults.sidebarRowLayout}
@@ -822,18 +845,29 @@ export function Sidebar({
     const key = groupId(held);
     const other = listed.find((group) => groupId(group) === folder);
     const accepts = !!other && other !== held && isPinnedGroup(other) === isPinnedGroup(held);
+    const guest = dragging.length === 1 ? byId.get(dragging[0]) : undefined;
+    const moves = !!guest && canMove(guest) && !held.some(({ id }) => id === guest.project);
     return (
       <div
         key={key}
         className="tb-section tb-group"
-        data-drop={folder && marker?.id === key ? marker.side : undefined}
+        data-drop={marker?.id === key ? marker.side : undefined}
         onDragOver={(e) => {
+          if (moves) {
+            e.preventDefault();
+            return highlight({ id: key, side: "into" });
+          }
           if (!accepts) return;
           e.preventDefault();
           const box = e.currentTarget.getBoundingClientRect();
           highlight({ id: key, side: e.clientY > box.top + box.height / 2 ? "after" : "before" });
         }}
         onDrop={(e) => {
+          if (moves) {
+            e.preventDefault();
+            endDrag();
+            return askMove(guest, project.id);
+          }
           if (!accepts) return;
           e.preventDefault();
           arrange(folder!, key, marker?.side === "after");
@@ -990,6 +1024,13 @@ export function Sidebar({
         if (!(e.target instanceof HTMLInputElement)) options(e);
       }}
       onDragEnd={endDrag}
+      onDragOver={(e) => {
+        if (withFiles(e)) overFiles(e);
+      }}
+      onDragLeave={(e) => {
+        if (withFiles(e) && !e.currentTarget.contains(e.relatedTarget as Node | null))
+          highlight(undefined);
+      }}
     >
       <div className="tb-header row">
         <div className="tb-search row fill">

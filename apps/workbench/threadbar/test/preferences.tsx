@@ -89,6 +89,7 @@ function Harness() {
         fork={() => {}}
         canMove={() => true}
         askMove={() => {}}
+        attach={() => {}}
         canBecomeProject={() => false}
         turnIntoProject={async () => {}}
         copyLink={() => {}}

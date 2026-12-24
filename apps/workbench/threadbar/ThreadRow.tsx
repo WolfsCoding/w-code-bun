@@ -1,4 +1,11 @@
-import { Fragment, useState, type MouseEvent, type DragEvent, type ReactNode } from "react";
+import {
+  Fragment,
+  useState,
+  type DragEvent,
+  type MouseEvent,
+  type PointerEvent,
+  type ReactNode,
+} from "react";
 import {
   Archive,
   Bell,
@@ -30,6 +37,7 @@ import { clock, type TimeFormat } from "../app/time";
 import { tipCards } from "../ui/Tooltip";
 import type { Row } from "./model";
 import { rowItems, ThreadCard, type RowFacts, type RowLinks } from "./RowItems";
+import type { SweepAction } from "./useSweep";
 
 // W Code's question glyph from wc-threads/src/navigation.ts. See licenses/code-oss.txt.
 const InputIcon = createLucideIcon("ThreadInput", [
@@ -70,6 +78,8 @@ type Props = {
   open: (e: MouseEvent) => void;
   options: (e: MouseEvent, snooze?: boolean) => void;
   action: (action: "Settled" | "Active" | "Archived" | "Wake") => void;
+  /** The button is pressed. Dragged on, it does the same to the rows it passes. */
+  sweep: (e: PointerEvent<HTMLElement>, action: SweepAction) => void;
   drag: (e: DragEvent) => void;
   over: (e: DragEvent) => void;
   drop: (e: DragEvent) => void;
@@ -266,12 +276,22 @@ export function ThreadRow(p: Props) {
                   <Archive />
                 </button>
               )}
-              <button data-tip aria-label="Un-settle Thread" onClick={() => p.action("Active")}>
+              <button
+                data-tip
+                aria-label="Un-settle Thread"
+                onPointerDown={(e) => p.sweep(e, "Active")}
+                onClick={() => p.action("Active")}
+              >
                 <History />
               </button>
             </>
           ) : section === "Snoozed" ? (
-            <button data-tip aria-label="Wake Thread" onClick={() => p.action("Wake")}>
+            <button
+              data-tip
+              aria-label="Wake Thread"
+              onPointerDown={(e) => p.sweep(e, "Wake")}
+              onClick={() => p.action("Wake")}
+            >
               <Bell />
             </button>
           ) : (
@@ -279,7 +299,11 @@ export function ThreadRow(p: Props) {
               <button data-tip aria-label="Snooze Thread" onClick={(e) => p.options(e, true)}>
                 <Clock />
               </button>
-              <button data-tip="Settle Thread" onClick={() => p.action("Settled")}>
+              <button
+                data-tip="Settle Thread"
+                onPointerDown={(e) => p.sweep(e, "Settled")}
+                onClick={() => p.action("Settled")}
+              >
                 <Check />
                 <span>Settle</span>
               </button>
