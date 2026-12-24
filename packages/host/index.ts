@@ -38,6 +38,7 @@ import { framePath, frameStore } from "./pages/frames";
 import { parseProjectActions, parseProjectIcon } from "../protocol/project";
 import { findRepository, github, originRepository, publishRepository, sourceControl } from "../github";
 import { githubPulls } from "../pulls";
+import { publishState } from "../workspace/publish";
 import {
   agentCommands,
   agents as adapters,
@@ -1004,7 +1005,7 @@ export function startHost(options: HostOptions) {
         () => true,
         () => false,
       );
-      return { ...(await at.workspace.publishState()), pulls };
+      return { ...(await publishState(at.root)), pulls };
     },
     async initGit(at) {
       if ((await at.workspace.git()).checkout)
@@ -1015,7 +1016,7 @@ export function startHost(options: HostOptions) {
     async publishRepository(at, name, visibility) {
       requireBuiltin();
       if (typeof name !== "string") throw Error("Enter the repository as owner/name.");
-      if ((await at.workspace.publishState()).origin)
+      if ((await publishState(at.root)).origin)
         throw Error("This repository has a remote named origin already.");
       return publishRepository(at.root, name.trim(), visibility);
     },

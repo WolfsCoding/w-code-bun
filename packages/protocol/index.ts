@@ -1,7 +1,6 @@
 import type { SearchOptions, SearchResults } from "./search";
 import type { SourceReply, SourceRequest } from "./sourceFiles";
 import type { Project, ProjectAction, ProjectConfig, ProjectIcon, ProjectPatch } from "./project";
-import type { PublishState } from "./publish";
 import type { Repository } from "./repository";
 import type { CleanupReport, RemovedWorktree, WorktreeLoss, WorktreeRemoval } from "./worktree";
 import type { IssueLink, IssueMethods, IssuePreferences } from "../issues/types";
@@ -28,6 +27,7 @@ import type { Found } from "../agents/providers";
 import type { ProviderLimits, ResetCredits, ResetOutcome, UsageWindow } from "../agents/limits";
 import type { LimitSource, LimitSourceInput, SourceLimits } from "../host/usage/limitSources";
 import type { TextApi, TextApiInput } from "../host/texts/textApis";
+import type { PublishState } from "./publish";
 import type { Diagnostics, Problem } from "../diagnostics";
 import type { Storage, StoragePart } from "../host/system/storage";
 import type { ModelPrice } from "../host/usage/prices";

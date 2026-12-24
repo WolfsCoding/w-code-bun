@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, watch, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Workspace } from "./index";
+import { publishState } from "./publish";
 
 let folder: string, root: string, origin: string, ws: Workspace;
 function gitIn(cwd: string, ...args: string[]) {
@@ -78,13 +79,13 @@ test("a push that is stopped keeps the commits and can be repeated", async () =>
 });
 
 test("the state of origin names its default branch and what the checkout adds to it", async () => {
-  expect(await ws.publishState()).toEqual({ origin: false, beyond: 0 });
+  expect(await publishState(root)).toEqual({ origin: false, beyond: 0 });
   git("remote", "add", "origin", origin);
-  expect(await ws.publishState()).toEqual({ origin: true, beyond: 0 });
+  expect(await publishState(root)).toEqual({ origin: true, beyond: 0 });
   await ws.push(head());
   git("switch", "-c", "feature");
   commit("feature", "Feature");
-  expect(await ws.publishState()).toEqual({ origin: true, main: "main", beyond: 1 });
+  expect(await publishState(root)).toEqual({ origin: true, main: "main", beyond: 1 });
 });
 
 test("the index state follows staged content and not the files on disk", async () => {
