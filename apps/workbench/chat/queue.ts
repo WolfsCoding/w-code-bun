@@ -81,13 +81,21 @@ export function followUpAction(
 /**
  * The send button's name and its tooltip, which the key for the other action follows.
  * `action` is absent while no turn runs. `waiting` is a queue the message would join.
+ * `moves` is what the other key does while no turn runs and nothing waits.
  */
 export function sendLabel(
   action: "steer" | "queue" | undefined,
   block: string | undefined,
   waiting: boolean,
+  moves?: "next" | "background",
 ) {
-  if (!action) return { name: waiting ? "Queue message" : "Send message" };
+  if (!action && waiting) return { name: "Queue message" };
+  if (!action)
+    return {
+      name: "Send message",
+      ...(moves === "next" && { tip: "Send message · open next thread with" }),
+      ...(moves === "background" && { tip: "Send message · in the background with" }),
+    };
   if (action === "steer") return { name: "Steer message", tip: "Steer message · queue it instead with" };
   return { name: "Queue message", tip: "Queue message · " + (block ?? "steer it instead with") };
 }

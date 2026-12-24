@@ -102,6 +102,11 @@ type ChatProps = {
   /** Saves the models starred in the model picker. */
   setFavoriteModels: (keys: string[]) => void;
   send: (how?: SendMode) => void;
+  /**
+   * Plans where to go once this message is sent. Sending can move the thread in the list, so
+   * the plan is made before it. Absent where there is no list to go through.
+   */
+  moveOn?: () => () => void;
   /** Sends the message to each model in a thread of its own. Returns those that could not start. */
   sendToModels?: (picks: ModelPick[]) => Promise<ModelPick[]>;
   /** Starts a queued follow-up now: the first one, or the one with this id. */
@@ -143,6 +148,7 @@ type ChatProps = {
 export type ChatHandle = {
   /** Opens the picker of W Code's Rewind, Fork or Start a Side Chat command. */
   forks: () => void;
+  focus: () => void;
 };
 // Labels of wc-threads forks.ts.
 const forkActions = {
@@ -210,6 +216,7 @@ export function Chat(props: ChatProps) {
     }
   }
   useImperativeHandle(props.ref, () => ({
+    focus: () => input.current?.focus(),
     forks() {
       const { thread, openParent, askAside } = latest.current;
       const actions = (["edit", "rewind", "fork"] as const).filter(
@@ -401,7 +408,8 @@ export function Chat(props: ChatProps) {
   const followUp = (other: boolean) =>
     busy ? followUpAction(preferences.followUpBehavior, other, steerBlocked) : undefined;
   const steers = followUp(false) === "steer";
-  const sending = sendLabel(followUp(false), steerBlocked, queued);
+  const moves = props.moveOn && !queued ? (draft ? "background" : "next") : undefined;
+  const sending = sendLabel(followUp(false), steerBlocked, queued, moves);
   function submit(other = false) {
     if (pending || !valid) return;
     close();
@@ -419,7 +427,9 @@ export function Chat(props: ChatProps) {
     const blocked = isCommand(t.draft) && !queued && commandBlock(t);
     if (blocked) return warn(blocked);
     if (several.length) return void startSeveral();
+    const leave = other && moves ? props.moveOn!() : undefined;
     send(followUp(other) === "steer" ? "steer" : "send");
+    leave?.();
   }
   /** The next message then starts a new session. */
   function clear() {
@@ -928,7 +938,9 @@ export function Chat(props: ChatProps) {
                   data-tip={sending.tip ?? true}
                   aria-label={sending.name}
                   aria-keyshortcuts={
-                    busy && !steerBlocked ? otherShortcut(preferences.sendShortcut) : undefined
+                    moves || (busy && !steerBlocked)
+                      ? otherShortcut(preferences.sendShortcut)
+                      : undefined
                   }
                   disabled={!valid}
                   onClick={(e) => submit(e.ctrlKey || e.metaKey)}

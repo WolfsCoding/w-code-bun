@@ -8,6 +8,7 @@ import {
   type SetStateAction,
   type MouseEvent,
   type DragEvent,
+  type RefObject,
 } from "react";
 import {
   Archive,
@@ -80,6 +81,8 @@ type Props = {
   status: Record<string, string>;
   update: Dispatch<SetStateAction<State>>;
   select: (id: string) => void;
+  /** Gets the threads that can be worked on, in the order the list shows them. */
+  order?: RefObject<string[]>;
   fork: (thread: Thread) => void;
   /** Whether neither the thread nor one of its side chats runs. */
   canMove: (thread: Thread) => boolean;
@@ -109,6 +112,7 @@ export function Sidebar({
   status,
   update,
   select,
+  order,
   fork,
   canMove,
   askMove,
@@ -212,6 +216,10 @@ export function Sidebar({
     ),
   ];
   const visible = sections.flatMap(shown).map((r) => r.thread.id);
+  useLayoutEffect(() => {
+    if (!order) return;
+    order.current = (["Pinned", "Active", "Working"] as const).flatMap(shown).map((r) => r.thread.id);
+  });
   const buttons = () => Array.from(list.current?.querySelectorAll<HTMLButtonElement>(".tb-open") ?? []);
   const configure = (patch: Preferences) =>
     update((s) => ({ ...s, threadbar: { ...s.threadbar, ...patch } }));

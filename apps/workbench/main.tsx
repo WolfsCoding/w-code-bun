@@ -198,6 +198,7 @@ export function Workbench({ info }: { info: Info }) {
   const [reviewMetadata, setReviewMetadata] = useState<DiffMetadata | null>(null);
   const goToDiff = useRef<GoToDiff | null>(null);
   const chat = useRef<ChatHandle>(null);
+  const order = useRef<string[]>([]);
   const keyHandler = useRef<(e: KeyboardEvent) => void>(null);
   const [dialog, show] = useState<WorkbenchDialog | null>(null);
   // `draft` is the thread whose unsent message moves to the added project.
@@ -437,6 +438,23 @@ export function Workbench({ info }: { info: Info }) {
     const reason = error instanceof Error ? error.message : String(error);
     notify(started + (models && `${models} could not start: ${reason}`));
     return failed;
+  }
+  /** Where Ctrl+Enter goes from here: on through the list, or from a new thread to another one. */
+  function moveOn(from: Thread) {
+    const place = order.current.indexOf(from.id);
+    const following = place < 0 ? undefined : order.current[place + 1];
+    const fresh = !from.messages.length;
+    return () => {
+      flushSync(() => {
+        if (fresh) newThread(from, from.group && { group: from.group });
+        else if (following) {
+          select(following);
+          view("Threads", false, following);
+        } else newThread({ project: from.project });
+      });
+      if (fresh) notify("Started in the background.");
+      chat.current?.focus();
+    };
   }
   function askAside(parent: Thread, question?: string) {
     const next = sides.start(parent);
@@ -1833,7 +1851,7 @@ export function Workbench({ info }: { info: Info }) {
           />
           <div className="sidebar-host" hidden={!left} style={{ width: widths[0] }}>
             <Sidebar
-              {...{ info, status, state, select, preferences, fork, titles, canMove }}
+              {...{ info, status, state, select, order, preferences, fork, titles, canMove }}
               {...{ askMove, canPopOut, popOut }}
               editSnoozes={() => settings.openPage("Threads")}
               projects={projectActions}
@@ -2001,6 +2019,7 @@ export function Workbench({ info }: { info: Info }) {
                       ? patch(holdDraft, chatThread.id)
                       : send(chatThread, how)
                   }
+                  moveOn={s && (() => moveOn(chatThread))}
                   sendQueued={(item) => sendQueued(chatThread, item)}
                   resume={() => resume(chatThread)}
                   editorText={s?.file?.text}
