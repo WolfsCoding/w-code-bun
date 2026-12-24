@@ -116,6 +116,9 @@ export function createPage(chromium: Chromium, session: string, target: string, 
   let drawUntil = 0;
   let captures = 0;
   let drawing: Promise<void> | undefined;
+  let overlayAt = 0;
+  let unanswered = 0;
+  let behind = false;
   /**
    * Pictures and size changes take turns. Chromium changes the size for a picture and then puts
    * back the one before, so two at once leave a wrong one. The pointer of a zoomed page waits too.
@@ -231,12 +234,25 @@ export function createPage(chromium: Chromium, session: string, target: string, 
       .finally(() => (drawing = undefined));
   }
   async function keepDrawing() {
-    const color = { r: 0, g: 0, b: 0, a: 0 };
-    for (let x = 0; captures || performance.now() < drawUntil; x = 1 - x) {
-      await send("Overlay.highlightRect", { x, y: 0, width: 1, height: 1, color });
+    while (captures || performance.now() < drawUntil) {
+      await nudge();
       await Bun.sleep(16);
     }
     await send("Overlay.hideHighlight");
+  }
+  function nudge() {
+    overlayAt = 1 - overlayAt;
+    const color = { r: 0, g: 0, b: 0, a: 0 };
+    return send("Overlay.highlightRect", { x: overlayAt, y: 0, width: 1, height: 1, color });
+  }
+  /**
+   * Chromium drops frames while earlier ones wait for their answer, also the last one of a change.
+   * One more after that shows how the page ended up.
+   */
+  function answered() {
+    if (--unanswered || !behind) return;
+    behind = false;
+    void nudge().catch(() => {});
   }
   async function capture(params: Record<string, unknown>): Promise<string> {
     captures++;
@@ -343,7 +359,11 @@ export function createPage(chromium: Chromium, session: string, target: string, 
   function handle(method: string, params: any) {
     switch (method) {
       case "Page.screencastFrame": {
-        const ack = () => quiet("Page.screencastFrameAck", { sessionId: params.sessionId });
+        if (++unanswered > 1) behind = true;
+        const ack = () => {
+          quiet("Page.screencastFrameAck", { sessionId: params.sessionId });
+          answered();
+        };
         frame(Buffer.from(params.data, "base64"), ack);
         break;
       }

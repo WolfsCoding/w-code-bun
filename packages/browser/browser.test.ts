@@ -42,6 +42,9 @@ const pages: Record<string, string> = {
     <textarea autofocus></textarea><button onclick="document.title='Corner'">Corner</button><script>
     const tell=()=>document.title=innerWidth+' x '+innerHeight+' at '+Math.round(devicePixelRatio*100)/100;
     onresize=tell;tell();onmousedown=(e)=>document.title='Clicked '+e.clientX+', '+e.clientY</script>`,
+  "/shades": `<title>Shades</title><body><script>onmousemove=({clientX:x})=>{
+    document.body.style.background='hsl('+x*30+' 90% 50%)';
+    requestAnimationFrame(()=>requestAnimationFrame(()=>document.title=x))}</script>`,
   "/words": `<!doctype html><title>Words</title><p>Orb<b>it
       maps</b> (a+b)*</p><div id="host"></div><p hidden>secret</p><script>/* secret */</script>
     <p id="state">nothing selected</p><p>two</p><p>boxes</p>
@@ -78,6 +81,7 @@ describe.skipIf(!findChromium())("the built-in browser", () => {
     const events: BrowserEvent[] = [];
     let frames = 0;
     let picture: Buffer | undefined;
+    let held: BrowserRequest[] | undefined;
     let check = () => {};
     const closed = new Promise<number>((resolve) => (ws.onclose = (event) => resolve(event.code)));
     const send = (message: BrowserRequest) => ws.send(JSON.stringify(message));
@@ -85,7 +89,8 @@ describe.skipIf(!findChromium())("the built-in browser", () => {
       if (typeof data !== "string") {
         frames++;
         picture = Buffer.from(data as ArrayBuffer);
-        send({ type: "ack" });
+        if (held) held.push({ type: "ack" });
+        else send({ type: "ack" });
       } else {
         const event = JSON.parse(data) as BrowserEvent;
         events.push(event);
@@ -134,6 +139,14 @@ describe.skipIf(!findChromium())("the built-in browser", () => {
       active,
       frames: () => frames,
       picture: () => picture,
+      /** Leaves pictures without an answer until the returned function is called. */
+      hold() {
+        const waiting: BrowserRequest[] = (held = []);
+        return () => {
+          held = undefined;
+          waiting.forEach(send);
+        };
+      },
     };
   }
   const context = (thread: string, access: AgentContext["access"] = "full-access") => ({
@@ -295,6 +308,23 @@ describe.skipIf(!findChromium())("the built-in browser", () => {
     await zoomed("800 x 600 at 1", 1);
     for (let times = 0; times < 5; times++) client.send({ type: "zoom", tab, step: -1 });
     await zoomed("1600 x 1200 at 0.5", 0.5);
+  });
+
+  test("a viewer that answers late still sees how a page ends up", async () => {
+    const { id: tab } = await open("late", "/shades");
+    const title = (wanted: string) => client.until(() => client.active("late")?.title === wanted);
+    await title("Shades");
+    const first = client.frames();
+    const answer = client.hold();
+    const still = { y: 9, modifiers: 0, button: "none", buttons: 0, clicks: 0 } as const;
+    for (let x = 1; x <= 8; x++) {
+      client.send({ type: "input", tab, input: { type: "mouse", action: "move", x, ...still } });
+      await title(String(x));
+    }
+    const before = client.frames();
+    expect(before).toBeGreaterThan(first + 1);
+    answer();
+    await client.until(() => client.frames() > before);
   });
 
   test("find marks text across elements and leaves the page alone", async () => {

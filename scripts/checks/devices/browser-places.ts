@@ -35,8 +35,7 @@ await inBrowserPane(
     // The page keeps the size it had in the panel.
     await press();
     await float.getByText("Pressed " + Math.round(room.width)).waitFor();
-    await shot("floating", { looks: true });
-    await drawn();
+    await shot("floating");
 
     const drag = async (from: [number, number], by: [number, number]) => {
       await page.mouse.move(...from);
@@ -59,7 +58,8 @@ await inBrowserPane(
     assert.ok(pinned.x + pinned.width <= chat.x + chat.width);
     assert.ok(pinned.y + pinned.height <= chat.y + chat.height);
     await press();
-    await shot("moved");
+    // The chat can stay narrower after the narrow picture, so nothing is measured from here on.
+    await shot("moved", { looks: true });
 
     // What needs more room than the card has is answered in the panel.
     await page.keyboard.press("c");
