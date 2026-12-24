@@ -11,8 +11,8 @@ export type LogAgent = (typeof logAgents)[number];
 export type UsageAgent = Provider | LogAgent;
 export const usageAgents: readonly UsageAgent[] = [...new Set([...providerIds, ...logAgents])];
 export const usageNames: Record<UsageAgent, string> = {
+  ...providerNames,
   opencode: "OpenCode",
   grok: "Grok Build",
   pi: "Pi",
-  ...providerNames,
 };
