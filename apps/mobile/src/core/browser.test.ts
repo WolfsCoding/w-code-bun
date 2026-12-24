@@ -9,13 +9,9 @@ import { browserOf } from "./browser";
 import type { Events } from "./net";
 
 /* The rules of the pictures. scripts/checks/devices/mobile-browser.ts uses real pages. */
-const tab = (id: string): BrowserTab => ({
-  ...{ id, url: "http://localhost:3000/", title: id, scheme: "system", errors: 0 },
-  ...{ loading: false, back: false, forward: false, picking: false },
-});
-const state = (active: string | null, ...tabs: string[]): ThreadBrowser => ({
-  ...{ tabs: tabs.map(tab), active, stopped: false },
-});
+const tab = (id: string) => ({ id, url: "http://localhost:3000/", title: id }) as BrowserTab;
+const state = (active: string | null, ...tabs: string[]) =>
+  ({ tabs: tabs.map(tab), active, stopped: false }) as ThreadBrowser;
 function open(first: ThreadBrowser) {
   const sent: BrowserRequest[] = [];
   let events!: Events;
@@ -34,7 +30,8 @@ function open(first: ThreadBrowser) {
   browser.connect();
   events.open();
   browser.resize({ width: 390.4, height: 700 });
-  tell({ type: "ready", available: true, threads: { mine: first, other: state("x", "x") } });
+  const threads = { mine: first, other: state("x", "x") };
+  tell({ type: "ready", available: true, threads } as BrowserEvent);
   return {
     ...{ browser, sent, tell },
     picture: () => events.message(Uint8Array.of(0xff, 0xd8, 1)),

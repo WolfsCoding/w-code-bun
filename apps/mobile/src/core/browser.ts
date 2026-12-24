@@ -15,12 +15,13 @@ import { changeOf } from "./shell";
  */
 /** A picture of the page. The next one comes after `drawn`, so a slow phone is not flooded. */
 export type Frame = { id: number; uri: string };
+type Shown = Pick<ThreadBrowser, "tabs" | "active" | "agent" | "ask" | "stopped">;
 export type BrowserView = {
   isOpen: boolean;
   closed?: { text: string; isLost: boolean };
   /** False when the computer has no browser W Code can use. */
   isAvailable: boolean;
-  state: ThreadBrowser;
+  state: Shown;
   /** The size of the page that is shown, which can be larger than the screen. */
   page?: Size;
   frames: Frame[];
@@ -40,7 +41,7 @@ const keys = {
 };
 export type PageKey = keyof typeof keys;
 
-const none: ThreadBrowser = { tabs: [], active: null, stopped: false };
+const none: Shown = { tabs: [], active: null, stopped: false };
 const isJpeg = (bytes: Uint8Array) => bytes[0] === 0xff && bytes[1] === 0xd8;
 function pictureOf(bytes: Uint8Array) {
   let text = "";
@@ -73,7 +74,7 @@ export function browserOf(session: Pick<Session, "socket">, thread: string, scal
   const send = (request: BrowserRequest) => {
     if (view.isOpen) socket?.send(JSON.stringify(request));
   };
-  const tabOf = ({ tabs, active }: ThreadBrowser) => tabs.find(({ id }) => id === active);
+  const tabOf = ({ tabs, active }: Shown) => tabs.find(({ id }) => id === active);
   /** Runs `work` on the tab that is shown. */
   const onTab = (work: (tab: string) => BrowserRequest) => {
     const tab = tabOf(view.state);
