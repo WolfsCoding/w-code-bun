@@ -27,6 +27,8 @@ A shell shows in one window at a time. A second window that opens the workbench 
 
 **Find** searches the output of one terminal, with its scrollback, and starts at the newest match. Enter goes to the next one and Shift+Enter to the one before. It ignores case, and finds text that wraps onto the next line.
 
+Right-click the output for its menu. **Add to Chat** puts the selected lines into the thread's next message as a text attachment, and output over 32 KB as a file the agent opens. A program that reads the mouse, such as `vim`, gets the right click itself. Hold Shift for the menu then.
+
 The built-in desktop and local web entry points explicitly enable the terminal. So does a custom frontend that replaces the workbench. One in a separate window has it disabled. Each socket requires the exact loopback Host and Origin and the window's capability in its first frame, whether it opens a shell or returns to one. The page names a shell and a workspace folder. The host runs that shell only if it found it on this computer or the settings list it, and only in a folder it has open. It owns the PTYs and follows their output with a headless xterm.js, so a page that returns gets the screen and scrollback as they are now. All of it is in memory and outside the workbench database. The shell may store history according to its own settings.
 
 ## Windows verification

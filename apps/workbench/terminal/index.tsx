@@ -2,10 +2,11 @@ import { useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent }
 import { ChevronDown, EllipsisVertical, Minus, Plus, SquareTerminal, X } from "lucide-react";
 import { ariaKey, shownKey } from "../../../packages/preferences/keys";
 import type { Look } from "../../../packages/themes";
-import { shortcutText } from "../ui/shortcut";
 import type { Pane, Tab } from "./layout";
 import type { OpenFile } from "./linkProvider";
+import { Popup, type Menu } from "./Popup";
 import { Session } from "./Session";
+import type { AddToChat } from "./SessionTools";
 import { label, useTerminal } from "./useTerminal";
 import "./terminal.css";
 export { useTerminal };
@@ -52,56 +53,6 @@ function CloseDialog({ tab, terminal }: { tab: Tab; terminal: Controller }) {
         </button>
       </div>
     </dialog>
-  );
-}
-
-type Menu = { x: number; y: number; items: [string, () => void, string?][] };
-function Popup({ menu, dismiss }: { menu: Menu; dismiss: () => void }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const node = ref.current!;
-    node.style.left = Math.max(4, Math.min(menu.x, innerWidth - node.offsetWidth - 8)) + "px";
-    node.style.top = Math.max(4, Math.min(menu.y, innerHeight - node.offsetHeight - 8)) + "px";
-    node.querySelector("button")?.focus({ preventScroll: true });
-    function outside(e: globalThis.PointerEvent) {
-      if (!node.contains(e.target as Node)) dismiss();
-    }
-    window.addEventListener("pointerdown", outside, true);
-    return () => window.removeEventListener("pointerdown", outside, true);
-  }, [menu]);
-  return (
-    <div
-      ref={ref}
-      className="term-popup"
-      role="menu"
-      onKeyDown={(e) => {
-        if (e.key === "Escape") dismiss();
-        const buttons = Array.from(ref.current!.querySelectorAll("button"));
-        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-          e.preventDefault();
-          buttons[
-            (buttons.indexOf(e.target as HTMLButtonElement) +
-              (e.key === "ArrowDown" ? 1 : -1) +
-              buttons.length) %
-              buttons.length
-          ].focus();
-        }
-      }}
-    >
-      {menu.items.map(([name, run, key]) => (
-        <button
-          key={name}
-          role="menuitem"
-          onClick={() => {
-            dismiss();
-            run();
-          }}
-        >
-          {name}
-          <kbd>{key && shortcutText(key)}</kbd>
-        </button>
-      ))}
-    </div>
   );
 }
 
@@ -227,11 +178,13 @@ export function TerminalPanel({
   terminal,
   look,
   open,
+  addToChat,
 }: {
   terminal: Controller;
   look: Look;
   /** Opens a file of the selected thread's workspace. */
   open: OpenFile;
+  addToChat?: AddToChat;
 }) {
   const [height, setHeight] = useState(Math.round(innerHeight / 3));
   const { drawer, thread } = terminal;
@@ -296,6 +249,7 @@ export function TerminalPanel({
                     shown={thread === id && drawer.open && pane.selected === tab.id}
                     activate={() => terminal.select(tab, false)}
                     open={open}
+                    addToChat={addToChat}
                   />
                 ))}
               </section>

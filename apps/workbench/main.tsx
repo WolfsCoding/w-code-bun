@@ -68,6 +68,7 @@ import {
   initial,
   createThread,
   isBlank,
+  isClosed,
   isListed,
   isPage,
   nameOf,
@@ -249,20 +250,22 @@ export function Workbench({ info }: { info: Info }) {
     thread: at,
     linkTarget: preferences.browserLinkTarget,
     reveal: () => page && view("Threads"),
-    picked(id, attachment) {
-      const thread = latestState.current.threads.find((x) => x.id === id);
-      if (!thread) return;
-      try {
-        patch(
-          { attachments: checkAttachments(addAttachments(thread.attachments ?? [], [attachment])) },
-          id,
-        );
-      } catch (error) {
-        report(error);
-      }
-    },
+    picked: attachTo,
     report,
   });
+  function attachTo(id: string, attachment: Attachment) {
+    const thread = latestState.current.threads.find((x) => x.id === id);
+    if (!thread) return;
+    try {
+      patch(
+        { attachments: checkAttachments(addAttachments(thread.attachments ?? [], [attachment])) },
+        id,
+      );
+      return true;
+    } catch (error) {
+      report(error);
+    }
+  }
   const toggleHiddenFiles = () =>
     settings.write("device", { showHiddenFiles: !preferences.showHiddenFiles });
   const rootOf = (thread: Home) =>
@@ -2183,6 +2186,15 @@ export function Workbench({ info }: { info: Info }) {
               if (page) view("Threads");
               s?.open(...place);
             }}
+            addToChat={
+              s && !isClosed(s.thread)
+                ? (id, output) =>
+                    void output.then(
+                      (file) => attachTo(id, file) && notify("Added to your next message."),
+                      report,
+                    )
+                : undefined
+            }
           />
           <ActivityRail
             panel={right ? panel : null}

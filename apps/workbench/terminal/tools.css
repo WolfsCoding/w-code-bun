@@ -3,3 +3,6 @@
   top: 6px;
   z-index: 12;
 }
+.term-output {
+  display: contents;
+}

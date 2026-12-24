@@ -1,16 +1,99 @@
-import { useState, type ReactNode } from "react";
+import { useState, type MouseEvent, type ReactNode } from "react";
+import { shownKey } from "../../../packages/preferences/keys";
+import type { Attachment } from "../../../packages/protocol";
+import { copyToHost } from "../app/api";
+import { inlineText } from "../chat/files";
 import { FindBar } from "./FindBar";
 import type { Tab } from "./layout";
+import { Popup, type Menu } from "./Popup";
+import { outputName, selectedOutput, type Output } from "./selection";
+import { label } from "./useTerminal";
 import "./tools.css";
 
-/** The screen of a terminal, with what helps to read its output. */
-export function SessionTools({ tab, children }: { tab: Tab; children: ReactNode }) {
+/** Adds to the message of the thread a terminal belongs to. */
+export type AddToChat = (thread: string, output: Promise<Attachment>) => void;
+
+/** The output as an attachment. Long output is a file the agent opens, like a long paste. */
+async function outputAttachment(label: string, output: Output): Promise<Attachment> {
+  const name = outputName(label, output);
+  const file = new File([output.text], name);
+  if (file.size <= inlineText) return { name, text: output.text };
+  return { name, file: await copyToHost(file, () => {}), size: file.size };
+}
+
+/** The screen of a terminal, with what helps to read its output and pass it on. */
+export function SessionTools({
+  tab,
+  thread,
+  addToChat,
+  children,
+}: {
+  tab: Tab;
+  thread: string;
+  /** Missing while the thread takes no messages. */
+  addToChat?: AddToChat;
+  children: ReactNode;
+}) {
   const [opened, open] = useState(0);
+  const [menu, show] = useState<Menu | null>(null);
   tab.find.current = () => open((times) => times + 1);
+  function context(e: MouseEvent) {
+    const term = tab.terminal.current;
+    if (!term) return;
+    e.preventDefault();
+    // A program that reads the mouse got this click.
+    if (term.modes.mouseTrackingMode !== "none" && !e.shiftKey) return;
+    const output = selectedOutput(term);
+    show({
+      x: e.clientX,
+      y: e.clientY,
+      items: [
+        [
+          "Add to Chat",
+          output &&
+            addToChat &&
+            (() => {
+              addToChat(thread, outputAttachment(label(tab), output));
+              term.clearSelection();
+            }),
+        ],
+        [
+          "Copy",
+          term.hasSelection()
+            ? () => void navigator.clipboard.writeText(term.getSelection()).catch(() => {})
+            : undefined,
+          shownKey("copyTerminal"),
+        ],
+        [
+          "Paste",
+          () =>
+            void navigator.clipboard
+              .readText()
+              .then((text) => term.paste(text))
+              .catch(() => {}),
+          shownKey("pasteTerminal"),
+        ],
+        ["Select All", () => term.selectAll(), shownKey("selectAllTerminal")],
+        ["Find", () => tab.find.current(), shownKey("findTerminal")],
+        ["Jump to Latest", () => term.scrollToBottom(), shownKey("scrollTerminalBottom")],
+      ],
+    });
+  }
   return (
     <>
-      {children}
+      <div className="term-output" onContextMenu={context}>
+        {children}
+      </div>
       {opened > 0 && <FindBar terminal={tab.terminal} opened={opened} close={() => open(0)} />}
+      {menu && (
+        <Popup
+          menu={menu}
+          dismiss={() => {
+            show(null);
+            tab.terminal.current?.focus();
+          }}
+        />
+      )}
     </>
   );
 }
