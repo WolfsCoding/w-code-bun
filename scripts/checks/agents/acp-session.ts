@@ -9,7 +9,8 @@ import { fixture } from "../../fixtures/fixture";
 import { choose, tip } from "../../fixtures/ui";
 
 // Run after build:web. What ACP agents can do inside a turn, with fake agents on the PATH: they ask
-// questions with a form, show the agents they start and have options of their own. The home folder is an empty one.
+// questions with a form, show the agents they start have options of their own, use W
+// Code's tools without HTTP and stay when they cannot open a session again. The home folder is an empty one.
 const project = await fixture();
 const shots = process.argv[2];
 if (shots) await mkdir(shots, { recursive: true });
@@ -20,6 +21,7 @@ withoutClis(home);
 const tools = join(project.profile, "tools");
 await fakeProgram(tools, "codex", "codex", "account");
 await fakeProgram(tools, "kiro-cli", "kiro", "account");
+const forgetful = await fakeProgram(join(project.profile, "my tools"), "forgetful", "acp", "forgetful");
 const added = await fakeProgram(join(project.profile, "my tools"), "opencode", "acp", "options");
 process.env.PATH = tools + delimiter + process.env.PATH;
 const source = fakeSource();
@@ -34,6 +36,13 @@ const errors: string[] = [];
 const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, colorScheme: "dark" });
 page.on("pageerror", (error) => errors.push(error.message));
 page.setDefaultTimeout(8000);
+function alive(pid: number) {
+  try {
+    return process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+}
 async function shot(name: string) {
   if (!shots) return;
   for (const theme of ["light", "midnight"]) {
@@ -52,14 +61,19 @@ try {
   await settings.getByRole("button", { name: "Providers", exact: true }).click();
   await settings.getByRole("switch", { name: "Use Kiro" }).click();
   await settings.getByText("Signed in as sam@example.com").waitFor();
-  await settings.getByRole("button", { name: "Add account…" }).click();
-  await choose(page.getByRole("dialog").getByRole("combobox", { name: "Provider" }), "acp");
-  const add = page.getByRole("dialog", { name: "Add agent", exact: true });
-  await add.getByLabel("Name", { exact: true }).fill("My agent");
-  await add.getByLabel("Program").fill(added);
-  await add.getByLabel("Launch arguments, one per line").fill("acp");
-  await add.getByRole("button", { name: "Add agent" }).click();
-  await add.waitFor({ state: "detached" });
+  for (const [name, program] of [
+    ["My agent", added],
+    ["Forgetful", forgetful],
+  ]) {
+    await settings.getByRole("button", { name: "Add account…" }).click();
+    await choose(page.getByRole("dialog").getByRole("combobox", { name: "Provider" }), "acp");
+    const add = page.getByRole("dialog", { name: "Add agent", exact: true });
+    await add.getByLabel("Name", { exact: true }).fill(name);
+    await add.getByLabel("Program").fill(program);
+    await add.getByLabel("Launch arguments, one per line").fill("acp");
+    await add.getByRole("button", { name: "Add agent" }).click();
+    await add.waitFor({ state: "detached" });
+  }
   await page.keyboard.press("Escape");
   const picker = page.getByRole("dialog", { name: "Choose model" });
   async function pick(provider: string, model: string) {
@@ -124,9 +138,30 @@ try {
   await page.goto(host.url);
   await send("And after a restart?");
   await log.getByText("load with model large, effort low, style plan, web true.").waitFor();
+
+  // An agent that can only start servers itself gets W Code's tools, and one that cannot open a
+  // session again waits for the next message.
+  await tip(page, "New Thread").first().click();
+  await pick("Forgetful", "Large");
+  await page.keyboard.press("Escape");
+  await send("Please list projects");
+  await log.getByText('"name": "orbit"').waitFor();
+  await send("And list projects again");
+  await log.getByText('"name": "orbit"').nth(1).waitFor();
+  await send("So how many?");
+  const pid = Number(
+    /Turn 3 of process (\d+)/.exec((await log.getByText("Turn 3 of process").textContent())!)?.[1],
+  );
+  process.kill(pid, 0);
+  const row = page.locator(".threadbar [data-thread]").filter({ hasText: "Please list projects" });
+  await row.hover();
+  await row.getByRole("button", { name: "Settle" }).click();
+  for (let i = 0; i < 300 && alive(pid); i++)
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(done)));
+  assert.ok(!alive(pid), "Settling the thread ends its agent");
   assert.deepEqual(errors, []);
   console.log(
-    "ACP sessions passed: a form of questions, a subagent with its work and an agent's own options.",
+    "ACP sessions passed: a form of questions, a subagent with its work, an agent's own options, W Code's tools over a program and an agent that stays between turns.",
   );
 } catch (error) {
   if (shots) await page.screenshot({ path: join(shots, "failure.png") });

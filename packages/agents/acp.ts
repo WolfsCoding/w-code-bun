@@ -1,6 +1,8 @@
 import { tmpdir } from "node:os";
 import type { RunAccess } from "./access";
+import { appBridge, type AppBridge } from "./acpBridge";
 import { readForm } from "./acpForm";
+import { keptAgents } from "./acpKept";
 import { changedOptions, type AgentOption, type OptionValue } from "./agentOptions";
 import { acpSubagents, type SubagentHints } from "./acpSubagents";
 import type { Change, ToolStep } from "./activity";
@@ -301,13 +303,27 @@ async function start(
           throw Error(`${name} did not confirm its sign-in. Sign in under Settings → Providers.`);
         }),
       ]);
-    return { ...cli, name, about, call, notify: server.notify, close };
+    return { ...cli, name, about, call, notify: server.notify, closed: server.closed, handlers, close };
   } catch (error) {
     await close();
     throw error;
   }
 }
 type Agent = Awaited<ReturnType<typeof start>>;
+/** A started agent with its open session. */
+type Session = { server: Agent; setup?: Setup; bridge?: AppBridge };
+
+const kept = keptAgents<Session>();
+/** Ends the agent that waits for a message of this thread. */
+export const endKept = kept.close;
+/** Ends all of them at once. */
+export const stopKept = kept.stop;
+const opens = ({ agentCapabilities }: Initialized) =>
+  !!agentCapabilities?.sessionCapabilities?.resume
+    ? "session/resume"
+    : agentCapabilities?.loadSession
+      ? "session/load"
+      : undefined;
 
 /** Sets one option and returns the state after it. The agent answers with every option. */
 async function setOption({ call }: Agent, setup: Setup, configId: string, value: OptionValue) {
@@ -378,10 +394,18 @@ async function chooseModel(
   return next;
 }
 
-function servers({ mcp }: RunInput, about: Initialized) {
+/** Hands the session the servers of the turn, and says which ones the agent cannot use. */
+async function servers({ mcp }: RunInput, session: Session) {
+  const { about } = session.server;
   const all = mcp?.servers ?? [];
   const http = about.agentCapabilities?.mcpCapabilities?.http === true;
-  const taken = all.filter(({ transport }) => transport.type === "stdio" || http);
+  const own = all.find(({ app }) => app);
+  if (own && (!http || !opens(about))) {
+    session.bridge ??= await appBridge();
+    await session.bridge.point(own);
+  }
+  const { bridge } = session;
+  const taken = all.filter(({ transport, app }) => transport.type === "stdio" || http || app);
   mcp?.report(
     all.map((server) =>
       taken.includes(server)
@@ -391,17 +415,18 @@ function servers({ mcp }: RunInput, about: Initialized) {
   );
   const values = (list: { name: string; value: string }[]) =>
     list.map(({ name, value }) => ({ name, value }));
-  return taken.map(({ name, transport }) =>
-    transport.type === "stdio"
-      ? { name, command: transport.command, args: transport.args, env: values(transport.env) }
-      : { type: "http", name, url: transport.url, headers: values(transport.headers) },
+  return taken.map(({ name, transport, app }) =>
+    app && bridge
+      ? { name, command: bridge.command, args: bridge.args, env: bridge.env }
+      : transport.type === "stdio"
+        ? { name, command: transport.command, args: transport.args, env: values(transport.env) }
+        : { type: "http", name, url: transport.url, headers: values(transport.headers) },
   );
 }
 
 async function run(agent: AcpAgent, input: RunInput, emit: Emit, launch: Launch) {
   const { access, signal, images = [] } = input;
   checkImages(images);
-  const kill = new AbortController();
   const calls = new Map<string, ToolCall>();
   const changed = Promise.withResolvers<never>();
   changed.promise.catch(() => {});
@@ -409,6 +434,7 @@ async function run(agent: AcpAgent, input: RunInput, emit: Emit, launch: Launch)
   let leaves: (update: Update) => boolean = () => false;
   let fresh = true;
   let message: string | undefined;
+  let open: Session | undefined;
 
   function merge(call: ToolCall) {
     const before = calls.get(call.toolCallId ?? "") ?? {};
@@ -419,6 +445,8 @@ async function run(agent: AcpAgent, input: RunInput, emit: Emit, launch: Launch)
   }
   const subagents = acpSubagents(emit);
   function update(event: Update, session?: string) {
+    if (event.configOptions && open?.setup)
+      open.setup = { ...open.setup, configOptions: event.configOptions };
     // A loaded session first repeats its whole conversation, which the thread already shows.
     if (!live) return;
     const { sessionUpdate: type } = event;
@@ -491,15 +519,23 @@ async function run(agent: AcpAgent, input: RunInput, emit: Emit, launch: Launch)
     }
   }
 
-  const server = await start(
-    agent,
-    launch,
-    { cwd: input.cwd, signal: kill.signal },
-    { update, permission, ...(input.ask && { question }) },
-  );
+  const { thread, cwd } = input;
+  const key = JSON.stringify([agent.provider, launch.command, launch.args, launch.env, cwd]);
+  const handlers = { update, permission, ...(input.ask && { question }) };
+  open = thread === undefined ? undefined : kept.take(thread, key, input.sessionId);
+  if (open) Object.assign(open.server.handlers, handlers);
+  // Stopped by `close` alone, so that it can wait for the agent to save the turn.
+  else {
+    const signal = new AbortController().signal;
+    open = { server: await start(agent, launch, { cwd, signal }, handlers) };
+  }
+  const current: Session = open;
+  const { server } = current;
   const { call, about, name } = server;
   let sessionId = input.sessionId;
   let prompting = false;
+  /** Whether the agent finished the turn, so that its session can take another one. */
+  let rests = false;
   const stopped = Promise.withResolvers<never>();
   stopped.promise.catch(() => {});
   const ended = Promise.withResolvers<void>();
@@ -513,30 +549,22 @@ async function run(agent: AcpAgent, input: RunInput, emit: Emit, launch: Launch)
   };
   signal.addEventListener("abort", stop, { once: true });
 
-  async function open(): Promise<Setup> {
-    const { loadSession, sessionCapabilities } = about.agentCapabilities ?? {};
-    const scope = { cwd: input.cwd, mcpServers: servers(input, about) };
+  async function begin(): Promise<Setup> {
+    const scope = { cwd, mcpServers: await servers(input, current) };
+    if (current.setup) return current.setup;
     if (!sessionId) return call<Setup>("session/new", scope);
-    const method = sessionCapabilities?.resume
-      ? "session/resume"
-      : loadSession
-        ? "session/load"
-        : undefined;
+    const method = opens(about);
     if (!method)
       throw Error(`${name} cannot go on with an earlier session. Start a new thread to use it.`);
     return { ...(await call<Setup>(method, { sessionId, ...scope })), sessionId };
   }
   async function work() {
-    const opened = await open();
+    const opened = await begin();
     sessionId = opened.sessionId;
     if (!sessionId) throw Error(`${name} did not open a session.`);
     // The mode comes last, so nothing set before the prompt can change it again.
-    leaves = await holdMode(
-      agent,
-      server,
-      await chooseModel(server, opened, input, agent.mode?.option),
-      access,
-    );
+    current.setup = await chooseModel(server, opened, input, agent.mode?.option);
+    leaves = await holdMode(agent, server, current.setup, access);
     emit({ type: "session", value: sessionId });
     if (images.length && !about.agentCapabilities?.promptCapabilities?.image)
       throw Error(`${name} takes no images.`);
@@ -560,10 +588,15 @@ async function run(agent: AcpAgent, input: RunInput, emit: Emit, launch: Launch)
     const { stopReason, usage } = await call<{ stopReason?: string; usage?: Json }>("session/prompt", {
       sessionId,
       prompt,
-    }).finally(() => {
-      prompting = false;
-      ended.resolve();
-    });
+    })
+      .then((answer) => {
+        rests = true;
+        return answer;
+      })
+      .finally(() => {
+        prompting = false;
+        ended.resolve();
+      });
     const spent = acpUsage(usage, input.model);
     if (spent) emit({ type: "usage", value: spent });
     if (stopReason === "end_turn") return;
@@ -580,8 +613,24 @@ async function run(agent: AcpAgent, input: RunInput, emit: Emit, launch: Launch)
     live = false;
     input.steering?.();
     signal.removeEventListener("abort", stop);
-    await server.close();
-    kill.abort();
+    const { bridge } = current;
+    const close = async () => {
+      await server.close();
+      bridge?.close();
+    };
+    const over = !rests || signal.reason === "closing";
+    if (thread === undefined || !sessionId || over || opens(about)) await close();
+    else {
+      // Whatever it still says belongs to no turn, and its requests are refused.
+      for (const name of Object.keys(handlers)) delete server.handlers[name as keyof Handlers];
+      kept.keep(thread, {
+        ...{ session: sessionId, key, agent: current, closed: server.closed, close },
+        stop() {
+          server.stop();
+          bridge?.close();
+        },
+      });
+    }
   }
 }
 

@@ -43,6 +43,35 @@ const form = {
   },
 };
 
+/** Calls a tool the way an agent does that starts its MCP servers itself. */
+async function callTool({ command, args, env }: Json, name: string) {
+  const extra = Object.fromEntries(env.map(({ name, value }: Json) => [name, value]));
+  const child = Bun.spawn([command, ...args], {
+    env: { ...process.env, ...extra },
+    stdin: "pipe",
+    stdout: "pipe",
+  });
+  const ask = (id: number, method: string, params: Json) =>
+    child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n");
+  ask(1, "initialize", { protocolVersion: "2025-06-18", capabilities: {} });
+  ask(2, "tools/call", { name, arguments: {} });
+  await child.stdin.flush();
+  let text = "";
+  for await (const chunk of child.stdout) {
+    text += new TextDecoder().decode(chunk);
+    const answers = text
+      .split("\n")
+      .slice(0, -1)
+      .map((line) => JSON.parse(line));
+    const { result, error } = answers.find(({ id }) => id === 2) ?? {};
+    if (!result && !error) continue;
+    void child.stdin.end();
+    await child.exited;
+    return error ? "Error: " + error.message : result.content[0].text;
+  }
+  return "No answer";
+}
+
 export async function fakeAcp(provider: string, mode: string, lines: AsyncIterator<string>) {
   const out = (frame: Json) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...frame }) + "\n");
   const options: Json[] = mode === "no-mode" ? [] : optionsOf[provider]();
@@ -57,6 +86,7 @@ export async function fakeAcp(provider: string, mode: string, lines: AsyncIterat
   let session = "session-1";
   let signedIn = false;
   let opened = "";
+  let turns = 0;
   let servers: Json[] = [];
   let finish = (_: string) => {};
   let asked = 0;
@@ -144,6 +174,11 @@ export async function fakeAcp(provider: string, mode: string, lines: AsyncIterat
   }
   async function prompt({ prompt }: Json): Promise<string> {
     const text: string = prompt.at(-1).text;
+    turns++;
+    if (text.includes("how many")) {
+      say(`Turn ${turns} of process ${process.pid}.`);
+      return "end_turn";
+    }
     if (text.includes("wait")) {
       say("Waiting.");
       return new Promise((resolve) => (finish = resolve));
@@ -157,7 +192,8 @@ export async function fakeAcp(provider: string, mode: string, lines: AsyncIterat
       });
       return new Promise(() => {});
     }
-    if (text.includes("subagent")) {
+    if (text.includes("list projects")) say(await callTool(servers[0], "list_projects"));
+    else if (text.includes("subagent")) {
       await subagents();
       say("Both are back.");
     } else if (text.includes("only for good")) await edit(["allow_always", "reject_once"]);

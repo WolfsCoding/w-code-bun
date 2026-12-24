@@ -41,7 +41,9 @@ import {
   agentCommands,
   agents as adapters,
   availableProviders,
+  endKept,
   runAgent,
+  stopKept,
   type ToolStep,
 } from "../agents";
 import type { ToolCall } from "../agents/toolCalls";
@@ -1222,6 +1224,7 @@ export function startHost(options: HostOptions) {
     async removeAccount(id) {
       requireBuiltin();
       await accounts.remove(id);
+      for (const thread of store.read().threads) if (accountId(thread) === id) endKept(thread.id);
       catalog.delete(id);
       return shownAccounts();
     },
@@ -1581,6 +1584,7 @@ export function startHost(options: HostOptions) {
         agents.delivered(threads);
         for (const at of checkouts.values()) at.journal.acknowledge(threads);
       })();
+      for (const thread of state.threads) if (thread.settled || thread.archivedAt) endKept(thread.id);
       tasks.resume(state.threads.flatMap((thread) => (thread.queue?.length ? [] : [thread.id])));
       return true;
     },
@@ -1598,6 +1602,7 @@ export function startHost(options: HostOptions) {
       agents.forget(id);
       browser?.forget(id);
       void devices.closeDevice(id);
+      endKept(id);
       return true;
     },
     async openLink(url) {
@@ -1878,6 +1883,7 @@ export function startHost(options: HostOptions) {
                 forkSession: body.forkSession === true,
                 resumeSessionAt: body.resumeSessionAt,
                 signal: job.signal,
+                thread: id,
                 steering(steer) {
                   running.steer =
                     steer &&
@@ -2219,6 +2225,7 @@ export function startHost(options: HostOptions) {
       }
       // An agent can tell this from the user's Stop, and keep a goal it works towards.
       for (const job of jobs.values()) job.stop.abort("closing");
+      stopKept();
       const browserClosed = browser?.close();
       db.close();
       unlock();

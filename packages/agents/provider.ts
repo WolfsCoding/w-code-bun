@@ -68,6 +68,11 @@ export type RunInput = {
   steering?: (steer?: Steer) => void;
   access: RunAccess;
   mcp?: ServersForTurn;
+  /**
+   * The thread this turn belongs to. An agent that cannot open a session again then waits for its
+   * next turn, until `endKept`.
+   */
+  thread?: string;
 };
 
 /** Something the agent runs for a message that starts with "/" and this name. */
@@ -88,7 +93,7 @@ export type CommandScope = Pick<RunInput, "cwd" | "access" | "signal">;
  * `run` works through one turn. It holds the agent to `input.access`, puts what the mode leaves
  * open to `input.ask`, and emits a `session` to resume the thread by. It resolves after a
  * `status` of "done", and rejects when the turn failed or `input.signal` stopped it. No process
- * it started may outlive it.
+ * it started may outlive it, but for the one kept for `input.thread`.
  *
  * A provider can have several accounts. Each call gets the `launch` of one: its program, and the
  * arguments and environment that belong to it. Whatever the CLI keeps on disk is read from the
