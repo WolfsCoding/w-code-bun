@@ -1101,10 +1101,10 @@ export function startHost(options: HostOptions) {
       },
     },
     [
+      ...themeTools({ ...preferences, changed: () => sync?.changed() }),
       agentTool(htmlRender(frames)),
       ...(browser ? browserAgentTools(browser) : []),
       ...deviceTools(devices),
-      ...themeTools({ ...preferences, changed: () => sync?.changed() }),
       ...(options.agentTools ?? []),
     ],
   );
