@@ -151,7 +151,7 @@ try {
   await page.getByText("Regenerate title", { exact: true }).click();
   await page.locator(".notice").getByText("Codex: rate limited").waitFor();
   await row("sort by name").waitFor();
-  await page.locator(".notice").click();
+  await page.locator(".notice").getByRole("button", { name: "Dismiss" }).click();
   assert.equal(calls.length, 5);
 
   // The commit button describes every change, and only the staged ones once there are some.

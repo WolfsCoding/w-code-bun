@@ -18,7 +18,6 @@ import {
   Replace,
   RotateCw,
   TextSearch,
-  X,
   FolderPlus,
   Command,
   FilePlus2,
@@ -149,6 +148,7 @@ import { ring } from "./usage/model";
 import { fileDialog } from "./navigation/fileDialog";
 import { TurnReview, SaveConflict, type Conflict } from "./changes/Review";
 import { shortcutText } from "./ui/shortcut";
+import { Notices, useNotices } from "./ui/Notices";
 import { Tooltip } from "./ui/Tooltip";
 import { PullRequests } from "./pulls";
 import { samePull, type PullLink, type PullRef } from "../../packages/pulls/model";
@@ -206,7 +206,8 @@ export function Workbench({ info }: { info: Info }) {
     start: "sources" | "new" | { clone: string };
     draft?: string;
   }>();
-  const [notice, notify] = useState("");
+  const notices = useNotices();
+  const { notify, report } = notices;
   const [historyId, reviewTurn] = useState<string>();
   const [conflict, compare] = useState<{ thread: string; conflict: Conflict }>();
   const [worktreesOpen, showWorktrees] = useState<boolean | "new">(false);
@@ -238,7 +239,6 @@ export function Workbench({ info }: { info: Info }) {
     column?: number;
     length?: number;
   } | null>(null);
-  const report = (e: unknown) => notify(e instanceof Error ? e.message : String(e));
   const change = (patch: Partial<State>) => set((s) => ({ ...s, ...patch }));
   const settings = useSettings(info, state, change, report, workspace?.project);
   const { preferences } = settings;
@@ -278,8 +278,7 @@ export function Workbench({ info }: { info: Info }) {
   }
   const sides = useSideChats(state, set, patch);
   const side = sides.shown(at);
-  const activeThread = useRef({ id: at, side: side?.id, preferences });
-  activeThread.current = { id: at, side: side?.id, preferences };
+  const activeThread = useRef({ shown: [at], preferences, open: select });
   function view(name: Panel, replace = false, id = at) {
     if (name === "Settings") {
       show(null);
@@ -436,7 +435,8 @@ export function Workbench({ info }: { info: Info }) {
     const started = count ? `Started ${count} thread${count === 1 ? "" : "s"}. ` : "";
     const models = failed.map(({ model }) => model).join(", ");
     const reason = error instanceof Error ? error.message : String(error);
-    notify(started + (models && `${models} could not start: ${reason}`));
+    if (models) report(started + `${models} could not start: ${reason}`);
+    else notify(started);
     return failed;
   }
   function askAside(parent: Thread, question?: string) {
@@ -742,11 +742,6 @@ export function Workbench({ info }: { info: Info }) {
       clearInterval(timer);
     };
   }, [gitFetchSeconds, fetchRoot]);
-  useEffect(() => {
-    if (!notice) return;
-    const timer = setTimeout(() => notify(""), 4800);
-    return () => clearTimeout(timer);
-  }, [notice]);
   const writes = useRef(Promise.resolve());
   // What the host last got: each project's part under its id, the state they share under "".
   const sent = useRef(new Map<string, string>());
@@ -807,7 +802,7 @@ export function Workbench({ info }: { info: Info }) {
     const timer = setTimeout(() => void save().catch(() => {}), 120);
     return () => clearTimeout(timer);
   }, [state, buffers, projects]);
-  const titles = useTitles(patch, rootOf, notify);
+  const titles = useTitles(patch, rootOf, notify, report);
   const nextPrompt = useNextPrompt(rootOf);
   const { status, requests, send, sendQueued, wake, respond, follow, resume } = useChatRuns(
     state,
@@ -816,15 +811,15 @@ export function Workbench({ info }: { info: Info }) {
     rootOf,
     (root) => void refresh(root),
     report,
-    (id, message) => {
+    (id, message, news) => {
       const current = activeThread.current;
       if (popouts.focused(id)) return;
       if (document.hasFocus()) {
-        if (current.preferences.notifications && current.id !== id && current.side !== id)
-          notify(message);
+        if (current.preferences.notifications && !current.shown.includes(id))
+          notices.tell(id, message, news);
       } else {
         try {
-          threadAlert(current.preferences, message, id, () => select(id));
+          threadAlert(current.preferences, message, id, () => activeThread.current.open(id));
         } catch (error) {
           report(error);
         }
@@ -853,6 +848,7 @@ export function Workbench({ info }: { info: Info }) {
     configs,
     sendQueued,
     notify,
+    report,
   });
   // The host starts a scheduled run and keeps its thread until a saved state holds it.
   const taskVersion = useTaskEvents(({ threads, activeTurns, continued }) => {
@@ -885,7 +881,7 @@ export function Workbench({ info }: { info: Info }) {
       report(error);
     }
   }
-  const snapShotProblem = useSnapShots(info.snapShots, attachSnapShot, notify);
+  const snapShotProblem = useSnapShots(info.snapShots, attachSnapShot, report);
   const deviceState = useDevices(preferences.devices);
   const openDevice = deviceState?.open[at];
   const device = openDevice && deviceState.devices.find((item) => item.id === openDevice.id);
@@ -1322,6 +1318,10 @@ export function Workbench({ info }: { info: Info }) {
   const canPopOut = (thread: Thread) => !!info.popouts && !thread.side && !!thread.messages.length;
   const popOut = (id: string) => void call("popOut", id).catch(report);
   const popIn = (id: string) => void call("popIn", id).catch(report);
+  // A thread in its own window is only a placeholder here.
+  const shown = [at, side?.id ?? ""].filter((id) => !popouts.has(id));
+  const openThread = (id: string) => (popouts.has(id) ? popOut(id) : select(id));
+  activeThread.current = { shown, preferences, open: openThread };
   const hasWorktrees = !!s && info.worktrees && !!s.repo.branch;
   const page = s && isPage(panel) ? panel : undefined;
   const statusPath = s && (s.review ? reviewPath(s.review) : (s.file || s.rendered) && s.active);
@@ -1507,10 +1507,8 @@ export function Workbench({ info }: { info: Info }) {
     connect: () => view("W Connect"),
     usage: () => showUsage(!usageOpen),
     frontend: info.frontend && {
-      use: () => void call("useFrontend").catch((error) => notify(String(error))),
-      restore: info.frontend.saved
-        ? () => void call("restoreFrontend").catch((error) => notify(String(error)))
-        : undefined,
+      use: () => void call("useFrontend").catch(report),
+      restore: info.frontend.saved ? () => void call("restoreFrontend").catch(report) : undefined,
     },
   };
   function toggleBrowser() {
@@ -2385,12 +2383,7 @@ export function Workbench({ info }: { info: Info }) {
         )}
         {info.updates && <UpdateNotice />}
         <ThemeCss controller={settings} />
-        {notice && (
-          <button className="popup notice" onClick={() => notify("")}>
-            {notice}
-            <X />
-          </button>
-        )}
+        <Notices {...{ notices, shown }} asking={(id) => !!requests[id]?.length} open={openThread} />
         <Tooltip />
       </div>
     </WorkspaceContext.Provider>

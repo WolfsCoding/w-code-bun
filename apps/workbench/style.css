@@ -642,13 +642,57 @@ main {
   margin: 4px 8px;
   border-top: 1px solid var(--edge);
 }
-.workbench .notice {
+.workbench .notices {
   position: fixed;
-  bottom: 34px;
-  right: 46px;
-  padding: 14px;
-  max-width: 460px;
-  word-break: break-word;
+  z-index: 25;
+  /* The padding leaves room for the shadows. */
+  top: 90px;
+  right: 42px;
+  padding: 4px 16px 32px;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  max-width: min(400px, calc(100vw - 110px));
+  max-height: calc(100vh - 260px);
+  overflow-y: auto;
+}
+.workbench .notice {
+  --tone: var(--muted);
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: 100%;
+  padding: 8px;
+  line-height: 20px;
+  box-shadow: 0 4px 14px -2px var(--shadow);
+  pointer-events: auto;
+}
+.notice[data-tone="done"] {
+  --tone: var(--positive);
+}
+.notice[data-tone="asks"] {
+  --tone: var(--blue);
+}
+.notice[data-tone="error"] {
+  --tone: var(--negative);
+}
+.notice > svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin: 7px 0 0 4px;
+  color: var(--tone);
+}
+.notice > span {
+  min-width: 0;
+  padding: 4px;
+  overflow-wrap: anywhere;
+}
+.workbench .notice > button {
+  flex: none;
 }
 .panel-title {
   font-weight: 550;

@@ -13,6 +13,7 @@ import type {
 import { appendReplyText, appendSteer, CONTINUE_PROMPT } from "../../../packages/protocol/transcript";
 import { plainMentions } from "../../../packages/protocol/mentions";
 import { threadBusy } from "../../../packages/tasks";
+import type { ThreadNews } from "../ui/Notices";
 import { call, run } from "../app/api";
 import { isClosed, promptFor, titleSeed } from "../app/state";
 import { sidePrompt, sideRun } from "../threads/sideChats";
@@ -48,7 +49,7 @@ export function useChatRuns(
   rootOf: (thread: Thread) => string | undefined,
   refresh: (root: string) => void,
   report: (error: unknown) => void,
-  alert: (id: string, message: string) => void,
+  alert: (id: string, message: string, news: ThreadNews) => void,
   /** Called with a thread that got its first title from the message that started it. */
   started: (thread: Thread, message: string) => void,
   /** Whether a usage limit that stops a thread snoozes it, and whether it goes on by itself then. */
@@ -276,6 +277,7 @@ export function useChatRuns(
             alert(
               id,
               thread.title + (event.type === "approval" ? " needs approval" : " is waiting for input"),
+              "asks",
             );
           }
           if (event.type === "resolved") {
@@ -365,7 +367,7 @@ export function useChatRuns(
           threads: s.threads.map((t) => (t.id === id ? { ...t, unread: s.current !== id } : t)),
         }));
         const outcome = !failure ? " finished" : limit ? " reached its usage limit" : " failed";
-        alert(id, thread.title + outcome);
+        if (!timing?.stoppedByUser) alert(id, thread.title + outcome, failure ? "failed" : "done");
       }
       working("");
       refresh(workspace);
