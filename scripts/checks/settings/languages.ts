@@ -48,7 +48,7 @@ const untranslated = [
       .map(({ name }) => name)
       .join("|")}|Cursor Origin)$`,
   ),
-  /^(Antigravity|Kiro|fx|plugin:skill)$/,
+  /^(Antigravity|Kiro|fx|OpenCode|plugin:skill)$/,
   /^(Ctrl|Shift|Alt|Tab|Enter|Escape|Space|Backspace|Delete|Home|End|Page ?(Up|Down)|F\d+|[A-Z])$/i,
   new RegExp(`^(${Object.values(languages).join("|")})$`),
   // Condition names, model ids, paths, fonts, licenses and the initials of a project.

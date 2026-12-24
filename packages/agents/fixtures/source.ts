@@ -16,6 +16,16 @@ export function fakeSource() {
         return pathname.includes("npmjs")
           ? Response.json({ version: "2.0.0" })
           : new Response("2.0.0\n");
+      if (pathname === "/opencode.ai/install") {
+        // The one installer that is a Bash script on Windows too.
+        const file = "$HOME/.opencode/bin/opencode" + (process.platform === "win32" ? ".cmd" : "");
+        return new Response(`echo "Installing opencode"
+mkdir -p "$HOME/.opencode/bin"
+cat > "${file}" <<'SHIM'
+${shim("opencode", "account").replaceAll("\r", "")}SHIM
+chmod +x "${file}"
+`);
+      }
       const provider = pathname.includes("codex")
         ? "codex"
         : pathname.includes("antigravity")

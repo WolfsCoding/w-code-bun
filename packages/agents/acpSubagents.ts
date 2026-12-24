@@ -2,10 +2,10 @@ import type { ToolStep } from "./activity";
 import type { Emit, Subagent } from "./provider";
 
 type Json = Record<string, unknown>;
-/** What an update says about subagents. Kiro and fx each have a way of their own. */
+/** What an update says about subagents. Many agents have a way of their own. */
 export type SubagentHints = {
   _meta?: unknown;
-  /** The tool's own name, which only fx sends. */
+  /** The tool's own name, which few agents send. */
   name?: string;
   rawInput?: unknown;
   rawOutput?: unknown;
@@ -45,6 +45,12 @@ function startedBy(call: SubagentHints, { id, status, output }: ToolStep): Subag
       ...(report && { report }),
     };
   }
+  // OpenCode 1 waits for its subagents and tells about them only here.
+  if (text(input.subagent_type))
+    return {
+      ...{ ...base, id, name: text(input.subagent_type), task: text(input.prompt) },
+      ...(status !== "running" && output && { report: output }),
+    };
   if (call.name === "subagent") {
     // Version 0.0.14 wraps the arguments once more.
     const { task, agent, message } = isRecord(input.request) ? input.request : input;
@@ -55,6 +61,13 @@ function startedBy(call: SubagentHints, { id, status, output }: ToolStep): Subag
       ...(status !== "running" && report && { report }),
     };
   }
+}
+
+/** The session behind a subagent call of OpenCode 2, empty until the call says which one. */
+function openCodeSession({ name, rawInput, rawOutput }: SubagentHints) {
+  if (name !== "subagent" || !isRecord(rawInput) || !text(rawInput.prompt)) return;
+  const about = isRecord(rawOutput) && isRecord(rawOutput.metadata) ? rawOutput.metadata : {};
+  return text(about.sessionID) ?? "";
 }
 
 /** Sorts what the agents of an ACP agent do from what it does itself, and passes both on. */
@@ -72,6 +85,8 @@ export function acpSubagents(emit: Emit) {
     from(update: SubagentHints, session?: string) {
       const kiro = kiroTask(update);
       if (kiro) return kiro.starts ? undefined : kiro.id;
+      const child = isRecord(update._meta) && update._meta["opencode/child-session"];
+      if (isRecord(child)) return text(child.id);
       if (session !== undefined && sessions.has(session)) return session;
     },
     say(agent: string, chunk: string, message?: string) {
@@ -83,6 +98,9 @@ export function acpSubagents(emit: Emit) {
         flush(agent);
         return emit({ type: "tool", value: { ...step, agent } });
       }
+      const session = openCodeSession(call);
+      // The session it opened tells more, and stands for this call.
+      if (session !== undefined && (step.status === "running" || sessions.has(session))) return;
       const started = startedBy(call, step);
       if (!started) return emit({ type: "tool", value: step });
       if (started.status !== "running") flush(started.id);

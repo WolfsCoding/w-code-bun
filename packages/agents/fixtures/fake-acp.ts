@@ -14,6 +14,14 @@ const optionsOf: Record<string, () => ReturnType<typeof select>[]> = {
   kiro: () => [select("autopilot", undefined, ["on", "off"], "on")],
   fx: () => [select("mode", "mode", ["ask", "code", "full-access"], "ask")],
   antigravity: () => [],
+  // OpenCode's modes are its agents, and the environment can add some.
+  opencode() {
+    const { agent } = JSON.parse(process.env.OPENCODE_CONFIG_CONTENT ?? "{}");
+    return [
+      select("model", "model", ["opencode/big-pickle", "anthropic/claude"], "opencode/big-pickle"),
+      select("mode", "mode", ["build", "plan", ...Object.keys(agent ?? {})], "build"),
+    ];
+  },
   acp: () => [
     select("model", "model", ["small", "large"], "large"),
     select("effort", "thought_level", ["low", "high"], "low"),
@@ -159,6 +167,23 @@ export async function fakeAcp(provider: string, mode: string, lines: AsyncIterat
       const text = '{"ok":true,"result":"The index is read \\"twice';
       const content = [{ type: "content", content: { type: "text", text } }];
       changed({ toolCallId: "call-1", status: "completed", content });
+    } else if (provider === "opencode") {
+      const task = { agent: "explore", description: "Read the search code", prompt: "Read it all" };
+      const about = { childSessionId: "ses_child", parentSessionId: session, title: task.description };
+      const child = (value: Json) =>
+        out({ method: "opencode/session/child_update", params: { ...about, ...value } });
+      call({ toolCallId: "call-1", name: "subagent", title: "subagent", rawInput: task });
+      child({ type: "status", status: "created" });
+      const metadata = { sessionID: "ses_child", status: "running" };
+      changed({ toolCallId: "call-1", status: "completed", rawOutput: { metadata } });
+      const read = { toolCallId: "read-1", title: "Read", kind: "read", status: "completed" };
+      child({
+        type: "update",
+        update: { sessionUpdate: "tool_call", ...read, locations: [{ path: "search.ts" }] },
+      });
+      const content = { type: "text", text: "The index is read twice." };
+      child({ type: "update", update: { sessionUpdate: "agent_message_chunk", content } });
+      child({ type: "status", status: "completed" });
     } else {
       const other = "session-of-a-subagent";
       const child = (value: Json) =>
@@ -223,9 +248,9 @@ export async function fakeAcp(provider: string, mode: string, lines: AsyncIterat
         ...(provider === "antigravity" && { authMethods: [{ id: "oauth-personal" }] }),
         agentCapabilities: {
           loadSession: mode !== "forgetful",
-          promptCapabilities: { image: provider === "acp" },
-          mcpCapabilities: { http: provider === "fx" },
-          ...(provider === "fx" && { sessionCapabilities: { resume: {} } }),
+          promptCapabilities: { image: provider === "acp" || provider === "opencode" },
+          mcpCapabilities: { http: provider === "fx" || provider === "opencode" },
+          ...((provider === "fx" || provider === "opencode") && { sessionCapabilities: { resume: {} } }),
         },
       };
     }

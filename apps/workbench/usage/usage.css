@@ -23,6 +23,9 @@
 .usage-page [data-provider="fx"] {
   --us-color: #2fa36b;
 }
+.usage-page [data-provider="opencode"] {
+  --us-color: #a89f9f;
+}
 .usage-page [data-provider="acp"] {
   --us-color: #c79a1e;
 }

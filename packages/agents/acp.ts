@@ -9,9 +9,9 @@ import type { Change, ToolStep } from "./activity";
 import { connect, type Json } from "./appServer";
 import { EFFORT, type Model } from "./catalog";
 import type { CliSetup } from "./clis";
-import { commandLine, type Launch } from "./launch";
+import { commandLine, envOf, type Launch } from "./launch";
 import { checkImages, readImage } from "./media";
-import { startCli } from "./process";
+import { startCli, type Env } from "./process";
 import type { AgentCommand, AgentProvider, Emit, RunInput } from "./provider";
 import { providerInfo, type Provider } from "./providers";
 import { acpUsage } from "./usage";
@@ -32,6 +32,16 @@ export type AcpAgent = {
   mode?: { option: string; values: Partial<Record<RunAccess, string[]>> };
   /** The request that hands a running turn a message. */
   steer?: string;
+  /** What goes over the account's environment. */
+  env?: (env: Env) => Env;
+  extras?: AcpExtras;
+};
+/** What an agent adds to ACP. */
+export type AcpExtras = {
+  /** Client capabilities it knows, as their `_meta`. */
+  capabilities?: Json;
+  /** The update of ACP that says the same as a notification of its own. */
+  update?: (method: string, params: Json) => { update: Update; session?: string } | undefined;
 };
 
 type Choice = { value?: string; name?: string; description?: string | null; options?: Choice[] };
@@ -238,7 +248,7 @@ async function start(
   const { name } = providerInfo[agent.provider];
   const cli = startCli(commandLine(launch, [...agent.args, ...(launch.args ?? [])]), {
     ...scope,
-    env: launch.env,
+    env: { ...launch.env, ...agent.env?.(envOf(launch)) },
   });
   const server = connect(
     cli,
@@ -249,6 +259,8 @@ async function start(
             params.update,
             typeof params.sessionId === "string" ? params.sessionId : undefined,
           );
+        const own = agent.extras?.update?.(method, params);
+        if (own) handlers.update?.(own.update, own.session);
       },
       async request(method, params) {
         // Files and terminals are left to the agent, so it cannot reach them through this app.
@@ -291,6 +303,7 @@ async function start(
         terminal: false,
         session: { configOptions: { boolean: {} } },
         ...(handlers.question && { elicitation: { form: {} } }),
+        ...(agent.extras?.capabilities && { _meta: agent.extras.capabilities }),
       },
     });
     if (about.protocolVersion !== VERSION)

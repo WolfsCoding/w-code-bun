@@ -1092,6 +1092,7 @@ export const searchItems: Result[] = [
   { page: "Providers", id: "account-antigravity", title: "Antigravity", terms: "google gemini agy cli" },
   { page: "Providers", id: "account-kiro", title: "Kiro", terms: "aws kiro-cli" },
   { page: "Providers", id: "account-fx", title: "fx", terms: "agent cli" },
+  { page: "Providers", id: "account-opencode", title: "OpenCode", terms: "agent cli zen" },
   {
     page: "Providers",
     id: "quota-add",

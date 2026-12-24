@@ -1,7 +1,7 @@
 // Browser-safe: the workbench imports this file directly.
 import { accessModes, type Access, type RunAccess } from "./access";
 
-export const providerIds = ["codex", "claude", "antigravity", "kiro", "fx", "acp"] as const;
+export const providerIds = ["codex", "claude", "antigravity", "kiro", "fx", "opencode", "acp"] as const;
 export type Provider = (typeof providerIds)[number];
 
 type ProviderInfo = {
@@ -42,6 +42,7 @@ export const providerInfo: Record<Provider, ProviderInfo> = {
   },
   kiro: { name: "Kiro", modes: ["approval-required", "full-access"], optional: true },
   fx: { name: "fx", modes: ["approval-required", "auto", "full-access"], optional: true },
+  opencode: { name: "OpenCode", modes: ["approval-required", "full-access"], optional: true },
   // Nothing about an unknown agent can be enforced, and the permission menu says so.
   acp: { name: "ACP agent", modes: ["approval-required", "full-access"], custom: true },
 };

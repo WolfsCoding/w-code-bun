@@ -50,7 +50,8 @@ export type CliRun = {
 const windows = process.platform === "win32";
 // Read from the environment first, so a process with another home folder stays in it.
 const home = () => (windows ? process.env.USERPROFILE : process.env.HOME) || homedir();
-export const localBin = () => join(home(), ".local", "bin");
+export const homeFolder = (...path: string[]) => join(home(), ...path);
+export const localBin = () => homeFolder(".local", "bin");
 export const appData = (...path: string[]) =>
   join(process.env.LOCALAPPDATA || join(home(), "AppData", "Local"), ...path);
 

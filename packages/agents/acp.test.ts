@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { McpReport, ReadyServer } from "../mcp";
 import { acpDetail, acpStep } from "./acp";
 import type { ToolStep } from "./activity";
+import { openCodeEnv } from "./opencodeAcp";
 import {
   agents,
   runAgentWith,
@@ -65,6 +66,8 @@ test("each agent is told the thread's mode before its first prompt", async () =>
     run("fx", "hi", { access: "auto" }).text(),
     run("fx", "hi", { access: "full-access" }).text(),
     run("antigravity", "hi").text(),
+    run("opencode", "hi").text(),
+    run("opencode", "hi", { access: "full-access" }).text(),
   ]);
   expect(states.map((text) => text.split(".")[0])).toEqual([
     "new with autopilot off",
@@ -73,7 +76,22 @@ test("each agent is told the thread's mode before its first prompt", async () =>
     "new with mode code",
     "new with mode full-access",
     "new with mode default",
+    "new with model opencode/big-pickle, mode w-code-supervised",
+    "new with model opencode/big-pickle, mode build",
   ]);
+});
+
+test("OpenCode asks in Supervised, whatever its configuration says", () => {
+  const own = '{ "model": "a/b", // mine\n "agent": { "review": { "mode": "primary" } }, }';
+  const { OPENCODE_CONFIG_CONTENT } = openCodeEnv({ OPENCODE_CONFIG_CONTENT: own });
+  const { model, agent } = JSON.parse(OPENCODE_CONFIG_CONTENT!);
+  expect(model).toBe("a/b");
+  expect(Object.keys(agent)).toEqual(["review", "w-code-supervised"]);
+  const { permission } = agent["w-code-supervised"];
+  // The last rule that matches counts, so the one for everything has to come first.
+  expect(Object.keys(permission)[0]).toBe("*");
+  expect(permission).toMatchObject({ "*": "ask", bash: "ask", edit: "ask", task: "deny" });
+  expect(() => openCodeEnv({ OPENCODE_CONFIG_CONTENT: "{" })).toThrow("not valid JSON");
 });
 
 test("an agent that cannot be held to the mode gets no prompt", async () => {
@@ -142,8 +160,9 @@ test("subagents are shown with their own work, however the agent tells of them",
     kiro: "The index is read twice.",
     acp: "The index is read twice.",
     fx: 'The index is read "twice…',
+    opencode: "The index is read twice.",
   };
-  for (const provider of ["kiro", "fx", "acp"] as const) {
+  for (const provider of ["kiro", "fx", "opencode", "acp"] as const) {
     const { events, text } = run(provider, "use a subagent");
     expect(await text()).toBe("Both are back.");
     const own: ToolStep[] = [];

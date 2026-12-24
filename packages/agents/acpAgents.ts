@@ -1,5 +1,6 @@
 import { acpProvider } from "./acp";
-import { appData, localBin } from "./clis";
+import { appData, homeFolder, localBin } from "./clis";
+import { openCodeEnv, openCodeExtras, SUPERVISED } from "./opencodeAcp";
 
 const windows = process.platform === "win32";
 const shell = (url: string) => ({ url, line: (from: string) => `curl -fsSL ${from} | bash` });
@@ -79,6 +80,33 @@ export const fx = acpProvider({
     },
     update: ["upgrade"],
     latest: { url: "https://releases.fx.sh/latest.txt", read: (body) => body },
+  },
+});
+
+export const opencode = acpProvider({
+  provider: "opencode",
+  command: "opencode",
+  args: ["acp"],
+  env: openCodeEnv,
+  extras: openCodeExtras,
+  // Its modes are the agents it is set up with.
+  mode: {
+    option: "mode",
+    values: { "approval-required": [SUPERVISED], "full-access": ["build"] },
+  },
+  cli: {
+    folders: () => [homeFolder(".opencode", "bin")],
+    // The installer is for Bash only, which comes with Git for Windows.
+    install: windows
+      ? {
+          url: "https://opencode.ai/install",
+          line: (from) =>
+            `& (Join-Path (git --exec-path) '..\\..\\..\\bin\\bash.exe') -c 'curl -fsSL ${from} | bash'`,
+        }
+      : shell("https://opencode.ai/install"),
+    // `opencode auth login` is a menu, which needs a terminal.
+    signIn: [],
+    update: ["upgrade"],
   },
 });
 
