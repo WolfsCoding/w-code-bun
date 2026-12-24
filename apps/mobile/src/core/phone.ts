@@ -1,4 +1,7 @@
+import type { IssueRef } from "../../../../packages/issues/types";
+import type { PullRef } from "../../../../packages/pulls/model";
 import type { AlertMode } from "../../../../packages/remote/types";
+import type { About } from "./about";
 import { computerStore, pair, signOut, type Computer, type Vault } from "./computers";
 import type { PairingLink } from "./link";
 import { reach, type Platform } from "./net";
@@ -18,7 +21,10 @@ export type Alerts = {
 };
 /** `host` is the computer a screen shows something of. */
 export type Route =
-  | { name: "threads" | "new" | "pair" | "settings" }
+  | { name: "threads" | "pair" | "settings" | "pulls" | "issues" }
+  | { name: "new"; host?: string; about?: About }
+  | { name: "pull"; host: string; project: string; ref: PullRef }
+  | { name: "issue"; host: string; project: string; ref: IssueRef }
   /** `message` is the one to open the thread at, counted from its first. */
   | { name: "thread"; host: string; id: string; message?: number }
   | { name: "changes"; host: string; id: string }

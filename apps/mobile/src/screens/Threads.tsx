@@ -45,6 +45,11 @@ export function Connection({ open }: { open: Open[] }) {
   );
 }
 
+const pages = [
+  ["pulls", "Pull requests"],
+  ["issues", "Issues"],
+  ["settings", "Settings"],
+] as const;
 type Undo = { text: string; run: () => void };
 const UNDO_FOR = 6000;
 /** What was searched, for the way back from a thread it found. */
@@ -54,6 +59,7 @@ export function Threads({ phone }: { phone: Phone }) {
   const { computers, notice, only } = useSyncExternalStore(phone.watch, phone.get);
   const all = useSyncExternalStore(phone.all.watch, phone.all.get);
   const [switches, setSwitches] = useState(false);
+  const [menu, setMenu] = useState(false);
   const [settled, setSettled] = useState(false);
   const [typed, setTyped] = useState(searched);
   const search = (text: string) => setTyped((searched = text));
@@ -125,8 +131,8 @@ export function Threads({ phone }: { phone: Phone }) {
         detail={open.length > 0 && <Connection open={open} />}
         onTitle={() => setSwitches(true)}
       >
-        <Button style={kit.quiet} onPress={() => phone.go({ name: "settings" })}>
-          Settings
+        <Button style={kit.quiet} onPress={() => setMenu(true)}>
+          Menu
         </Button>
       </Header>
       {!!(notice || problems.length) && (
@@ -223,6 +229,13 @@ export function Threads({ phone }: { phone: Phone }) {
           place={place}
           close={() => setPicked(undefined)}
         />
+      )}
+      {menu && (
+        <Sheet title="W Code" close={() => setMenu(false)}>
+          {pages.map(([name, title]) => (
+            <Row key={name} title={title} onPress={() => phone.go({ name })} />
+          ))}
+        </Sheet>
       )}
       {switches && (
         <Sheet title="Computers" close={() => setSwitches(false)}>

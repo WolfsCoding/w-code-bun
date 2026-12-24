@@ -10,6 +10,7 @@ import {
 import { accountId, refOf } from "../../../../packages/agents/accounts";
 import { heldAccess } from "../../../../packages/agents/providers";
 import { effortLabel, effortsOf, modelsOf, threadEffort } from "../../../workbench/chat/models";
+import { newDraft, type About } from "../core/about";
 import { changeDraft, dropDraft } from "../core/drafts";
 import { accessChoices, agentChoices } from "../core/modes";
 import type { Phone } from "../core/phone";
@@ -19,15 +20,16 @@ import { color } from "../ui/theme";
 import { AttachButton, DraftFiles, useDraft } from "./Attach";
 import type { ScreenProps } from "./Threads";
 
-/** Starts on the computer the list shows, or on the one that was used last. */
-export function NewThread({ phone }: { phone: Phone }) {
+/** Starts on `host`, on the computer the list shows, or on the one that was used last. */
+export function NewThread(props: { phone: Phone; host?: string; about?: About }) {
+  const { phone, host, about } = props;
   const { only } = useSyncExternalStore(phone.watch, phone.get);
   const open = useSyncExternalStore(phone.all.watch, phone.all.get);
   const usable = open.filter(({ view }) => view.info && view.projects.length);
   const latest = ({ view }: (typeof open)[number]) =>
     Math.max(0, ...view.threads.map(({ updated }) => updated));
   const [picked, setPicked] = useState(
-    () => only ?? [...usable].sort((a, b) => latest(b) - latest(a))[0]?.session.computer.id,
+    () => host ?? only ?? [...usable].sort((a, b) => latest(b) - latest(a))[0]?.session.computer.id,
   );
   const now = usable.find(({ session }) => session.computer.id === picked) ?? usable[0];
   if (!now)
@@ -37,7 +39,8 @@ export function NewThread({ phone }: { phone: Phone }) {
         <Label style={kit.empty}>No computer with a project is connected.</Label>
       </Box>
     );
-  const computers = usable.map(({ session: { computer } }) => ({
+  // What it is about is only known to be on this computer.
+  const computers = (about ? [now] : usable).map(({ session: { computer } }) => ({
     value: computer.id,
     title: computer.label,
   }));
@@ -46,24 +49,25 @@ export function NewThread({ phone }: { phone: Phone }) {
       key={now.session.computer.id}
       phone={phone}
       {...now}
+      about={about}
       computers={computers}
       pick={setPicked}
     />
   );
 }
 type ComposeProps = ScreenProps & {
+  about?: About;
   computers: { value: string; title: string }[];
   pick: (computer: string) => void;
 };
-function Compose({ phone, session, view, computers, pick }: ComposeProps) {
+function Compose({ phone, session, view, about, computers, pick }: ComposeProps) {
   const newest = [...view.threads].sort((a, b) => b.updated - a.updated)[0];
+  const first = about?.project ?? newest?.project;
   const [choice, setChoice] = useState<Omit<Draft, "text">>(() =>
-    session.fresh(
-      view.projects.some(({ id }) => id === newest?.project) ? newest.project : view.projects[0].id,
-    ),
+    session.fresh(view.projects.some(({ id }) => id === first) ? first! : view.projects[0].id),
   );
   // The files are on this computer, so another one gets a draft of its own.
-  const draft = "new/" + session.computer.id;
+  const draft = newDraft(session.computer.id, about);
   const { text, files, copying } = useDraft(draft);
   const { busy, problem, run } = useWork();
   const { provider, access } = choice;
@@ -100,7 +104,7 @@ function Compose({ phone, session, view, computers, pick }: ComposeProps) {
               choices={computers}
               onPick={(id) => {
                 // What was typed goes along.
-                if (text) changeDraft("new/" + id, { text });
+                if (text) changeDraft(newDraft(id), { text });
                 pick(id);
               }}
             />
@@ -157,8 +161,11 @@ function Compose({ phone, session, view, computers, pick }: ComposeProps) {
           }
           onPress={() =>
             run(async () => {
-              const id = await session.start({ ...choice, model: model.id, effort, text, files });
-              for (const { value } of computers) dropDraft("new/" + value);
+              const { pullRequests, issues } = about ?? {};
+              const links = { ...(pullRequests && { pullRequests }), ...(issues && { issues }) };
+              const what = { ...choice, model: model.id, effort, ...links };
+              const id = await session.start({ ...what, text, files });
+              for (const { value } of computers) dropDraft(newDraft(value, about));
               phone.swap({ name: "thread", host: session.computer.id, id });
             })
           }

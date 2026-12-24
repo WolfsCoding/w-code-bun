@@ -1,27 +1,14 @@
 // Run after build:web, and after `bun run web` in apps/mobile. The phone app runs in a browser of a
 // phone's size, against real hosts with a fake agent, a real relay and a fake push service, all in
 // this process on loopback. Screenshots go to the folder given, or artifacts/mobile.
-import { Database } from "bun:sqlite";
-import { chromium, type Page } from "playwright";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { delimiter, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
-import { fakeProgram } from "../../../packages/agents/fixtures/program";
-import { startHost } from "../../../packages/host";
 import type { Push } from "../../../packages/remote/alerts";
 import { startRelay } from "../../../packages/remote/relay";
-import { remoteStore } from "../../../packages/remote/store";
-import type { AccessAction, AccessReply } from "../../../packages/remote/types";
-import { fixture } from "../../fixtures/fixture";
+import { computer, phoneApp, phoneNetwork } from "../../fixtures/phoneApp";
 
 const shots = resolve(process.argv[2] ?? "artifacts/mobile");
-await mkdir(shots, { recursive: true });
-// Stand-ins for the CLIs. Nothing here may reach the ones of this computer, or their sign-ins.
-const clis = await mkdtemp(join(tmpdir(), "wcb-clis-"));
-for (const name of ["claude", "codex"]) await fakeProgram(clis, name, name, "account");
-process.env.PATH = clis + delimiter + process.env.PATH;
-process.env.CLAUDE_CONFIG_DIR = process.env.CODEX_HOME = join(clis, "home");
+const app = await phoneApp(shots);
 const accessKey = "a-key-only-for-this-script";
 const relay = startRelay({ accessKey, port: 0 });
 const pushes: Push[] = [];
@@ -29,33 +16,11 @@ let onPush = (_: Push) => {};
 const nextPush = () => new Promise<Push>((resolve) => (onPush = resolve));
 
 async function machine(label: string) {
-  const project = await fixture();
-  const db = new Database(project.database);
-  remoteStore(db).save({ label });
-  db.close();
-  const git = async (...args: string[]) => {
-    const identity = ["-c", "user.name=Test", "-c", "user.email=test@example.invalid"];
-    const done = Bun.spawn(["git", "-C", project.root, ...identity, ...args], { stdout: "ignore" });
-    assert.equal(await done.exited, 0);
-  };
-  await git("init", "-q", "-b", "main");
-  await git("add", ".");
-  await git("commit", "-qm", "Start");
-  const file = join(project.root, "src/search.ts");
-  await Bun.write(file, (await Bun.file(file).text()).replace("limit = 10", "limit = 25"));
-  const host = startHost({
-    ...project,
-    assets: resolve("dist"),
-    connect: {},
-    remote: {
-      profile: project.profile,
-      bind: { lan: "127.0.0.1", port: 0 },
-      exec: async () => ({ code: 1, stdout: "", stderr: "" }),
-      push: async (sent) => {
-        pushes.push(...sent);
-        for (const push of sent) onPush(push);
-        return sent.map(() => ({ gone: false }));
-      },
+  const made = await computer(label, {
+    async push(sent) {
+      pushes.push(...sent);
+      for (const push of sent) onPush(push);
+      return sent.map(() => ({ gone: false }));
     },
     async run({ prompt, ask }, emit) {
       const asked = prompt.split("Current request:\n").at(-1)!;
@@ -110,111 +75,21 @@ async function machine(label: string) {
       emit({ type: "text", value: "Done with: " + asked });
     },
   });
-  const access = async (action: AccessAction): Promise<AccessReply> => {
-    const response = await fetch(host.origin + "/api/access", {
-      method: "POST",
-      headers: { origin: host.origin, authorization: "Bearer " + new URL(host.url).hash.slice(1) },
-      body: JSON.stringify([action]),
-    });
-    if (!response.ok) throw Error(await response.text());
-    return response.json();
-  };
-  return { ...project, host, access };
+  await made.git("init", "-q", "-b", "main");
+  await made.git("add", ".");
+  await made.git("commit", "-qm", "Start");
+  const file = join(made.root, "src/search.ts");
+  await Bun.write(file, (await Bun.file(file).text()).replace("limit = 10", "limit = 25"));
+  return made;
 }
-
-const headers = {
-  "access-control-allow-origin": "*",
-  "access-control-allow-headers": "*",
-};
-/** The network as a phone has it. Its apps are no page of another origin, and no browser rule stops them. */
-function phoneNetwork(target: string) {
-  type Wire = { far: WebSocket };
-  const seen: string[] = [];
-  const server = Bun.serve<Wire>({
-    hostname: "127.0.0.1",
-    port: 0,
-    idleTimeout: 0,
-    async fetch(request, server) {
-      const { pathname, search } = new URL(request.url);
-      seen.push(pathname + search);
-      if (request.method === "OPTIONS") return new Response(null, { headers });
-      const protocols = request.headers.get("sec-websocket-protocol")?.split(", ");
-      if (protocols) {
-        const far = new WebSocket(target.replace("http", "ws") + pathname + search, protocols);
-        const upgraded = server.upgrade(request, {
-          data: { far },
-          headers: { "sec-websocket-protocol": protocols[0] },
-        });
-        return upgraded ? undefined : new Response(null, { status: 400 });
-      }
-      const sent = new Headers(request.headers);
-      for (const name of ["origin", "referer", "host", "sec-fetch-site", "accept-encoding"])
-        sent.delete(name);
-      const answer = await fetch(target + pathname + search, {
-        method: request.method,
-        headers: sent,
-        body: request.body,
-        signal: request.signal,
-      });
-      return new Response(answer.body, {
-        status: answer.status,
-        headers: { ...Object.fromEntries(answer.headers), ...headers },
-      });
-    },
-    websocket: {
-      open(near) {
-        near.data.far.onmessage = ({ data }) => void near.send(data);
-        near.data.far.onclose = ({ code }) => near.close(code === 1006 ? 1011 : code);
-      },
-      message() {},
-      close: (near) => near.data.far.close(),
-    },
-  });
-  return { server, seen, url: "http://127.0.0.1:" + server.port };
-}
-const app = Bun.serve({
-  hostname: "127.0.0.1",
-  port: 0,
-  fetch(request) {
-    const { pathname } = new URL(request.url);
-    return new Response(Bun.file(join("apps/mobile/dist", pathname === "/" ? "index.html" : pathname)));
-  },
-});
 
 const desk = await machine("Desk");
 const studio = await machine("Studio");
-const browser = await chromium.launch();
-const errors: string[] = [];
-const button = (page: Page, name: string | RegExp) =>
-  page.getByRole("button", { name, exact: typeof name === "string" });
-async function shot(page: Page, name: string) {
-  await page.evaluate(async () => {
-    await document.fonts.ready;
-    // A sheet that opens starts to fade in a frame after the click.
-    for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
-    await Promise.allSettled(document.getAnimations().map(({ finished }) => finished));
-  });
-  await page.screenshot({ path: join(shots, name + ".png") });
-}
-const watched = (page: Page) => {
-  page.setDefaultTimeout(8000);
-  page.on("pageerror", (error) => errors.push(error.message));
-  return page;
-};
+const { browser, phone, button, row, shot, pairWith } = app;
 const network: ReturnType<typeof phoneNetwork>[] = [];
-const workbench = watched(
+const workbench = app.watched(
   await browser.newPage({ viewport: { width: 1450, height: 950 }, reducedMotion: "reduce" }),
 );
-const phone = watched(
-  await browser.newPage({
-    viewport: { width: 390, height: 844 },
-    deviceScaleFactor: 2,
-    isMobile: true,
-    hasTouch: true,
-    reducedMotion: "reduce",
-  }),
-);
-const row = (title: string) => button(phone, new RegExp("^" + title));
 const message = phone.getByLabel("Message", { exact: true });
 const touch = await phone.context().newCDPSession(phone);
 /** A finger that goes left over a row, as a share of the screen's width. */
@@ -235,11 +110,6 @@ async function attach(from: string, ...files: { name: string; mimeType: string; 
   const [chooser] = await Promise.all([phone.waitForEvent("filechooser"), row(from).click()]);
   await chooser.setFiles(files);
 }
-async function pairWith(link: string, connect: string) {
-  await phone.getByLabel("Address or pairing link").fill(link);
-  await button(phone, "Continue").click();
-  await button(phone, connect).waitFor();
-}
 try {
   // The computer allows its local network and shows a code.
   await workbench.goto(desk.host.url);
@@ -256,7 +126,7 @@ try {
   const near = phoneNetwork(new URL(link).origin);
   network.push(near);
 
-  await phone.goto(app.url.href);
+  await phone.goto(app.url);
   await button(phone, "Scan the code").waitFor();
   await shot(phone, "1-start");
   await pairWith("8.8.8.8:4173#nothing", "Continue");
@@ -402,7 +272,8 @@ try {
   await button(phone, "Back").click();
 
   // Alerts need the user's yes on both sides.
-  await button(phone, "Settings").click();
+  await button(phone, "Menu").click();
+  await row("Settings").click();
   await phone.getByRole("switch", { name: "Alerts from Desk" }).click();
   await phone.getByText(/^This phone is ready\./).waitFor();
   await shot(phone, "10-alerts");
@@ -473,21 +344,15 @@ try {
   assert.equal(pushes.length, before, "A revoked phone gets no alerts");
 
   for (const path of near.seen) assert.doesNotMatch(path, /token|pair.+/);
-  assert.deepEqual(errors, []);
+  assert.deepEqual(app.errors, []);
   console.log("The phone app works. Screenshots are in " + shots);
 } catch (error) {
   await shot(phone, "failed-phone");
   await shot(workbench, "failed-workbench");
-  console.error(errors);
+  console.error(app.errors);
   throw error;
 } finally {
-  await browser.close();
-  await app.stop(true);
-  for (const { server } of network) await server.stop(true);
-  for (const { host, profile } of [desk, studio]) {
-    await host.close();
-    await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
-  }
+  await app.close();
+  for (const { close } of [...network, desk, studio]) await close();
   await relay.stop();
-  await rm(clis, { recursive: true, force: true });
 }

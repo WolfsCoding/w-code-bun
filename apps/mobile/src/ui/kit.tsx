@@ -234,6 +234,9 @@ export const kit = StyleSheet.create({
   text: { color: color.fg, fontSize: 16, lineHeight: 22 },
   small: { color: color.muted, fontSize: 13, lineHeight: 18 },
   empty: { color: color.muted, padding: 24, textAlign: "center" },
+  caption: { paddingHorizontal: 16, paddingVertical: 6 },
+  /** What is filled in on a sheet. */
+  form: { gap: 12, paddingHorizontal: 16, paddingBottom: 12 },
   quiet: { backgroundColor: "transparent", paddingHorizontal: 10 },
   header: {
     minHeight: 56,

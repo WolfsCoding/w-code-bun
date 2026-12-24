@@ -57,7 +57,10 @@ export type View = {
   requests: Record<string, AgentRequest[]>;
   models: Live;
 };
-export type Draft = Pick<Thread, "project" | "provider" | "account" | "model" | "effort" | "access"> & {
+export type Draft = Pick<
+  Thread,
+  "project" | "provider" | "account" | "model" | "effort" | "access" | "pullRequests" | "issues"
+> & {
   text: string;
   files?: Attachment[];
 };

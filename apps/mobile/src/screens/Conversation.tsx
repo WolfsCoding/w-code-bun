@@ -8,6 +8,8 @@ import {
   View as Box,
 } from "react-native";
 import { isClosed } from "../../../workbench/app/state";
+import { issueName, issueRef } from "../../../../packages/issues/types";
+import { pullRef } from "../../../../packages/pulls/model";
 import { modelName } from "../../../workbench/chat/models";
 import { queueNotice } from "../../../workbench/chat/queue";
 import { changeDraft, draftOf, dropDraft } from "../core/drafts";
@@ -180,6 +182,14 @@ export function Conversation(props: ScreenProps & { id: string; message?: number
           open={[
             { title: "Changes", run: () => phone.go({ name: "changes", host, id }) },
             { title: "Files", run: () => phone.go({ name: "files", host, id, path: "" }) },
+            ...(thread.pullRequests ?? []).map((link) => ({
+              title: `Pull request #${link.number}: ${link.title}`,
+              run: () => phone.go({ name: "pull", host, project: thread.project, ref: pullRef(link) }),
+            })),
+            ...(thread.issues ?? []).map((link) => ({
+              title: `Issue ${issueName(link)}: ${link.title}`,
+              run: () => phone.go({ name: "issue", host, project: thread.project, ref: issueRef(link) }),
+            })),
           ]}
         />
       )}

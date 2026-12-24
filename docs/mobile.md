@@ -19,6 +19,8 @@ A thread takes messages, approvals, answers and **Stop**. A message sent while t
 
 **+** attaches photos, a new photo or files. They are copied to the computer, up to 100 files of 2 GB each, and short text files go into the message. Photos become JPEG, since agents cannot read the format iPhones save them in. The computer removes copies that no message uses after a day. On Android 9 and older **Take a photo** does not work, because it would need access to all files.
 
+**Menu** in the list opens **Pull requests** and **Issues** of a project, which the name at the top switches. They use the sign-in the computer has for the project's service. A pull request can be read with its checks, conversations and diffs, reviewed, commented on by line, and merged, closed or reopened where the account may do that. The app asks before it merges or closes. Issues can be read and created. They can be commented on and moved once the computer's version of W Code can write to them. **New thread about this** starts a thread that is linked to the pull request or issue.
+
 The app has no terminal and no settings of the computer. A secret an agent asks for has to be typed on the computer.
 
 ## Encryption
@@ -86,4 +88,4 @@ Never commit these files. `apps/mobile/.gitignore` leaves out the usual ones.
 
 `bun test src` in `apps/mobile` pairs with a real host that has a fake agent, over loopback and over a real relay. It covers lost connections, a restarted host, two screens on one thread, two computers at once, attached files, revoking, and what an alert holds.
 
-After `bun run build:web` in the root and `bun run web` in `apps/mobile`, `bun scripts/checks/devices/mobile.ts` uses the app in a phone-sized browser from pairing to revoking, with a fake push service. Everything stays on this computer.
+After `bun run build:web` in the root and `bun run web` in `apps/mobile`, `bun scripts/checks/devices/mobile.ts` uses the app in a phone-sized browser from pairing to revoking, with a fake push service. `mobile-pages.ts` next to it does the same for the pages under **Menu**, with a GitHub in memory. Everything stays on this computer.

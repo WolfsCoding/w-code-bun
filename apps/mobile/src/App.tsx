@@ -1,6 +1,6 @@
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useSyncExternalStore } from "react";
-import { AppState, BackHandler } from "react-native";
+import { AppState, BackHandler, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { openPhone, type Route } from "./core/phone";
 import type { Session } from "./core/session";
@@ -10,11 +10,15 @@ import { vault } from "./platform/vault";
 import { Changes } from "./screens/Changes";
 import { Conversation } from "./screens/Conversation";
 import { Files, FileView } from "./screens/Files";
+import { Issue } from "./screens/Issue";
+import { Issues } from "./screens/Issues";
 import { NewThread } from "./screens/NewThread";
 import { Pair } from "./screens/Pair";
+import { Pull } from "./screens/Pull";
+import { Pulls } from "./screens/Pulls";
 import { Settings } from "./screens/Settings";
 import { Threads } from "./screens/Threads";
-import { Screen } from "./ui/kit";
+import { Header, kit, Label, Screen } from "./ui/kit";
 
 const phone = openPhone({ vault, platform, alerts, name: deviceName });
 
@@ -32,12 +36,34 @@ function Open({ route, session }: { route: OfComputer; session: Session }) {
       return <Files {...props} id={route.id} path={route.path} />;
     case "file":
       return <FileView {...props} id={route.id} path={route.path} line={route.line} />;
+    case "pull":
+    case "issue": {
+      const { project } = route;
+      const root = view.projects.find(({ id }) => id === project)?.root;
+      if (!root)
+        return (
+          <View style={kit.body}>
+            <Header title={route.name === "pull" ? "Pull request" : "Issue"} back={phone.back} />
+            <Label style={kit.empty}>
+              {view.info ? "Its project is not open on the computer any more." : "Connecting…"}
+            </Label>
+          </View>
+        );
+      const place = { phone, session, project, root };
+      return route.name === "pull" ? (
+        <Pull {...place} pull={route.ref} />
+      ) : (
+        <Issue {...place} issue={route.ref} />
+      );
+    }
   }
 }
 function Shown({ route, sessions }: { route: Route; sessions: Session[] }) {
   if (route.name === "settings") return <Settings phone={phone} />;
   if (route.name === "pair" || !sessions.length) return <Pair phone={phone} />;
-  if (route.name === "new") return <NewThread phone={phone} />;
+  if (route.name === "new") return <NewThread phone={phone} host={route.host} about={route.about} />;
+  if (route.name === "pulls") return <Pulls phone={phone} />;
+  if (route.name === "issues") return <Issues phone={phone} />;
   const session = "host" in route && sessions.find(({ computer }) => computer.id === route.host);
   if (!session || !("host" in route)) return <Threads phone={phone} />;
   return <Open key={JSON.stringify(route)} route={route} session={session} />;

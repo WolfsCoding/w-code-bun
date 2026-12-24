@@ -1,44 +1,12 @@
 import { useEffect, useState } from "react";
-import { FlatList, ScrollView, StyleSheet, Text, View as Box } from "react-native";
+import { FlatList, View as Box } from "react-native";
 import type { GitEntry, GitScope } from "../../../../packages/protocol";
-import { parsePatch, type Row as Line } from "../../../workbench/changes/patch";
 import { nameOf } from "../../../workbench/app/state";
 import { Button, Header, kit, Label, Problem, Row } from "../ui/kit";
-import { color, mono } from "../ui/theme";
+import { Patch } from "../ui/Patch";
 import type { ScreenProps } from "./Threads";
 
 type Entry = GitEntry & { scope: GitScope };
-/** More than this is slow to draw and nothing to read on a phone. */
-const MOST = 3000;
-
-function Patch({ patch }: { patch: string }) {
-  const { rows, metadata } = parsePatch(patch, false);
-  if (!rows.length)
-    return <Label style={kit.empty}>{metadata.join("\n") || "Nothing to show for this file."}</Label>;
-  const line = ({ left, hunk }: Line, i: number) => (
-    <Text
-      key={i}
-      style={[
-        styles.code,
-        hunk !== undefined && styles.hunk,
-        left?.sign === "+" && styles.added,
-        left?.sign === "-" && styles.removed,
-      ]}
-    >
-      {hunk ?? `${String(left?.next ?? left?.old ?? "").padStart(4)} ${left?.sign} ${left?.text}`}
-    </Text>
-  );
-  return (
-    <ScrollView>
-      <ScrollView horizontal contentContainerStyle={styles.patch}>
-        <Box style={styles.lines}>
-          {rows.slice(0, MOST).map(line)}
-          {rows.length > MOST && <Label style={kit.empty}>The rest is on the computer.</Label>}
-        </Box>
-      </ScrollView>
-    </ScrollView>
-  );
-}
 
 /** What is not committed in the folder a thread works in. */
 export function Changes({ phone, session, view, id }: ScreenProps & { id: string }) {
@@ -140,11 +108,3 @@ export function Changes({ phone, session, view, id }: ScreenProps & { id: string
     </Box>
   );
 }
-const styles = StyleSheet.create({
-  patch: { minWidth: "100%", paddingVertical: 8 },
-  lines: { minWidth: "100%" },
-  code: { color: color.fg, fontFamily: mono, fontSize: 12, lineHeight: 18, paddingHorizontal: 10 },
-  hunk: { color: color.muted, backgroundColor: color.bar },
-  added: { backgroundColor: color.added },
-  removed: { backgroundColor: color.removed },
-});
