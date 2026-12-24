@@ -14,8 +14,13 @@ import { useWorkspace } from "../app/workspace";
 import { readAnsi, type AnsiStyle } from "./ansi";
 import { grown } from "./reply/grown";
 
-/** Where the host keeps what the commands below printed. Absent for a turn recorded elsewhere. */
-export const TurnContext = createContext<{ id: string; turnId: string } | undefined>(undefined);
+/**
+ * Where the host keeps what the commands and subagents below did. Absent for a turn recorded
+ * elsewhere.
+ */
+export const TurnContext = createContext<
+  { id: string; turnId: string; openSubagent: (step: string) => void } | undefined
+>(undefined);
 
 /** Follows the output of a command that runs, or loads one that is longer than its step shows. */
 function useOutput(step: ToolStep) {
@@ -27,7 +32,7 @@ function useOutput(step: ToolStep) {
     if (!wanted || !turn) return;
     const stop = new AbortController();
     followOutput(
-      { ...turn, workspace: root, step: step.id },
+      { workspace: root, id: turn.id, turnId: turn.turnId, step: step.id },
       ({ value, whole, cut }) =>
         setOutput((before) =>
           whole ? { text: value, cut } : { ...before, text: before?.text + value },

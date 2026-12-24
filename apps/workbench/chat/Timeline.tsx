@@ -1,6 +1,7 @@
 import {
   Fragment,
   memo,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -152,6 +153,7 @@ function StepLabel({ step, live }: StepProps) {
 function Step(props: StepProps) {
   const { step, grouped } = props;
   const [showOutput, setShowOutput] = useState(false);
+  const turn = useContext(TurnContext);
   const failed = step.status === "failed";
   const command = !isPreparation(step) && toolKind(step) === "command";
   const running = step.status === "running";
@@ -172,7 +174,7 @@ function Step(props: StepProps) {
         <summary className={rowClass} data-tip={title}>
           {label}
         </summary>
-        <SubagentWork work={step.subagent} />
+        <SubagentWork work={step.subagent} open={turn && (() => turn.openSubagent(step.id))} />
       </details>
     );
   if (!details)
@@ -366,6 +368,8 @@ const Row = memo(function Row({
   fold,
   terminal,
   rewindable,
+  readOnly,
+  openSubagent,
   actions,
   reuse,
 }: {
@@ -376,6 +380,8 @@ const Row = memo(function Row({
   fold: boolean;
   terminal?: Message;
   rewindable: boolean;
+  readOnly?: boolean;
+  openSubagent: (step: string) => void;
   actions: Actions;
   reuse: (text: string, before?: number) => void;
 }) {
@@ -390,13 +396,20 @@ const Row = memo(function Row({
       .flatMap((s) => s.changes ?? [])
       .map((c) => [c.path, c.kind]),
   );
+  const opener = useRef(openSubagent);
+  opener.current = openSubagent;
   const recorded = useMemo(
-    () => (rewindable && message.turnId ? { id: thread, turnId: message.turnId } : undefined),
+    () =>
+      rewindable && message.turnId
+        ? { id: thread, turnId: message.turnId, openSubagent: (step: string) => opener.current(step) }
+        : undefined,
     [rewindable, thread, message.turnId],
   );
   // The files of a turn sent elsewhere are recorded with the other thread or folder.
   const review =
-    rewindable && m.turnId && m.finishedAt && onReviewTurn ? () => onReviewTurn(m.turnId!) : undefined;
+    rewindable && !readOnly && m.turnId && m.finishedAt && onReviewTurn
+      ? () => onReviewTurn(m.turnId!)
+      : undefined;
   function errorRow(message: Message, at: number) {
     const stopped = isUserStop(message);
     const { limit } = message;
@@ -528,7 +541,7 @@ const Row = memo(function Row({
               <button data-tip aria-label="Use in draft" onClick={() => reuse(m.text)}>
                 <RotateCcw />
               </button>
-              {rewindable && actions.rewind && (
+              {rewindable && !readOnly && actions.rewind && (
                 <>
                   {m.text.trim() && (
                     <button
@@ -550,9 +563,11 @@ const Row = memo(function Row({
               )}
             </>
           ) : (
-            <button data-tip aria-label="Fork from here" onClick={() => actions.fork(index)}>
-              <GitFork />
-            </button>
+            !readOnly && (
+              <button data-tip aria-label="Fork from here" onClick={() => actions.fork(index)}>
+                <GitFork />
+              </button>
+            )
           )}
           {review && (
             <button data-tip aria-label="Review turn" onClick={review}>
@@ -570,11 +585,19 @@ export function Timeline({
   busy,
   actions,
   reuse,
+  openSubagent,
+  readOnly,
+  children,
 }: {
   thread: Thread;
   busy: string;
   actions: Actions;
   reuse: (text: string, before?: number) => void;
+  openSubagent: (step: string) => void;
+  /** Set for a subagent's timeline, which has no turns of its own to go back to. */
+  readOnly?: boolean;
+  /** Lies over the conversation, which keeps its place meanwhile. */
+  children?: ReactNode;
 }) {
   const { openAtLastMessage } = usePreferences();
   const log = useRef<HTMLDivElement>(null);
@@ -640,6 +663,7 @@ export function Timeline({
       <div
         className="chat-log scroll"
         ref={log}
+        inert={!!children}
         role="log"
         aria-live="off"
         aria-label="Conversation"
@@ -679,6 +703,8 @@ export function Timeline({
                 thread={thread.id}
                 busy={row.index === thread.messages.length - 1 ? busy : undefined}
                 rewindable={sentHere(thread, row.m)}
+                readOnly={readOnly}
+                openSubagent={openSubagent}
                 actions={actions}
                 reuse={reuse}
               />
@@ -686,19 +712,22 @@ export function Timeline({
           </Fragment>
         ))}
       </div>
-      <Find
-        log={log}
-        messages={thread.messages}
-        busy={busy}
-        start={start}
-        load={(from) => show(thread.messages.length - from)}
-      />
+      {!children && (
+        <Find
+          log={log}
+          messages={thread.messages}
+          busy={busy}
+          start={start}
+          load={(from) => show(thread.messages.length - from)}
+        />
+      )}
       {!thread.settled && <QuoteSelection log={log} quote={reuse} />}
-      {away && (
+      {away && !children && (
         <button className="chat-bottom" data-tip aria-label="Scroll to bottom" onClick={bottom}>
           <WorkIcon name="bottom" />
         </button>
       )}
+      {children}
     </div>
   );
 }

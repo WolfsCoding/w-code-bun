@@ -102,7 +102,7 @@ Every writable turn of the built-in workbench also gets W Code's own MCP server,
 
 The host starts the turns agents ask for, as it does for scheduled tasks. A new thread waits in the `agentThreads` table until a saved state holds it. The page asks `agentEvents(seen)` for new threads, turns in threads it already has, links and project changes, and joins the turns through `follow`. At most eight turns that agents started run at once.
 
-`packages/agents/subagents.ts` follows the agents Claude Code and Codex start by themselves. It reads each line of the CLI before the provider's parser, keeps what a subagent does out of the conversation, and adds a short summary to the tool call that started it (`ToolStep.subagent`). Read-only turns are not followed.
+`packages/agents/subagents.ts` follows the agents Claude Code and Codex start by themselves. It reads each line of the CLI before the provider's parser, keeps what a subagent does out of the conversation, and adds a short summary to the tool call that started it (`ToolStep.subagent`). Read-only turns are not followed. The thread keeps only that summary. The full timeline is put together from the turn's journal when someone opens it, in `apps/workbench/chat/subagentTimeline.ts`.
 
 An agent's own task list arrives as a `tasks` event, always whole, and stays on the reply. Codex and ACP agents send it as their plan. Claude Code only tells of single changes, so `packages/agents/claudeTasks.ts` reads the files it keeps the list in.
 

@@ -57,6 +57,7 @@ import { Banner } from "./Banner";
 import { EffortGlyph, Logo, Permissions, Queue, Request } from "./Controls";
 import { LimitNotice } from "./LimitNotice";
 import { Subagents, type DelegateActions } from "./Subagents";
+import { SubagentView, useOpenSubagent } from "./SubagentView";
 import { Tasks } from "./Tasks";
 import { Watching } from "./Watching";
 import { ModelPicker } from "./ModelPicker";
@@ -303,6 +304,7 @@ export function Chat(props: ChatProps) {
   const busy = status[t.id];
   const request = requests[0];
   const pending = !!request;
+  const subagent = useOpenSubagent(t);
   const wasPending = useRef(false);
   useLayoutEffect(() => {
     if (pending) {
@@ -608,7 +610,14 @@ export function Chat(props: ChatProps) {
           Go to parent thread
         </button>
       )}
-      {!draft && <Timeline thread={t} busy={shownStatus} actions={actions} reuse={reuse} />}
+      {!draft && (
+        <Timeline
+          {...{ thread: t, busy: shownStatus, actions, reuse }}
+          openSubagent={(step) => subagent.show([step])}
+        >
+          {subagent.path.length > 0 && <SubagentView {...{ thread: t, ...subagent, actions, reuse }} />}
+        </Timeline>
+      )}
       {info.remote && !info.remote.device && (
         <GuestBar
           thread={t}
@@ -675,7 +684,10 @@ export function Chat(props: ChatProps) {
           )}
           {!busy && !trouble && <LimitNotice thread={t} patch={patch} resume={props.resume} />}
           <Tasks thread={t} busy={!!busy} />
-          <Subagents thread={t} status={status} delegates={props.delegates} />
+          <Subagents
+            {...{ thread: t, status, delegates: props.delegates }}
+            openNative={(step) => subagent.show([step])}
+          />
           <Watching t={t} stop={() => patch({ watching: undefined })} />
           <Queue t={t} patch={patch} busy={!!busy} disabled={!!trouble} sendNow={startQueued} />
           {request && <Request key={request.id} request={request} respond={respond} />}

@@ -181,6 +181,15 @@ async function* lines<Line>(response: Response) {
     for (const line of lines) yield JSON.parse(line) as Line;
   }
 }
+/** Reads what happened in a turn and follows it to its end, or until `signal` stops it. */
+export async function followTurn(
+  turn: { workspace: string; id: string; turnId: string },
+  show: (event: WireEvent) => void,
+  signal: AbortSignal,
+) {
+  const response = await request("follow", JSON.stringify(turn), "application/json", signal);
+  for await (const event of lines<WireEvent>(response)) show(event);
+}
 /** Follows what a command prints, until it ends or `signal` stops it. */
 export async function followOutput(
   command: { workspace: string; id: string; turnId: string; step: string },
