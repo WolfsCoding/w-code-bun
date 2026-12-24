@@ -87,6 +87,7 @@ import { agentTool, type AgentTool } from "./agents/agentServer";
 import { browserAgentTools } from "./agents/browserAgentTools";
 import { pullTools } from "./agents/pullTools";
 import { pullLinker } from "./agents/pullLinker";
+import { threadTools } from "./agents/threadTools";
 import { htmlRender } from "./pages/htmlRender";
 import type { Outcome } from "./agents/agentThreads";
 import { within, worktreeCleanup } from "./projects/worktreeCleanup";
@@ -1081,6 +1082,14 @@ export function startHost(options: HostOptions) {
     await restore(store.open(), threads);
     return threads;
   };
+  async function newWorktree(root: string, branch: string) {
+    const { trees, bases } = await worktrees(root);
+    const from = trees.find((tree) => tree.current)?.branch;
+    const base = bases.find((item) => item.ref === from);
+    if (!base) throw Error("Check out a branch first. The new worktree starts from it.");
+    const request = { kind: "create" as const, branch, ...base };
+    return (await scoped.openWorktree(await checkout(root), request)).root;
+  }
   const forTools = {
     read: savedThreads,
     projects: store.list,
@@ -1107,20 +1116,21 @@ export function startHost(options: HostOptions) {
       pulls: pullProvider,
       issues: issueProvider,
       read: savedThreads,
-      async createWorktree(root, branch) {
-        const { trees, bases } = await worktrees(root);
-        const from = trees.find((tree) => tree.current)?.branch;
-        const base = bases.find((item) => item.ref === from);
-        if (!base) throw Error("Check out a branch first. The new worktree starts from it.");
-        const request = { kind: "create" as const, branch, ...base };
-        return (await scoped.openWorktree(await checkout(root), request)).root;
-      },
+      createWorktree: newWorktree,
     },
     [
       agentTool(htmlRender(frames)),
       ...(browser ? browserAgentTools(browser) : []),
       ...deviceTools(devices),
       ...pullTools({ ...forTools, pulls: pullProvider }),
+      ...threadTools({
+        ...forTools,
+        providers: found,
+        models: (provider, account) => methods.models(provider, account),
+        cancel: (id) => jobs.get(id)?.stop.abort(),
+        createWorktree: newWorktree,
+        start: (thread, prompt, from) => agents.start(thread, prompt, from),
+      }),
       ...(options.agentTools ?? []),
     ],
   );
@@ -1966,7 +1976,7 @@ export function startHost(options: HostOptions) {
             jobs.delete(id);
             releaseCli();
             agents.ended(id, outcome);
-            edits.ended(id, outcome);
+            edits.ended(id, { turn: turn.id, outcome });
             syncAwake();
             tasks.resume([id]);
           });

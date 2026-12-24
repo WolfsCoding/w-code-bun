@@ -159,6 +159,8 @@ export function agentTools(deps: Deps): AgentTool[] {
     access: thread.access,
     ...(thread.agent === "delegate" ? { delegatedBy: thread.parent } : {}),
     ...(thread.archivedAt ? { archived: true } : thread.settled ? { settled: true } : {}),
+    ...(thread.group ? { group: thread.group.name } : {}),
+    ...((thread.snoozedUntil ?? 0) > Date.now() ? { snoozedUntil: time(thread.snoozedUntil) } : {}),
     updated: time(thread.updated),
   });
 

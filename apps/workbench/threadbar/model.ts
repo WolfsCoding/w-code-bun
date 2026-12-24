@@ -4,6 +4,9 @@ import type { SnoozePreset } from "../../../packages/preferences/snooze";
 import { isUserStop } from "../chat/work";
 import type { TimeFormat } from "../app/time";
 import { joinPinned } from "./groups";
+import { placement } from "../../../packages/protocol/placement";
+
+export { placement };
 
 export const sections = ["Pinned", "Active", "Working", "Snoozed", "Settled", "Archived"] as const;
 export type Section = (typeof sections)[number];
@@ -234,18 +237,6 @@ function nestDelegates(
       all.filter((row) => !nested.has(row)).flatMap(withChildren),
     ]),
   );
-}
-
-export function placement(section: "Active" | "Pinned" | "Settled" | "Archived", now: number): Edit {
-  const settled = section === "Settled" || section === "Archived";
-  return {
-    pinned: section === "Pinned",
-    settled,
-    settledAt: settled ? now : undefined,
-    archivedAt: section === "Archived" ? now : undefined,
-    snoozedUntil: undefined,
-    order: undefined,
-  };
 }
 
 export function reorder(

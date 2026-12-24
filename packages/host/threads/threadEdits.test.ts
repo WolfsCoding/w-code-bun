@@ -46,7 +46,8 @@ test("a change waits for the page that holds a new thread", async () => {
 test("the end of a turn reaches everyone who waits for it, once", async () => {
   const { edits } = setup([thread("a")]);
   const ends = [edits.end("a"), edits.end("a")];
-  edits.ended("a", "completed");
-  edits.ended("a", "failed");
-  expect(await Promise.all(ends)).toEqual(["completed", "completed"]);
+  const end = { turn: "1", outcome: "completed" as const };
+  edits.ended("a", end);
+  edits.ended("a", { turn: "2", outcome: "failed" });
+  expect(await Promise.all(ends)).toEqual([end, end]);
 });

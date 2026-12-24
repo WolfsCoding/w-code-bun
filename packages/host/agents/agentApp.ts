@@ -71,6 +71,7 @@ export function agentApp(db: Database, deps: Deps, tools: AgentTool[] = []) {
       return { servers, emit: subagentTracker(send), end: own.end };
     },
     fetch: server.fetch,
+    start: threads.start,
     ended(thread: string, outcome: Outcome) {
       if (outcome === "stopped") threads.stopDelegates(thread);
       threads.ended(thread, outcome);

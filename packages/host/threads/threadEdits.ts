@@ -11,6 +11,7 @@ type Deps = {
 };
 
 const PAGE_SAVES = 3000;
+export type TurnEnd = { turn: string; outcome: Outcome };
 
 /**
  * Lets the host change saved threads. Every page gets the change as if another page had made it.
@@ -18,11 +19,11 @@ const PAGE_SAVES = 3000;
  */
 export function threadEdits({ store, reload, unsaved, delivered }: Deps) {
   const checks = new Set<() => void>();
-  const ends = new Map<string, ((outcome: Outcome) => void)[]>();
+  const ends = new Map<string, ((end: TurnEnd) => void)[]>();
   const find = (id: string) => store.read().threads.find((thread) => thread.id === id);
 
   /** Waits until a page saved the thread as `ready` wants it. Undefined when none did in time. */
-  function saved(id: string, ready: (thread: Thread) => boolean = () => true) {
+  function saved(id: string, ready: (thread: Thread) => boolean = () => true, limit = PAGE_SAVES) {
     return new Promise<Thread | undefined>((resolve) => {
       const finish = (thread?: Thread) => {
         clearTimeout(timer);
@@ -33,7 +34,7 @@ export function threadEdits({ store, reload, unsaved, delivered }: Deps) {
         const thread = find(id);
         if (thread && ready(thread)) finish(thread);
       };
-      const timer = setTimeout(finish, PAGE_SAVES);
+      const timer = setTimeout(finish, limit);
       checks.add(check);
       check();
     });
@@ -63,11 +64,11 @@ export function threadEdits({ store, reload, unsaved, delivered }: Deps) {
     },
     /** How the turn that runs in the thread ends. */
     end: (id: string) =>
-      new Promise<Outcome>((resolve) => ends.set(id, [...(ends.get(id) ?? []), resolve])),
-    ended(id: string, outcome: Outcome) {
+      new Promise<TurnEnd>((resolve) => ends.set(id, [...(ends.get(id) ?? []), resolve])),
+    ended(id: string, end: TurnEnd) {
       const waiting = ends.get(id) ?? [];
       ends.delete(id);
-      for (const resolve of waiting) resolve(outcome);
+      for (const resolve of waiting) resolve(end);
     },
   };
 }
