@@ -266,5 +266,7 @@ try {
 } finally {
   await browser.close();
   await host.close();
+  // The shell works in this folder until it is gone.
+  await Bun.sleep(700);
   await rm(project.profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }
