@@ -12,8 +12,9 @@ const execute = promisify(execFile);
 export const same = (left: string, right: string) => relative(left, right) === "";
 
 export const git = (root: string, ...args: string[]) => run(root, args);
-// Only a fetch the user turned on may reach a remote. "file" stays out of submodule
+// Only a fetch the user turned on or asked for may reach a remote. "file" stays out of submodule
 // clones, as in Git's own default for them.
+export const remoteGit = (root: string, ...args: string[]) => network(root, remotes + ":file", ...args);
 const network = (root: string, protocols: string, ...args: string[]) => run(root, args, protocols);
 const remotes = "http:https:ssh:git";
 
@@ -39,7 +40,10 @@ async function run(root: string, args: string[], protocols = "") {
     {
       cwd: root,
       windowsHide: true,
-      timeout: protocols || args[1] === "add" || args[0] === "status" ? 120000 : 10000,
+      timeout:
+        protocols || args[1] === "add" || ["status", "switch", "merge"].includes(args[0])
+          ? 120000
+          : 10000,
       maxBuffer: 8 * 1024 * 1024,
       env: {
         ...env,
@@ -249,11 +253,22 @@ export async function resolveWorktree(
   // the request or branch.
   const main = await verified(root, trees[0].path, common);
   const start = (options?.worktreeFromRemote && (await remoteCommit(root, ref))) || commit;
+  // Pin to a commit. Never reset a branch or remove partial work on failure.
+  return place(root, main, common, ["-b", branch], start, options, (folder) => created?.(folder, start));
+}
+async function place(
+  root: string,
+  main: string,
+  common: string,
+  flags: string[],
+  start: string,
+  options?: WorktreeOptions,
+  created?: (root: string) => void,
+) {
   const parent = await worktreeParent(main, options?.worktreeFolder ?? "");
   const folder = join(parent, crypto.randomUUID().slice(0, 12));
-  // Pin to a commit. Never reset a branch or remove partial work on failure.
-  await git(root, "worktree", "add", "-b", branch, "--", folder, start);
-  created?.(await realpath(folder), start);
+  await git(root, "worktree", "add", ...flags, "--", folder, start);
+  created?.(await realpath(folder));
   const submodules = options?.worktreeSubmodules ?? "none";
   if (submodules !== "none")
     try {
@@ -265,6 +280,17 @@ export async function resolveWorktree(
       );
     }
   return verified(root, folder, common);
+}
+/** A worktree on a branch that is there already and open nowhere. */
+export async function openBranch(
+  root: string,
+  branch: string,
+  options?: WorktreeOptions,
+  created?: (root: string) => void,
+) {
+  const common = await repository(root);
+  const main = await verified(root, (await checkouts(root))[0].path, common);
+  return place(root, main, common, [], branch, options, created);
 }
 /** Refuses a folder that is not the root of its checkout. */
 export const checkoutRoot = repository;

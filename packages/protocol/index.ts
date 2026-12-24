@@ -49,6 +49,7 @@ import type {
   PullOptions,
   PullPage,
   PullRef,
+  CheckedOutPull,
   ViewedFiles,
 } from "../pulls/model";
 import type { ReviewGuide } from "../pulls/guide";
@@ -663,6 +664,11 @@ export type WorkspaceMethods = IssueMethods & {
   pullViewed: (ref: PullRef) => ViewedFiles;
   /** Writes to a pull request. When the service refuses, the error is its own reason. */
   pullAction: (ref: PullRef, action: PullAction) => boolean;
+  /**
+   * Checks it out here or in a worktree. A number is one of this repository. Commits and changes
+   * that are not in it stay.
+   */
+  checkoutPull: (ref: PullRef | number, place: "worktree" | "checkout") => CheckedOutPull;
   /** The guide last written for the pull request at this address. */
   pullGuide: (url: string) => ReviewGuide | null;
   /** Writes a guide with a one-shot model call and keeps it on this computer. */

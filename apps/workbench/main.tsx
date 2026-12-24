@@ -121,7 +121,7 @@ import { reconcileThread } from "./explorer/tabs";
 import { call, callIn } from "./app/api";
 import { applyChanges } from "../../packages/protocol/sync";
 import { useSync } from "./app/useSync";
-import { startingBranch } from "./worktrees/start";
+import { moveTo as inFolder, startingBranch } from "./worktrees/start";
 import { useWorktreeStarts } from "./worktrees/useWorktreeStarts";
 import { Worktrees } from "./worktrees/Worktrees";
 import { IssuesPage } from "./issues/IssuesPage";
@@ -1211,8 +1211,33 @@ export function Workbench({ info }: { info: Info }) {
       reveal();
       return refresh(root);
     }
-    function pullDraft(link: PullLink, draft: string) {
-      start({
+    /** Checks a pull request out and opens the thread that works on it there, or a new one. */
+    async function checkoutPull(ref: PullRef | number, place: "worktree" | "checkout") {
+      if (place === "checkout" && Object.keys(files).some(dirty))
+        throw Error("Save your unsaved files first.");
+      const done = await ws.call("checkoutPull", ref, place);
+      if (place === "checkout") await checkpointChanged(done.removed);
+      const { link, branch, created, fork } = done;
+      const folder = place === "checkout" ? root : done.root;
+      const here = latestState.current.threads.find(
+        (x) =>
+          rootOf(x) === folder &&
+          !(x.settled || x.archivedAt || x.side) &&
+          x.pullRequests?.some((other) => samePull(other, link)),
+      );
+      if (here) select(here.id);
+      else {
+        const moved = folder !== root && inFolder(thread, folder);
+        const next = pullDraft(link, "", { ...moved, start: { kind: "checkout" } });
+        if (created && !fork) void actionRuns.setUp(next, folder);
+      }
+      if (!done.onHead)
+        notify(`Your branch ${branch} differs from the pull request, so it was left as it is.`);
+      else if (created && fork && configs.actionsOf(ws.project).some((x) => x.runOnWorktreeCreate))
+        notify("This code comes from a fork, so the setup actions did not run. Start them yourself.");
+    }
+    function pullDraft(link: PullLink, draft: string, change?: Partial<Thread>) {
+      const next: Thread = {
         ...createThread(thread.provider, thread),
         account: thread.account,
         access: heldAccess(thread.provider, settings.preferencesOf(thread.project).defaultAccess),
@@ -1223,7 +1248,10 @@ export function Workbench({ info }: { info: Info }) {
         title: "#" + link.number + " " + link.title,
         pullRequests: [link],
         draft,
-      });
+        ...change,
+      };
+      start(next);
+      return next;
     }
     const explorer = explorerActions({
       ws,
@@ -1266,6 +1294,7 @@ export function Workbench({ info }: { info: Info }) {
       activate,
       checkpointChanged,
       pullDraft,
+      checkoutPull,
       explorer,
       reveal,
     };
@@ -1828,6 +1857,7 @@ export function Workbench({ info }: { info: Info }) {
               changed={s.checkpointChanged}
               openChanges={() => view("Source Control")}
               newWorktree={hasWorktrees ? () => showWorktrees("new") : undefined}
+              checkoutPull={s.checkoutPull}
             />
           )}
         </Titlebar>
@@ -1880,6 +1910,8 @@ export function Workbench({ info }: { info: Info }) {
                   choose={showPulls}
                   {...{ state, change, select, patch, thread: s.thread, sidebar }}
                   draft={s.pullDraft}
+                  checkout={(ref, place) => s.checkoutPull(ref, place).catch(report)}
+                  worktrees={hasWorktrees}
                 />
               )}
               {browser.shown && !page && (

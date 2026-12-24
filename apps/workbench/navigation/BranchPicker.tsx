@@ -16,6 +16,7 @@ import {
   GitBranch,
   GitCommitHorizontal,
   GitFork,
+  GitPullRequest,
   LoaderCircle,
   Plus,
   Search,
@@ -24,6 +25,7 @@ import {
   Tag,
 } from "lucide-react";
 import type { BranchAction, Branches, Repo } from "../../../packages/protocol";
+import type { PullRef } from "../../../packages/pulls/model";
 import { shownKey } from "../../../packages/preferences/keys";
 import { ActionMenu, Popover, type MenuItem } from "../ui/popover";
 import { shortcutText } from "../ui/shortcut";
@@ -33,6 +35,7 @@ import {
   canCreate,
   matcher,
   newBranchName,
+  typedPull,
   type BranchView,
   type FoldRow,
   type RefRow,
@@ -48,6 +51,8 @@ export type BranchTools = {
   openChanges: () => void;
   /** Absent where worktrees cannot be made. */
   newWorktree?: () => void;
+  /** Checks a pull request out and opens its thread. A number is one of this repository. */
+  checkoutPull: (ref: PullRef | number, place: "worktree" | "checkout") => Promise<void>;
 };
 type ActionRow = {
   kind: "action";
@@ -101,6 +106,7 @@ export function BranchPicker({
   changed,
   openChanges,
   newWorktree,
+  checkoutPull,
   name,
   anchor,
   close,
@@ -259,9 +265,25 @@ export function BranchPicker({
   const rows: Row[] = actions
     .filter((row) => matches(row.label))
     .map((row) => ({ ...row, kind: "action", depth: 0 }));
+  const pull = typedPull(text);
+  if (pull) {
+    const number = "#" + (typeof pull === "number" ? pull : pull.number);
+    const open = (place: "worktree" | "checkout") =>
+      void work("Checking out " + number, () => checkoutPull(pull, place));
+    const row = { kind: "action", depth: 0 } as const;
+    if (newWorktree)
+      rows.push({
+        ...{ ...row, id: "pull-worktree", icon: <GitFork />, run: () => open("worktree") },
+        label: `Check out ${number} in a separate worktree`,
+      });
+    rows.push({
+      ...{ ...row, id: "pull-here", icon: <GitPullRequest />, run: () => open("checkout") },
+      label: `Check out ${number} in this repository`,
+    });
+  }
   if (branches) {
     rows.push(...branchRows(branches, repo.branch, text, view, toggled));
-    if (canCreate(branches, typed))
+    if (!pull && canCreate(branches, typed))
       rows.push({
         kind: "action",
         id: "named",

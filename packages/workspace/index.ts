@@ -17,6 +17,7 @@ import type { SearchOptions } from "../protocol/search";
 import { applyGitAction, commitChanges, gitDiff, gitStatus, indexBytes, recentSubjects } from "./git";
 import { branchAction, branches } from "./branches";
 import { branchChanges, comparison, pushBranch, remoteBranches } from "./publish";
+import { checkoutPull, type PullCheckout } from "./pullCheckout";
 import { commitFiles, commits, compareBranch, rangeDiff } from "./compare";
 import { detectIndentation } from "../editor/model";
 import type { BranchAction, GitAction, GitRange, GitScope, TurnChange } from "../protocol";
@@ -350,6 +351,9 @@ export class Workspace {
   }
   branchAction(action: BranchAction) {
     return this.changeGit(() => branchAction(this.target("", "directory"), action));
+  }
+  checkoutPull(checkout: PullCheckout) {
+    return this.changeGit(() => checkoutPull(this.target("", "directory"), checkout));
   }
   push(head: string, branch?: string) {
     return this.changeGit(() => pushBranch(this.target("", "directory"), head, branch));

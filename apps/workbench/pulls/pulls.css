@@ -135,6 +135,22 @@
 .workbench .pr-menu > button {
   justify-content: flex-start;
 }
+.workbench .pr-menu > .pr-place {
+  align-items: flex-start;
+  height: auto;
+  padding-block: 6px;
+  text-align: start;
+}
+.pr-place small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: normal;
+}
+.pr-place svg {
+  flex: none;
+  margin-top: 1px;
+}
 .pr-menu form {
   gap: 4px;
 }
@@ -265,6 +281,7 @@
 }
 .pulls .pr-detail .pr-bar button {
   padding: 5px;
+  white-space: nowrap;
 }
 .pr-detail .pr-bar button[popoverTarget] {
   color: var(--fg);
@@ -750,6 +767,7 @@
   }
 }
 @container (max-width:615px) {
+  .pr-bar .pr-checkout,
   .pulls .pr-chips {
     display: none;
   }

@@ -47,6 +47,10 @@ export type PullProps = {
   patch: (change: (thread: Thread) => Partial<Thread>, id?: string) => void;
   change: (patch: Partial<State>) => void;
   draft: (link: PullLink, prompt: string) => void;
+  /** Checks it out and opens a thread there. It reports a failure itself. */
+  checkout: (ref: PullRef, place: "worktree" | "checkout") => Promise<void>;
+  /** Whether worktrees can be made here. */
+  worktrees?: boolean;
 };
 const sorts = [
   ["updated", "Recently updated", Clock],

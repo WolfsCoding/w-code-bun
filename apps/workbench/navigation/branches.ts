@@ -1,4 +1,5 @@
 import type { Branches, LocalBranch } from "../../../packages/protocol";
+import { pullReference } from "../../../packages/pulls/model";
 
 export type RefRow = Partial<LocalBranch> & {
   kind: "ref";
@@ -25,6 +26,12 @@ export type BranchView = { favorites: string[]; off: ("folders" | "recent" | "ta
 
 /** Branch names hold no spaces, so what is typed gets dashes, like in WebStorm. */
 export const newBranchName = (text: string) => text.trim().replace(/\s+/g, "-");
+
+/** A pull request someone typed: #12, or its address. A bare number can be part of a branch name. */
+export function typedPull(text: string) {
+  const number = /^#([1-9]\d{0,9})$/.exec(text.trim())?.[1];
+  return number ? Number(number) : pullReference(text);
+}
 
 export const canCreate = ({ local, remote }: Branches, name: string) =>
   !!name && !remote.includes(name) && !local.some((branch) => branch.name === name);

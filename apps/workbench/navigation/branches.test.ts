@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Branches } from "../../../packages/protocol";
-import { branchRows, canCreate, newBranchName, type BranchView } from "./branches";
+import { branchRows, canCreate, newBranchName, typedPull, type BranchView } from "./branches";
 
 const branch = (name: string) => ({ name, ahead: 0, behind: 0 });
 const all: Branches = {
@@ -76,4 +76,13 @@ test("offers what is typed as a new branch only when the name is free", () => {
     false,
     true,
   ]);
+});
+
+test("reads a pull request from its number or address, and leaves branch names alone", () => {
+  expect(typedPull(" #12 ")).toBe(12);
+  expect(typedPull("https://github.com/northstar/orbit/pull/12")).toEqual({
+    repository: "northstar/orbit",
+    number: 12,
+  });
+  for (const name of ["12", "#0", "#fix", "feat/12", ""]) expect(typedPull(name)).toBeNull();
 });

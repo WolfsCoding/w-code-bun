@@ -75,6 +75,7 @@ import { textWriter } from "./texts/texts";
 import { setupMark } from "./projects/setup";
 import { allowsProvider, refusal, type Policy } from "../policy";
 import type { Updater } from "../update";
+import { linkOf } from "../pulls/model";
 import { pullGuides } from "./texts/guides";
 import { usageLedger } from "./usage/usage";
 import { sessionLogs } from "./usage/sessionLogs";
@@ -623,6 +624,9 @@ export function startHost(options: HostOptions) {
     steer?: (message: SteerMessage) => Promise<boolean>;
   };
   const jobs = new Map<string, Running>();
+  /** Whether an agent works in a folder, or around it when it is a repository in a project. */
+  const working = (root: string) =>
+    [...jobs.values()].some((job) => job.root === root || job.root === repositoryHolders.get(root));
   let releaseAwake: (() => void) | undefined;
   function syncAwake() {
     const wanted = !stopping && jobs.size > 0 && resolvePreferences(preferences.read()).keepAwake;
@@ -977,6 +981,29 @@ export function startHost(options: HostOptions) {
       await (await pullProvider(at.root)).act(ref, action);
       return true;
     },
+    async checkoutPull(at, ref, place) {
+      const project = owner(at.root);
+      if (place !== "worktree" && place !== "checkout") throw Error("Unknown place");
+      if (place === "worktree" && (!worktreeSupport || !project))
+        throw Error("Worktrees require the built-in workbench.");
+      const { scope, detail } = await pullProvider(at.root);
+      const pull = await detail(typeof ref === "number" ? { ...scope, number: ref } : ref);
+      const done = await at.workspace.checkoutPull({
+        ...{ pull, place, options: settingsAt(at), busy: working },
+        created(root, branch, commit) {
+          requireOpen();
+          created?.record(root, project!, branch, commit);
+        },
+      });
+      requireOpen();
+      if (place === "worktree") {
+        created?.requireKept(done.root);
+        if (!store.find(project!)) throw Error("Unknown workspace");
+        if (done.root !== project) worktreeOwners.set(done.root, project!);
+        mount(done.root);
+      }
+      return { ...done, link: linkOf(pull) };
+    },
     pullGuide: async (_, url) => guides.read(url),
     writePullGuide: async (at, thread, provider, pull, account) =>
       guides.write(await pullProvider(at.root), pull, {
@@ -992,8 +1019,7 @@ export function startHost(options: HostOptions) {
     rangeDiff: (at, range, path, from) => at.workspace.rangeDiff(range, path, from),
     async branchAction(at, action) {
       const wait = () => {
-        const folders = [at.root, repositoryHolders.get(at.root)];
-        if ([...jobs.values()].some((job) => folders.includes(job.root)))
+        if (working(at.root))
           throw Error("An agent is working in this folder. Try again when it is done.");
       };
       wait();

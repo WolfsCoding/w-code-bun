@@ -180,6 +180,20 @@ export type PullDetail = PullRow & {
 };
 /** `from` is the earlier name of a renamed file. */
 export type PullFile = Stats & { filename: string; patch?: string; from?: string };
+/** Where a pull request was checked out. */
+export type CheckedOutPull = {
+  link: PullLink;
+  root: string;
+  branch: string;
+  /** A new worktree was made for it. */
+  created: boolean;
+  /** False when the branch was here before and has other commits than the pull request. */
+  onHead: boolean;
+  /** Its code comes from another repository. */
+  fork: boolean;
+  /** The files this took away in a folder that was in use. */
+  removed: string[];
+};
 export function pullRef({ repository, number, host }: PullRef): PullRef {
   return { repository, number, ...(host && { host }) };
 }

@@ -21,8 +21,10 @@ export function Menu({
   button,
   iconOnly,
   className = iconOnly ? "pr-icon" : undefined,
+  disabled,
   children,
 }: {
+  disabled?: boolean;
   title: string;
   button: ReactNode;
   iconOnly?: boolean;
@@ -35,7 +37,14 @@ export function Menu({
   const [open, show] = useState(false);
   return (
     <>
-      <button ref={anchor} className={className} data-tip aria-label={title} popoverTarget={id}>
+      <button
+        ref={anchor}
+        className={className}
+        data-tip
+        aria-label={title}
+        disabled={disabled}
+        popoverTarget={id}
+      >
         {button}
       </button>
       <div
