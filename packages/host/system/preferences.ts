@@ -15,6 +15,7 @@ import {
   type StoredPreferences,
 } from "../../preferences";
 import { isLocked, type Policy } from "../../policy";
+import { validMachines } from "../../devices";
 import { validBindings } from "../../preferences/keymap";
 import { validShellName, validShells } from "../../preferences/shells";
 import { languages, type Language } from "../../preferences/languages";
@@ -126,6 +127,8 @@ export function validPreference(key: keyof Preferences, value: unknown) {
       return value === "" || validShellName(value);
     case "terminalShells":
       return validShells(value);
+    case "deviceMachines":
+      return validMachines(value);
     case "snoozePresets":
       return validSnoozePresets(value);
     case "bindings":

@@ -6,7 +6,7 @@ import { actionProblem, videoChunks, type DeviceAction } from ".";
 import { typing } from "./android";
 import { fakeAndroid, phone, shellWords } from "./fixtures/fake-android";
 import { createDevices, type Devices } from "./host";
-import { thisComputer, type Output, type Run } from "./run";
+import type { Output, Run } from "./run";
 import { deviceTools } from "./tools";
 
 let dir: string;
@@ -24,7 +24,6 @@ function start(run: Run, platform: NodeJS.Platform = "win32") {
     env: { ANDROID_HOME: join(dir, "sdk"), ANDROID_ADB_SERVER_PORT: "1", PATH: "" },
     platform,
     machine: {
-      ...thisComputer,
       run,
       start([, ...args]) {
         const server = fake.serve(args);

@@ -23,6 +23,7 @@ import type { Field, TextKey } from "./catalog";
 import type { SettingsController } from "./preferences";
 import { enableAlerts } from "./notifications";
 import { SnapShotKey } from "./SnapShotKey";
+import { DeviceMachines } from "./DeviceMachines";
 import { DefaultShell, ShellEditor } from "./Shells";
 import { SnoozeEditor } from "./Snooze";
 
@@ -621,6 +622,10 @@ export function FieldControl({ field, controller, scope }: ControlProps & { fiel
         ) : field.kind === "shells" ? (
           <Held when={!keys.length}>
             <ShellEditor found={controller.foundShells} prefs={prefs} update={update} />
+          </Held>
+        ) : field.kind === "deviceMachines" ? (
+          <Held when={!keys.length}>
+            <DeviceMachines machines={prefs.deviceMachines} save={set} />
           </Held>
         ) : field.kind === "prose" ? (
           <Held when={!keys.length}>

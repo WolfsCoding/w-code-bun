@@ -1,10 +1,10 @@
 export type Output = { code: number; stdout: Buffer; stderr: string };
 /** With `leaving` the program outlives W Code, and nothing reads what it prints. */
-export type RunOptions = { timeout?: number; leaving?: boolean };
+export type RunOptions = { timeout?: number; leaving?: boolean; stdin?: Uint8Array };
 export type Run = (command: string[], options?: RunOptions) => Promise<Output>;
 
 /** Runs a program without a window and without a shell. */
-export const run: Run = async (command, { timeout = 20000, leaving } = {}) => {
+export const run: Run = async (command, { timeout = 20000, leaving, stdin } = {}) => {
   if (leaving) {
     const child = Bun.spawn(command, {
       stdio: ["ignore", "ignore", "ignore"],
@@ -16,7 +16,7 @@ export const run: Run = async (command, { timeout = 20000, leaving } = {}) => {
     return { code: await child.exited, stdout: Buffer.alloc(0), stderr: "" };
   }
   const child = Bun.spawn(command, {
-    stdin: "ignore",
+    stdin: stdin ?? "ignore",
     stdout: "pipe",
     stderr: "pipe",
     env: process.env,
@@ -34,9 +34,9 @@ export const run: Run = async (command, { timeout = 20000, leaving } = {}) => {
 
 /** A program that goes on running. `ended` answers with why it ended. */
 export type Started = { ended: Promise<string>; stop: () => void };
-function start(command: string[]): Started {
+export function start(command: string[], stdin?: Uint8Array): Started {
   const child = Bun.spawn(command, {
-    stdin: "ignore",
+    stdin: stdin ?? "ignore",
     stdout: "pipe",
     stderr: "pipe",
     env: process.env,
@@ -51,7 +51,9 @@ function start(command: string[]): Started {
   };
 }
 
-/** The computer that has the devices. */
+/** The programs for devices that a machine has. */
+export type Tools = { adb?: string; emulator?: string; serveSim?: string };
+/** The computer that has the devices: this one in local.ts, or another one in ssh.ts. */
 export type Machine = {
   run: Run;
   start: (command: string[]) => Started;
@@ -59,12 +61,14 @@ export type Machine = {
   forward: (port: number) => Promise<{ port: number; stop: () => void }>;
   /** Where a file of this computer is over there. */
   place: (file: string) => Promise<string>;
-};
-export const thisComputer: Machine = {
-  run,
-  start,
-  forward: async (port) => ({ port, stop() {} }),
-  place: async (file) => file,
+  probe: () => Promise<{ platform: NodeJS.Platform; tools: Tools }>;
+  /** Whether an adb server runs over there already. */
+  adbRuns: () => Promise<boolean>;
+  /**
+   * Starts a program that goes on when W Code closes, and returns how to end it. `ended` hears
+   * what it said last.
+   */
+  launch: (command: string[], ended: (said: string) => void) => () => void;
 };
 
 /** The line that says what went wrong. A Java error is followed by its stack. */

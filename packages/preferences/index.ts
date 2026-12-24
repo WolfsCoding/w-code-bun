@@ -1,4 +1,5 @@
 import { heldAccess } from "../agents/providers";
+import type { DeviceMachine } from "../devices";
 import type { Thread } from "../protocol";
 import { managedValues, withinLimits, type Policy } from "../policy";
 import {
@@ -102,6 +103,8 @@ export type Preferences = {
   snapShotFlash: boolean;
   devices: boolean;
   agentDevices: boolean;
+  /** Machines whose devices are listed next to those of this computer. */
+  deviceMachines: DeviceMachine[];
   streaming: "live" | "paragraph" | "turn";
   textProvider: "thread" | TextProvider;
   codexTextModel: string;
@@ -221,6 +224,7 @@ export const defaults: Preferences = {
   snapShotFlash: true,
   devices: false,
   agentDevices: false,
+  deviceMachines: [],
   streaming: "live",
   textProvider: "thread",
   codexTextModel: "",

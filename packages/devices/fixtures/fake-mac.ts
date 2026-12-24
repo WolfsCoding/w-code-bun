@@ -53,7 +53,7 @@ export function fakeMac() {
     refuse: "",
     /** How many watch the simulator. */
     films: () => draws.size,
-    machine: undefined as unknown as Machine,
+    machine: undefined as unknown as Pick<Machine, "run" | "start" | "forward" | "place">,
     /** Starts serve-sim as someone at the Mac would. */
     serve,
     end,

@@ -8,10 +8,14 @@ export type Device = {
   physical: boolean;
   /** Whether it takes touches and typing. */
   usable: boolean;
+  /** The other machine it is on. The device's id ends with it too. */
+  machine?: string;
   state: "running" | "starting" | "stopping" | "stopped" | "unavailable";
   /** Why the device is unavailable. */
   note?: string;
 };
+/** Another machine whose devices are listed too. The id is how ssh reaches it. */
+export type DeviceMachine = { id: string; name: string };
 export type DeviceState = {
   version: number;
   enabled: boolean;
@@ -20,6 +24,8 @@ export type DeviceState = {
   devices: Device[];
   /** Why a platform has no devices here, or what it lacks. A platform that works is left out. */
   missing: { platform: DevicePlatform; reason: string }[];
+  /** The other machines, with why one has no devices or what it lacks. */
+  machines: (DeviceMachine & { listed: boolean; problem?: string })[];
   open: Record<string, OpenDevices>;
 };
 /** The devices a thread has open. Without a `shown` one it shows the list, to open another. */
@@ -102,6 +108,8 @@ export type DeviceMethods = {
   stopDevices: (ids: string[]) => boolean;
   deviceAction: (id: string, action: DeviceAction) => boolean;
   deviceDetail: (id: string) => DeviceDetail;
+  /** Reaches a machine over SSH and says what it has for devices. */
+  testDeviceMachine: (id: string) => string;
 };
 
 /**
@@ -109,6 +117,25 @@ export type DeviceMethods = {
  * the quarter turns clockwise that put the pictures after it upright.
  */
 export const videoChunks = { delta: 0, key: 1, turns: 2 } as const;
+export const maxDeviceMachines = 10;
+export const validMachineName = (value: unknown): value is string =>
+  typeof value === "string" && /^[^\0-\x1f\x7f]{1,40}$/.test(value) && value === value.trim();
+/** `user@host`, `host:port` or a name from the SSH config. It never reads as an option of ssh. */
+export const validMachineTarget = (value: unknown): value is string =>
+  typeof value === "string" && /^(?:\w[\w.-]*@)?\w[\w.-]{0,200}(?::\d{1,5})?$/.test(value);
+export const validMachines = (value: unknown): value is DeviceMachine[] =>
+  Array.isArray(value) &&
+  value.length <= maxDeviceMachines &&
+  value.every(
+    (item: Partial<Record<keyof DeviceMachine, unknown>> | null) =>
+      !!item &&
+      typeof item === "object" &&
+      Object.keys(item).sort().join() === "id,name" &&
+      validMachineTarget(item.id) &&
+      validMachineName(item.name),
+  ) &&
+  new Set(value.map((item) => item.id)).size === value.length;
+
 export const maxDeviceText = 2000;
 const appId = /^[A-Za-z][\w-]*(\.[\w-]+)+$/;
 const link = /^[A-Za-z][A-Za-z0-9+.-]*:[^\s\0-\x1f\x7f]+$/;

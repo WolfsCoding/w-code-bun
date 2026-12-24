@@ -1,0 +1,100 @@
+import type { DeviceMachine, DeviceState } from ".";
+import { android as androidTools } from "./android";
+import { ios as iosTools } from "./ios";
+import type { Found, Listing, Machine } from "./run";
+
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const unlisted = (error: unknown): Listing => ({ devices: [], missing: message(error) });
+
+export type Place = ReturnType<typeof createPlace>;
+/** A computer and the devices last seen on it. Without a `name` it is this one. */
+export function createPlace(machine: Machine, scrcpy?: string, name?: DeviceMachine) {
+  const android = androidTools({ machine, scrcpy });
+  const ios = iosTools(machine);
+  const suffix = name ? "@" + name.id : "";
+  const place = {
+    name,
+    found: [] as Found[],
+    missing: [] as DeviceState["missing"],
+    /** Why there are no devices of another machine, or what they lack. */
+    problem: undefined as string | undefined,
+    listed: false,
+    /** Looks, starts and stops of the tools, one after another. */
+    work: Promise.resolve() as Promise<unknown>,
+    /** What W Code started. It has no window, so none may stay behind unseen. */
+    ours: new Map<string, () => void>(),
+    /** Asks the tools what is there now. `keep` says whether the answer still counts. */
+    async look(keep: () => boolean) {
+      let failed: string | undefined;
+      const { platform, tools } = await machine.probe().catch((error) => {
+        failed = message(error);
+        return { platform: undefined, tools: {} };
+      });
+      const none: Listing = { devices: [] };
+      const [phones, simulators] = platform
+        ? await Promise.all([
+            android.list(tools).catch(unlisted),
+            // Only a Mac has simulators, which needs no word about any other machine.
+            name && platform !== "darwin" ? none : ios.list(platform, tools).catch(unlisted),
+          ])
+        : [none, none];
+      if (!keep()) return;
+      place.found = [...phones.devices, ...simulators.devices].map((device) => ({
+        ...device,
+        id: device.id + suffix,
+        ...(name && { machine: name.id }),
+      }));
+      place.missing = name
+        ? []
+        : [
+            ...(phones.missing ? [{ platform: "android" as const, reason: phones.missing }] : []),
+            ...(simulators.missing ? [{ platform: "ios" as const, reason: simulators.missing }] : []),
+          ];
+      const lacks = [!simulators.devices.length && phones.missing, simulators.missing];
+      place.problem = failed ?? (lacks.filter(Boolean).join(" ") || undefined);
+      place.listed = true;
+    },
+    /** Starts a device that is off. `ended` hears why it closed by itself. */
+    async boot({ id, platform }: Found, ended: (reason: string) => void) {
+      const there = id.slice(0, id.length - suffix.length);
+      if (platform === "android") place.ours.set(id, android.boot(there, ended));
+      else {
+        await ios.boot(there);
+        place.ours.set(id, () => {});
+      }
+    },
+    /** The app can exit right after its window closed, so every command starts before the first wait. */
+    close() {
+      const ends: unknown[] = [...place.ours].map(([id, kill]) => {
+        const driver = place.found.find((device) => device.id === id)?.driver;
+        return driver ? driver.stop({ leaving: true }) : kill();
+      });
+      place.ours.clear();
+      return Promise.allSettled([...ends, android.close(), ios.close()]);
+    },
+    forget() {
+      place.found = [];
+      place.missing = [];
+      place.problem = undefined;
+      place.listed = false;
+    },
+  };
+  return place;
+}
+
+/** Says in a sentence what a machine has for devices, or throws why it cannot be reached. */
+export async function describeMachine(machine: Machine) {
+  const { platform, tools } = await machine.probe();
+  const xcode =
+    platform === "darwin" &&
+    (await machine.run(["xcrun", "simctl", "help"], { timeout: 60000 })).code === 0;
+  const found = [
+    tools.adb && "Android tools",
+    tools.emulator && "the Android Emulator",
+    xcode && "Xcode",
+    xcode && tools.serveSim && "serve-sim",
+  ].filter((item) => typeof item === "string");
+  return found.length
+    ? `Connected. It has ${new Intl.ListFormat("en").format(found)}.`
+    : "Connected, but it has no Android tools and no Xcode.";
+}

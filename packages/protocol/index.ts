@@ -927,6 +927,7 @@ export type Methods = {
   stopDevices: DeviceMethods["stopDevices"];
   deviceAction: DeviceMethods["deviceAction"];
   deviceDetail: DeviceMethods["deviceDetail"];
+  testDeviceMachine: DeviceMethods["testDeviceMachine"];
   /** `thread` names the window of that thread. Without it the title is the main window's. */
   windowTitle: (title: string, thread?: string) => boolean;
   /** Shows a thread in a window of its own, or raises the one it has. */

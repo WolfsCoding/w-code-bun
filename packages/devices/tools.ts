@@ -91,16 +91,22 @@ export function deviceTools(devices: Devices): DeviceTool[] {
     {
       name: "device_list",
       description:
-        "List the Android emulators and phones and the iOS simulators of this computer, which ones your thread has open and which one it shows.",
+        "List the Android emulators and phones and the iOS simulators of this computer and of the machines the user added, which ones your thread has open and which one it shows.",
       fields: {},
       required: [],
       effect: "read",
       offered,
       async run(_, { thread }) {
         await devices.look();
-        const { devices: list, missing, open } = devices.state();
+        const { devices: list, missing, machines, open } = devices.state();
         const { tabs = [], shown = null } = open[thread] ?? {};
-        return { devices: list, missing, open: tabs.map((tab) => tab.id), shown };
+        return {
+          devices: list,
+          missing,
+          ...(machines.length && { machines }),
+          open: tabs.map((tab) => tab.id),
+          shown,
+        };
       },
     },
     {

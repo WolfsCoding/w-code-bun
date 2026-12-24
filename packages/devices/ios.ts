@@ -1,7 +1,6 @@
 // The `simctl` commands are adapted from T3 Code's DeviceActions.ts. See NOTICE.md.
 import type { DeviceAction, DeviceDetail, DevicePermission, TextSize } from ".";
-import type { Host } from "./android";
-import { need, type Driver, type Found, type Listing, type Machine } from "./run";
+import { need, type Driver, type Found, type Listing, type Machine, type Tools } from "./run";
 import { serveSim } from "./serveSim";
 import { drag, shareSession } from "./session";
 
@@ -101,7 +100,7 @@ function driver(machine: Machine, udid: string, program?: string): Driver {
 }
 
 type Simulator = { udid: string; name: string; state: string };
-export function ios({ env, platform, machine }: Host) {
+export function ios(machine: Machine) {
   const { run } = machine;
   let drivers = new Map<string, Driver>();
   let program: string | undefined;
@@ -113,7 +112,7 @@ export function ios({ env, platform, machine }: Host) {
   }
   return {
     close,
-    async list(): Promise<Listing> {
+    async list(platform: NodeJS.Platform, { serveSim: helper }: Tools): Promise<Listing> {
       if (platform !== "darwin")
         return {
           devices: [],
@@ -124,7 +123,6 @@ export function ios({ env, platform, machine }: Host) {
       }).catch(() => undefined);
       if (!output || output.code)
         return { devices: [], missing: "Install Xcode and open it once, then refresh." };
-      const helper = Bun.which("serve-sim", { PATH: env.PATH }) ?? undefined;
       if (helper !== program) void close();
       program = helper;
       const runtimes = JSON.parse(output.stdout.toString()).devices as Record<string, Simulator[]>;

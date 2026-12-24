@@ -264,7 +264,7 @@ export function fakeAndroid(dir: string) {
 if (import.meta.main && process.env.FAKE_ANDROID) {
   const fake = fakeAndroid(process.env.FAKE_ANDROID);
   const args = process.argv.slice(2);
-  if (/^emulator/.test(basename(process.execPath))) {
+  if (/^emulator/.test(process.env.FAKE_TOOL ?? basename(process.execPath))) {
     if (args[0] === "-list-avds") process.stdout.write(fake.avds);
     else {
       fake.record(["emulator", ...args]);

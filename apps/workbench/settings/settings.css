@@ -362,6 +362,27 @@
 .pref-modal .pref-shells .pref-control input {
   width: 100%;
 }
+.pref-machines,
+.pref-machines > div {
+  width: 100%;
+}
+.pref-machines .pref-control {
+  display: grid;
+  grid-template-columns: 1fr 1.5fr auto auto;
+  align-items: start;
+}
+.pref-modal .pref-machines .pref-control input {
+  width: 100%;
+}
+.pref-modal .pref-machines > div > p {
+  margin: 4px 0 0;
+  padding: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.pref-modal .pref-machines > div > p[role="alert"] {
+  color: var(--negative);
+}
 .pref-snooze .pref-choice .wc-select {
   min-width: 124px;
 }
