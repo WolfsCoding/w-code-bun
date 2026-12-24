@@ -87,6 +87,7 @@ import { agentTool, type AgentTool } from "./agents/agentServer";
 import { browserAgentTools } from "./agents/browserAgentTools";
 import { pullTools } from "./agents/pullTools";
 import { pullLinker } from "./agents/pullLinker";
+import { taskTools } from "./agents/taskTools";
 import { threadTools } from "./agents/threadTools";
 import { htmlRender } from "./pages/htmlRender";
 import type { Outcome } from "./agents/agentThreads";
@@ -1131,6 +1132,7 @@ export function startHost(options: HostOptions) {
         createWorktree: newWorktree,
         start: (thread, prompt, from) => agents.start(thread, prompt, from),
       }),
+      ...taskTools({ ...forTools, providers: found, tasks: tasks.methods }),
       ...(options.agentTools ?? []),
     ],
   );
