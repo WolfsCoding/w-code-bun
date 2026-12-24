@@ -21,6 +21,8 @@ A thread takes messages, approvals, answers and **Stop**. A message sent while t
 
 **Menu** in the list opens **Pull requests** and **Issues** of a project, which the name at the top switches. They use the sign-in the computer has for the project's service. A pull request can be read with its checks, conversations and diffs, reviewed, commented on by line, and merged, closed or reopened where the account may do that. The app asks before it merges or closes. Issues can be read and created. They can be commented on and moved once the computer's version of W Code can write to them. **New thread about this** starts a thread that is linked to the pull request or issue.
 
+**Menu → Scheduled tasks** makes, changes, pauses, runs and stops the tasks of a computer, and opens the threads their runs made. Webhook addresses and the steps of a workflow can only be changed on the computer. **Menu → Usage** shows what is left of each account's limits, uses a banked reset after asking, and counts tokens by agent, model and project.
+
 The app has no terminal and no settings of the computer. A secret an agent asks for has to be typed on the computer.
 
 ## Encryption

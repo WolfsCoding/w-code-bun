@@ -1,4 +1,5 @@
 import "./src/platform/crypto";
+import "./src/platform/plurals";
 import { registerRootComponent } from "expo";
 import { App } from "./src/App";
 

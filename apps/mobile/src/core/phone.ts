@@ -21,7 +21,10 @@ export type Alerts = {
 };
 /** `host` is the computer a screen shows something of. */
 export type Route =
-  | { name: "threads" | "pair" | "settings" | "pulls" | "issues" }
+  | { name: "threads" | "pair" | "settings" | "pulls" | "issues" | "tasks" | "usage" }
+  | { name: "task"; host: string; id: string }
+  /** Without `id`, the form is for a new task. */
+  | { name: "editTask"; host: string; id?: string }
   | { name: "new"; host?: string; about?: About }
   | { name: "pull"; host: string; project: string; ref: PullRef }
   | { name: "issue"; host: string; project: string; ref: IssueRef }

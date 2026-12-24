@@ -97,9 +97,36 @@ function answer(method: string, args: any[]): unknown {
   }
 }
 
+let resets = 2;
+let weekly = 91;
+const hour = 3_600_000;
 const desk = await computer("Desk", {
   async run({ prompt }, emit) {
     emit({ type: "text", value: "Done with: " + prompt.split("Current request:\n").at(-1) });
+    emit({ type: "usage", value: { input: 120_000, output: 4_000, model: "gpt-test" } });
+  },
+  prices: async (models) =>
+    Object.fromEntries(
+      models
+        .filter(Boolean)
+        .map((model) => [model, { input: 1e-6, output: 1e-5, cacheRead: 1e-7, cacheWrite: 1e-6 }]),
+    ),
+  limits: async () => [
+    {
+      provider: "codex",
+      checkedAt: Date.now(),
+      resets: { count: resets, expiresAt: Date.now() + 300 * hour },
+      windows: [
+        { label: "Session", usedPercent: 38, minutes: 300, resetsAt: Date.now() + 2 * hour },
+        { label: "Weekly", usedPercent: weekly, minutes: 10080, resetsAt: Date.now() + 70 * hour },
+      ],
+    },
+    { provider: "claude", checkedAt: Date.now(), error: "Claude Code did not report its limits." },
+  ],
+  redeem: async () => {
+    resets--;
+    weekly = 0;
+    return "reset";
   },
 });
 await desk.git("init", "-q", "-b", "main");
@@ -237,6 +264,70 @@ try {
   await button(phone, "Create issue").click();
   await text("With 5,000 projects.").waitFor();
   await back();
+  await back();
+
+  // A task is made, runs by hand, and its thread opens although no workbench has told of it.
+  await menu();
+  await row("Scheduled tasks").click();
+  await text(/^No scheduled tasks/).waitFor();
+  await button(phone, "Add task").click();
+  await phone.getByLabel("Name").fill("Morning report");
+  await phone.getByLabel("Prompt").fill("Report what changed");
+  await row("When").click();
+  await row("On chosen days").click();
+  await button(phone, "Fri").click();
+  await phone.getByLabel(/^Time/).fill("7.5");
+  await button(phone, "Add task").click();
+  await text("Enter the time with 24 hours, such as 09:00.").waitFor();
+  await phone.getByLabel(/^Time/).fill("7:30");
+  await shot(phone, "30-new-task");
+  await button(phone, "Add task").click();
+  await row("Morning report").click();
+  await text(/^Next run /).waitFor();
+  await button(phone, "Run now").click();
+  await row(".*Run by hand. Completed").waitFor();
+  await shot(phone, "31-task");
+  await row(".*Run by hand. Completed").click();
+  await text("Done with: Report what changed").waitFor();
+  await back();
+  await phone.getByRole("switch", { name: "Run on its schedule" }).click();
+  await text("Off").waitFor();
+  await menu();
+  await row("Edit").click();
+  await row("When").getByText("On chosen days").waitFor();
+  assert.equal(await phone.getByLabel(/^Time/).inputValue(), "07:30");
+  await phone.getByLabel("Name").fill("Evening report");
+  await button(phone, "Save task").click();
+  await phone.getByRole("heading", { name: "Evening report" }).waitFor();
+  await back();
+  await phone.getByRole("switch", { name: "Pause all" }).click();
+  await shot(phone, "32-tasks");
+  await row("Evening report").click();
+  await menu();
+  await row("Remove…").click();
+  await button(phone, "Remove task").click();
+  await text(/^No scheduled tasks/).waitFor();
+  await back();
+
+  // Usage: what is left, a reset that asks first, and what was used.
+  await menu();
+  await row("Usage").click();
+  await text("9% left").waitFor();
+  await text(/tokens$/).waitFor();
+  await shot(phone, "33-usage");
+  await button(phone, "Use…").click();
+  await shot(phone, "33-reset");
+  await button(phone, "Use credit").click();
+  await text("100% left").waitFor();
+  assert.equal(resets, 1);
+  // One thread about the pull request and one run of the task, with 124,000 tokens each.
+  await text("248K tokens").waitFor();
+  await text(/^\$0\.32 at list prices · 2 turns/).waitFor();
+  await row("Range").click();
+  await row("Past 24h").click();
+  await text("248K tokens").waitFor();
+  await text("gpt-test").scrollIntoViewIfNeeded();
+  await shot(phone, "34-tokens");
   await back();
 
   assert.deepEqual(app.errors, []);

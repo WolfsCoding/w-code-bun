@@ -48,6 +48,8 @@ export function Connection({ open }: { open: Open[] }) {
 const pages = [
   ["pulls", "Pull requests"],
   ["issues", "Issues"],
+  ["tasks", "Scheduled tasks"],
+  ["usage", "Usage"],
   ["settings", "Settings"],
 ] as const;
 type Undo = { text: string; run: () => void };

@@ -78,6 +78,16 @@ type Turn = { id: string; thread: string; workspace: string; stop: AbortControll
 type Update = (thread: Thread) => Partial<Thread>;
 
 const SLOWEST = 15_000;
+/** The computer asks a service or a CLI for these, and a write must not look lost too early. */
+const SLOW = new Set<string>([
+  "pullAction",
+  "issueAction",
+  "createIssue",
+  "usageLimits",
+  "sourceLimits",
+  "redeemReset",
+  "loggedUsage",
+] satisfies (keyof Methods)[]);
 
 /** The live state of one computer, for as long as the app shows it. */
 export function openSession(computer: Computer, net: Net, deps: { ended: () => void }) {
@@ -163,7 +173,11 @@ export function openSession(computer: Computer, net: Net, deps: { ended: () => v
     if (answer.status === 409) reload();
     throw new Refusal(answer.status, reason);
   }
-  async function ask<T>(name: string, args: object, patience?: number): Promise<T> {
+  async function ask<T>(
+    name: string,
+    args: object,
+    patience = SLOW.has(name) ? 90_000 : undefined,
+  ): Promise<T> {
     if (isOver()) throw Error("This phone is not paired with " + computer.label + " any more.");
     try {
       return await within(
@@ -539,6 +553,8 @@ export function openSession(computer: Computer, net: Net, deps: { ended: () => v
     },
     call,
     callIn,
+    /** Reads everything again, with the threads that scheduled runs made and no page has saved. */
+    reload,
     rootOf,
     preferencesOf,
     /** What a thread started now would run with, like the last one in its project. */

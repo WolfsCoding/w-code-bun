@@ -4,6 +4,7 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   View,
@@ -132,6 +133,29 @@ export function Field({ label, ...input }: TextInputProps & { label: string }) {
         placeholderTextColor={color.muted}
         {...input}
         style={[kit.input, input.style]}
+      />
+    </View>
+  );
+}
+export function Toggle(props: {
+  title: string;
+  detail?: string;
+  value: boolean;
+  disabled?: boolean;
+  onChange: (on: boolean) => void;
+}) {
+  return (
+    <View style={kit.row}>
+      <View style={kit.titles}>
+        <Label>{props.title}</Label>
+        {!!props.detail && <Label style={kit.small}>{props.detail}</Label>}
+      </View>
+      <Switch
+        aria-label={props.title}
+        value={props.value}
+        disabled={props.disabled}
+        trackColor={{ true: color.button, false: color.edge }}
+        onValueChange={props.onChange}
       />
     </View>
   );

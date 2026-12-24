@@ -9,6 +9,7 @@ import { deviceName, platform } from "./platform/device";
 import { vault } from "./platform/vault";
 import { Changes } from "./screens/Changes";
 import { Conversation } from "./screens/Conversation";
+import { EditTask } from "./screens/EditTask";
 import { Files, FileView } from "./screens/Files";
 import { Issue } from "./screens/Issue";
 import { Issues } from "./screens/Issues";
@@ -17,7 +18,9 @@ import { Pair } from "./screens/Pair";
 import { Pull } from "./screens/Pull";
 import { Pulls } from "./screens/Pulls";
 import { Settings } from "./screens/Settings";
+import { Task, Tasks } from "./screens/Tasks";
 import { Threads } from "./screens/Threads";
+import { Usage } from "./screens/Usage";
 import { Header, kit, Label, Screen } from "./ui/kit";
 
 const phone = openPhone({ vault, platform, alerts, name: deviceName });
@@ -36,6 +39,10 @@ function Open({ route, session }: { route: OfComputer; session: Session }) {
       return <Files {...props} id={route.id} path={route.path} />;
     case "file":
       return <FileView {...props} id={route.id} path={route.path} line={route.line} />;
+    case "task":
+      return <Task {...props} id={route.id} />;
+    case "editTask":
+      return <EditTask {...props} id={route.id} />;
     case "pull":
     case "issue": {
       const { project } = route;
@@ -64,6 +71,8 @@ function Shown({ route, sessions }: { route: Route; sessions: Session[] }) {
   if (route.name === "new") return <NewThread phone={phone} host={route.host} about={route.about} />;
   if (route.name === "pulls") return <Pulls phone={phone} />;
   if (route.name === "issues") return <Issues phone={phone} />;
+  if (route.name === "tasks") return <Tasks phone={phone} />;
+  if (route.name === "usage") return <Usage phone={phone} />;
   const session = "host" in route && sessions.find(({ computer }) => computer.id === route.host);
   if (!session || !("host" in route)) return <Threads phone={phone} />;
   return <Open key={JSON.stringify(route)} route={route} session={session} />;
