@@ -17,6 +17,7 @@ import { Request } from "./Controls";
 import { delegateState, nativeSubagents, subagentSummary } from "./delegates";
 import { modelName } from "./models";
 import { toolLabel } from "./toolGroups";
+import type { ReplyActions } from "./reply/ReplyMarkdown";
 import type { RequestAnswer } from "./useChatRuns";
 import { useLiveModels } from "./useModels";
 import { liveDuration } from "./work";
@@ -97,10 +98,12 @@ export function Subagents({
   thread,
   status,
   delegates: { threads, requests, open, cancel, respond },
+  actions,
 }: {
   thread: Thread;
   status: Record<string, string>;
   delegates: DelegateActions;
+  actions: ReplyActions;
 }) {
   const [chosen, choose] = useState<boolean>();
   const live = useLiveModels();
@@ -174,6 +177,7 @@ export function Subagents({
                 request={asks}
                 respond={(request, reply) => respond(child.id, request, reply)}
                 cancel={() => cancel(child.id)}
+                actions={actions}
               />
             </section>
           ),

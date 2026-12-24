@@ -1,4 +1,5 @@
 import type { AgentRequest, AgentReply, AgentEvent } from "../../agents";
+import { answeredStep, withFiles } from "./answers";
 import type { Remembered } from "./approvals";
 
 export function createReplies(
@@ -7,11 +8,15 @@ export function createReplies(
   remembered?: Remembered,
 ) {
   const pending = new Map<string, { request: AgentRequest; accept: (reply: AgentReply) => void }>();
+  let closing = false;
   function respond(id: string, reply: AgentReply) {
     const waiting = pending.get(id);
     if (!waiting || typeof reply?.allow !== "boolean") return false;
     pending.delete(id);
-    waiting.accept(reply);
+    waiting.accept(withFiles(reply));
+    // A turn that ends leaves its question without an answer, which is not the user's.
+    if (waiting.request.questions && !closing)
+      emit({ type: "tool", value: answeredStep(waiting.request, reply) });
     emit({ type: "resolved", value: id });
     if (!reply.allow || !reply.remember || !remembered) return true;
     remembered.keep(waiting.request, reply.remember);
@@ -20,6 +25,7 @@ export function createReplies(
     return true;
   }
   function close() {
+    closing = true;
     for (const id of pending.keys()) respond(id, { allow: false });
   }
   signal.addEventListener("abort", close, { once: true });

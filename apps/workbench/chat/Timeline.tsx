@@ -22,6 +22,7 @@ import { upcoming } from "../usage/LimitsTab";
 import { limitReset } from "./limitStop";
 import { MentionText } from "./MentionText";
 import { clock } from "../app/time";
+import { Answered } from "./Answered";
 import { isPending, shownWork, streamedMessage } from "./display";
 import { Copy } from "./reply/Copy";
 import { Find } from "./reply/FindBar";
@@ -307,6 +308,8 @@ function Work({
             <div className="chat-work-message" data-commentary={batch.commentary} key={"message-" + i}>
               <MessageBody actions={actions} text={batch.text} work />
             </div>
+          ) : batch[0].asked ? (
+            <Answered key={batch[0].id} asked={batch[0].asked} actions={actions} />
           ) : needsToolGroup(batch, liveIds) ? (
             <ToolGroup key={batch[0].id} steps={batch} liveIds={liveIds} expanded={expanded.current} />
           ) : (

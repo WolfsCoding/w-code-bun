@@ -24,7 +24,8 @@ const SUBJECT: Record<string, string | undefined> = {
 export type AgentQuestion = {
   header?: string;
   question: string;
-  options?: { label: string; description?: string }[];
+  /** `preview` is Markdown that shows what the option means, such as a layout or some code. */
+  options?: { label: string; description?: string; preview?: string }[];
   multiSelect?: boolean;
 };
 export type AgentRequest = Grant & {
@@ -37,9 +38,14 @@ export type AgentRequest = Grant & {
   /** One of W Code's own tools, which the user can allow in the whole project. */
   project?: { id: string; tool: string; outside: boolean };
 };
+/** A file in an answer. The agent reads `prompt`, which says where the copy is or what it holds. */
+export type AnswerFile = { name: string; file?: string; prompt: string };
 export type AgentReply = {
   allow: boolean;
+  /** The answer to each question, under its text. */
   answers?: Record<string, string>;
+  /** Files that belong to the answers. The host adds their prompts to what the agent gets. */
+  files?: Record<string, AnswerFile[]>;
   /** Also allows what the request's grant covers, for as long as this says. */
   remember?: "session" | "project";
 };
@@ -88,7 +94,8 @@ export async function permission(frame: ControlRequest, input: RunInput) {
                 (o) =>
                   typeof o?.label !== "string" ||
                   !o.label.trim() ||
-                  (o.description !== undefined && typeof o.description !== "string"),
+                  (o.description !== undefined && typeof o.description !== "string") ||
+                  (o.preview !== undefined && typeof o.preview !== "string"),
               ))),
       )
     )

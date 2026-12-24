@@ -15,7 +15,11 @@ export type ToolStep = {
   subagent?: SubagentWork;
   /** The page of its server that shows the result. The host adds it after the call. */
   app?: AppLink;
+  /** What the agent asked the user. The host adds this step once the user answered or skipped. */
+  asked?: Asked[];
 };
+/** A question without an answer or files was skipped. */
+export type Asked = { question: string; answer?: string; files?: { name: string; file?: string }[] };
 /** What the timeline shows of an agent that Claude Code or Codex started by itself. */
 export type SubagentWork = {
   title: string;
@@ -117,6 +121,8 @@ export function claudeStep(
   tools: Map<string, ToolStep>,
   agent?: string,
 ): ToolStep | undefined {
+  // The host shows the questions with their answers.
+  if (block.name === "AskUserQuestion") return;
   if (block.type === "tool_use" && block.id && block.name) {
     const arg = block.input;
     const path = clip(arg?.file_path ?? arg?.notebook_path);

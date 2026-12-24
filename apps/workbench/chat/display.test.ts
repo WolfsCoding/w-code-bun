@@ -37,6 +37,10 @@ test("tool call choices keep failures, progress or nothing", () => {
   expect(shownWork(items, "hideSuccessful")).toEqual(items.slice(1));
   expect(shownWork(items, "hideAll")).toEqual([items[1]]);
   expect(shownWork(items, "zen")).toEqual([]);
+  // What the user answered is part of the conversation in every mode.
+  const answered = { ...step("question", "completed"), asked: [{ question: "Which?", answer: "This" }] };
+  for (const mode of ["showAll", "hideSuccessful", "hideAll", "zen"] as const)
+    expect(shownWork([items[0], answered], mode)).toContain(answered);
 });
 
 test("announcements cover a turn at each level of detail", () => {

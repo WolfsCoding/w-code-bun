@@ -1013,8 +1013,8 @@ a.chat-mention:hover {
   gap: 4px 8px;
   margin-top: 10px;
 }
-/* A long request scrolls behind its answers. */
-.chat-approval .chat-approval-actions {
+/* A long request scrolls behind its buttons. */
+:is(.chat-approval, .chat-questions) .chat-approval-actions {
   position: sticky;
   bottom: -14px;
   margin: 0 0 -14px;
@@ -1055,16 +1055,136 @@ a.chat-mention:hover {
 .chat-request input:focus-visible {
   outline: 1px solid var(--blue);
 }
-.chat-request input[type="text"]:focus-visible {
-  outline-offset: -1px;
+.workbench .chat-questions > .row > small {
+  color: var(--muted);
 }
-.chat-request input[type="text"] {
-  background: var(--chat-widget);
-  color: inherit;
+.chat-questions .chat-markdown {
+  padding: 0;
+  margin: 6px 0;
+  user-select: text;
+}
+.chat-questions .chat-markdown > :first-child {
+  margin-top: 0;
+}
+.chat-questions .chat-markdown > :last-child {
+  margin-bottom: 0;
+}
+.chat-questions .chat-preview {
+  margin: 0 0 6px 34px;
+  padding: 8px 10px;
+  overflow-x: auto;
   border: 1px solid color-mix(in srgb, currentColor 13%, transparent);
   border-radius: 6px;
+  color: var(--muted);
+  font-family: var(--font-mono, monospace);
+  font-size: 12px;
+}
+.chat-preview p {
+  white-space: pre-wrap;
+}
+.chat-preview .chat-code .row {
+  display: none;
+}
+.chat-preview .chat-code pre {
+  margin: 0;
+  overflow-x: auto;
+}
+.agent-chat .chat-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: calc(100% + 16px);
+  height: auto;
+  margin-inline: -8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  font: inherit;
+  text-align: start;
+  white-space: normal;
+}
+.chat-option small {
+  display: block;
+  color: var(--muted);
+}
+.chat-option > i {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-top: 3px;
+  border: 1px solid color-mix(in srgb, currentColor 55%, transparent);
+  border-radius: 50%;
+}
+.chat-option[role="checkbox"] > i {
+  border-radius: 4px;
+}
+.chat-option[aria-checked="true"] > i {
+  border-color: var(--button);
+  background: var(--button);
+  box-shadow: inset 0 0 0 3px var(--chat-widget);
+}
+.chat-option > kbd {
+  flex: none;
+  min-width: 20px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+  color: var(--muted);
+  font: inherit;
+  font-size: 11px;
+  text-align: center;
+}
+.chat-questions textarea {
+  display: block;
+  width: 100%;
+  max-height: 200px;
+  margin-top: 6px;
   padding: 8px;
-  line-height: 15px;
+  resize: none;
+  field-sizing: content;
+  background: var(--chat-widget);
+  color: inherit;
+  font: inherit;
+  border: 1px solid color-mix(in srgb, currentColor 13%, transparent);
+  border-radius: 6px;
+}
+.chat-questions textarea:focus-visible {
+  outline: 1px solid var(--blue);
+  outline-offset: -1px;
+}
+.agent-chat .chat-questions .chat-files {
+  margin: 6px 0 0;
+}
+.chat-answered {
+  margin: 4px 0 10px;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--fg) 13%, transparent);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.chat-answered > div + div {
+  margin-top: 8px;
+}
+.chat-answered dt {
+  display: flex;
+  gap: 8px;
+}
+.chat-answered .chat-markdown {
+  color: var(--muted);
+}
+.chat-answered svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+}
+.chat-answered dd {
+  max-height: 240px;
+  margin: 2px 0 0 24px;
+  white-space: pre-wrap;
+}
+.chat-answered dd.row {
+  gap: 6px;
 }
 .chat-request .chat-approval-actions button:disabled {
   background: var(--chat-widget);

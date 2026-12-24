@@ -100,6 +100,8 @@ Every writable turn of the built-in workbench also gets W Code's own MCP server,
 
 The host remembers lasting approvals itself, in `packages/host/agents/approvals.ts`. A CLI only ever hears yes for this once, since its own lasting grants reach further than the card says. It asks each time, and the host answers what the user already allowed. An adapter says with a request what a lasting answer covers, in words for the card and as a key that never leaves the host. `packages/agents/grants.ts` has the rules. Session approvals stay in memory, per thread, permission mode and folder. Project approvals exist only for the tools of `w-code` and are kept in the `toolApprovals` table, one for the calls within the app and one for those that reach further.
 
+The host also writes the timeline entry of an answered question, in `packages/host/agents/answers.ts`, so it looks the same for every agent and is there after a reload. A question that ends with its turn leaves none.
+
 The host starts the turns agents ask for, as it does for scheduled tasks. A new thread waits in the `agentThreads` table until a saved state holds it. The page asks `agentEvents(seen)` for new threads, turns in threads it already has, links and project changes, and joins the turns through `follow`. At most eight turns that agents started run at once.
 
 `packages/agents/subagents.ts` follows the agents Claude Code and Codex start by themselves. It reads each line of the CLI before the provider's parser, keeps what a subagent does out of the conversation, and adds a short summary to the tool call that started it (`ToolStep.subagent`). Read-only turns are not followed.

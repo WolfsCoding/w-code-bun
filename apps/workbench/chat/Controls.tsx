@@ -6,6 +6,8 @@ import type { Thread, Provider } from "../../../packages/protocol";
 import { allowsAccess } from "../../../packages/policy";
 import { notAllowed, usePolicy } from "../policy/Managed";
 import { Approval } from "./Approval";
+import { Questions } from "./Questions";
+import type { ReplyActions } from "./reply/ReplyMarkdown";
 import { SecretRequest } from "./SecretRequest";
 import type { RequestAnswer } from "./useChatRuns";
 import { names } from "./models";
@@ -121,101 +123,19 @@ export function Request({
   request,
   respond,
   cancel,
+  actions,
 }: {
   request: AgentRequest;
   respond: (id: string, answer: RequestAnswer) => Promise<void>;
   /** Stops the agent that asks. */
   cancel: () => void;
+  actions: ReplyActions;
 }) {
-  const [fields, setFields] = useState<Record<number, { choices: string[]; custom: string }>>({});
-  const [pending, lock] = useState(false);
-  const { questions } = request;
-  const answers = Object.fromEntries(
-    (questions ?? []).map((q, i) => {
-      const field = fields[i];
-      return [
-        q.question,
-        field ? [...field.choices, field.custom.trim()].filter(Boolean).join(", ") : "",
-      ];
-    }),
-  );
-  async function reply(allow: boolean) {
-    if (pending) return;
-    lock(true);
-    try {
-      await respond(request.id, allow && questions?.length ? { allow, answers } : { allow });
-    } finally {
-      lock(false);
-    }
-  }
+  const reply = (answer: RequestAnswer) => respond(request.id, answer);
   if (request.secret)
-    return (
-      <SecretRequest
-        detail={request.detail}
-        secret={request.secret}
-        reply={(answer) => respond(request.id, answer)}
-      />
-    );
-  if (!questions?.length)
-    return (
-      <Approval request={request} reply={(answer) => respond(request.id, answer)} cancel={cancel} />
-    );
-  return (
-    <div className="chat-request scroll" role="group" aria-label="Agent questions">
-      {questions.map((q, i) => {
-        const { choices, custom } = fields[i] ?? { choices: [], custom: "" };
-        return (
-          <div key={i} role="group" aria-label={q.question}>
-            <strong>{q.header?.trim() || "Waiting for input"}</strong>
-            <p>{q.question}</p>
-            {q.options?.map((o) => (
-              <label key={o.label} data-tip={o.description}>
-                <input
-                  type={q.multiSelect ? "checkbox" : "radio"}
-                  aria-description={o.description}
-                  name={"question-" + i}
-                  checked={choices.includes(o.label)}
-                  onChange={(event) => {
-                    const selected = q.multiSelect ? new Set(choices) : new Set<string>();
-                    if (event.target.checked) selected.add(o.label);
-                    else selected.delete(o.label);
-                    setFields({
-                      ...fields,
-                      [i]: { choices: [...selected], custom: q.multiSelect ? custom : "" },
-                    });
-                  }}
-                />
-                {o.label}
-              </label>
-            ))}
-            <input
-              type="text"
-              aria-label={q.question}
-              placeholder="Write an answer…"
-              value={custom}
-              onChange={(event) =>
-                setFields({
-                  ...fields,
-                  [i]: { choices: q.multiSelect ? choices : [], custom: event.target.value },
-                })
-              }
-            />
-          </div>
-        );
-      })}
-      <div className="chat-approval-actions">
-        <button
-          disabled={pending || questions.some((q) => !answers[q.question]?.trim())}
-          onClick={() => reply(true)}
-        >
-          Submit answers
-        </button>
-        <button disabled={pending} onClick={() => reply(false)}>
-          Skip
-        </button>
-      </div>
-    </div>
-  );
+    return <SecretRequest detail={request.detail} secret={request.secret} reply={reply} />;
+  if (request.questions?.length) return <Questions request={request} reply={reply} actions={actions} />;
+  return <Approval request={request} reply={reply} cancel={cancel} />;
 }
 
 export function Queue({

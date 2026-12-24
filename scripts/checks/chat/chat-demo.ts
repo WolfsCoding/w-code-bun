@@ -829,7 +829,8 @@ try {
   await input.fill("Review the update");
   await send.click();
   const questions = chat.getByRole("group", { name: "Agent questions", exact: true });
-  const submitAnswers = questions.getByRole("button", { name: "Submit answers" });
+  const buttons = questions.locator(".chat-approval-actions button");
+  const submitAnswers = buttons.first();
   async function checkQuestions() {
     await questions.waitFor();
     assert.equal(await questions.evaluate((el) => el.contains(document.activeElement)), false);
@@ -845,13 +846,13 @@ try {
   console.log("Question geometry", JSON.stringify(questionCard));
   assert.deepEqual(
     [questionCard.x, questionCard.y, questionCard.width, questionCard.height].map(Math.round),
-    [1010, 569, 482, 206],
+    [1010, 542, 482, 233],
   );
   await capture("question");
   const skip = questions.getByRole("button", { name: "Skip" });
   async function questionAction(name: string) {
     await capture(name, true);
-    const state = await questions.locator("button").evaluateAll((buttons) =>
+    const state = await buttons.evaluateAll((buttons) =>
       buttons.map((el) => {
         const style = getComputedStyle(el);
         return {
@@ -866,7 +867,7 @@ try {
       }),
     );
     console.log("ACTION", name, JSON.stringify(state));
-    assert.equal(state[1].opacity, "1");
+    assert.equal(state.at(-1)!.opacity, "1");
     assert(await title("Stop agent").isVisible());
     return state[0];
   }
@@ -895,8 +896,8 @@ try {
   await submitAnswers.hover();
   assert((await questionAction("question-action-hover")).hover);
   await page.mouse.move(1, 1);
-  await page.keyboard.press("Tab");
-  await page.keyboard.press("Tab");
+  // Past the other option and the answer box.
+  for (let i = 0; i < 3; i++) await page.keyboard.press("Tab");
   const focused = await questionAction("question-action-focus");
   assert(focused.focus);
   assert.equal(focused.offset, "2px");
@@ -906,7 +907,9 @@ try {
   const decline = approval.getByRole("button", { name: "Decline", exact: true });
   async function checkApproval(detail: string) {
     await approval.getByRole("status").getByText("Approval required", { exact: true }).waitFor();
-    assert.deepEqual(await approval.locator("button").allTextContents(), ["Approve", "Decline"]);
+    assert.deepEqual(await approval.locator("button").allTextContents(), [
+      ...["Approve", "Decline", "Cancel"],
+    ]);
     assert.equal(await approval.locator("pre").textContent(), detail);
     assert.equal(await input.isVisible(), false);
     assert.equal(await permissions.isVisible(), false);
@@ -2104,18 +2107,18 @@ try {
     if (prompt === questionsPrompt) {
       await page.reload();
       await checkQuestions();
-      assert.deepEqual(await questions.locator("strong").allTextContents(), ["Fields", "Query"]);
+      assert.deepEqual(await questions.locator("strong").allTextContents(), ["Fields"]);
       const names = questions.getByRole("checkbox", { name: "Names" });
       assert.equal(await names.getAttribute("aria-description"), "Match project names");
-      assert.equal(
-        await questions.locator("label").first().getAttribute("data-tip"),
-        "Match project names",
-      );
+      assert(await questions.getByText("Match project names", { exact: true }).isVisible());
       await names.press("Space");
       await page.keyboard.press("Tab");
       await page.keyboard.press("Space");
       assert(await questions.getByRole("checkbox", { name: "Tags" }).isChecked());
-      await questions.getByRole("textbox", { name: "Search which fields?" }).fill("Notes");
+      const notes = questions.getByRole("textbox", { name: "Search which fields?" });
+      await notes.fill("Notes");
+      await notes.press("Enter");
+      await questions.getByText("Query", { exact: true }).waitFor();
       assert(await submitAnswers.isDisabled());
       await questions.getByRole("textbox", { name: "What is the query?" }).fill("Orbit");
       await page.keyboard.press("Tab");
@@ -2124,8 +2127,12 @@ try {
       await page.keyboard.press("Enter");
       await running.getByText("Search options received.", { exact: true }).waitFor();
     } else if (prompt === skipQuestions) {
-      await questions.getByRole("textbox", { name: "What is the query?" }).fill("Unsubmitted");
-      await page.keyboard.press("Tab");
+      await questions.getByRole("textbox", { name: "Search which fields?" }).fill("Unsubmitted");
+      for (const name of ["Next", "Attach files", "Skip"]) {
+        await page.keyboard.press("Tab");
+        const button = questions.getByRole("button", { name });
+        assert(await button.evaluate((el) => el === document.activeElement));
+      }
       assert(
         await skip.evaluate(
           (el) => el === document.activeElement && getComputedStyle(el).opacity === "1",

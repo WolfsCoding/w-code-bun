@@ -673,10 +673,18 @@ export function Chat(props: ChatProps) {
             />
           )}
           {!busy && !trouble && <LimitNotice thread={t} patch={patch} resume={props.resume} />}
-          <Subagents thread={t} status={status} delegates={props.delegates} />
+          <Subagents thread={t} status={status} delegates={props.delegates} actions={actions} />
           <Watching t={t} stop={() => patch({ watching: undefined })} />
           <Queue t={t} patch={patch} busy={!!busy} disabled={!!trouble} sendNow={startQueued} />
-          {request && <Request key={request.id} request={request} respond={respond} cancel={cancel} />}
+          {request && (
+            <Request
+              key={request.id}
+              request={request}
+              respond={respond}
+              cancel={cancel}
+              actions={actions}
+            />
+          )}
           <div
             className={"composer" + (drag ? " drop" : "")}
             hidden={pending}

@@ -327,7 +327,8 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
     // The user's own arguments go last, where one without its value can take none of these.
     const cli = startCli(commandLine(launch, [...(mcp?.args ?? plain), ...(launch.args ?? [])]), {
       cwd: input.cwd,
-      env: { ...launch.env, ...mcp?.env },
+      // Claude offers previews of its options only to an app that says how it shows them.
+      env: { CLAUDE_CODE_QUESTION_PREVIEW_FORMAT: "markdown", ...launch.env, ...mcp?.env },
       signal: input.signal,
     });
     const claude = reader(emit);
