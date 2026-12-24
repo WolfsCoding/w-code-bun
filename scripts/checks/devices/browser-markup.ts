@@ -76,7 +76,7 @@ await inBrowserPane(
     await note.getByRole("button", { name: "Background color" }).click();
     await page.getByRole("button", { name: "#22c55e" }).click();
     await page.keyboard.press("Escape");
-    await shows(60, 165, blue);
+    await shows(60, 160, blue);
     await note.getByRole("button", { name: "Background color" }).click();
     await page.getByRole("button", { name: "#22c55e" }).click();
     await page.keyboard.press("Enter");
