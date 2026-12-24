@@ -1,22 +1,14 @@
 import { expect, test } from "bun:test";
-import type { Thread, Worktree } from "../../../packages/protocol";
+import type { Thread } from "../../../packages/protocol";
 import type { callIn } from "../app/api";
 import { createThread } from "../app/state";
-import { baseOf, branchFor, sendToModels } from "./severalModels";
+import { branchFor, sendToModels } from "./severalModels";
 
-const tree = (branch: string, current: boolean): Worktree => ({
-  path: "/" + branch,
-  head: "",
-  branch,
-  current,
-  locked: false,
-  unavailable: false,
-  status: "Clean",
-});
 const bases = [
   { ref: "main", commit: "1" },
   { ref: "topic", commit: "2" },
 ];
+const worktreeStart = () => ({ bases, base: "topic", trees: [] });
 
 test("branches are named after the prompt and the model, and never taken twice", () => {
   const prompt = "Écris des tests: search & tags\n\nDetails follow";
@@ -24,12 +16,7 @@ test("branches are named after the prompt and the model, and never taken twice",
   expect(first).toMatch(/^w\/ecris-des-tests-search-tags[a-z-]*-gpt-6-3-astra$/);
   expect(branchFor("w", prompt, "gpt-6.3-astra", ["main", first.toUpperCase()])).toBe(first + "-2");
   expect(branchFor("", "🎉", "claude-opus-5-5", [])).toBe("claude-opus-5-5");
-});
-
-test("worktrees start from the branch the thread is on", () => {
-  expect(baseOf({ trees: [tree("main", false), tree("topic", true)], bases })).toBe(bases[1]);
-  expect(() => baseOf({ trees: [tree("", true)], bases })).toThrow("Check out a branch");
-  expect(() => baseOf({ trees: [tree("main", true)], bases: [] })).toThrow("Make a first commit");
+  expect(branchFor("w", "🎉", "", [])).toBe("w/thread");
 });
 
 const source: Thread = {
@@ -44,11 +31,11 @@ const picks = [
   { provider: "codex" as const, model: "gpt-6.3-astra" },
   { provider: "claude" as const, model: "claude-opus-5-5" },
 ];
-function sendWith(host: Record<string, (...args: never[]) => unknown>) {
+function sendWith(host: Record<string, (...args: never[]) => unknown>, from = source) {
   const sent: Thread[] = [];
   const call = (async (_root: string, name: string, ...args: never[]) =>
     host[name](...args)) as typeof callIn;
-  const input = { source, picks, root: "/orbit", branchPrefix: "", call };
+  const input = { source: from, picks, root: "/orbit", branchPrefix: "", call };
   return sendToModels({ ...input, send: (thread) => void sent.push(thread) }).then((result) => ({
     ...result,
     sent,
@@ -58,7 +45,7 @@ function sendWith(host: Record<string, (...args: never[]) => unknown>) {
 test("each model gets a thread and a worktree, and one that fails does not stop the others", async () => {
   const { sent, failed, error } = await sendWith({
     git: () => ({ branch: "topic", changes: [], checkout: {} }),
-    worktrees: () => ({ trees: [tree("topic", true)], bases }),
+    worktreeStart,
     openWorktree(request: { branch: string; ref: string; commit: string }) {
       expect(request).toMatchObject({ kind: "create", ref: "topic", commit: "2" });
       if (request.branch.includes("gpt")) throw Error("Disk is full");
@@ -78,6 +65,19 @@ test("each model gets a thread and a worktree, and one that fails does not stop 
     group: source.group,
   });
   expect(sent[0].id).not.toBe(source.id);
+});
+
+test("the worktrees start from the branch picked at the message box", async () => {
+  const git = () => ({ branch: "topic", changes: [], checkout: {} });
+  const refs: string[] = [];
+  const openWorktree = ({ ref }: { ref: string }) => ({ root: "/trees/" + refs.push(ref) });
+  const from: Thread = { ...source, start: { kind: "worktree", base: "main" } };
+  const { sent } = await sendWith({ git, worktreeStart, openWorktree }, from);
+  expect(refs).toEqual(["main", "main"]);
+  expect(sent[0].start).toBeUndefined();
+  const { failed, error } = await sendWith({ git, worktreeStart: () => null });
+  expect(failed).toEqual(picks);
+  expect(String(error)).toContain("make a first commit");
 });
 
 test("without Git the threads share the project folder", async () => {

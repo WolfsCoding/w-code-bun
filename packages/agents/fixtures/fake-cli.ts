@@ -136,6 +136,7 @@ if (mode === "text") {
   );
   const answers: Record<string, unknown> = {
     title: prompt.includes("The previous title was") ? '"Search casing."' : '"Case-insensitive search."',
+    branch: "Feat/ignore case",
     subject: "Ignore case in project search.",
     body: "- Trim the query first",
     // A tour of the pull request in scripts/fixtures/fakeGithub.ts. One file and some lines do not exist.

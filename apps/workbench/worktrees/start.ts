@@ -1,0 +1,56 @@
+import type { Preferences } from "../../../packages/preferences";
+import type { Repo, Thread } from "../../../packages/protocol";
+import type { WorktreeStart } from "../../../packages/protocol/worktree";
+
+/** A thread that nothing was sent from, so it can still work anywhere. */
+export const canMove = (thread: Thread) =>
+  !thread.messages.length && !thread.queue?.length && !thread.side && !thread.settled;
+
+/** Whether sending the first message of `thread` makes a worktree for it. */
+export const startsInWorktree = (thread: Thread, { threadStart }: Pick<Preferences, "threadStart">) =>
+  canMove(thread) && !thread.worktree && (thread.start?.kind ?? threadStart) === "worktree";
+
+/** What a folder has checked out. Undefined where Git cannot add a worktree. */
+export const startingBranch = ({ branch, checkout }: Repo) =>
+  checkout?.head && !checkout.readOnly ? branch : undefined;
+
+export const pickedBase = ({ start }: Thread) => (start?.kind === "worktree" ? start.base : undefined);
+
+export function baseOf({ bases, base }: WorktreeStart, picked = base) {
+  const found = bases.find(({ ref }) => ref === picked);
+  if (!found) throw Error(`There is no branch ${picked} anymore. Choose another one to start from.`);
+  return found;
+}
+
+/** `name`, or the first numbered one that Git can add. A branch cannot be a folder of another one. */
+export function freeBranch(name: string, taken: string[]) {
+  const used = taken.map((branch) => branch.toLowerCase());
+  if (used.some((other) => name.toLowerCase().startsWith(other + "/"))) name = name.replaceAll("/", "-");
+  for (let n = 1; ; n++) {
+    const branch = n === 1 ? name : name + "-" + n;
+    const wanted = branch.toLowerCase();
+    if (!used.some((other) => other === wanted || other.startsWith(wanted + "/"))) return branch;
+  }
+}
+
+/** The worktree another thread of this project worked in last. */
+export function previousWorktree(thread: Thread, threads: Thread[], { trees }: WorktreeStart) {
+  const paths = new Map(trees.map((tree) => [tree.path, tree]));
+  const latest = threads
+    .filter(
+      (other) =>
+        other.project === thread.project &&
+        !other.archivedAt &&
+        !!other.worktree &&
+        other.worktree !== thread.worktree &&
+        paths.has(other.worktree),
+    )
+    .sort((a, b) => b.updated - a.updated)[0];
+  return latest && paths.get(latest.worktree!);
+}
+
+/** Moves an unsent thread. The files that are open in it belong to the folder it leaves. */
+export const moveTo = (thread: Thread, worktree?: string): Partial<Thread> =>
+  thread.worktree === worktree
+    ? {}
+    : { worktree, tabs: [], active: "", editorGroups: undefined, activeGroup: undefined };

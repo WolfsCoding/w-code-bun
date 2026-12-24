@@ -47,6 +47,8 @@ const choices: { [K in keyof Preferences]?: readonly Preferences[K][] } = {
   textProvider: ["thread", "codex", "claude"],
   commitStyle: ["repository", "conventional", "custom"],
   worktreeSubmodules: ["none", "top-level", "recursive"],
+  threadStart: ["checkout", "worktree"],
+  branchNaming: ["static", "semantic", "custom"],
 };
 const text = (value: unknown, limit: number): value is string =>
   typeof value === "string" && value.length <= limit && !/[\0-\x1f\x7f]/.test(value);
@@ -114,6 +116,7 @@ export function validPreference(key: keyof Preferences, value: unknown) {
       return typeof value === "string" && (!value || accountPattern.test(value));
     case "branchPrefix":
       return text(value, 100) && !/^-|\s/.test(value);
+    case "branchInstructions":
     case "commitInstructions":
     case "pullInstructions":
     case "titleInstructions":

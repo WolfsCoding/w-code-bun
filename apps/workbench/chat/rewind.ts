@@ -150,6 +150,8 @@ export function rewound(
   const resumeSessionAt = resumes && keptSession(thread) ? result.resumeSessionAt : undefined;
   return {
     messages: thread.messages.slice(0, target.index),
+    // Rewound to its first message, the thread still works where it did.
+    ...(target.index === 0 && { start: { kind: "checkout" } }),
     sessionId: resumeSessionAt ? thread.sessionId : undefined,
     resumeSessionAt,
     ...(edit ? { draft: [thread.draft, target.message.text].filter(Boolean).join("\n\n") } : {}),

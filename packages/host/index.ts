@@ -6,7 +6,13 @@ import { createConnect, type WindowDirectory } from "../connect";
 import { realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, isAbsolute, sep } from "node:path";
 import { Workspace } from "../workspace";
-import { fetchRemote, resolveWorktree, worktreePaths, worktrees } from "../workspace/worktrees";
+import {
+  fetchRemote,
+  resolveWorktree,
+  worktreePaths,
+  worktrees,
+  worktreeStart,
+} from "../workspace/worktrees";
 import { locate, savedSessions, sessionHomes, type SessionHomes } from "./threads/savedSessions";
 import { findRepositories, repositories, requireRepository } from "../workspace/repositories";
 import { issueMethods } from "../issues";
@@ -52,6 +58,8 @@ import { cliTools, requireCli, useCli } from "./agents/clis";
 import { modelPrices } from "./usage/prices";
 import { generateText, TextError } from "../agents/textGeneration";
 import {
+  branchPrompt,
+  cleanBranch,
   cleanCommit,
   cleanPull,
   cleanSuggestion,
@@ -814,6 +822,7 @@ export function startHost(options: HostOptions) {
       }
       return { ...catalog, context: worktreeContext(thread) };
     },
+    worktreeStart: async (at) => (worktreeSupport ? worktreeStart(at.root) : null),
     async openWorktree(at, request) {
       const project = owner(at.root);
       if (!worktreeSupport || !project) throw Error("Worktrees require the built-in workbench.");
@@ -875,6 +884,19 @@ export function startHost(options: HostOptions) {
       const clean = cleanTitle(title);
       if (!clean) throw new TextError("The model gave no usable title.");
       return clean;
+    },
+    async generateBranchName(at, { thread, provider, account, message }) {
+      if (typeof message !== "string" || !message.trim()) throw Error("Nothing to name it after");
+      const settings = settingsAt(at);
+      const { branchNaming: naming, branchInstructions, branchPrefix } = settings;
+      const { branch } = await texts.write({
+        ...{ kind: "branch", thread, provider, account, settings },
+        prompt: () => branchPrompt({ message, naming, instructions: branchInstructions }),
+        keys: ["branch"],
+      });
+      const name = cleanBranch(branch, naming, branchPrefix);
+      if (!name) throw new TextError("The model gave no usable name.");
+      return name;
     },
     async suggestPrompt(at, { thread, provider, account, conversation }) {
       if (typeof conversation !== "string" || !conversation.trim()) throw Error("Nothing to go by");

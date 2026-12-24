@@ -275,3 +275,22 @@
   flex: none;
   color: var(--fg);
 }
+.agent-chat .chat-context button.wt-place {
+  flex: 0 1 auto;
+  color: inherit;
+}
+.agent-chat .chat-context .wt-place:first-child {
+  margin-left: -4px;
+}
+.agent-chat .chat-context .wt-place .lucide-chevron-down {
+  opacity: 0.7;
+}
+@container (max-width:390px) {
+  .wt-from {
+    display: none;
+  }
+}
+.agent-chat .chat-context .wc-popover button svg.lucide {
+  width: 16px;
+  height: 16px;
+}

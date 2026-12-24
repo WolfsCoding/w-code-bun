@@ -1,9 +1,11 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { existsSync } from "node:fs";
 import { mkdir, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, normalize, relative } from "node:path";
 import type { Worktree, WorktreeCatalog, WorktreeRequest } from "../protocol";
+import type { WorktreeStart } from "../protocol/worktree";
 import type { Preferences } from "../preferences";
 
 const execute = promisify(execFile);
@@ -130,6 +132,21 @@ async function catalog(root: string): Promise<WorktreeCatalog> {
       return { ref: ref.slice("refs/heads/".length), commit };
     });
   return { trees, bases };
+}
+
+/** Unlike `worktrees`, this does not look into every checkout. */
+export async function worktreeStart(root: string): Promise<WorktreeStart | null> {
+  if (!existsSync(join(root, ".git"))) return null;
+  await repository(root);
+  const { trees, bases } = await catalog(root);
+  if (!bases.length) return null;
+  const known = (name?: string) => bases.find(({ ref }) => ref === name)?.ref;
+  const current = trees.find((tree) => tree.current)?.branch;
+  return {
+    bases,
+    base: known(current) ?? known("main") ?? known("master") ?? bases[0].ref,
+    trees: trees.filter((tree) => !tree.unavailable).map(({ path, branch }) => ({ path, branch })),
+  };
 }
 
 async function verified(root: string, path: string, common: string) {

@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { worktreeFixture } from "../../../scripts/fixtures/worktreeFixture";
 import { watchFrontend } from "../../../apps/desktop/frontendReload";
 import { startHost } from "../index";
-import { resolveWorktree, worktrees } from "../../workspace/worktrees";
+import { resolveWorktree, worktrees, worktreeStart } from "../../workspace/worktrees";
 import type { Info, Thread, WorktreeCatalog } from "../../protocol";
 
 const assets = resolve(import.meta.dir, "../../../examples/frontend");
@@ -308,6 +308,22 @@ async function request(branch: string, ref = "main") {
   const base = (await worktrees(project.root)).bases.find((b) => b.ref === ref)!;
   return { kind: "create", branch, ...base } as const;
 }
+test("a new thread starts from the checked out branch, and nowhere without commits", async () => {
+  const { git, profile } = project;
+  const start = await worktreeStart(root);
+  expect(start?.base).toBe("main");
+  expect(start?.bases).toContainEqual({ ref: "release", commit: git("rev-parse", "release") });
+  expect(start?.trees.map(({ branch }) => branch)).toContain("feature/activity-feed");
+  const feed = await realpath(join(profile, "Activity feed"));
+  expect((await worktreeStart(feed))?.base).toBe("feature/activity-feed");
+  git("checkout", "--quiet", "--detach");
+  expect((await worktreeStart(root))?.base).toBe("main");
+  const empty = join(profile, "empty");
+  await mkdir(empty);
+  expect(await worktreeStart(await realpath(empty))).toBeNull();
+  git("init", "--quiet", empty);
+  expect(await worktreeStart(await realpath(empty))).toBeNull();
+});
 test("creates worktrees in the chosen folder and refuses a relative one", async () => {
   const worktreeFolder = join(project.profile, "Elsewhere");
   const path = await resolveWorktree(project.root, await request("w/there"), {

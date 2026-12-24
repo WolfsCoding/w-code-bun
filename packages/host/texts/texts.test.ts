@@ -87,6 +87,22 @@ test("settings pick the provider, the model and the instructions, and a project 
   expect(await api("preferences", "device", { titleInstructions: "a\0b" })).toStartWith("Error:");
 });
 
+test("a branch name follows the project's naming, and an unusable one is an error", async () => {
+  const branch = (message = "make search ignore case") =>
+    api("generateBranchName", root, { thread: "a", provider: "codex", message });
+  await api("preferences", "device", { branchPrefix: "w/" });
+  expect(await branch()).toBe("w/feat/ignore-case");
+  await api("preferences", "project", { branchNaming: "semantic" }, root);
+  expect(await branch()).toBe("feat/ignore-case");
+  const custom = { branchNaming: "custom", branchInstructions: "Use the issue ID." };
+  await api("preferences", "project", custom, root);
+  // The complete name has to come from the model, and Git takes no spaces.
+  expect(await branch()).toBe("Error: The model gave no usable name.");
+  expect(calls.at(-1)!.prompt).toEndWith("Use the issue ID.");
+  expect(await branch(" ")).toStartWith("Error:");
+  expect(await api("usage")).toMatchObject([{ kind: "branch" }, { kind: "branch" }, { kind: "branch" }]);
+});
+
 test("a commit message describes the change and commits nothing", async () => {
   const commit = () => api("generateCommitMessage", root, "a", "codex");
   expect(await commit()).toBe("Error: This folder is not a Git repository.");

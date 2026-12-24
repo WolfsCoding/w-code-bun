@@ -20,7 +20,6 @@ import {
   Eraser,
   FileCode,
   Folder,
-  GitBranch,
   GitFork,
   KeyRound,
   MessageSquare,
@@ -81,6 +80,7 @@ import { allowsProvider } from "../../../packages/policy";
 import { notAllowed } from "../policy/Managed";
 import { usePreferences } from "../settings/context";
 import type { RequestAnswer, SendMode } from "./useChatRuns";
+import { ThreadPlace } from "../worktrees/ThreadPlace";
 import type { ModelPick } from "../threads/severalModels";
 import { sideQuestion } from "../threads/sideChats";
 import "./chat.css";
@@ -126,6 +126,10 @@ type ChatProps = {
   notice?: React.ReactNode;
   editorText?: string;
   branch: string;
+  /** The branch the folder has checked out, for a blank thread too. Absent without worktrees. */
+  checkedOut?: string;
+  /** Whether the thread's worktree is being made. The message is sent after that. */
+  preparing?: boolean;
   open: (path: string, line?: number) => void;
   projects: ProjectActions;
   /** Moves the unsent message to another project, or to one that is added first. */
@@ -325,7 +329,7 @@ export function Chat(props: ChatProps) {
   const trouble = allowsProvider(info.policy, t.provider)
     ? accountTrouble(accounts, t)
     : accountLabel(accounts, t) + ": " + notAllowed(info.policy!);
-  const valid = !!t.draft.trim() && !trouble && !reading && !starting;
+  const valid = !!t.draft.trim() && !trouble && !reading && !starting && !props.preparing;
   const attachments = t.attachments ?? [];
   const note = pathNote(attachments, t.provider);
   const permission = permissionModes[t.access];
@@ -784,9 +788,9 @@ export function Chat(props: ChatProps) {
               </div>
             )}
             {note && <p className="chat-file-note">{note}</p>}
-            {starting && (
+            {(starting || props.preparing) && (
               <p className="chat-starting" role="status">
-                Starting {several.length} threads…
+                {starting ? `Starting ${several.length} threads…` : "Creating a worktree…"}
               </p>
             )}
             <PromptEditor
@@ -796,7 +800,7 @@ export function Chat(props: ChatProps) {
               suggestion={offered}
               rich={preferences.richComposer}
               value={t.draft}
-              readOnly={starting}
+              readOnly={starting || !!props.preparing}
               onPaste={(e) => {
                 const { files } = e.clipboardData!;
                 if (files.length) {
@@ -900,7 +904,7 @@ export function Chat(props: ChatProps) {
                 data-tip="Select agent and model"
                 aria-expanded={picker === "model"}
                 className="model"
-                disabled={queued || starting}
+                disabled={queued || starting || props.preparing}
                 onClick={() => pick("model")}
               >
                 {[...new Set(several.length ? several.map((p) => p.provider) : [t.provider])].map(
@@ -1022,16 +1026,14 @@ export function Chat(props: ChatProps) {
           </div>
           <div className="row chat-context" hidden={pending}>
             {showContext && (
-              <span className="row chat-local">
-                <Folder />
-                {t.worktree?.split(/[\\/]/).pop() ?? "Current checkout"}
-              </span>
-            )}
-            {showContext && props.branch && (
-              <span className="row clip">
-                <GitBranch />
-                {props.branch}
-              </span>
+              <ThreadPlace
+                {...{ thread: t, patch }}
+                threads={props.threads}
+                branch={props.branch}
+                head={props.checkedOut}
+                several={several.length > 0}
+                busy={starting || !!props.preparing}
+              />
             )}
             <span className="fill" />
             {context && (

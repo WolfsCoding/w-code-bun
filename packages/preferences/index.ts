@@ -1,5 +1,7 @@
 import { heldAccess } from "../agents/providers";
+import type { BranchNaming } from "../agents/textPrompts";
 import type { Thread } from "../protocol";
+import type { ThreadStart } from "../protocol/worktree";
 import { managedValues, withinLimits, type Policy } from "../policy";
 import {
   defaultTheme,
@@ -120,6 +122,11 @@ export type Preferences = {
   worktreeCleanupDays: number;
   worktreeCleanupSettledDays: number;
   worktreeCleanupMerged: boolean;
+  /** Where a thread works when nothing else is picked for it. */
+  threadStart: ThreadStart["kind"];
+  /** How the branch of a new worktree is named. The prefix belongs to `static`. */
+  branchNaming: BranchNaming;
+  branchInstructions: string;
   branchPrefix: string;
   keepAwake: boolean;
   continueAfterRestart: boolean;
@@ -238,6 +245,9 @@ export const defaults: Preferences = {
   worktreeCleanupDays: 30,
   worktreeCleanupSettledDays: 7,
   worktreeCleanupMerged: true,
+  threadStart: "checkout",
+  branchNaming: "static",
+  branchInstructions: "",
   branchPrefix: "",
   keepAwake: true,
   continueAfterRestart: true,
@@ -299,6 +309,9 @@ export const projectKeys = new Set<keyof Preferences>([
   "worktreeCleanupDays",
   "worktreeCleanupSettledDays",
   "worktreeCleanupMerged",
+  "threadStart",
+  "branchNaming",
+  "branchInstructions",
   "branchPrefix",
   "disabledSkills",
   "bindings",
@@ -318,6 +331,9 @@ export const defaultModel = (
   prefs: Pick<Preferences, "codexModel" | "claudeModel">,
   provider: Thread["provider"],
 ) => (provider in modelKeys ? prefs[modelKeys[provider as keyof typeof modelKeys]] : "");
+/** The prefix of branches the app names. Otherwise the model or the user's instructions pick one. */
+export const branchPrefixOf = (prefs: Pick<Preferences, "branchNaming" | "branchPrefix">) =>
+  prefs.branchNaming === "static" ? prefs.branchPrefix : "";
 export const modelPattern = /^[\w][\w.:@/\[\]-]{0,199}$/;
 /** What `op --account` takes. It can never be read as an option. */
 export const accountPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,252}$/;

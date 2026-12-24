@@ -2,7 +2,14 @@ import type { SearchOptions, SearchResults } from "./search";
 import type { SourceReply, SourceRequest } from "./sourceFiles";
 import type { Project, ProjectAction, ProjectConfig, ProjectIcon, ProjectPatch } from "./project";
 import type { Repository } from "./repository";
-import type { CleanupReport, RemovedWorktree, WorktreeLoss, WorktreeRemoval } from "./worktree";
+import type {
+  CleanupReport,
+  RemovedWorktree,
+  ThreadStart,
+  WorktreeLoss,
+  WorktreeRemoval,
+  WorktreeStart,
+} from "./worktree";
 import type { IssueLink, IssueMethods, IssuePreferences } from "../issues/types";
 import type { StoredPreferences, Scope, PreferencePatch, TextProvider } from "../preferences";
 import type { TaskList, TaskSettings, TaskWebhook } from "../tasks";
@@ -108,7 +115,7 @@ export type UsageRecord = TokenUsage & {
   model: string;
   time: number;
   /** Set for a call that wrote a text, such as a title. It is no turn, and `turn` its own ID. */
-  kind?: "title" | "commit" | "suggestion" | "pull" | "guide";
+  kind?: "title" | "commit" | "suggestion" | "pull" | "guide" | "branch";
 };
 export type { Repository } from "./repository";
 /**
@@ -139,6 +146,8 @@ export type Thread = {
   project: string;
   /** A checkout of the project that this thread works in instead of the project folder. */
   worktree?: string;
+  /** What the user picked for a thread without messages. Settings decide without it. */
+  start?: ThreadStart;
   /** Set when it came from another folder. The turns before `at` are recorded under the folders in `from`. */
   moved?: { at: number; from: string[] };
   title: string;
@@ -582,6 +591,8 @@ export type WorkspaceMethods = IssueMethods & {
   searchContents: (options: SearchOptions) => SearchResults;
   git: () => Repo;
   worktrees: (thread?: string) => WorktreeCatalog;
+  /** Null where no worktree can be made: without Git, or before the first commit. */
+  worktreeStart: () => WorktreeStart | null;
   /** Returns the root of the checkout, for a thread to name as its `worktree`. */
   openWorktree: (request: WorktreeRequest) => { root: string; draft?: string };
   /** What removing a worktree would delete. Changes nothing. */
@@ -610,6 +621,13 @@ export type WorkspaceMethods = IssueMethods & {
     account?: string;
     message: string;
     previous?: string;
+  }) => string;
+  /** Names the branch of a new worktree after a thread's first message, with a one-shot model call. */
+  generateBranchName: (request: {
+    thread: string;
+    provider: Provider;
+    account?: string;
+    message: string;
   }) => string;
   /**
    * Predicts what the user sends after a reply, with a one-shot model call. Empty when nothing
