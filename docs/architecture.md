@@ -163,6 +163,8 @@ A tool of an MCP server can have an app, a page of the server that shows the res
 
 `searchThemes` and `extensionThemes` run in the host, because the page may only connect to the host. `packages/themes/openVsx.ts` builds every address itself from a checked publisher, name and version, limits size and time, and compares the package with its checksum. A package is untrusted. `vsix.ts` unpacks only the theme files its manifest names, in memory and up to 256 KB each, and passes on colors, never CSS or code. The page shows them with `setPreview` and saves one like any other custom theme.
 
+Agents change themes with `read_theme` and `set_theme` in `themeTools.ts`. The host writes the preferences and wakes the open pages, which read them again. A theme from an agent can carry CSS, which stays off until the user turns it on. Tasks that agents delegate do not get `set_theme`.
+
 ## SnapShots
 
 Electrobun registers the global shortcuts. Everything else about a capture is in `packages/snapshots/windows/snapShot.cs`, which PowerShell compiles and runs while SnapShots are on: Electrobun 2.0.8 cannot tell which window is in front, listen for two modifier keys or draw a window by itself, and its `Screen.captureRegion` crashed the app on this WebView2 setup. The helper answers one JSON line per request and ends when its stdin closes. It captures only on a shortcut, leaves out password fields, and gives a part of the screen the name of an app only when that app's window is all it shows.

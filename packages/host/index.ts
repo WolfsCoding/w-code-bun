@@ -92,6 +92,7 @@ import { isRunAccess } from "../agents/access";
 import { createDevices, type Devices } from "../devices/host";
 import { deviceTools } from "../devices/tools";
 import { openVsx } from "../themes/openVsx";
+import { themeTools } from "./agents/themeTools";
 import type {
   ActiveTurn,
   AddedProject,
@@ -1103,6 +1104,7 @@ export function startHost(options: HostOptions) {
       agentTool(htmlRender(frames)),
       ...(browser ? browserAgentTools(browser) : []),
       ...deviceTools(devices),
+      ...themeTools({ ...preferences, changed: () => sync?.changed() }),
       ...(options.agentTools ?? []),
     ],
   );
