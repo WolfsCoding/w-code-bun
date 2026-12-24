@@ -32,7 +32,11 @@ export function withLegacyDefaults(
   };
   // Nobody chose these here, so a default from the administrator goes first.
   for (const key of Object.keys(policy?.settings ?? {}) as (keyof Preferences)[]) delete legacy[key];
-  return { device: { ...legacy, ...device }, projects: preferences?.projects ?? {} };
+  return {
+    device: { ...legacy, ...device },
+    projects: preferences?.projects ?? {},
+    shared: preferences?.shared,
+  };
 }
 
 type Write = { scope: Scope; patch: PreferencePatch; project?: string };
@@ -47,6 +51,7 @@ function pair(snapshot: PreferenceSnapshot, project?: string, policy?: Policy): 
   return {
     device: snapshot.device,
     project: (project !== undefined && snapshot.projects[project]) || {},
+    shared: project === undefined ? undefined : snapshot.shared?.[project],
     policy,
   };
 }
@@ -162,10 +167,11 @@ export function useSettings(
     /** The shells the host found, its default first. */
     foundShells: info.terminalProfiles ?? [],
     /** Takes the saved overrides of a project that was added after the app started. */
-    adopt(id: string, overrides: StoredPreferences["project"]) {
+    adopt(id: string, overrides: StoredPreferences["project"], shared: StoredPreferences["shared"]) {
       saved.current = {
         ...saved.current,
         projects: { ...saved.current.projects, [id]: overrides },
+        shared: { ...saved.current.shared, [id]: shared },
       };
       setSnapshot(pending.current.reduce(applyWrite, saved.current));
     },

@@ -12,6 +12,7 @@ import {
   type Preferences,
   type PreferencePatch,
   type Scope,
+  type SharedPreferences,
   type StoredPreferences,
 } from "../../preferences";
 import { isLocked, type Policy } from "../../policy";
@@ -147,6 +148,7 @@ export function preferenceStore(
   scope: (root: string) => string,
   frontend?: string,
   policy?: Policy,
+  shared?: (root: string) => SharedPreferences | undefined,
 ) {
   const device = frontend === undefined ? "device" : JSON.stringify(["custom", frontend]);
   const project = (root: string) => JSON.stringify(["project", scope(root)]);
@@ -157,6 +159,7 @@ export function preferenceStore(
   const read = (root?: string): StoredPreferences => ({
     device: stored(device),
     project: root === undefined ? {} : stored(project(root)),
+    shared: root === undefined ? undefined : shared?.(root),
     policy,
   });
   /** `root` is the folder of the project a project-scoped patch overrides. */

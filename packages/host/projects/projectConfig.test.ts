@@ -2,7 +2,8 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdir, realpath, rm, symlink } from "node:fs/promises";
 import { join } from "node:path";
 import { fixture } from "../../../scripts/fixtures/fixture";
-import type { ProjectAction } from "../../protocol";
+import { resolvePreferences } from "../../preferences";
+import type { PreferenceSnapshot, ProjectAction } from "../../protocol";
 import type { ProjectConfig } from "../../protocol/project";
 import { startHost } from "../index";
 
@@ -100,6 +101,10 @@ test("a file with a mistake shares nothing and says why", async () => {
     [{ scripts: [{ ...setup, command: "a\nb" }] }, "w.json has a mistake in script 1 (Setup)."],
     [{ scripts: [{ ...dev, previewUrl: "http://example.com" }] }, "mistake in script 1 (Dev)."],
     [{ ignoreRepositories: "vendor" }, "w.json needs a list of folders in ignoreRepositories."],
+    [{ iconPath: "logo.exe" }, "w.json needs the path of an image in iconPath."],
+    [{ defaultThreadEnvMode: "remote" }, 'w.json needs "local" or "worktree"'],
+    [{ worktreeSubmodules: true }, 'w.json needs "none", "top-level" or "recursive"'],
+    [{ worktreeSparsePatternsPath: 1 }, "path of a file in worktreeSparsePatternsPath."],
     [" ".repeat(70_000), "w.json is larger than 64 KB."],
   ] as const) {
     await share(config);
@@ -113,4 +118,38 @@ test("a file with a mistake shares nothing and says why", async () => {
   await symlink(outside, join(root, "w.json"), "junction");
   expect((await read()).problem).toBe("w.json is not a regular file.");
   await expect(call("projectConfig", outside)).rejects.toThrow("Unknown project");
+});
+
+test("what the user set goes before what the repository suggests", async () => {
+  await share({ defaultThreadEnvMode: "worktree", worktreeSubmodules: "top-level" });
+  const effective = async (scope?: "device") => {
+    const { device, projects, shared } = await call<PreferenceSnapshot>("preferences");
+    const stored = { device, project: projects[root], shared: shared?.[root] };
+    const { threadStart, worktreeSubmodules } = resolvePreferences(stored, scope);
+    return [threadStart, worktreeSubmodules];
+  };
+  expect(await effective()).toEqual(["worktree", "top-level"]);
+  expect(await effective("device")).toEqual(["checkout", "none"]);
+  await call("preferences", "device", { threadStart: "checkout" });
+  await call("preferences", "project", { worktreeSubmodules: "recursive" }, root);
+  expect(await effective()).toEqual(["checkout", "recursive"]);
+  await call("preferences", "device", { threadStart: null });
+  expect(await effective()).toEqual(["worktree", "recursive"]);
+});
+
+test("the shared icon goes before a favicon, and never leaves the project", async () => {
+  const svg = (name: string) => `<svg xmlns="http://www.w3.org/2000/svg"><title>${name}</title></svg>`;
+  const shown = async () => {
+    const url = await call<string | null>("projectImage", root);
+    return url && /<title>(.*)<\/title>/.exec(atob(url.split(",")[1]))![1];
+  };
+  await Bun.write(join(root, "favicon.svg"), svg("favicon"));
+  await Bun.write(join(root, "brand/logo.svg"), svg("logo"));
+  await Bun.write(join(project.profile, "private.svg"), svg("private"));
+  await share({ iconPath: "brand/logo.svg" });
+  expect(await shown()).toBe("logo");
+  for (const iconPath of ["brand/missing.svg", "../private.svg"]) {
+    await share({ iconPath });
+    expect(await shown()).toBe("favicon");
+  }
 });

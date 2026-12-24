@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
+import { existsSync } from "node:fs";
 import { mkdir, realpath, rename, rm, symlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { worktreeFixture } from "../../../scripts/fixtures/worktreeFixture";
@@ -505,3 +506,37 @@ test("a thread is deleted with its turns when its checkout or its project folder
     return thread.worktree ?? root;
   }
 }, 30000);
+
+test("a new worktree holds only what the project's sparse checkout patterns name", async () => {
+  const { git } = project;
+  const share = (path: string) =>
+    Bun.write(join(root, "w.json"), JSON.stringify({ worktreeSparsePatternsPath: path }));
+  await Bun.write(join(root, "assets/video.txt"), "large");
+  git("add", ".");
+  git("commit", "-m", "Assets");
+  await Bun.write(join(root, ".sparse"), "/*\n!/assets/\n");
+  await Bun.write(join(project.profile, "outside"), "/*\n");
+  const host = startHost({ root, database: project.database, assets });
+  try {
+    const { bases } = await call<WorktreeCatalog>(host, "worktrees", [root]);
+    const create = (branch: string) =>
+      call<{ root: string }>(host, "openWorktree", [
+        root,
+        { kind: "create", branch, ...bases.find((base) => base.ref === "main")! },
+      ]);
+    await share(".sparse");
+    const opened = (await create("w/sparse")).root;
+    expect(existsSync(join(opened, "README.md"))).toBe(true);
+    expect(existsSync(join(opened, "assets"))).toBe(false);
+    // What is left out is neither a change here nor missing from the project's own folder.
+    expect(await call(host, "git", [opened])).toMatchObject({ branch: "w/sparse", changes: [] });
+    expect(existsSync(join(root, "assets/video.txt"))).toBe(true);
+    for (const path of ["missing", "../outside"]) {
+      await share(path);
+      await expect(create("w/none")).rejects.toThrow("which is not a file in the project.");
+    }
+    expect(git("branch", "--list", "w/none")).toBe("");
+  } finally {
+    await host.close();
+  }
+});

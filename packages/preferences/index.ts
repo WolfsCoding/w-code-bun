@@ -277,7 +277,14 @@ export const ranges = {
 } as const;
 export type NumericKey = keyof typeof ranges;
 export type Scope = "device" | "project";
-export type StoredPreferences = Record<Scope, Partial<Preferences>> & { policy?: Policy };
+/** The settings a repository can suggest in `w.json`. Every value the user chose goes first. */
+export type SharedPreferences = Partial<Pick<Preferences, "threadStart" | "worktreeSubmodules">>;
+export const sharedKeys = new Set<keyof Preferences>(["threadStart", "worktreeSubmodules"]);
+export type StoredPreferences = Record<Scope, Partial<Preferences>> & {
+  policy?: Policy;
+  /** What the project's `w.json` suggests. */
+  shared?: SharedPreferences;
+};
 // Custom themes patch by ID, so a window with an older copy cannot drop another window's theme.
 export type PreferencePatch = {
   [K in Exclude<keyof Preferences, "customThemes">]?: Preferences[K] | null;
@@ -346,8 +353,9 @@ export const sameValue = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.
 export function resolvePreferences(stored: StoredPreferences, scope: Scope = "project"): Preferences {
   const { policy } = stored;
   const locked = managedValues(policy, true);
-  const device = { ...defaults, ...managedValues(policy, false), ...stored.device, ...locked };
-  if (scope === "device") return withinLimits(device, policy);
+  const chosen = { ...managedValues(policy, false), ...stored.device, ...locked };
+  if (scope === "device") return withinLimits({ ...defaults, ...chosen }, policy);
+  const device = { ...defaults, ...stored.shared, ...chosen };
   const bindings = { ...device.bindings, ...stored.project.bindings };
   return withinLimits({ ...device, ...stored.project, bindings, ...locked }, policy);
 }

@@ -502,8 +502,9 @@ export function Workbench({ info }: { info: Info }) {
     setRepos(({ [root]: _, ...rest }) => rest);
     checkWorktree();
   }
-  function load({ project, threads, preferences: overrides, recovery, activeTurns }: AddedProject) {
-    if (overrides) settings.adopt(project.id, overrides);
+  function load(added: AddedProject) {
+    const { project, threads, preferences: overrides, recovery, activeTurns } = added;
+    if (overrides) settings.adopt(project.id, overrides, added.shared);
     // A clone can take minutes, and threads can start meanwhile.
     const known = new Set(latestState.current.threads.map((x) => x.id));
     const returned = threads.filter((x) => !known.has(x.id));

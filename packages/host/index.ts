@@ -313,7 +313,8 @@ export function startHost(options: HostOptions) {
   const store = projectStore(db, options.frontend);
   const { policy } = options;
   const allows = (provider: Thread["provider"]) => allowsProvider(policy, provider);
-  const preferences = preferenceStore(db, store.scope, options.frontend, policy);
+  const configs = projectConfigs(db);
+  const preferences = preferenceStore(db, store.scope, options.frontend, policy, configs.settings);
   const ledger = usageLedger(db, options.frontend);
   const frames = frameStore(db);
   const logs =
@@ -710,9 +711,17 @@ export function startHost(options: HostOptions) {
     projects: Object.fromEntries(
       store.list().map((project) => [project.id, preferences.read(project.root).project]),
     ),
+    shared: Object.fromEntries(
+      store.list().map((project) => [project.id, configs.settings(project.root)]),
+    ),
   });
   const settingsAt = (at: Checkout) =>
     resolvePreferences(preferences.read(store.find(owner(at.root) ?? "")?.root));
+  /** What new worktrees of a checkout's project follow. */
+  const worktreeSettings = (at: Checkout) => ({
+    ...settingsAt(at),
+    sparsePatterns: configs.sparsePatterns(owner(at.root) ?? at.root),
+  });
   // Worktrees live in the built-in workbench, so only its host may remove them.
   const created = worktreeSupport
     ? worktreeCleanup(db, {
@@ -837,7 +846,7 @@ export function startHost(options: HostOptions) {
       const root = await resolveWorktree(
         at.root,
         request,
-        resolvePreferences(preferences.read(store.find(project)?.root)),
+        request.kind === "create" ? worktreeSettings(at) : undefined,
         (root, commit) => {
           requireOpen();
           if (request.kind === "create") created?.record(root, project, request.branch, commit);
@@ -989,7 +998,8 @@ export function startHost(options: HostOptions) {
       const { scope, detail } = await pullProvider(at.root);
       const pull = await detail(typeof ref === "number" ? { ...scope, number: ref } : ref);
       const done = await at.workspace.checkoutPull({
-        ...{ pull, place, options: settingsAt(at), busy: working },
+        ...{ pull, place, busy: working },
+        options: place === "worktree" ? worktreeSettings(at) : undefined,
         created(root, branch, commit) {
           requireOpen();
           created?.record(root, project!, branch, commit);
@@ -1070,6 +1080,7 @@ export function startHost(options: HostOptions) {
       project,
       threads,
       preferences: preferences.read(project.root).project,
+      shared: configs.settings(project.root),
       recovery: recovery && { [project.root]: recovery },
       activeTurns,
     }));
@@ -1079,7 +1090,6 @@ export function startHost(options: HostOptions) {
     options.run
       ? { codex: allows("codex"), claude: allows("claude") }
       : accounts.found(await availableProviders());
-  const configs = projectConfigs(db);
   function projectRoot(id: string) {
     const project = store.find(id);
     if (!project || project.archived) throw Error("Unknown project");
@@ -1548,14 +1558,17 @@ export function startHost(options: HostOptions) {
       if (!project) throw Error("Unknown project");
       if (path !== undefined && typeof path !== "string") throw Error("Invalid path");
       const { icon } = project;
-      const relative =
-        path ?? (icon ? (icon.kind === "file" ? icon.path : undefined) : findFavicon(project.root));
-      if (!relative) return null;
-      try {
-        return await imageUrl(assetPath(project.root, relative));
-      } catch {
-        return null;
-      }
+      const image = async (relative?: string) => {
+        if (!relative) return null;
+        try {
+          return await imageUrl(assetPath(project.root, relative));
+        } catch {
+          return null;
+        }
+      };
+      if (path !== undefined || icon)
+        return image(path ?? (icon?.kind === "file" ? icon.path : undefined));
+      return (await image(configs.read(project.root).icon)) ?? image(findFavicon(project.root));
     },
     saveSecret: async (value) => secrets.save(await typed(value)),
     async init() {

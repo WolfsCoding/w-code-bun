@@ -414,6 +414,8 @@ export type AgentLink = { thread: string } & ({ pull: PullLink } | { issue: Issu
 /** Device preferences and the overrides of every listed project, by project id. */
 export type PreferenceSnapshot = Pick<StoredPreferences, "device"> & {
   projects: Record<string, StoredPreferences["project"]>;
+  /** What the `w.json` of each project suggests. */
+  shared?: Record<string, StoredPreferences["shared"]>;
 };
 /** A project and the saved threads that return with it. */
 export type AddedProject = {
@@ -421,6 +423,8 @@ export type AddedProject = {
   threads: Thread[];
   /** The overrides saved for this project. */
   preferences?: StoredPreferences["project"];
+  /** What its `w.json` suggests. */
+  shared?: StoredPreferences["shared"];
   recovery?: State["recovery"];
   activeTurns?: ActiveTurn[];
 };

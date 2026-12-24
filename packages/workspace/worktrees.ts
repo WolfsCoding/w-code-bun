@@ -18,14 +18,14 @@ export const remoteGit = (root: string, ...args: string[]) => network(root, remo
 const network = (root: string, protocols: string, ...args: string[]) => run(root, args, protocols);
 const remotes = "http:https:ssh:git";
 
-async function run(root: string, args: string[], protocols = "") {
+async function run(root: string, args: string[], protocols = "", input?: string) {
   // A launch from another checkout or a Git hook must not redirect this operation.
   const env = Object.fromEntries(
     Object.entries(process.env).filter(
       ([key]) => !/^GIT_/i.test(key) || (protocols && /^GIT_SSH/i.test(key)),
     ),
   );
-  const { stdout } = await execute(
+  const work = execute(
     "git",
     [
       "--no-optional-locks",
@@ -41,7 +41,7 @@ async function run(root: string, args: string[], protocols = "") {
       cwd: root,
       windowsHide: true,
       timeout:
-        protocols || args[1] === "add" || ["status", "switch", "merge"].includes(args[0])
+        protocols || args[1] === "add" || ["status", "switch", "merge", "checkout"].includes(args[0])
           ? 120000
           : 10000,
       maxBuffer: 8 * 1024 * 1024,
@@ -55,7 +55,8 @@ async function run(root: string, args: string[], protocols = "") {
       },
     },
   );
-  return stdout;
+  if (input !== undefined) work.child.stdin?.end(input);
+  return (await work).stdout;
 }
 
 export async function repository(root: string) {
@@ -228,7 +229,10 @@ async function worktreeParent(main: string, folder: string) {
 export type WorktreeOptions = Pick<
   Preferences,
   "worktreeFolder" | "worktreeFromRemote" | "worktreeSubmodules"
->;
+> & {
+  /** Which files a new worktree gets, in the syntax of .gitignore. */
+  sparsePatterns?: string;
+};
 export async function resolveWorktree(
   root: string,
   request: WorktreeRequest,
@@ -267,8 +271,19 @@ async function place(
 ) {
   const parent = await worktreeParent(main, options?.worktreeFolder ?? "");
   const folder = join(parent, crypto.randomUUID().slice(0, 12));
+  const sparse = options?.sparsePatterns;
+  if (sparse !== undefined) flags = [...flags, "--no-checkout"];
   await git(root, "worktree", "add", ...flags, "--", folder, start);
   created?.(await realpath(folder));
+  if (sparse !== undefined)
+    try {
+      await run(folder, ["sparse-checkout", "set", "--no-cone", "--stdin"], "", sparse);
+      await git(folder, "checkout", "--quiet");
+    } catch {
+      throw Error(
+        "The worktree was created, but its files could not be checked out with the sparse checkout patterns of the project.",
+      );
+    }
   const submodules = options?.worktreeSubmodules ?? "none";
   if (submodules !== "none")
     try {

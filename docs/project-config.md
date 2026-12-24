@@ -1,6 +1,6 @@
-# Sharing project actions in `w.json`
+# Sharing project settings in `w.json`
 
-Put a `w.json` in the project's folder and commit it to share actions with everyone who opens the project in W Code. They appear after your own actions in the chat's actions menu and in Commands.
+Put a `w.json` in the project's folder and commit it to share actions and defaults with everyone who opens the project in W Code. The actions appear after your own actions in the chat's actions menu and in Commands.
 
 ```json
 {
@@ -20,6 +20,10 @@ Put a `w.json` in the project's folder and commit it to share actions with every
       "autoOpenPreview": true
     }
   ],
+  "iconPath": "assets/logo.svg",
+  "defaultThreadEnvMode": "worktree",
+  "worktreeSubmodules": "top-level",
+  "worktreeSparsePatternsPath": ".github/sparse-checkout",
   "ignoreRepositories": ["vendor/big"]
 }
 ```
@@ -33,9 +37,17 @@ Put a `w.json` in the project's folder and commit it to share actions with every
 | `runOnSettle` | Runs in a worktree once the last thread in it settles. |
 | `stopOnSettle` | Ends the action's terminals when their thread settles. |
 | `previewUrl`, `autoOpenPreview` | An HTTPS address or a server on this computer, and whether it opens once the server answers. |
+| `iconPath` | An image in the project, shown before a favicon W Code finds. |
+| `defaultThreadEnvMode` | Where new threads start: `local` for the current checkout, or `worktree` for a new one. |
+| `worktreeSubmodules` | What new worktrees do with submodules: `none`, `top-level` or `recursive`. |
+| `worktreeSparsePatternsPath` | A file with sparse checkout patterns, in the syntax of `.gitignore`. New worktrees hold only the files it names. Needs Git 2.35. |
 | `ignoreRepositories` | Folders, relative to the project, that W Code does not search for repositories. |
 
 The names match T3 Code's `t3.json`. Only the file in the project's own folder counts, never one in a worktree. Your own action replaces a shared one with the same name. A file with a mistake shares nothing, and **Settings → Projects** says what is wrong with it.
+
+What you set yourself goes first: the project's override in Settings, then your setting for all projects, then `w.json`, then W Code's default. An icon you picked replaces `iconPath`. **Settings → Threads** and **Worktrees** say when a value comes from `w.json`, and **Reset** goes back to it.
+
+The patterns are read from the project's folder, also when a worktree starts from an older branch. When the file is missing, no worktree is made and W Code says why. A worktree moved from another machine is always complete. T3 Code's `worktreeLayout` is not supported.
 
 ## Allowing commands
 
@@ -43,4 +55,4 @@ The file comes with the repository, so its commands are not trusted. W Code show
 
 The host keeps the answers in this profile, by project, name and exact contents. It reads the file again when you allow something and refuses if it is no longer what you saw. It also refuses links, files over 64 KB and text with invisible characters. What an allowed command starts, such as a script in `package.json`, is not checked and can change without a question.
 
-Run `bun test packages/host/projects/projectConfig.test.ts`, then `bun run build:web` and `bun scripts/checks/projects/shared-config.ts` with an optional screenshot directory.
+Run `bun test packages/host/projects/projectConfig.test.ts`, then `bun run build:web` and `bun scripts/checks/projects/shared-config.ts` or `shared-defaults.ts` with an optional screenshot directory.

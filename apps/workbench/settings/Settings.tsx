@@ -5,6 +5,7 @@ import {
   defaults,
   resolvePreferences,
   sameValue,
+  sharedKeys,
   type Scope,
   type Preferences,
 } from "../../../packages/preferences";
@@ -307,7 +308,12 @@ export function Settings({
               <button
                 className="wc-primary"
                 onClick={() => {
-                  controller.write("device", Object.fromEntries(changed.map((key) => [key, base[key]])));
+                  controller.write(
+                    "device",
+                    Object.fromEntries(
+                      changed.map((key) => [key, sharedKeys.has(key) ? null : base[key]]),
+                    ),
+                  );
                   setConfirm(false);
                 }}
               >
