@@ -11,7 +11,13 @@ export const sha = (fill: string) => fill.repeat(40).slice(0, 40);
 const nodes = <T>(items: T[]) => ({ nodes: items, totalCount: items.length });
 const page = { hasNextPage: false, endCursor: null };
 
-export type FakeCheck = { name: string; conclusion: string | null; required?: boolean };
+export type FakeCheck = {
+  name: string;
+  conclusion: string | null;
+  required?: boolean;
+  /** What its GitHub Actions job printed. */
+  log?: string;
+};
 /** A pull request with the parts the checks change by name. */
 export function fakePull(number: number, title: string, author = viewer) {
   return {
@@ -52,7 +58,7 @@ export type FakeThread = {
 };
 export type FakePull = ReturnType<typeof fakePull>;
 type Write = { name: string; input: any };
-type Answer = { json?: unknown; refused?: string; status?: number };
+type Answer = { json?: unknown; text?: string; refused?: string; status?: number };
 
 export async function fakeGithub(profile: string, pulls: FakePull[]) {
   const writes: Write[] = [];
@@ -71,11 +77,11 @@ export async function fakeGithub(profile: string, pulls: FakePull[]) {
     return {
       state: failed ? "FAILURE" : pending ? "PENDING" : "SUCCESS",
       contexts: nodes(
-        pull.checks.map(({ name, conclusion, required }) => ({
+        pull.checks.map(({ name, conclusion, required }, i) => ({
           name,
           status: conclusion ? "COMPLETED" : "IN_PROGRESS",
           conclusion,
-          detailsUrl: `https://github.com/${repository}/actions/runs/1`,
+          detailsUrl: `https://github.com/${repository}/actions/runs/${pull.number}/job/${pull.number}${i}`,
           isRequired: !!required,
         })),
       ),
@@ -334,7 +340,21 @@ export async function fakeGithub(profile: string, pulls: FakePull[]) {
     else stacks.push(body.pull_requests);
     return { json: stackJson(add ? Number(add[1]) - 1 : stacks.length - 1) };
   }
+  /** The run of a pull request has its number, and a job adds the place of its check. */
+  function actionsRest(method: string, path: string): Answer | undefined {
+    const [, kind, id, call] = /\/actions\/(jobs|runs)\/(\d+)\/([a-z-]+)$/.exec(path) ?? [];
+    if (!kind) return;
+    const pull = find(Number(kind === "jobs" ? id.slice(0, -1) : id));
+    const check = kind === "jobs" ? pull?.checks[Number(id.at(-1))] : undefined;
+    if (call === "logs") return check?.log ? { text: check.log } : { refused: "Not Found", status: 404 };
+    writes.push({ name: method + " " + path.replace(`repos/${repository}/`, ""), input: {} });
+    for (const one of check ? [check] : (pull?.checks ?? []))
+      if (check || one.conclusion === "FAILURE") one.conclusion = null;
+    return {};
+  }
   function rest(method: string, path: string, body: any): Answer {
+    const action = actionsRest(method, path);
+    if (action) return action;
     const stacked = stackRest(method, new URL(path, "https://api.github.com/"), body);
     if (stacked) return stacked;
     if (method === "GET" && path.startsWith(`repos/${repository}/pulls/`) && path.includes("/files"))
@@ -368,7 +388,9 @@ export async function fakeGithub(profile: string, pulls: FakePull[]) {
       if (args[0] !== "api")
         return Response.json({ stdout: "github.com account " + viewer, stderr: "", code: 0 });
       // api --hostname github.com graphql …, or api --hostname github.com --method GET path …
-      const [, , , first, method, path] = args;
+      // A log is asked for without a method.
+      const [, , , first, method, path] =
+        args.length === 4 ? [...args.slice(0, 3), "", "GET", args[3]] : args;
       let answer: Answer;
       try {
         answer =
@@ -379,7 +401,7 @@ export async function fakeGithub(profile: string, pulls: FakePull[]) {
         console.error(error);
         answer = { refused: "The fake GitHub failed: " + error, status: 500 };
       }
-      const { json, refused, status } = answer;
+      const { json, text, refused, status } = answer;
       // gh prints the answer on a failure too, and the message on its own on stderr.
       return Response.json(
         refused
@@ -390,7 +412,7 @@ export async function fakeGithub(profile: string, pulls: FakePull[]) {
               stderr: `gh: ${refused}${status ? ` (HTTP ${status})` : ""}`,
               code: 1,
             }
-          : { stdout: json === undefined ? "" : JSON.stringify(json), stderr: "", code: 0 },
+          : { stdout: text ?? (json === undefined ? "" : JSON.stringify(json)), stderr: "", code: 0 },
       );
     },
   });

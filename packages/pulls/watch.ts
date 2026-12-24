@@ -23,7 +23,7 @@ export const FAILURE_LIMIT = 8;
 const LISTED = 10;
 const SNIPPET = 200;
 
-const failures = ["FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "STARTUP_FAILURE"];
+export const failures = ["FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "STARTUP_FAILURE"];
 const successes = ["SUCCESS", "NEUTRAL", "SKIPPED"];
 
 type Remark = { id: string; author: string; body: string; path?: string };

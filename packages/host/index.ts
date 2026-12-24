@@ -85,6 +85,8 @@ import { lastEvent, scheduledTasks, type TaskClock } from "./tasks/tasks";
 import { agentApp } from "./agents/agentApp";
 import { agentTool, type AgentTool } from "./agents/agentServer";
 import { browserAgentTools } from "./agents/browserAgentTools";
+import { pullTools } from "./agents/pullTools";
+import { pullLinker } from "./agents/pullLinker";
 import { htmlRender } from "./pages/htmlRender";
 import type { Outcome } from "./agents/agentThreads";
 import { within, worktreeCleanup } from "./projects/worktreeCleanup";
@@ -118,6 +120,7 @@ export type CustomFrontend =
   | { server: string; connected: boolean };
 import { liveSockets } from "./system/live";
 import { stateSync, UnknownPage } from "./threads/sync";
+import { threadEdits } from "./threads/threadEdits";
 import { threadMoves } from "../remote/move";
 import { createRemote, type RemoteOptions } from "../remote";
 import type { AlertEvent } from "../remote/alerts";
@@ -1063,6 +1066,28 @@ export function startHost(options: HostOptions) {
     busy: (thread) => jobs.has(thread),
     stop: (thread) => jobs.get(thread)?.stop.abort(),
   });
+  const edits = threadEdits({
+    store,
+    reload: (project) => sync?.reload(project),
+    unsaved: (projects) => [...tasks.unsaved(projects), ...agents.unsaved(projects)],
+    delivered(threads) {
+      tasks.delivered(threads);
+      agents.delivered(threads);
+    },
+  });
+  const linkCreated = pullLinker(pullProvider, edits);
+  const savedThreads = async () => {
+    const { threads } = store.read();
+    await restore(store.open(), threads);
+    return threads;
+  };
+  const forTools = {
+    read: savedThreads,
+    projects: store.list,
+    rootOf,
+    running: (thread: string) => jobs.has(thread),
+    edits,
+  };
   const agents = agentApp(
     db,
     {
@@ -1081,11 +1106,7 @@ export function startHost(options: HostOptions) {
       workspace: async (root) => (await checkout(root)).workspace,
       pulls: pullProvider,
       issues: issueProvider,
-      async read() {
-        const { threads } = store.read();
-        await restore(store.open(), threads);
-        return threads;
-      },
+      read: savedThreads,
       async createWorktree(root, branch) {
         const { trees, bases } = await worktrees(root);
         const from = trees.find((tree) => tree.current)?.branch;
@@ -1099,6 +1120,7 @@ export function startHost(options: HostOptions) {
       agentTool(htmlRender(frames)),
       ...(browser ? browserAgentTools(browser) : []),
       ...deviceTools(devices),
+      ...pullTools({ ...forTools, pulls: pullProvider }),
       ...(options.agentTools ?? []),
     ],
   );
@@ -1580,6 +1602,7 @@ export function startHost(options: HostOptions) {
         agents.delivered(threads);
         for (const at of checkouts.values()) at.journal.acknowledge(threads);
       })();
+      edits.persisted();
       tasks.resume(state.threads.flatMap((thread) => (thread.queue?.length ? [] : [thread.id])));
       return true;
     },
@@ -1721,7 +1744,10 @@ export function startHost(options: HostOptions) {
           });
         const emit = (reported: WireEvent) => {
           let event = reported;
-          if (event.type === "tool") steps.set(event.value.id, event.value);
+          if (event.type === "tool") {
+            if (builtin) linkCreated(id, root, event.value, steps.get(event.value.id));
+            steps.set(event.value.id, event.value);
+          }
           if (event.type === "session") {
             session = event.value;
             if (!stopping)
@@ -1940,6 +1966,7 @@ export function startHost(options: HostOptions) {
             jobs.delete(id);
             releaseCli();
             agents.ended(id, outcome);
+            edits.ended(id, outcome);
             syncAwake();
             tasks.resume([id]);
           });

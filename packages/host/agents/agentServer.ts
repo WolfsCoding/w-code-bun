@@ -26,8 +26,13 @@ type Field = { description?: string } & (
   | { type: "number" }
   | { type: "boolean" }
   | { type: "array"; items: { type: "string" }; maxItems?: number }
+  | {
+      type: "array";
+      items: { type: "object"; properties: Fields; required: readonly string[] };
+      maxItems?: number;
+    }
 );
-export type Fields = Record<string, Field>;
+export type Fields = { [name: string]: Field };
 type Value<F> = F extends { type: "string"; enum: readonly (infer E)[] }
   ? E
   : F extends { type: "string" }
@@ -36,7 +41,9 @@ type Value<F> = F extends { type: "string"; enum: readonly (infer E)[] }
       ? number
       : F extends { type: "boolean" }
         ? boolean
-        : string[];
+        : F extends { items: { properties: infer P extends Fields; required: readonly (infer R)[] } }
+          ? Args<P, R & keyof P>[]
+          : string[];
 type Args<F extends Fields, R extends keyof F> = { [K in R]: Value<F[K]> } & {
   [K in Exclude<keyof F, R>]?: Value<F[K]>;
 };
@@ -89,7 +96,10 @@ export const within = (wanted: RunAccess, access: RunAccess) =>
 export const asksFirst = (effect: Effect, access: RunAccess) =>
   effect !== "read" && !within(effect === "app" ? "auto" : "full-access", access);
 
-function problem(tool: AgentTool, args: Record<string, unknown>) {
+function problem(
+  tool: Pick<AgentTool, "name" | "fields" | "required">,
+  args: Record<string, unknown>,
+): string | undefined {
   for (const name of tool.required) if (args[name] === undefined) return `Give ${name}.`;
   for (const [name, value] of Object.entries(args)) {
     const field = Object.hasOwn(tool.fields, name) ? tool.fields[name] : undefined;
@@ -108,6 +118,15 @@ function problem(tool: AgentTool, args: Record<string, unknown>) {
       if (!Number.isFinite(value)) return `${name} must be a number.`;
     } else if (field.type === "boolean") {
       if (typeof value !== "boolean") return `${name} must be true or false.`;
+    } else if (field.items.type === "object") {
+      const { properties, required } = field.items;
+      if (!Array.isArray(value) || value.length > (field.maxItems ?? 100))
+        return `${name} must be a list of up to ${field.maxItems ?? 100} entries.`;
+      for (const item of value) {
+        const entry = { name: `An entry of ${name}`, fields: properties, required };
+        const wrong = item && typeof item === "object" ? problem(entry, item) : "Give objects.";
+        if (wrong) return `${name}: ${wrong}`;
+      }
     } else if (
       !Array.isArray(value) ||
       value.length > (field.maxItems ?? 100) ||
