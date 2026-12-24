@@ -280,7 +280,7 @@ const say = (text: string, input_tokens: number) =>
     uuid: crypto.randomUUID(),
     message: {
       model: "claude-test-1",
-      usage: tokens(input_tokens),
+      usage: { ...tokens(input_tokens), cache_creation: { ephemeral_1h_input_tokens: 5 } },
       content: [{ type: "text", text }],
     },
   });

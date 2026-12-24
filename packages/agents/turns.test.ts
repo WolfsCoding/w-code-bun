@@ -341,6 +341,7 @@ test("a run reports how full the context window is", async () => {
   expect(codex.of("context").at(-1)?.value).toEqual({ used: 1000, window: 272000 });
   const claude = await run("claude", "agents");
   expect(claude.of("context").at(-1)?.value).toEqual({ used: 1207, window: 200000 });
+  expect(claude.of("context").at(-2)?.value).toEqual({ used: 1207, cache: 3_600_000 });
   const compacted = await run("claude", "compact", { prompt: "/compact", sessionId: "s" });
   expect(compacted.of("context").at(-1)?.value).toEqual({ used: 2600, window: 200000 });
   expect(compacted.text).toBe("Compacted the conversation.");

@@ -788,6 +788,20 @@ a.chat-mention:hover {
   white-space: nowrap;
   min-width: 0;
 }
+.agent-chat .compose-tools .chat-compact {
+  flex: none;
+  padding-inline: 8px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.agent-chat .compose-tools .chat-compact[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+  color: var(--fg);
+}
+.chat-compact small {
+  font-size: inherit;
+  color: var(--chat-muted);
+}
 .agent-chat .model img {
   width: 14px;
   height: 14px;
@@ -1556,6 +1570,7 @@ a.chat-mention:hover {
 }
 @container (max-width:390px) {
   .agent-chat .chat-local,
+  .chat-compact span,
   .chat-effort {
     display: none;
   }

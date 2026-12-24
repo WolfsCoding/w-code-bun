@@ -9,7 +9,12 @@ import type { AgentReply, AgentRequest } from "./requests";
 import type { TokenUsage } from "./usage";
 
 /** How full the model's context window is after its last answer, in tokens. */
-export type ContextUsage = { used: number; window?: number };
+export type ContextUsage = {
+  used: number;
+  window?: number;
+  /** How long the provider keeps the conversation in its cache, in milliseconds. */
+  cache?: number;
+};
 /** The allowance that ran out, where the provider names it, and when it is back. */
 export type LimitHit = { window?: string; resetsAt?: number };
 /** An agent that the thread's agent started. Its steps and text carry its `id` as `agent`. */

@@ -160,6 +160,8 @@ export type Thread = {
   left?: Pick<Thread, "provider" | "account" | "sessionId" | "forkSession" | "resumeSessionAt"> & {
     turn?: string;
   };
+  /** The user turned off compacting this thread before a message when it was idle for long. */
+  keepHistory?: boolean;
   /** Set by `/clear`. The next message starts a session that knows nothing of the earlier ones. */
   fresh?: true;
   parent?: string;

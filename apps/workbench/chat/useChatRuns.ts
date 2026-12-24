@@ -27,9 +27,9 @@ import { liveModels } from "./useModels";
 type Patch = (changes: Partial<Thread> | ((t: Thread) => Partial<Thread>), id?: string) => void;
 /**
  * What the composer asks for. While a turn runs, a plain send joins the queue and a steer
- * goes into that turn.
+ * goes into that turn. "compact" shortens the agent's session first, and the message follows.
  */
-export type SendMode = "send" | "steer";
+export type SendMode = "send" | "steer" | "compact";
 /** What the user answers a request with. Secrets go to the host alone, by name. */
 export type RequestAnswer = AgentReply | { secrets: Record<string, string> };
 
@@ -400,8 +400,10 @@ export function useChatRuns(
       void steer(t.id, draft);
       return;
     }
-    if (active.current.has(t.id) || t.queue?.length) {
+    const idle = !active.current.has(t.id) && !t.queue?.length;
+    if (!idle || how === "compact") {
       patch((prev) => ({ ...enqueue(prev, draft), draft: "", attachments: [] }), t.id);
+      if (idle) void launch(t, { id: crypto.randomUUID(), text: "/compact" }, "app");
       return;
     }
     void launch(t, draft);

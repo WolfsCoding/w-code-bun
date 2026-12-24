@@ -967,6 +967,14 @@ export const healthCheck: Field = {
   description: "Refresh provider status in the background. Set to 0 to disable.",
   unit: "seconds",
 };
+export const compactIdle: Field = {
+  kind: "switch",
+  id: "compactIdleThreads",
+  title: "Compact idle threads",
+  description:
+    "Offer to compact a long Claude thread before your next message once Claude’s cache of it has expired. Reading it all again would cost more of your usage.",
+  terms: "context tokens cache compaction summary",
+};
 export const background: Field[] = [
   {
     kind: "switch",
@@ -1037,6 +1045,7 @@ export const allFields: Field[] = [
     page.flatMap(({ fields, advanced = [] }) => [...fields, ...advanced]),
   ),
   healthCheck,
+  compactIdle,
   ...background,
   autoUpdate,
   folderRows,
@@ -1071,6 +1080,7 @@ export const searchItems: Result[] = [
     ),
   ),
   result("Providers", "Advanced", healthCheck),
+  result("Providers", "Advanced", compactIdle),
   ...background.map((field) => result("Maintenance", "Background activity", field)),
   result("Labs", "Labs", folderRows),
   { page: "Appearance", id: "mode", title: "Color scheme", terms: "system light dark" },

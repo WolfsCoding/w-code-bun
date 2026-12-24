@@ -17,7 +17,7 @@ import type {
   Subagent,
 } from "./provider";
 import { permission, CLAUDE_COMMAND_TOOLS, type ControlRequest } from "./requests";
-import { addUsage, claudeUsage, type TokenUsage } from "./usage";
+import { addUsage, claudeCache, claudeUsage, type TokenUsage } from "./usage";
 
 const MODE: Record<RunAccess, string> = {
   "read-only": "manual",
@@ -219,7 +219,8 @@ function reader(send: Emit) {
     if (!counts?.input) return;
     model = frame.message?.model ?? model;
     used = counts.input + counts.output;
-    send({ type: "context", value: { used } });
+    const cache = claudeCache(frame.message?.usage);
+    send({ type: "context", value: { used, ...(cache ? { cache } : {}) } });
   }
 
   function system(frame: Frame) {

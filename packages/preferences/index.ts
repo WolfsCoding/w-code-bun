@@ -125,6 +125,7 @@ export type Preferences = {
   continueAfterRestart: boolean;
   resumeAfterLimits: boolean;
   snoozeAfterLimits: boolean;
+  compactIdleThreads: boolean;
   autoUpdate: boolean;
   gitFetchSeconds: number;
   /** Count Claude Code and Codex sessions run outside the app, from the logs they keep. */
@@ -243,6 +244,7 @@ export const defaults: Preferences = {
   continueAfterRestart: true,
   resumeAfterLimits: true,
   snoozeAfterLimits: true,
+  compactIdleThreads: true,
   autoUpdate: true,
   gitFetchSeconds: 0,
   outsideUsage: true,

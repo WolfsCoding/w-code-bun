@@ -30,7 +30,15 @@ import { Providers } from "./Providers";
 import { QuotaSources } from "./QuotaSources";
 import { StorageUse } from "./Storage";
 import { UpdateRow } from "../update/Update";
-import { applies, autoUpdate, background, folderRows, healthCheck, type Page } from "./catalog";
+import {
+  applies,
+  autoUpdate,
+  background,
+  compactIdle,
+  folderRows,
+  healthCheck,
+  type Page,
+} from "./catalog";
 import { CleanupResult } from "./CleanupResult";
 
 const licenses = {
@@ -353,8 +361,9 @@ export function LocalPages(props: Props) {
             </button>
           </Row>
           {applies(healthCheck, context) && (
-            <Advanced open={target === healthCheck.id}>
+            <Advanced open={target === healthCheck.id || target === compactIdle.id}>
               <FieldControl field={healthCheck} controller={controller} scope={scope} />
+              <FieldControl field={compactIdle} controller={controller} scope={scope} />
             </Advanced>
           )}
         </Group>
