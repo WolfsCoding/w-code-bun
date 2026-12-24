@@ -604,7 +604,9 @@
   font-size: inherit;
 }
 .chat-notice-actions {
-  flex: none;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 2px;
   margin-inline-start: auto;
 }

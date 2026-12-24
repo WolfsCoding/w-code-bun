@@ -124,6 +124,8 @@ type ChatProps = {
   openParent: () => void;
   /** Shown above the message box. */
   notice?: React.ReactNode;
+  /** A `Banner` on the message box. */
+  banner?: React.ReactNode;
   editorText?: string;
   branch: string;
   open: (path: string, line?: number) => void;
@@ -673,6 +675,7 @@ export function Chat(props: ChatProps) {
             />
           )}
           {!busy && !trouble && <LimitNotice thread={t} patch={patch} resume={props.resume} />}
+          {props.banner}
           <Subagents thread={t} status={status} delegates={props.delegates} />
           <Watching t={t} stop={() => patch({ watching: undefined })} />
           <Queue t={t} patch={patch} busy={!!busy} disabled={!!trouble} sendNow={startQueued} />

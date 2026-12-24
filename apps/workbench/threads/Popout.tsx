@@ -99,7 +99,14 @@ export function Popout({ id }: { id: string }) {
   const projects: ProjectActions = {
     ...{ list: [view.project], groups: [], archived: [], scratch },
     ...{ setScope: nothing, choose: nothing, open: nothing, add: nothing, remove: nothing },
-    ...{ archive: never, restore: never, update: nothing, settings: nothing, newThread: nothing },
+    ...{
+      archive: never,
+      restore: never,
+      changeFolder: nothing,
+      update: nothing,
+      settings: nothing,
+      newThread: nothing,
+    },
   };
   const page = (
     <PreferencesContext value={preferences}>

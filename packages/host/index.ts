@@ -4,6 +4,7 @@ import { createReplies } from "./agents/agentReplies";
 import { Database } from "bun:sqlite";
 import { createConnect, type WindowDirectory } from "../connect";
 import { realpathSync, statSync } from "node:fs";
+import { stat } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve, isAbsolute, sep } from "node:path";
 import { Workspace } from "../workspace";
 import { checkedOutBranch } from "../workspace/branch";
@@ -524,15 +525,16 @@ export function startHost(options: HostOptions) {
   // Repositories inside one of those folders, with the folder each was found in.
   const repositoryHolders = new Map<string, string>();
   const owner = (root: string): string | undefined => {
-    if (store.open().some((project) => project.id === root)) return root;
+    const project = store.open().find((item) => item.root === root);
+    if (project) return project.id;
     const holder = repositoryHolders.get(root);
     return worktreeOwners.get(root) ?? (holder && owner(holder));
   };
   async function holdsRepository(root: string) {
-    for (const holder of [...store.open().map((project) => project.id), ...worktreeOwners.keys()]) {
-      const project = owner(holder);
+    for (const holder of [...store.open().map((project) => project.root), ...worktreeOwners.keys()]) {
+      const project = store.find(owner(holder) ?? "");
       if (!project || !within(holder)(root)) continue;
-      const found = findRepositories(holder, configs.read(project).ignored);
+      const found = findRepositories(holder, configs.read(project.root).ignored);
       if (!found.some((path) => join(holder, path) === root)) continue;
       await requireRepository(root);
       requireOpen();
@@ -547,8 +549,10 @@ export function startHost(options: HostOptions) {
     if (!checkout) checkouts.set(root, (checkout = openCheckout(root)));
     return checkout;
   }
-  async function checkout(root: unknown) {
-    if (typeof root !== "string" || !isAbsolute(root)) throw Error("Unknown workspace");
+  async function checkout(place: unknown) {
+    if (typeof place !== "string" || !isAbsolute(place)) throw Error("Unknown workspace");
+    // The id of a project whose folder moved is the path it had before.
+    const root = owner(place) ? place : (store.find(place)?.root ?? place);
     created?.requireKept(root);
     if (!owner(root) && !(await holdsRepository(root))) {
       // A thread saved in an earlier session names its worktree. Ask Git before trusting it.
@@ -965,7 +969,8 @@ export function startHost(options: HostOptions) {
       }),
     cancelPullGuide: async (_, url) => guides.cancel(url),
     branches: (at) => at.workspace.branches(),
-    repositories: (at) => repositories(at.root, configs.read(owner(at.root) ?? at.root).ignored),
+    repositories: (at) =>
+      repositories(at.root, configs.read(store.find(owner(at.root) ?? "")?.root ?? at.root).ignored),
     compareBranch: (at, ref) => at.workspace.compareBranch(ref),
     commits: (at) => at.workspace.commits(),
     commitFiles: (at, id) => at.workspace.commitFiles(id),
@@ -1317,13 +1322,13 @@ export function startHost(options: HostOptions) {
       mcpServers();
       return findServers(
         options.agentConfigs,
-        store.open().map((item) => item.id),
+        store.open().map((item) => item.root),
       );
     },
     skills: async () =>
       findSkills(
         options.agentConfigs,
-        store.open().map((item) => item.id),
+        store.open().map((item) => item.root),
       ),
     openApp: apps.openApp,
     callAppTool: apps.callAppTool,
@@ -1493,6 +1498,24 @@ export function startHost(options: HostOptions) {
       if (!project) throw Error("Unknown project");
       unload(project, () => store.update(id, { archived: true }));
       return store.find(id)!;
+    },
+    async folderMissing(path) {
+      requireBuiltin();
+      if (typeof path !== "string" || !isAbsolute(path)) throw Error("Invalid path");
+      return !(await stat(path).catch(() => undefined))?.isDirectory();
+    },
+    async changeProjectFolder(id, folder) {
+      requireBuiltin();
+      const project = store.find(id);
+      if (!project || project.archived || id === scratch) throw Error("Unknown project");
+      const root = existingFolder(fullPath(folder));
+      const gone = !statSync(project.root, { throwIfNoEntry: false });
+      unload(project, () => store.move(id, root));
+      // The worktrees of a repository name the folder it was in. Those of a copy are not touched.
+      if (gone) await git(root, "worktree", "repair").catch(() => {});
+      db.run("UPDATE OR IGNORE worktreeLinks SET source=? WHERE source=?", [root, project.root]);
+      sync?.changed();
+      return attach(store.find(id)!);
     },
     async restoreProject(id) {
       const project = store.update(id, { archived: false });

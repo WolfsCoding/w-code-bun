@@ -79,6 +79,7 @@ function Harness() {
           archived: [],
           archive: async () => {},
           restore: async () => {},
+          changeFolder: () => {},
           update: () => {},
           settings: () => {},
           newThread: (project) => {

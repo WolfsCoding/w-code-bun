@@ -1,5 +1,13 @@
 import type { Thread } from "../../../packages/protocol";
 
+/** The provider's session belongs to a folder. Without it the next request gets the conversation as text. */
+export const noSession: Partial<Thread> = {
+  sessionId: undefined,
+  forkSession: undefined,
+  resumeSessionAt: undefined,
+  watching: undefined,
+};
+
 /**
  * What changes when a thread goes on in another project. `from` is the folder it leaves. The
  * provider session, the open files and the recorded file changes belong to that folder. Without
@@ -9,10 +17,7 @@ export function movedTo(thread: Thread, project: string, from: string): Partial<
   return {
     project,
     worktree: undefined,
-    sessionId: undefined,
-    forkSession: undefined,
-    resumeSessionAt: undefined,
-    watching: undefined,
+    ...noSession,
     tabs: [],
     active: "",
     preview: undefined,

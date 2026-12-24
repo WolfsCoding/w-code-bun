@@ -737,6 +737,10 @@ export type Methods = {
   /** Hides the project and its threads. Both stay saved. */
   archiveProject: (id: string) => Project;
   restoreProject: (id: string) => AddedProject;
+  /** Whether there is no folder at `path`. */
+  folderMissing: (path: string) => boolean;
+  /** The project's folder moved to `folder`. Its id, threads and settings stay. */
+  changeProjectFolder: (id: string, folder: string) => AddedProject;
   /** Changes a project's name or icon. */
   updateProject: (id: string, patch: ProjectPatch) => Project;
   /**

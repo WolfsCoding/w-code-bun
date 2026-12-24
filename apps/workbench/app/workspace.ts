@@ -47,6 +47,8 @@ export type ProjectActions = {
   /** Hides a project with its threads. Rejects while one of them runs. */
   archive: (id: string) => Promise<void>;
   restore: (id: string) => Promise<void>;
+  /** Asks where the project's folder is now. */
+  changeFolder: (project: Project) => void;
   update: (id: string, patch: ProjectPatch) => void;
   /** Opens Settings at the project's panel. */
   settings: (id: string) => void;

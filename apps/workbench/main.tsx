@@ -104,7 +104,7 @@ import { createGroup } from "./threadbar/groups";
 import { placement } from "./threadbar/model";
 import { ImportDialog } from "./threads/ImportDialog";
 import { MoveDialog } from "./threads/MoveDialog";
-import { movedTo, withSideChats } from "./threads/moves";
+import { movedTo, noSession, withSideChats } from "./threads/moves";
 import { PoppedOut, Popout } from "./threads/Popout";
 import { promptLink } from "./threads/promptLinks";
 import { usePopouts } from "./threads/usePopouts";
@@ -157,6 +157,7 @@ import { samePull, type PullLink, type PullRef } from "../../packages/pulls/mode
 import { WorkspaceContext, workspaceOf, type ProjectActions, type Workspace } from "./app/workspace";
 import type { RemovedWorktree } from "../../packages/protocol/worktree";
 import { RestoreWorktree, useRemovedWorktree } from "./worktrees/WorktreeRemoval";
+import { MissingFolderNotice, useMissingFolder } from "./projects/MissingFolder";
 
 type BufferState = { text: string; saved: string; version: string };
 type OpenFiles = Record<string, BufferState>;
@@ -616,6 +617,39 @@ export function Workbench({ info }: { info: Info }) {
     const project = projects.find((item) => item.id === id);
     if (project) await detach(project, () => call("archiveProject", id));
   }
+  /** Asks where the folder of `project` is now. */
+  function changeFolder(project: Project) {
+    const run = async (folder: string) => {
+      await save();
+      const added = await call("changeProjectFolder", project.id, folder);
+      enlist(added.project);
+      set((s) => ({
+        ...s,
+        // Replies the host had not handed over yet, since it could not open the folder, come along.
+        threads: s.threads.map((x) => {
+          const saved = added.threads.find((item) => item.id === x.id);
+          if (!saved) return x;
+          const { messages, sessionId } = saved;
+          return { ...x, messages, sessionId, ...(x.worktree ? undefined : noSession) };
+        }),
+      }));
+      setBuffers(({ [project.root]: _, ...rest }) => rest);
+      load(added);
+      notify(added.project.name + " now uses " + added.project.root + ".");
+    };
+    if (info.desktop)
+      call("pickFolder", project.root)
+        .then((folder) => (folder ? run(folder) : undefined))
+        .catch(report);
+    else
+      show({
+        title: "Change project folder",
+        placeholder: "Full path of the folder",
+        value: project.root,
+        items: [],
+        submit: (folder) => void run(folder).catch(report),
+      });
+  }
   async function restoreProject(id: string) {
     const added = await call("restoreProject", id);
     setProjects((list) => list.map((item) => (item.id === id ? added.project : item)));
@@ -661,6 +695,7 @@ export function Workbench({ info }: { info: Info }) {
     remove: removeProject,
     archive: archiveProject,
     restore: restoreProject,
+    changeFolder,
     update: (id, patch) => void updateProject(id, patch),
     settings: (id) => settings.openPage("Projects", id),
     newThread: (project, group) =>
@@ -974,6 +1009,11 @@ export function Workbench({ info }: { info: Info }) {
       change({ projectScope: [...state.projectScope, project.id] });
     notify("Moved to " + (project.id === scratch ? "No project" : project.name) + ".");
   }
+  const missingFolder = useMissingFolder(
+    workspace?.root,
+    at,
+    () => workspace && void refresh(workspace.root),
+  );
   const history = useThreadHistory(state.threads, state.current, select);
   useEffect(() => {
     // The app was started on a folder. Stay on the saved thread when it is in that project.
@@ -2027,9 +2067,11 @@ export function Workbench({ info }: { info: Info }) {
                   }}
                   sendToModels={(picks) => sendToSeveral(chatThread, picks)}
                   send={(how) =>
-                    actionRuns.waiting(chatThread.id)
-                      ? patch(holdDraft, chatThread.id)
-                      : send(chatThread, how)
+                    missingFolder.root
+                      ? notify("The folder of this thread is missing. Choose where it goes on first.")
+                      : actionRuns.waiting(chatThread.id)
+                        ? patch(holdDraft, chatThread.id)
+                        : send(chatThread, how)
                   }
                   sendQueued={(item) => sendQueued(chatThread, item)}
                   resume={() => resume(chatThread)}
@@ -2066,6 +2108,18 @@ export function Workbench({ info }: { info: Info }) {
                         shown={side?.id}
                         status={status}
                         open={(id) => (id ? select(id) : askAside(chatThread))}
+                      />
+                    )
+                  }
+                  banner={
+                    s &&
+                    missingFolder.root &&
+                    !removedWorktree && (
+                      <MissingFolderNotice
+                        folder={missingFolder}
+                        thread={chatThread}
+                        {...{ projects, scratch, show, changeFolder }}
+                        move={(project) => moveToProject(chatThread, project)}
                       />
                     )
                   }
