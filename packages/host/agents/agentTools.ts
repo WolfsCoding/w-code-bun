@@ -16,7 +16,8 @@ import { defaults as pullDefaults, linkOf } from "../../pulls/model";
 import type { PullProvider } from "../../pulls/provider";
 import type { Workspace } from "../../workspace";
 import { agentTool, within, type AgentTool, type Caller } from "./agentServer";
-import { describe, type Delegate, type agentThreads } from "./agentThreads";
+import type { agentThreads } from "./agentThreads";
+import { describe, type Delegate } from "./delegatedTasks";
 
 type Deps = {
   threads: ReturnType<typeof agentThreads>;
@@ -326,10 +327,10 @@ export function agentTools(deps: Deps): AgentTool[] {
         const limit = Promise.withResolvers<void>();
         const timer = setTimeout(limit.resolve, minutes * 60000);
         signal.addEventListener("abort", () => limit.resolve(), { once: true });
-        await Promise.race([Promise.all(wanted.map((item) => item.done)), limit.promise]);
+        await Promise.race([Promise.all(wanted.map(threads.done)), limit.promise]);
         clearTimeout(timer);
         signal.throwIfAborted();
-        for (const item of wanted) if (item.ending) item.collected = true;
+        threads.collect(wanted.filter((item) => item.ending));
         return { tasks: wanted.map(task) };
       },
     }),
@@ -342,11 +343,9 @@ export function agentTools(deps: Deps): AgentTool[] {
       offered: notDelegate,
       async run({ task: id }, caller) {
         const [item] = tasks([id], caller);
-        if (!item.ending) {
-          deps.cancel(id);
-          await item.done;
-        }
-        item.collected = true;
+        threads.stop(item);
+        await threads.done(item);
+        threads.collect([item]);
         return task(item);
       },
     }),

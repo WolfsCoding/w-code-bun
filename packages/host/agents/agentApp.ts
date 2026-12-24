@@ -6,8 +6,9 @@ import { sameIssue } from "../../issues/types";
 import { samePull } from "../../pulls/model";
 import type { AgentLink, Thread } from "../../protocol";
 import { agentServer, type AgentTool, type Caller } from "./agentServer";
-import { agentThreads, type Outcome } from "./agentThreads";
+import { agentThreads } from "./agentThreads";
 import { agentTools } from "./agentTools";
+import type { Outcome } from "./delegatedTasks";
 import { requestSecret } from "./secretTool";
 
 type ToolDeps = Parameters<typeof agentTools>[0];
@@ -61,6 +62,7 @@ export function agentApp(db: Database, deps: Deps, tools: AgentTool[] = []) {
       send: (event: AgentEvent) => void,
       others?: ServersForTurn,
     ) {
+      threads.began(caller.thread, caller.turn);
       const own = server.admit({ ...caller, delegate: threads.isTask(caller.turn) }, origin);
       const servers: ServersForTurn = {
         report: () => {},
@@ -73,8 +75,9 @@ export function agentApp(db: Database, deps: Deps, tools: AgentTool[] = []) {
     fetch: server.fetch,
     ended(thread: string, outcome: Outcome) {
       if (outcome === "stopped") threads.stopDelegates(thread);
-      threads.ended(thread, outcome);
+      void threads.ended(thread);
     },
+    recover: threads.recover,
     async events(seen: number) {
       const { version, turns } = await threads.events(seen);
       return {

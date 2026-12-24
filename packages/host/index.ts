@@ -86,7 +86,7 @@ import { agentApp } from "./agents/agentApp";
 import { agentTool, type AgentTool } from "./agents/agentServer";
 import { browserAgentTools } from "./agents/browserAgentTools";
 import { htmlRender } from "./pages/htmlRender";
-import type { Outcome } from "./agents/agentThreads";
+import type { Outcome } from "./agents/delegatedTasks";
 import { within, worktreeCleanup } from "./projects/worktreeCleanup";
 import { isRunAccess } from "../agents/access";
 import { createDevices, type Devices } from "../devices/host";
@@ -1511,6 +1511,7 @@ export function startHost(options: HostOptions) {
     },
     saveSecret: async (value) => secrets.save(await typed(value)),
     async init() {
+      await recovered;
       const started = this.device ? undefined : startProject;
       if (!this.device) startProject = undefined;
       const providers = await readyProviders();
@@ -1521,12 +1522,7 @@ export function startHost(options: HostOptions) {
       if (projects.length) setup?.finish();
       if (this.page) sync?.join(this.page);
       const activeTurns = await restore(store.open(), state.threads);
-      const cutShort: string[] = [];
-      if (resolvePreferences(preferences.read()).continueAfterRestart)
-        for (const cut of [...checkouts.values()].flatMap((at) => at.journal.cutShort())) {
-          const thread = state.threads.find((item) => item.id === cut.thread);
-          if (thread && canContinue(cut, thread, Date.now())) cutShort.push(thread.id);
-        }
+      const cutShort = goesOn(state.threads) ?? [];
       // Started on a folder, the app opens on the thread that project last had selected.
       const project = projects.find((item) => item.id === started);
       const current =
@@ -1645,6 +1641,16 @@ export function startHost(options: HostOptions) {
       return !!options.customFrontend;
     },
   };
+  /** The threads that go on with the turn the last close cut short. None when that is turned off. */
+  function goesOn(threads: Thread[]) {
+    if (!resolvePreferences(preferences.read()).continueAfterRestart) return;
+    return [...checkouts.values()]
+      .flatMap((at) => at.journal.cutShort())
+      .flatMap((cut) => {
+        const thread = threads.find((item) => item.id === cut.thread);
+        return thread && canContinue(cut, thread, Date.now()) ? [thread.id] : [];
+      });
+  }
   const readerAt = (root: string): ReadReference =>
     options.references ?? {
       pull: async (ref) => (await pullProvider(root)).detail(ref),
@@ -2148,6 +2154,11 @@ export function startHost(options: HostOptions) {
   });
   const stopUpdates = options.updates?.start(() => resolvePreferences(preferences.read()).autoUpdate);
   const origin = "http://127.0.0.1:" + server.port;
+  const recovered = builtin
+    ? agents.recover(goesOn).catch((error) => {
+        if (!stopping) console.error("Could not pick up delegated tasks.", error);
+      })
+    : undefined;
   // The `w-code` command reaches the running host through this.
   const commands =
     remote &&

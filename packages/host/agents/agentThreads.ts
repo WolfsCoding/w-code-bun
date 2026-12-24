@@ -1,21 +1,8 @@
 import type { Database } from "bun:sqlite";
-import type { AgentTurn, Job, Message, Project, SteerMessage, Thread, WireEvent } from "../../protocol";
-import { appendReplyText, completedText, promptFor, type ReplyText } from "../../protocol/transcript";
+import type { AgentTurn, Job, Message, Project, SteerMessage, Thread } from "../../protocol";
+import { CONTINUE_PROMPT, promptFor } from "../../protocol/transcript";
+import { delegatedTasks, describe, endingOf, type Delegate } from "./delegatedTasks";
 
-export type Outcome = "completed" | "failed" | "stopped";
-export type Ending = { outcome: Outcome; text: string; error?: string };
-/** A task one thread handed to another. It lives as long as the app runs. */
-export type Delegate = {
-  thread: string;
-  parent: string;
-  title: string;
-  started: number;
-  /** Absent while it works. */
-  ending?: Ending;
-  done: Promise<Ending>;
-  /** The parent has seen the ending. */
-  collected?: boolean;
-};
 type Deps = {
   /**
    * Starts a turn as the workbench does. `claim` runs in the transaction that records the turn,
@@ -32,40 +19,6 @@ type Deps = {
 
 /** Turns that agents started and that still run. One agent in a loop must not start hundreds. */
 export const maxAgentRuns = 8;
-const maxResult = 20000;
-const clip = (text: string) =>
-  text.length > maxResult ? text.slice(0, maxResult) + "\n… The rest was cut off." : text;
-
-/** Follows a turn's stream to its end and returns the answer in it. */
-export async function readEnding(response: Response): Promise<Ending> {
-  let answer: ReplyText = {
-    text: "",
-    answerStepIndex: undefined,
-    workMessages: undefined,
-    answerWorkIndex: undefined,
-  };
-  const steps = new Set<string>();
-  let last: WireEvent | undefined;
-  let rest = "";
-  const decoder = new TextDecoder();
-  for await (const chunk of response.body!) {
-    const lines = (rest + decoder.decode(chunk, { stream: true })).split("\n");
-    rest = lines.pop()!;
-    for (const line of lines.filter(Boolean)) {
-      last = JSON.parse(line) as WireEvent;
-      if (last.type === "tool") steps.add(last.value.id);
-      if (last.type === "text") answer = appendReplyText(answer, last, steps.size);
-    }
-  }
-  if (last?.type === "end")
-    return { outcome: "completed", text: completedText({ role: "assistant", ...answer }) };
-  const failed = last?.type === "error" ? last : undefined;
-  return {
-    outcome: failed?.stoppedByUser ? "stopped" : "failed",
-    text: answer.text,
-    error: failed?.value || "The agent stopped.",
-  };
-}
 
 /**
  * The threads and turns agents start. The host starts them, and the workbench picks them up from
@@ -86,10 +39,11 @@ export function agentThreads(db: Database, deps: Deps) {
   const waiters = new Set<() => void>();
   // The workbench needs a turn until its saved state holds the turn's end.
   let turns: AgentTurn[] = [];
-  /** The turns agents started that still run, and whether each is a delegated task. */
-  const working = new Map<string, boolean>();
-  const delegates = new Map<string, Delegate>();
-  const outcomes = new Map<string, Outcome>();
+  /** The turns agents started that still run, and the thread of each. */
+  const working = new Map<string, string>();
+  const tasks = delegatedTasks(db);
+  /** The threads that are being handed results. */
+  const reporting = new Set<string>();
   function changed() {
     version++;
     for (const wake of waiters) wake();
@@ -98,14 +52,14 @@ export function agentThreads(db: Database, deps: Deps) {
   }
 
   /**
-   * Starts a turn with `prompt` and returns once it runs. A `created` thread is saved with it. A
-   * `task` is a turn whose result goes to another agent.
+   * Starts a turn with `prompt` and returns once it runs. A `created` thread is saved with it, and
+   * so is what `claim` writes.
    */
   async function start(
     thread: Thread,
     prompt: string,
     from: string,
-    { created = false, task = false } = {},
+    { created = false, claim }: { created?: boolean; claim?: (turn: string) => void } = {},
   ) {
     if (closed) throw Error("Workspace closed");
     if (working.size >= maxAgentRuns)
@@ -134,11 +88,12 @@ export function agentThreads(db: Database, deps: Deps) {
       userText: prompt,
       prepareWorkspace: !thread.messages.length && !sessionId,
     };
-    working.set(turnId, task);
+    working.set(turnId, id);
     let response;
     try {
       response = await deps.run(job, () => {
         if (created) saveSeed.run(id, project, JSON.stringify(thread));
+        claim?.(turnId);
       });
     } catch (error) {
       working.delete(turnId);
@@ -150,34 +105,26 @@ export function agentThreads(db: Database, deps: Deps) {
       thread: id,
       workspace,
       provider,
+      account,
       access,
       userText: prompt,
       started,
       from,
     });
     changed();
-    const ended = readEnding(response)
-      .catch((error): Ending => ({ outcome: "failed", text: "", error: String(error) }))
-      .finally(() => working.delete(turnId));
-    return { ended };
+    // The journal keeps the answer, and `ended` says when it is there.
+    void response.body?.cancel();
   }
 
-  function follow(parent: string, thread: Thread, run: Promise<Ending>) {
-    const delegate: Delegate = {
-      thread: thread.id,
-      parent,
-      title: thread.title,
-      started: Date.now(),
-      done: run,
-    };
-    delegates.set(thread.id, delegate);
-    void run.then((ending) => {
-      delegate.ending = ending;
-      if (!closed) void report(parent);
-    });
-    return delegate;
+  const find = async (id: string) => (await deps.threads()).find((item) => item.id === id);
+  /** Writes down how the turn of a task ended. */
+  async function settle(task: Delegate) {
+    const { turn } = task;
+    const thread = await find(task.thread).catch(() => undefined);
+    // Meanwhile the thread can have gone on with the task.
+    if (closed || task.ending || task.turn !== turn || tasks.get(task.thread) !== task) return;
+    tasks.settle(task, endingOf(thread, turn));
   }
-  const of = (parent: string) => [...delegates.values()].filter((item) => item.parent === parent);
 
   /**
    * Starts a turn in `parent` with the results it has not seen, once all its tasks are done. A
@@ -185,47 +132,97 @@ export function agentThreads(db: Database, deps: Deps) {
    */
   async function report(parent: string) {
     const ready = () => {
-      const waiting = of(parent).filter((item) => !item.collected);
-      const idle = !closed && !deps.running(parent) && outcomes.get(parent) === "completed";
+      const waiting = tasks.of(parent).filter((item) => !item.collected);
+      const idle = !closed && !deps.running(parent) && !reporting.has(parent);
       return idle && waiting.length && waiting.every((item) => item.ending) ? waiting : [];
     };
     if (!ready().length) return;
-    const thread = (await deps.threads()).find((item) => item.id === parent);
+    const thread = await find(parent);
     const waiting = ready();
     // The user's own follow-up comes first. Its end brings this back here.
     if (!thread || thread.archivedAt || (thread.queue?.length && !thread.queueHeld) || !waiting.length)
       return;
-    for (const item of waiting) item.collected = true;
+    if (thread.messages.at(-1)?.role !== "assistant") return;
     const results = waiting.map((item) => `## ${item.title}\n\n${describe(item.ending!)}`);
     const heading =
       waiting.length === 1 ? "The delegated task is done." : "The delegated tasks are done.";
-    await start(thread, [heading, ...results].join("\n\n"), waiting[0].title).catch((error) => {
-      for (const item of waiting) item.collected = false;
-      console.error("Could not hand over the results of delegated tasks.", error);
+    reporting.add(parent);
+    await start(thread, [heading, ...results].join("\n\n"), waiting[0].title, {
+      claim: () => tasks.collect(waiting),
+    }).finally(() => reporting.delete(parent));
+  }
+  const tell = (parent: string) =>
+    void report(parent).catch((error) => {
+      if (!closed) console.error("Could not hand over the results of delegated tasks.", error);
     });
+  function stop(task: Delegate) {
+    if (task.ending) return;
+    if (deps.running(task.thread)) deps.cancel(task.thread);
+    else if (task.cut) tasks.settle(task, { outcome: "stopped", text: "" });
   }
 
   return {
     start,
     /** Starts `thread` as a task of `parent`. */
     async delegate(parent: string, thread: Thread, prompt: string, from: string, created = true) {
-      const { ended } = await start(thread, prompt, from, { created, task: true });
-      return follow(parent, thread, ended);
+      const { id, title } = thread;
+      const claim = (turn: string) =>
+        tasks.add({ thread: id, parent, title, started: Date.now(), turn });
+      await start(thread, prompt, from, { created, claim });
+      return tasks.get(id)!;
     },
-    delegates: of,
-    isTask: (turn: string) => working.get(turn) === true,
+    delegates: tasks.of,
+    done: tasks.done,
+    collect: tasks.collect,
+    stop,
+    /** A turn began. It can be the user going on with a task that the app cut off. */
+    began(thread: string, turn: string) {
+      if (tasks.resume(thread, turn)) working.set(turn, thread);
+    },
+    isTask: (turn: string) => tasks.all().some((task) => task.turn === turn && !task.ending),
     /** Sends into the running turn. False when it takes no message now. */
     steer: (thread: string, text: string) => deps.steer(thread, { text, prompt: text }),
     stopDelegates(parent: string) {
-      for (const item of of(parent)) {
-        item.collected = true;
-        if (!item.ending) deps.cancel(item.thread);
-      }
+      if (closed) return;
+      const mine = tasks.of(parent);
+      tasks.collect(mine);
+      mine.forEach(stop);
     },
     /** Called when any turn ended, whoever started it. */
-    ended(thread: string, outcome: Outcome) {
-      outcomes.set(thread, outcome);
-      if (!closed) void report(thread);
+    async ended(thread: string) {
+      // What the app cuts off by closing stays open, and the next start goes on with it.
+      if (closed) return;
+      for (const [turn, owner] of working) if (owner === thread) working.delete(turn);
+      const task = tasks.get(thread);
+      if (task && !task.ending && !task.cut) {
+        await settle(task);
+        tell(task.parent);
+      }
+      tell(thread);
+    },
+    /**
+     * Picks up the tasks the last close of the app left behind. `goesOn` names the threads that
+     * can go on with their cut turn, or is absent when the user wants nothing to start by itself.
+     */
+    async recover(goesOn: (threads: Thread[]) => string[] | undefined) {
+      const known = tasks.all();
+      if (!known.some((task) => !task.collected || !task.ending)) return;
+      const threads = await deps.threads();
+      const able = goesOn(threads);
+      for (const task of known.filter((task) => task.cut && !task.ending)) {
+        const thread = able?.includes(task.thread) && threads.find((item) => item.id === task.thread);
+        const from = threads.find((item) => item.id === task.parent)?.title ?? "Another thread";
+        const claim = (turn: string) => void tasks.resume(task.thread, turn);
+        const started =
+          thread &&
+          !task.collected &&
+          (await start(thread, CONTINUE_PROMPT, from, { claim }).then(
+            () => true,
+            () => false,
+          ));
+        if (!started) await settle(task);
+      }
+      if (able) for (const parent of new Set(known.map((task) => task.parent))) tell(parent);
     },
     /** Wakes whoever waits for `events` and returns the new version. */
     changed,
@@ -250,7 +247,7 @@ export function agentThreads(db: Database, deps: Deps) {
     forget(thread: string) {
       dropSeed.run(thread);
       turns = turns.filter((turn) => turn.thread !== thread);
-      delegates.delete(thread);
+      tasks.forget(thread);
     },
     close() {
       closed = true;
@@ -261,10 +258,3 @@ export function agentThreads(db: Database, deps: Deps) {
 }
 const isEnd = (message: Message) =>
   message.role === "error" || (message.role === "assistant" && !!message.finishedAt);
-
-/** What the agent that delegated a task reads about its end. */
-export function describe({ outcome, text, error }: Ending) {
-  if (outcome === "completed") return clip(text);
-  const why = outcome === "stopped" ? "It was stopped before it was done." : "It failed: " + error;
-  return [why, text && "Its last message:\n" + clip(text)].filter(Boolean).join("\n\n");
-}
