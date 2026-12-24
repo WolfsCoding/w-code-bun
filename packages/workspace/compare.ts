@@ -51,7 +51,7 @@ async function changedFiles(root: string, { base, head }: GitRange): Promise<Git
 }
 
 /** The branch a checkout most likely started from: the default of its remote, or a local main. */
-async function defaultBase(root: string) {
+export async function defaultBase(root: string) {
   const remote = await git(root, ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]).catch(
     () => "",
   );

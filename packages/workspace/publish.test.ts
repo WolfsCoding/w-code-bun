@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, watch, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Workspace } from "./index";
@@ -50,6 +50,53 @@ test("a push publishes only the checked out branch and tracks it", async () => {
   expect((await checkout()).ahead).toBe(1);
   await expect(ws.push("stale")).rejects.toThrow("The branch changed");
   expect((await checkout()).ahead).toBe(1);
+});
+
+test("a push that is stopped keeps the commits and can be repeated", async () => {
+  git("remote", "add", "origin", origin);
+  writeFileSync(join(origin, "hold"), "");
+  writeFileSync(
+    join(origin, "hooks/pre-receive"),
+    "#!/bin/sh\ntouch started\nwhile [ -f hold ]; do sleep 0.1; done\n",
+    { mode: 0o755 },
+  );
+  expect(ws.cancelPush()).toBe(false);
+  const started = Promise.withResolvers<void>();
+  const watcher = watch(origin, (_, name) => name === "started" && started.resolve());
+  const push = ws.push(head()).then(
+    () => "pushed",
+    (error: Error) => error.message,
+  );
+  await started.promise;
+  watcher.close();
+  expect(ws.cancelPush()).toBe(true);
+  expect(await push).toBe("The push was stopped.");
+  rmSync(join(origin, "hold"));
+  expect(gitIn(origin, "for-each-ref")).toBe("");
+  await ws.push(head());
+  expect(gitIn(origin, "rev-parse", "main")).toBe(head());
+});
+
+test("the state of origin names its default branch and what the checkout adds to it", async () => {
+  expect(await ws.publishState()).toEqual({ origin: false, beyond: 0 });
+  git("remote", "add", "origin", origin);
+  expect(await ws.publishState()).toEqual({ origin: true, beyond: 0 });
+  await ws.push(head());
+  git("switch", "-c", "feature");
+  commit("feature", "Feature");
+  expect(await ws.publishState()).toEqual({ origin: true, main: "main", beyond: 1 });
+});
+
+test("the index state follows staged content and not the files on disk", async () => {
+  const index = async () => (await checkout()).index;
+  writeFileSync(join(root, "base"), "one\n");
+  git("add", "base");
+  const staged = await checkout();
+  writeFileSync(join(root, "base"), "two\n");
+  expect((await checkout()).revision).not.toBe(staged.revision);
+  expect(await index()).toBe(staged.index);
+  git("add", "base");
+  expect(await index()).not.toBe(staged.index);
 });
 
 test("a branch that tracks another one is published under its own name", async () => {

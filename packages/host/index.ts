@@ -29,6 +29,7 @@ import {
   createRepository,
   ensureFolder,
   fullPath,
+  initRepository,
 } from "./projects/newProject";
 import { findFavicon, imageUrl } from "./projects/projectImage";
 import { replyImage } from "./pages/replyImage";
@@ -985,6 +986,27 @@ export function startHost(options: HostOptions) {
       await at.workspace.push(head);
       return true;
     },
+    cancelPush: (at) => at.workspace.cancelPush(),
+    async publishState(at) {
+      const pulls = await pullProvider(at.root).then(
+        () => true,
+        () => false,
+      );
+      return { ...(await at.workspace.publishState()), pulls };
+    },
+    async initGit(at) {
+      if ((await at.workspace.git()).checkout)
+        throw Error("This folder is in a Git repository already.");
+      await initRepository(at.root);
+      return true;
+    },
+    async publishRepository(at, name, visibility) {
+      requireBuiltin();
+      if (typeof name !== "string") throw Error("Enter the repository as owner/name.");
+      if ((await at.workspace.publishState()).origin)
+        throw Error("This repository has a remote named origin already.");
+      return publishRepository(at.root, name.trim(), visibility);
+    },
     pullDraft: async (at, base) => (await pullProvider(at.root)).draft(at.workspace, base),
     createPull: async (at, input) => (await pullProvider(at.root)).create(at.workspace, input),
     async fetchRemote(at) {
@@ -1438,7 +1460,7 @@ export function startHost(options: HostOptions) {
       requireBuiltin();
       const project = store.find(id);
       if (!project) throw Error("Unknown project");
-      return publishRepository(project.root, basename(project.root));
+      return publishRepository(project.root, basename(project.root).replace(/[^\w.-]+/g, "-"));
     },
     async findRepository(name) {
       return findRepository(name);

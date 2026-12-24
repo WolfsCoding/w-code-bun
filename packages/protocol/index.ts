@@ -1,6 +1,7 @@
 import type { SearchOptions, SearchResults } from "./search";
 import type { SourceReply, SourceRequest } from "./sourceFiles";
 import type { Project, ProjectAction, ProjectConfig, ProjectIcon, ProjectPatch } from "./project";
+import type { PublishState } from "./publish";
 import type { Repository } from "./repository";
 import type { CleanupReport, RemovedWorktree, WorktreeLoss, WorktreeRemoval } from "./worktree";
 import type { IssueLink, IssueMethods, IssuePreferences } from "../issues/types";
@@ -274,6 +275,8 @@ export type Repo = {
   changes: { path: string; status: string }[];
   checkout?: {
     revision: string;
+    /** Changes with what is staged, and not with the files on disk. */
+    index?: string;
     head: string;
     /** The branch it tracks, such as "origin/main". `ahead` and `behind` count against it. */
     upstream?: string;
@@ -670,6 +673,16 @@ export type WorkspaceMethods = IssueMethods & {
   branchAction: (action: BranchAction) => string[];
   /** Pushes the checked out branch to the same name on origin. `head` is the commit on screen. */
   push: (head: string) => boolean;
+  /** Stops the push that is running. False when there is none. */
+  cancelPush: () => boolean;
+  publishState: () => PublishState;
+  /** Starts a Git repository in a folder that is in none. Commits nothing. */
+  initGit: () => boolean;
+  /**
+   * Creates a GitHub repository for a checkout without an origin, pushes the branch to it and
+   * returns its `owner/name`. A name alone is one of the signed-in account's.
+   */
+  publishRepository: (name: string, visibility: "private" | "public") => string;
   /** What a pull request from the checked out branch would hold. Changes nothing. */
   pullDraft: (base?: string) => PullDraft;
   /** Pushes the branch and opens a pull request on GitHub. */

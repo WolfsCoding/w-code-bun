@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronRight,
   Ellipsis,
+  GitBranchPlus,
   GitCompare,
   LoaderCircle,
   Maximize,
@@ -11,13 +12,19 @@ import {
   RefreshCw,
 } from "lucide-react";
 import type { GitAction, GitScope, Info, Repo, Thread } from "../../../packages/protocol";
+import type { PublishState } from "../../../packages/protocol/publish";
 import type { PullLink } from "../../../packages/pulls/model";
 import { useWorkspace } from "../app/workspace";
 import type { Review } from "./Diff";
 import { allIncluded, changeGroups, included, type ChangedFile, type Included } from "./files";
-import { CommitComposer, type CommitRequest } from "./Commit";
+import { CommitComposer, draftOf, saveDraft } from "./Commit";
+import { nextAction, type Plan } from "./next";
+import { PublishDialog } from "./PublishDialog";
+import { dismissRun, publish, useRun } from "./publishRun";
 import { PullDialog } from "./Pull";
+import { RunSteps } from "./RunSteps";
 import { BranchChanges, CommitHistory, compareViews, type CompareView } from "./Compare";
+import { ConfirmDialog } from "../ui/dialogs";
 import { ActionMenu } from "../ui/popover";
 import "./changes.css";
 
@@ -35,6 +42,8 @@ type Props = {
   setReview: (value: Review | null) => void;
   linkPull: (pull: PullLink) => void;
   openPull: (pull: PullLink) => void;
+  /** Closes the files that Git removed and reads the new state. */
+  changed: (removed: string[]) => Promise<void>;
   error: (error: unknown) => void;
   view: CompareView;
   setView: (view: CompareView) => void;
@@ -82,6 +91,7 @@ export function Changes({
   setReview,
   linkPull,
   openPull,
+  changed,
   error,
   FileIcon,
   view,
@@ -90,7 +100,12 @@ export function Changes({
   const ws = useWorkspace();
   const { checkout, branch } = repo;
   const [collapsed, setCollapsed] = useState({ tracked: false, unversioned: false });
-  const [busy, setBusy] = useState<"changing" | "pushing" | null>(null);
+  const [busy, setBusy] = useState(false);
+  const run = useRun(ws.root);
+  const [target, setTarget] = useState<PublishState>();
+  const [publishing, showPublish] = useState(false);
+  /** A push to the default branch that waits for a yes. */
+  const [asking, ask] = useState<Plan | null>(null);
   // Files checked or unchecked here that Git does not know about yet.
   const [picks, setPicks] = useState<ReadonlyMap<string, boolean>>(new Map());
   const [maximized, maximize] = useState(false);
@@ -113,19 +128,24 @@ export function Changes({
     window.addEventListener("focus", focus);
     return () => window.removeEventListener("focus", focus);
   }, [visible]);
-  const blocked = !!busy || !!checkout?.readOnly;
+  useEffect(() => {
+    if (!visible || !checkout) return;
+    let current = true;
+    ws.call("publishState").then((next) => current && setTarget(next), error);
+    return () => {
+      current = false;
+    };
+  }, [visible, repo]);
+  const working = busy || !!run?.active;
+  const blocked = working || !!checkout?.readOnly;
   const attached = branch !== "(detached)";
   const published = checkout?.upstream === "origin/" + branch;
   const canPush = !blocked && attached && !!checkout?.head && !(published && !checkout.ahead);
   const pull = thread.pullRequests?.find((link) => link.head === branch && link.state === "open");
 
-  async function work(
-    state: "changing" | "pushing",
-    task: () => Promise<unknown>,
-    settle?: (done: boolean) => void,
-  ) {
-    if (blocked) return false;
-    setBusy(state);
+  async function work(task: () => Promise<unknown>, settle?: (done: boolean) => void) {
+    if (blocked) return;
+    setBusy(true);
     let done = false;
     try {
       await task();
@@ -135,11 +155,10 @@ export function Changes({
     }
     await refresh();
     settle?.(done);
-    setBusy(null);
-    return done;
+    setBusy(false);
   }
-  const run = (action: GitAction, settle?: (done: boolean) => void) =>
-    work("changing", () => ws.call("gitAction", action), settle);
+  const act = (action: GitAction, settle?: (done: boolean) => void) =>
+    work(() => ws.call("gitAction", action), settle);
   function include(files: ChangedFile[], on: boolean) {
     const paths = files.filter((file) => !file.unavailable).map((file) => file.path);
     if (on && paths.some(dirty)) return error("Save unsaved edits before staging these files.");
@@ -162,21 +181,23 @@ export function Changes({
         preview(on ? "staged" : "unstaged", path);
     };
     if (paths.length)
-      void run({ kind: on ? "stage" : "unstage", paths, revision: checkout.revision }, settle);
+      void act({ kind: on ? "stage" : "unstage", paths, revision: checkout.revision }, settle);
     else settle(false);
   }, [picks, blocked]);
-  function push() {
-    if (canPush && checkout) void work("pushing", () => ws.call("push", checkout.head));
+  function start(plan: Plan, newBranch = false, sure = false) {
+    if (blocked || !checkout) return;
+    if (plan.push && !newBranch && !sure && branch === target?.main) return ask(plan);
+    const { message, options } = draftOf(ws.root, branch);
+    void publish(ws, plan, {
+      ...{ thread, branch, checkout, message, options, newBranch, dirty, refresh },
+      keep: (at, message) => saveDraft(ws.root, at, { message }),
+      committed: (at) => saveDraft(ws.root, at, { message: "", options: { ...options, author: "" } }),
+      link: linkPull,
+    });
   }
-  async function commit({ push, ...message }: CommitRequest) {
-    if (!checkout) return false;
-    const committed = await run({ kind: "commit", revision: checkout.revision, ...message });
-    if (committed && push)
-      void work("pushing", async () => {
-        const { checkout: next } = await ws.call("git");
-        if (next) await ws.call("push", next.head);
-      });
-    return committed;
+  function update() {
+    if (Object.keys(buffers).some(dirty)) return error("Save your unsaved files first.");
+    void work(async () => changed(await ws.call("branchAction", { kind: "update" })));
   }
   function preview(scope: GitScope, path?: string) {
     show(null);
@@ -263,7 +284,7 @@ export function Changes({
   return (
     <div
       className={"changes fill" + (maximized ? " maximized" : "")}
-      aria-busy={!!busy || !!picks.size}
+      aria-busy={working || !!picks.size}
       onKeyDown={(e) => {
         if (e.key === "Escape") maximize(false);
       }}
@@ -276,12 +297,16 @@ export function Changes({
             data-tip={published || !attached ? "Push Branch" : "Publish Branch"}
             aria-label="Push Branch"
             disabled={!canPush}
-            onClick={push}
+            onClick={() => start({ push: true })}
           >
-            {busy === "pushing" ? <LoaderCircle className="spin" /> : <ArrowUpFromLine />}
+            {run?.steps.some((step) => step.id === "push" && step.state === "running") ? (
+              <LoaderCircle className="spin" />
+            ) : (
+              <ArrowUpFromLine />
+            )}
           </button>
         )}
-        <button data-tip aria-label="Refresh" disabled={!!busy} onClick={() => void refresh()}>
+        <button data-tip aria-label="Refresh" disabled={working} onClick={() => void refresh()}>
           <RefreshCw />
         </button>
         {checkout && (
@@ -304,7 +329,13 @@ export function Changes({
         </button>
       </div>
       {!checkout || !changes ? (
-        <p className="muted">This folder is not a Git repository.</p>
+        <div className="changes-init">
+          <p className="muted">This folder is not a Git repository.</p>
+          <button disabled={working} onClick={() => void work(() => ws.call("initGit"))}>
+            <GitBranchPlus />
+            Initialize Git
+          </button>
+        </div>
       ) : (
         <>
           <div className="compare-views row" role="group" aria-label="Compare">
@@ -323,11 +354,14 @@ export function Changes({
             )}
             {groups.map((group) => renderGroup(group, changes[group]))}
           </div>
+          {run && <RunSteps run={run} form={() => propose(true)} close={() => dismissRun(ws.root)} />}
           <div hidden={view !== "uncommitted"}>
             <CommitComposer
-              {...{ thread, branch, checkout, commit, pull, error }}
+              {...{ thread, branch, checkout, target, start, update, pull, error }}
+              next={target && nextAction({ branch, checkout }, target, !!pull)}
+              publish={() => showPublish(true)}
               visible={visible && view === "uncommitted"}
-              busy={!!busy}
+              busy={working}
               review={() => preview("staged")}
               openPull={() => (pull ? openPull(pull) : propose(true))}
             />
@@ -353,6 +387,31 @@ export function Changes({
                 },
               ]}
             />
+          )}
+          {asking && (
+            <ConfirmDialog
+              close={() => ask(null)}
+              dialog={{
+                title: `${asking.commit ? "Commit & push" : "Push"} to ${branch}?`,
+                description: asking.commit
+                  ? `${branch} is the default branch. You can go on, or commit to a new branch and push that one.`
+                  : `${branch} is the default branch.`,
+                initialFocus: "confirm",
+                ...(asking.commit
+                  ? {
+                      confirmLabel: "Use a new branch",
+                      onConfirm: () => start(asking, true),
+                      secondary: [`Commit & push to ${branch}`, () => start(asking, false, true)],
+                    }
+                  : {
+                      confirmLabel: `Push to ${branch}`,
+                      onConfirm: () => start(asking, false, true),
+                    }),
+              }}
+            />
+          )}
+          {publishing && (
+            <PublishDialog branch={branch} refresh={refresh} close={() => showPublish(false)} />
           )}
           {proposing && (
             <PullDialog

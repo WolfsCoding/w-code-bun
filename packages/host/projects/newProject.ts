@@ -100,12 +100,17 @@ async function claimFolder(parent: string, name: string) {
   throw Error(`Every folder name for "${name}" is taken.`);
 }
 
+/** Starts a Git repository in `root`, on the branch the user's Git prefers. Commits nothing. */
+export async function initRepository(root: string) {
+  const branch = (await git(root, ["config", "--get", "init.defaultBranch"]).catch(() => "")).trim();
+  await git(root, ["init", "--quiet", "--initial-branch=" + (branch || "main")]);
+}
+
 /** Starts a Git repository in a new folder under `parent`, with a README, an icon and a first commit. */
 export async function createRepository(parent: string, name: string) {
   const root = await claimFolder(parent, projectFolderName(name));
   try {
-    const branch = (await git(root, ["config", "--get", "init.defaultBranch"]).catch(() => "")).trim();
-    await git(root, ["init", "--quiet", "--initial-branch=" + (branch || "main")]);
+    await initRepository(root);
     await Bun.write(
       join(root, "README.md"),
       `<img src="assets/icon.svg" width="64" height="64" alt="">\n\n# ${name}\n`,

@@ -16,7 +16,7 @@ import { searchContents } from "./search";
 import type { SearchOptions } from "../protocol/search";
 import { applyGitAction, commitChanges, gitDiff, gitStatus, indexBytes, recentSubjects } from "./git";
 import { branchAction, branches } from "./branches";
-import { branchChanges, comparison, pushBranch, remoteBranches } from "./publish";
+import { branchChanges, comparison, publishState, pushBranch, remoteBranches } from "./publish";
 import { commitFiles, commits, compareBranch, rangeDiff } from "./compare";
 import { detectIndentation } from "../editor/model";
 import type { BranchAction, GitAction, GitRange, GitScope, TurnChange } from "../protocol";
@@ -351,8 +351,24 @@ export class Workspace {
   branchAction(action: BranchAction) {
     return this.changeGit(() => branchAction(this.target("", "directory"), action));
   }
+  publishState() {
+    return publishState(this.target("", "directory"));
+  }
+  private pushing?: AbortController;
   push(head: string, branch?: string) {
-    return this.changeGit(() => pushBranch(this.target("", "directory"), head, branch));
+    return this.changeGit(async () => {
+      this.pushing = new AbortController();
+      try {
+        await pushBranch(this.target("", "directory"), head, branch, this.pushing.signal);
+      } finally {
+        this.pushing = undefined;
+      }
+    });
+  }
+  /** Stops a push that is on its way. What the remote took already stays there. */
+  cancelPush() {
+    this.pushing?.abort();
+    return !!this.pushing;
   }
   gitAction(action: GitAction) {
     return this.changeGit(async () => {

@@ -116,7 +116,7 @@ try {
         const { backgroundColor, borderTopColor } = getComputedStyle(el);
         return [backgroundColor, borderTopColor];
       });
-  for (const node of [".changes-submit button", ".changes-pull", ".changes-icon"])
+  for (const node of [".changes-submit button", ".changes-icon"])
     assert.deepEqual(await fill(node), await fill(".changes-commit textarea"), node);
 
   // Work on main: there is nothing to propose until it is committed.
