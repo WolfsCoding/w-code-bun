@@ -276,6 +276,7 @@
   color: var(--fg);
 }
 .agent-chat .chat-context button.wt-place {
+  min-width: 64px;
   flex: 0 1 auto;
   color: inherit;
 }
