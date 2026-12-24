@@ -1,5 +1,5 @@
 import type { RunAccess } from "./access";
-import type { ToolStep } from "./activity";
+import type { AgentTask, ToolStep } from "./activity";
 import type { Model } from "./catalog";
 import type { CliSetup } from "./clis";
 import type { Launch } from "./launch";
@@ -38,6 +38,8 @@ export type AgentEvent =
   | { type: "approval" | "input"; value: AgentRequest }
   | { type: "usage"; value: TokenUsage }
   | { type: "context"; value: ContextUsage }
+  /** The agent's whole task list, whenever it changes. */
+  | { type: "tasks"; value: AgentTask[] }
   /** The turn stopped at a usage limit. It fails right after. */
   | { type: "limit"; value: LimitHit }
   /** Sent again whenever something about the subagent changes. */

@@ -1157,6 +1157,31 @@ a.chat-mention:hover {
 .chat-subagents svg[data-status="failed"] {
   color: var(--negative);
 }
+.chat-task-count {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.chat-tasks {
+  list-style: none;
+  margin: 2px 0 6px;
+  padding: 0 6px;
+  line-height: 20px;
+}
+.chat-tasks li {
+  display: flex;
+  gap: 8px;
+  padding-block: 2px;
+  overflow-wrap: anywhere;
+}
+.chat-tasks li > svg.lucide {
+  margin-top: 4px;
+}
+.chat-tasks li[data-status="completed"] {
+  color: var(--muted);
+}
+.chat-tasks li[data-status="running"] > svg {
+  color: var(--blue);
+}
 .chat-subagent-steps {
   list-style: none;
   margin: 2px 0 6px 6px;

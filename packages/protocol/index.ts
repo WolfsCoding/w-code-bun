@@ -16,6 +16,7 @@ import type {
   AgentCommand,
   AgentEvent,
   AgentReply,
+  AgentTask,
   ContextUsage,
   LimitHit,
   TokenUsage,
@@ -79,6 +80,8 @@ export type Message = {
   createdAt?: number;
   finishedAt?: number;
   steps?: ToolStep[];
+  /** The agent's task list, as it last was in this turn. */
+  tasks?: AgentTask[];
   /** Distinct steps first seen before the last answer began, including preparation. */
   answerStepIndex?: number;
   /**

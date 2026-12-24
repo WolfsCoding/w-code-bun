@@ -78,7 +78,13 @@ export async function fakeAcp(provider: string, mode: string, lines: AsyncIterat
     }
     if (text.includes("only for good")) await edit(["allow_always", "reject_once"]);
     else if (text.includes("change")) await edit(["allow_always", "allow_once", "reject_once"]);
-    else if (text.includes("run it")) {
+    else if (text.includes("plan it")) {
+      const entries = [
+        { content: "Read the code", priority: "high", status: "completed" },
+        { content: "Write the test", priority: "medium", status: "in_progress" },
+      ];
+      update({ sessionUpdate: "plan", entries });
+    } else if (text.includes("run it")) {
       const call = { toolCallId: "run-1", title: "Run", kind: "execute" };
       const print = (text: string, status = "in_progress") =>
         update({

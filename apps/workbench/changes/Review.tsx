@@ -214,6 +214,10 @@ function eventLabel({ event }: TurnEvent) {
       return "Request resolved";
     case "context":
       return "Context · " + event.value.used + " tokens";
+    case "tasks": {
+      const done = event.value.filter((task) => task.status === "completed").length;
+      return `Tasks · ${done}/${event.value.length}`;
+    }
     case "limit":
       return "Usage limit reached";
     case "subagent":

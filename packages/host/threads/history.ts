@@ -421,6 +421,7 @@ export function history(db: Database, scope: string, workspace: Workspace) {
       let usage: Message["usage"],
         context: Message["context"],
         limit: Message["limit"],
+        tasks: Message["tasks"],
         fresh: Message["fresh"],
         finishedAt = turn.started;
       let answer: ReplyText = {
@@ -438,6 +439,7 @@ export function history(db: Database, scope: string, workspace: Workspace) {
           finishedAt = time;
           // A subagent's steps stay in the journal and out of the thread's own work.
           if (event.type === "tool" && !event.value.agent) steps.set(event.value.id, event.value);
+          if (event.type === "tasks") tasks = event.value;
           if (event.type === "usage") usage = event.value;
           if (event.type === "context") context = { ...context, ...event.value };
           if (event.type === "limit") limit = event.value;
@@ -499,6 +501,7 @@ export function history(db: Database, scope: string, workspace: Workspace) {
         ),
         usage,
         ...(context ? { context } : {}),
+        ...(tasks ? { tasks } : {}),
         providerStatuses: activity.length ? activity : undefined,
         createdAt: turn.started,
         finishedAt: turn.status === "running" ? undefined : finishedAt,

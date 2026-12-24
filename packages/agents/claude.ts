@@ -1,5 +1,6 @@
-import { claudeStep, clip, LONGEST, type ToolStep } from "./activity";
+import { claudeStep, clip, LONGEST, tasksOf, type AgentTask, type ToolStep } from "./activity";
 import { followOutput, outputRoot, printedBy } from "./claudeOutput";
+import { savedTasks, TASK_TOOLS } from "./claudeTasks";
 import type { RunAccess } from "./access";
 import { claudeModels } from "./catalog";
 import { initialize, modeHook, POLICY_FLAGS, projectSetup, type ProjectSetup } from "./claudeSetup";
@@ -43,6 +44,7 @@ const TOOLS = [
   "Skill",
   "AskUserQuestion",
   "TodoWrite",
+  ...TASK_TOOLS,
   "TaskStop",
   "TaskOutput",
   "ToolSearch",
@@ -71,7 +73,8 @@ function toolArgs({ access, ask }: RunInput, project?: ProjectSetup) {
       "--allowedTools",
       READ_TOOLS.join(","),
     ];
-  if (access === "full-access") return ["--disallowedTools", UNFIT_TOOLS.join(",")];
+  if (access === "full-access")
+    return ["--disallowedTools", UNFIT_TOOLS.join(","), "--allowedTools", TASK_TOOLS.join(",")];
   return [...POLICY_FLAGS, "--setting-sources", project?.sources ?? "user", "--tools", TOOLS.join(",")];
 }
 
@@ -151,7 +154,14 @@ type Frame = {
 };
 
 /** Turns Claude's frames into events, and keeps what the run has to know at its end. */
-function reader(send: Emit, printsTo: string) {
+function reader(send: Emit, printsTo: string, home?: string) {
+  let session: string | undefined;
+  let listed = "[]";
+  const list = (tasks: AgentTask[]) => {
+    const next = JSON.stringify(tasks);
+    if (next !== listed) send({ type: "tasks", value: tasks });
+    listed = next;
+  };
   const tools = new Map<string, ToolStep>();
   /** Stops following the output of each running command. */
   const commands = new Map<string, AbortController>();
@@ -197,7 +207,10 @@ function reader(send: Emit, printsTo: string) {
         if (printed) value.output = clip(printed);
         if (printed && printed.length > LONGEST)
           send({ type: "output", step: value.id, value: printed, whole: true });
-      }
+        if (session && TASK_TOOLS.includes(value.name)) list(savedTasks(home, session));
+      } else if (value?.name === "TodoWrite" && !child && Array.isArray(block.input?.todos))
+        // Versions before the task tools send the whole list with every change.
+        list(tasksOf(block.input.todos.map((todo) => ({ text: todo?.content, status: todo?.status }))));
       if (value) {
         const started = [...agents.values()].find(
           (item) => item.step === value.id && item.status === "running",
@@ -238,7 +251,14 @@ function reader(send: Emit, printsTo: string) {
         if (!frame.session_id) return;
         model = frame.model ?? model;
         send({ type: "session", value: frame.session_id });
-        return send({ type: "status", value: "running" });
+        send({ type: "status", value: "running" });
+        if (!session) {
+          // What an earlier turn left to do is still on the list.
+          const open = savedTasks(home, frame.session_id);
+          if (open.some((task) => task.status !== "completed")) list(open);
+        }
+        session = frame.session_id;
+        return;
       case "status":
         if (frame.status === "compacting") send({ type: "status", value: "compacting" });
         return;
@@ -357,7 +377,8 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
       env: { ...launch.env, ...mcp?.env },
       signal: input.signal,
     });
-    const claude = reader(emit, outputRoot({ ...envOf(launch), ...mcp?.env }, input.cwd));
+    const env = { ...envOf(launch), ...mcp?.env };
+    const claude = reader(emit, outputRoot(env, input.cwd), env.CLAUDE_CONFIG_DIR);
     // Whether Claude still reads messages, and whether it finished the last one it has.
     let reading = true;
     let resting = false;

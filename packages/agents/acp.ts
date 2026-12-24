@@ -1,6 +1,6 @@
 import { tmpdir } from "node:os";
 import type { RunAccess } from "./access";
-import { clip, LONGEST, type Change, type ToolStep } from "./activity";
+import { clip, LONGEST, tasksOf, type Change, type ToolStep } from "./activity";
 import { connect, type Json } from "./appServer";
 import { EFFORT, type Model } from "./catalog";
 import type { CliSetup } from "./clis";
@@ -78,6 +78,7 @@ type Update = ToolCall &
     currentModeId?: string;
     used?: number;
     size?: number;
+    entries?: { content?: string; status?: string }[];
     availableCommands?: { name?: string; description?: string; input?: { hint?: string } | null }[];
   };
 type Permission = {
@@ -382,6 +383,10 @@ async function run(agent: AcpAgent, input: RunInput, emit: Emit, launch: Launch)
       const state = JSON.stringify(step);
       if (told.get(step.id) !== state) emit({ type: "tool", value: step });
       told.set(step.id, state);
+    } else if (type === "plan") {
+      const { entries = [] } = event;
+      const tasks = tasksOf(entries.map(({ content, status }) => ({ text: content, status })));
+      emit({ type: "tasks", value: tasks });
     } else if (type === "usage_update" && typeof event.used === "number")
       emit({
         type: "context",

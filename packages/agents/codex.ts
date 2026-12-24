@@ -1,5 +1,5 @@
 import type { RunAccess } from "./access";
-import { codexStep, LONGEST, type CodexItem } from "./activity";
+import { codexStep, LONGEST, tasksOf, type CodexItem } from "./activity";
 import { connect, type Json } from "./appServer";
 import { codexModels } from "./catalog";
 import { codexCli } from "./clis";
@@ -310,6 +310,14 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
           usage = codexTotal(total) ?? usage;
           const window = modelContextWindow ? { window: modelContextWindow } : {};
           return emit({ type: "context", value: { used: last.totalTokens, ...window } });
+        }
+        case "turn/plan/updated": {
+          if (!mine) return;
+          const plan = params.plan as { step: string; status: string }[];
+          return emit({
+            type: "tasks",
+            value: tasksOf(plan.map(({ step, status }) => ({ text: step, status }))),
+          });
         }
         case "thread/goal/updated":
         case "thread/goal/cleared":

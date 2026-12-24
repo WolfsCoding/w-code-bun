@@ -104,6 +104,8 @@ The host starts the turns agents ask for, as it does for scheduled tasks. A new 
 
 `packages/agents/subagents.ts` follows the agents Claude Code and Codex start by themselves. It reads each line of the CLI before the provider's parser, keeps what a subagent does out of the conversation, and adds a short summary to the tool call that started it (`ToolStep.subagent`). Read-only turns are not followed.
 
+An agent's own task list arrives as a `tasks` event, always whole, and stays on the reply. Codex and ACP agents send it as their plan. Claude Code only tells of single changes, so `packages/agents/claudeTasks.ts` reads the files it keeps the list in.
+
 `request_secret` shows a card whose values travel through a method of their own, `respondSecret`. The host writes them to files and answers the agent with the paths, so no event ever holds a value. Every event of a writable turn is also searched for the values that still have a file, along with the secrets of its MCP servers.
 
 A secret written as `op://vault/item/field` is read by `packages/host/system/onePassword.ts`, which runs `op read` with the reference as its last argument and a limit of 45 seconds. The host checks the syntax of the reference and the account first, so neither can add an option. Cards and attached secrets read it when they are saved and write the value to the file. MCP servers store the reference and read it when a turn starts or a sign-in needs the client secret. Those values stay in the host's memory until a server is saved again, because each read can ask the user to unlock 1Password. Tests pass `HostOptions.onePassword`, a stand-in for the CLI.

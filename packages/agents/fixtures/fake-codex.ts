@@ -136,6 +136,19 @@ export async function fakeCodex(mode: string, args: string[], lines: Lines) {
       say("Steered: " + steers.join(" and "));
       return end();
     }
+    if (mode === "tasks") {
+      const plan = (first: string, second: string) =>
+        notify("turn/plan/updated", {
+          ...{ threadId: thread, turnId: turn, explanation: null },
+          plan: [
+            { step: "Read the code", status: first },
+            { step: "Write the test", status: second },
+          ],
+        });
+      plan("inProgress", "pending");
+      plan("completed", "inProgress");
+      return end();
+    }
     if (mode === "output") {
       const command = { type: "commandExecution", id: "work", command: "bun test" };
       const delta = (value: string) =>

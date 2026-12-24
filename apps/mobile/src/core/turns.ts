@@ -73,6 +73,8 @@ export function applyEvent(thread: Thread, turn: string, event: WireEvent): Thre
       return replyOf(thread, turn, (message) => ({ ...message, ...appendSteer(message, event.value) }));
     case "usage":
       return replyOf(thread, turn, (message) => ({ ...message, usage: event.value }));
+    case "tasks":
+      return replyOf(thread, turn, (message) => ({ ...message, tasks: event.value }));
     case "context":
       return replyOf(thread, turn, (message) => ({
         ...message,

@@ -29,6 +29,25 @@ export type SubagentWork = {
   steps: Pick<ToolStep, "id" | "name" | "detail" | "status">[];
   result?: string;
 };
+/** An entry of the list an agent keeps of what it has to do. */
+export type AgentTask = { text: string; status: "pending" | "running" | "completed" };
+/** The list as Claude Code, Codex or an ACP agent tells it. */
+export const tasksOf = (items: { text?: unknown; status?: unknown }[]) =>
+  items.slice(0, 100).flatMap(({ text, status }): AgentTask[] =>
+    typeof text === "string" && text.trim()
+      ? [
+          {
+            text: text.trim().slice(0, 300),
+            status:
+              status === "completed"
+                ? "completed"
+                : status === "in_progress" || status === "inProgress"
+                  ? "running"
+                  : "pending",
+          },
+        ]
+      : [],
+  );
 /** What the workbench needs of a `ThreadItem` of Codex's app server. */
 export type CodexItem = {
   id?: string;

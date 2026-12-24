@@ -57,6 +57,7 @@ import { Banner } from "./Banner";
 import { EffortGlyph, Logo, Permissions, Queue, Request } from "./Controls";
 import { LimitNotice } from "./LimitNotice";
 import { Subagents, type DelegateActions } from "./Subagents";
+import { Tasks } from "./Tasks";
 import { Watching } from "./Watching";
 import { ModelPicker } from "./ModelPicker";
 import { effortGlyph, effortLabel, effortsOf, modelName, threadEffort, threadModel } from "./models";
@@ -673,6 +674,7 @@ export function Chat(props: ChatProps) {
             />
           )}
           {!busy && !trouble && <LimitNotice thread={t} patch={patch} resume={props.resume} />}
+          <Tasks thread={t} busy={!!busy} />
           <Subagents thread={t} status={status} delegates={props.delegates} />
           <Watching t={t} stop={() => patch({ watching: undefined })} />
           <Queue t={t} patch={patch} busy={!!busy} disabled={!!trouble} sendNow={startQueued} />

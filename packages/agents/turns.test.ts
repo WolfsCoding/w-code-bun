@@ -258,6 +258,41 @@ test("a subagent's steps and text carry its ID, and the run waits for its report
   }
 });
 
+test("each agent's own task list is reported whenever it changes", async () => {
+  const read = (status: string) => ({ text: "Read the code", status });
+  const write = (status: string) => ({ text: "Write the test", status });
+  const last = [read("completed"), write("running")];
+  const both = [[read("running"), write("pending")], last];
+  const listsOf = (events: AgentEvent[]) =>
+    events.flatMap((event) => (event.type === "tasks" ? [event.value] : []));
+  expect(listsOf((await run("codex", "tasks")).events)).toMatchObject(both);
+  expect(listsOf((await run("claude", "todos")).events)).toMatchObject([last]);
+  expect(listsOf((await run("kiro", "ok", { prompt: "plan it" })).events)).toMatchObject([last]);
+
+  const home = await mkdtemp(join(tmpdir(), "wcb-turns-"));
+  const events: AgentEvent[] = [];
+  try {
+    await runAgentWith(
+      {
+        provider: "claude",
+        cwd: import.meta.dir,
+        prompt: "hi",
+        access: "full-access",
+        signal: AbortSignal.timeout(20000),
+      },
+      (event) => {
+        events.push(event);
+        if (event.type === "tasks") void Bun.write(join(home, "tasks/go"), "");
+      },
+      { command: [process.execPath, fake, "claude", "tasks"], env: { CLAUDE_CONFIG_DIR: home } },
+    );
+  } finally {
+    await rm(home, { recursive: true, force: true, maxRetries: 5 });
+  }
+  // The first list is what an earlier turn of the session left to do.
+  expect(listsOf(events)).toMatchObject(both);
+});
+
 test("a command reports what it prints while it runs, and its whole output when that is long", async () => {
   const folder = await mkdtemp(join(tmpdir(), "wcb-turns-"));
   const events: AgentEvent[] = [];

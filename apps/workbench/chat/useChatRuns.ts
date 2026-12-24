@@ -255,6 +255,7 @@ export function useChatRuns(
           }
           if (event.type === "steer") reply((m) => ({ ...m, ...appendSteer(m, event.value) }));
           if (event.type === "usage") reply((m) => ({ ...m, usage: event.value }));
+          if (event.type === "tasks") reply((m) => ({ ...m, tasks: event.value }));
           // A subagent's steps stay in the journal and out of the thread's own work.
           if (event.type === "tool" && !event.value.agent) {
             working("Working…");
