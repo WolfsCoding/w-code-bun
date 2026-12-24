@@ -148,6 +148,8 @@ export type Thread = {
   model: string;
   /** One of the reasoning levels the model's CLI reports. */
   effort?: string;
+  /** One of the speeds the model has for the account, or `STANDARD`. */
+  speed?: string;
   access: Access;
   sessionId?: string;
   /** The session belongs to another conversation. The next request copies it into one of its own. */
@@ -468,6 +470,7 @@ export type Job = Pick<
   | "account"
   | "model"
   | "effort"
+  | "speed"
   | "sessionId"
   | "forkSession"
   | "resumeSessionAt"

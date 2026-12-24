@@ -1,4 +1,5 @@
 import { EFFORT } from "./catalog";
+import { SPEED } from "./modelOptions";
 import type { RunInput } from "./provider";
 
 export type Env = Record<string, string | undefined>;
@@ -22,10 +23,12 @@ export function commandFor(binary: string, args: string[]): string[] {
 }
 const SAFE_TOKEN = /^[\w][\w.:@/\[\]-]*$/;
 /** Refuses values that a CLI or cmd.exe would read as something else. */
-export function checkTokens({ model, sessionId, resumeSessionAt, effort }: Partial<RunInput>) {
+export function checkTokens(input: Partial<RunInput>) {
+  const { model, sessionId, resumeSessionAt, effort, speed } = input;
   for (const value of [model, sessionId, resumeSessionAt])
     if (value !== undefined && !SAFE_TOKEN.test(value)) throw new Error(`Unsafe argument: ${value}`);
   if (effort && !EFFORT.test(effort)) throw Error("Invalid effort");
+  if (speed && !SPEED.test(speed)) throw Error("Invalid speed");
 }
 export const isShim = (binary: string) => /\.(cmd|bat)$/i.test(binary);
 

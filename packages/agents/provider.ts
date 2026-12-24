@@ -48,6 +48,8 @@ export type RunInput = {
   prompt: string;
   model?: string;
   effort?: string;
+  /** One of the speeds the model lists, or `STANDARD`. Without it the CLI decides. */
+  speed?: string;
   sessionId?: string;
   /** Continue `sessionId` in a new session with its history. The session itself stays as it is. */
   forkSession?: boolean;

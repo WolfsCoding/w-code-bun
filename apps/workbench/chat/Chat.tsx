@@ -61,6 +61,7 @@ import { Watching } from "./Watching";
 import { ModelPicker } from "./ModelPicker";
 import { effortGlyph, effortLabel, effortsOf, modelName, threadEffort, threadModel } from "./models";
 import { SnapShotChip } from "./SnapShotChip";
+import { TraitIcons } from "./ModelTraits";
 import { loadModels, useLiveModels } from "./useModels";
 import { permissionModes } from "./permissions";
 import { enterIntent, followUpAction, otherShortcut, sendLabel, steerBlock } from "./queue";
@@ -921,6 +922,7 @@ export function Chat(props: ChatProps) {
                   ) : (
                     <span className="chat-effort">{effortLabel(effort)}</span>
                   ))}
+                {!several.length && <TraitIcons t={t} model={model} />}
               </button>
               {(!busy || !!t.draft.trim()) && (
                 <button

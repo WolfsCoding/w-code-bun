@@ -360,6 +360,7 @@ export function scheduledTasks(db: Database, deps: Deps) {
         ? {
             project: thread.project,
             effort: thread.effort,
+            speed: thread.speed,
             fresh: thread.fresh,
             sessionId: thread.sessionId,
             forkSession: thread.sessionId ? thread.forkSession : undefined,

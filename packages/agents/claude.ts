@@ -100,6 +100,21 @@ export function buildArgs(input: RunInput, project?: ProjectSetup): string[] {
   ];
 }
 
+/**
+ * Turns on what has no argument of its own. `--settings` takes it as JSON, which cmd.exe would
+ * tear apart on its way to a shim.
+ */
+function sessionSettings({ speed }: RunInput) {
+  if (speed !== "fast") return;
+  return (
+    JSON.stringify({
+      type: "control_request",
+      request_id: "wcb-settings",
+      request: { subtype: "apply_flag_settings", settings: { fastMode: true } },
+    }) + "\n"
+  );
+}
+
 type Counts = Record<string, unknown>;
 type RateLimit = {
   status?: string;
@@ -391,6 +406,8 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
 
     try {
       if (input.access !== "read-only") void cli.write(initialize(input, project));
+      const settings = sessionSettings(input);
+      if (settings) void cli.write(settings);
       void cli.write(prompt);
       input.steering?.((text, images) => {
         if (!reading || cli.child.exitCode !== null || input.signal.aborted) return false;

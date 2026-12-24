@@ -3,6 +3,7 @@
 import { appendFileSync, readdirSync, readFileSync } from "node:fs";
 import { fakeAcp } from "./fake-acp";
 import { fakeCodex } from "./fake-codex";
+import { answerControl } from "./fake-options";
 import { fakeSetup } from "./fake-setup";
 
 const [provider, mode, ...args] = process.argv.slice(2);
@@ -84,9 +85,13 @@ if (mode === "commands") {
   process.exit(0);
 }
 // The first message. What the client sends to set Claude up comes before it.
+const settings: Record<string, unknown> = {};
 async function firstMessage() {
   for (;;) {
-    const frame = JSON.parse((await lines.next()).value);
+    const line = await lines.next();
+    if (line.done || !line.value) process.exit(0);
+    const frame = JSON.parse(line.value);
+    if (mode === "options" && frame.type === "control_request") answerControl(frame, settings);
     if (frame.type === "user") return frame.message.content.at(-1).text;
     if (mode === "account") aboutAccount(frame);
   }
@@ -524,7 +529,8 @@ if (provider === "codex") {
   process.exit(0);
 }
 
-const echo = `args=${args.join(" ")}|prompt=${prompt}`;
+const given = Object.keys(settings).length ? `|settings=${JSON.stringify(settings)}` : "";
+const echo = `args=${args.join(" ")}${given}|prompt=${prompt}`;
 system("init", { session_id: "sess-1", ...(mode === "usage" ? { model: "claude-test-1" } : {}) });
 if (mode === "markers") {
   out({

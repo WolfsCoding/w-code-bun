@@ -128,6 +128,7 @@ export function agentThreads(db: Database, deps: Deps) {
       access,
       fresh,
       sessionId,
+      speed: thread.speed,
       resumeSessionAt: sessionId ? thread.resumeSessionAt : undefined,
       folders,
       prompt: promptFor(thread, prompt),

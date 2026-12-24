@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import type { AgentRequest, AgentReply } from "../../../packages/agents";
 import { accountId } from "../../../packages/agents/accounts";
+import { optionsFor } from "../../../packages/agents/modelOptions";
 import type {
   Thread,
   State,
@@ -209,6 +210,7 @@ export function useChatRuns(
           account,
           model,
           effort,
+          ...optionsFor(listed, thread),
           access,
           fresh: thread.fresh,
           sessionId,

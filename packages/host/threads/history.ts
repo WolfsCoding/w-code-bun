@@ -456,7 +456,7 @@ export function history(db: Database, scope: string, workspace: Workspace) {
           thread.provider = turn.provider;
           thread.account = turn.account ?? undefined;
           thread.model = "";
-          thread.effort = thread.sessionId = thread.resumeSessionAt = undefined;
+          thread.effort = thread.speed = thread.sessionId = thread.resumeSessionAt = undefined;
           thread.access = "approval-required";
         } else if (thread.access !== turn.access) thread.access = "approval-required";
         messages.push({

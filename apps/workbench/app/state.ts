@@ -17,6 +17,7 @@ export function createThread(
     provider,
     ...(parent?.account !== undefined ? { account: parent.account } : {}),
     effort: parent?.effort,
+    ...(parent?.speed ? { speed: parent.speed } : {}),
     model: parent?.model ?? "",
     access: parent?.access ?? defaults.defaultAccess,
     messages: parent?.messages.slice() ?? [],

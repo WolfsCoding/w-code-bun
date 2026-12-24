@@ -360,6 +360,7 @@ export function freshThreadDefaults(previous: Thread, prefs: Preferences) {
     access: heldAccess(provider, prefs.defaultAccess),
     model: defaultModel(prefs, provider) || (reuse ? previous.model : ""),
     effort: prefs.effort || (reuse ? previous.effort : undefined),
+    ...(reuse && { speed: previous.speed }),
     tabs: prefs.reuseTabs ? previous.tabs : [],
     active: prefs.reuseTabs ? previous.active : "",
   };

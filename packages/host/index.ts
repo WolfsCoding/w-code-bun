@@ -1,4 +1,5 @@
 import type { Model } from "../agents/catalog";
+import { optionsFor } from "../agents/modelOptions";
 import { isProvider } from "../agents/providers";
 import { createReplies } from "./agents/agentReplies";
 import { Database } from "bun:sqlite";
@@ -1056,9 +1057,11 @@ export function startHost(options: HostOptions) {
       // The model and level the composer would send.
       const models = await methods.models(thread.provider, thread.account);
       const model = thread.model || models[0]?.id || "";
-      const levels = models.find((item) => item.id === model)?.efforts;
-      const known = !levels || levels.some((level) => level.id === thread.effort);
-      return { thread: { ...thread, model, effort: known ? thread.effort : undefined }, workspace };
+      const known = models.find((item) => item.id === model);
+      const levels = known?.efforts;
+      const offered = !levels || levels.some((level) => level.id === thread.effort);
+      const effort = offered ? thread.effort : undefined;
+      return { thread: { ...thread, model, effort, ...optionsFor(known, thread) }, workspace };
     },
     busy: (thread) => jobs.has(thread),
     stop: (thread) => jobs.get(thread)?.stop.abort(),
@@ -1657,7 +1660,7 @@ export function startHost(options: HostOptions) {
   }
   // `claim` records what started the turn. It saves with the turn or stops it from starting.
   async function run(body: Job, claim?: () => void) {
-    const { id, provider, prompt, access, model, sessionId, effort, folders } = body;
+    const { id, provider, prompt, access, model, sessionId, effort, speed, folders } = body;
     if (
       !id ||
       typeof prompt !== "string" ||
@@ -1870,6 +1873,7 @@ export function startHost(options: HostOptions) {
                 prompt: prompt + context,
                 access,
                 effort,
+                speed,
                 model: model || undefined,
                 sessionId,
                 forkSession: body.forkSession === true,
