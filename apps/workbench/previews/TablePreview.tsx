@@ -4,16 +4,26 @@ import { parseTable, separatorOf } from "./csv";
 const rowHeight = 26;
 const sampled = 200;
 
+type Grid = {
+  head: string[];
+  rows: string[][];
+  columns: number;
+  label: string;
+  /** Stands below the table in place of its size. */
+  summary?: string;
+  /** What stands below the table after its size. */
+  note?: string;
+};
+
 /** A table of any length. Only the rows near the visible ones are in the page. */
-export function TablePreview({ text, path, partial }: { text: string; path: string; partial: boolean }) {
-  const { rows, columns, cut } = useMemo(() => parseTable(text, separatorOf(text, path)), [text, path]);
+export function Grid({ head, rows, columns, label, summary, note }: Grid) {
   const widths = useMemo(() => {
     const longest = Array<number>(columns).fill(4);
-    for (const row of rows.slice(0, sampled))
+    for (const row of [head, ...rows.slice(0, sampled)])
       for (const [i, cell] of row.entries())
         longest[i] = Math.max(longest[i], Math.min(cell.length, 40));
     return longest.map((length) => length * 8 + 20);
-  }, [rows, columns]);
+  }, [head, rows, columns]);
   const view = useRef<HTMLDivElement>(null);
   const [shown, show] = useState({ first: 0, count: 60 });
   function measure() {
@@ -28,10 +38,9 @@ export function TablePreview({ text, path, partial }: { text: string; path: stri
     observer.observe(view.current!);
     return () => observer.disconnect();
   }, []);
-  if (!rows.length) return <div className="welcome">This table is empty.</div>;
-  const [head, ...body] = [rows[0], ...rows.slice(1 + shown.first, 1 + shown.first + shown.count)];
-  const total = rows.length - 1;
-  const numbers = String(total).length * 8 + 20;
+  const body = rows.slice(shown.first, shown.first + shown.count);
+  const total = rows.length;
+  const numbers = Math.max(2, String(total).length) * 8 + 20;
   const spacer = (height: number) =>
     height > 0 && (
       <tr aria-hidden style={{ height }}>
@@ -46,9 +55,9 @@ export function TablePreview({ text, path, partial }: { text: string; path: stri
     ));
   return (
     <div className="preview-table">
-      <div ref={view} onScroll={measure} tabIndex={0} aria-label="Table preview" role="region">
+      <div ref={view} onScroll={measure} tabIndex={0} aria-label={label} role="region">
         <table
-          aria-rowcount={rows.length}
+          aria-rowcount={total + 1}
           style={{ width: widths.reduce((sum, width) => sum + width, numbers) }}
         >
           <colgroup>
@@ -84,10 +93,25 @@ export function TablePreview({ text, path, partial }: { text: string; path: stri
         </table>
       </div>
       <footer className="row preview-bar">
-        {total.toLocaleString()} {total === 1 ? "row" : "rows"} · {columns}{" "}
-        {columns === 1 ? "column" : "columns"}
-        {(cut || partial) && " · The file is larger. This is its first part."}
+        {summary ??
+          `${total.toLocaleString()} ${total === 1 ? "row" : "rows"} · ${columns} ${columns === 1 ? "column" : "columns"}`}
+        {note && " · " + note}
       </footer>
     </div>
+  );
+}
+
+export function TablePreview({ text, path, partial }: { text: string; path: string; partial: boolean }) {
+  const { head, rows, columns, cut } = useMemo(() => {
+    const { rows, ...table } = parseTable(text, separatorOf(text, path));
+    return { ...table, head: rows[0], rows: rows.slice(1) };
+  }, [text, path]);
+  if (!head) return <div className="welcome">This table is empty.</div>;
+  return (
+    <Grid
+      {...{ head, rows, columns }}
+      label="Table preview"
+      note={cut || partial ? "The file is larger. This is its first part." : undefined}
+    />
   );
 }

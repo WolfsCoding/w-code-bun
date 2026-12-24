@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { PreviewFile } from "../../../packages/protocol";
 import { nameOf } from "../app/state";
+import { Diagram } from "../chat/reply/Diagram";
 import { hasSource, previewOf } from "./kinds";
 import { MarkdownPreview } from "./MarkdownPreview";
 import { FontPreview, MediaPreview } from "./MediaPreview";
@@ -9,6 +10,8 @@ import { sizeOf, usePreviewFile } from "./previewFile";
 import { TablePreview } from "./TablePreview";
 import { decodeText } from "./text";
 import "./previews.css";
+
+const PackedFile = lazy(() => import("./files"));
 
 /** What a preview reads of a file that the editor does not hold. */
 const maxText = 10 * 1024 * 1024;
@@ -119,6 +122,12 @@ function TextPreview({ file, ...props }: { file: PreviewFile } & PreviewProps) {
   if (read.text === undefined) return <Message>{read.error}</Message>;
   if (previewOf(path) === "markdown")
     return <MarkdownPreview text={read.text} url={file.url} {...{ path, open }} />;
+  if (previewOf(path) === "mermaid")
+    return (
+      <div className="preview-scroll preview-diagram">
+        <Diagram source={read.text} />
+      </div>
+    );
   if (previewOf(path) === "notebook")
     return props.text === undefined && file.size > maxText ? (
       <Message>Notebook previews are limited to 10 MB.</Message>
@@ -141,7 +150,7 @@ export function FilePreview(props: PreviewProps) {
   if (error) return <Message>{error}</Message>;
   if (!file) return <Message>Opening preview…</Message>;
   const kind = previewOf(path);
-  const live = kind === "markdown" || kind === "table" || kind === "notebook";
+  const live = kind === "markdown" || kind === "table" || kind === "notebook" || kind === "mermaid";
   return (
     <div className="preview">
       {dirty && !live && hasSource(path) && (
@@ -155,8 +164,12 @@ export function FilePreview(props: PreviewProps) {
         <MediaPreview key={file.url} {...{ file, path, kind }} />
       ) : kind === "font" ? (
         <FontPreview key={file.url} file={file} />
-      ) : (
+      ) : kind === "html" || kind === "pdf" ? (
         <FramePreview file={file} {...props} />
+      ) : (
+        <Suspense fallback={<Message>Opening preview…</Message>}>
+          <PackedFile {...{ file, path, kind }} />
+        </Suspense>
       )}
     </div>
   );

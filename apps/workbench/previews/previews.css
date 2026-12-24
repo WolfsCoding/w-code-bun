@@ -299,3 +299,27 @@ div.preview-code {
 .preview-text [data-all="true"] .preview-line {
   background: var(--we-select);
 }
+
+.workbench .preview-tabs {
+  flex: none;
+  gap: 2px;
+  padding: 4px 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-bottom: 1px solid var(--border);
+}
+.preview-tabs button {
+  flex: none;
+  padding: 3px 10px;
+  color: var(--muted);
+}
+.preview-tabs [aria-selected="true"] {
+  color: var(--fg);
+  background: var(--active);
+}
+.preview > .fill {
+  min-height: 0;
+}
+.preview-diagram {
+  padding: 24px 32px;
+}
