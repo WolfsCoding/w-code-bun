@@ -1,3 +1,4 @@
+import type { LeftCommands } from "./background";
 import type { SearchOptions, SearchResults } from "./search";
 import type { SourceReply, SourceRequest } from "./sourceFiles";
 import type { Project, ProjectAction, ProjectConfig, ProjectIcon, ProjectPatch } from "./project";
@@ -399,6 +400,7 @@ export type AgentEvents = {
   projects?: Project[];
   /** Pull requests and issues agents opened, for the threads to link. */
   links: AgentLink[];
+  commands: LeftCommands[];
 };
 export type AgentLink = { thread: string } & ({ pull: PullLink } | { issue: IssueLink });
 /** Device preferences and the overrides of every listed project, by project id. */
@@ -942,4 +944,8 @@ export type Methods = {
    */
   steer: (id: string, message: SteerMessage) => boolean;
   cancel: (id: string) => boolean;
+  /** Ends a command that the agent of this thread left running. */
+  stopCommand: (id: string, command: string) => boolean;
+  /** The last part of what such a command wrote. */
+  commandOutput: (id: string, command: string) => string;
 };

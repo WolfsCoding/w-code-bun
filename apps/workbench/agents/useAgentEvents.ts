@@ -8,6 +8,7 @@ import type {
   Thread,
 } from "../../../packages/protocol";
 import { withLink, withTurn } from "./agentEvents";
+import { setLeftCommands } from "./leftCommands";
 import { call } from "../app/api";
 
 type Page = {
@@ -31,6 +32,7 @@ export function useAgentEvents(page: Page) {
   function adopt(events: AgentEvents) {
     const { threads, rootOf, set, follow, projects } = latest.current;
     if (events.projects) projects(events.projects);
+    setLeftCommands(events.commands);
     const known = new Set(threads.map((thread) => thread.id));
     const created = events.threads
       .filter((thread) => !known.has(thread.id) && rootOf(thread))

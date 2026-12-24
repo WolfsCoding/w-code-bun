@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AppWindow, PictureInPicture2 } from "lucide-react";
 import { setKeymap } from "../../../packages/preferences/keys";
 import { setAccounts } from "../agents/accounts";
+import { setLeftCommands } from "../agents/leftCommands";
 import { call } from "../app/api";
 import { Announcer } from "../chat/Announcer";
 import { Chat } from "../chat/Chat";
@@ -62,6 +63,7 @@ export function Popout({ id }: { id: string }) {
       if (data.to === "popouts") ready();
       else if (data.to === "popout" && data.id === id) {
         if (data.change.view.accounts) setAccounts(data.change.view.accounts);
+        if (data.change.view.commands) setLeftCommands(data.change.view.commands);
         setView((old) => applyChange(old, data.change));
       }
     };

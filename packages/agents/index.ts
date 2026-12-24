@@ -4,7 +4,7 @@ import { claude } from "./claude";
 import { codex } from "./codex";
 import { toLaunch, type Launch } from "./launch";
 import { redactAsk, redactEvents, redactor } from "./mcp";
-import type { AgentCommand, AgentProvider, CommandScope, Emit, RunInput } from "./provider";
+import type { AgentCommand, AgentProvider, Background, CommandScope, Emit, RunInput } from "./provider";
 import { cliProviders, providerInfo, type Found, type Provider } from "./providers";
 export type { Access, RunAccess } from "./access";
 export type { ToolStep } from "./activity";
@@ -14,7 +14,10 @@ export type { TokenUsage } from "./usage";
 export type {
   AgentCommand,
   AgentEvent,
+  AgentProcess,
   AgentProvider,
+  Background,
+  BackgroundCommand,
   ContextUsage,
   LimitHit,
   RunInput,
@@ -43,23 +46,46 @@ export async function runAgentWith(input: RunInput, emit: Emit, how: string[] | 
   const { secrets } = launch;
   const hidden = { servers: input.mcp?.servers, secrets, typed: input.mcp?.secrets };
   const redact = redactor(hidden);
-  const events = input.mcp || secrets?.length ? redactEvents(hidden, emit) : { send: emit, end() {} };
-  try {
-    input.signal.throwIfAborted();
-    const mcp =
-      input.mcp &&
-      ({
-        ...input.mcp,
-        report: (reports) => input.mcp!.report(JSON.parse(redact(JSON.stringify(reports)))),
-      } satisfies RunInput["mcp"]);
-    const ask = input.ask && redactAsk(hidden, input.ask);
-    await agents[input.provider].run({ ...input, ask, mcp }, events.send, launch);
-  } catch (error) {
-    if (input.signal.aborted) throw new Error("Aborted");
-    throw new Error(redact(error instanceof Error ? error.message : String(error)));
-  } finally {
-    events.end();
+  const clean = <T>(value: T): T => JSON.parse(redact(JSON.stringify(value)));
+  /** Works through a turn without letting a secret out. */
+  async function turn<T extends Pick<RunInput, "signal" | "ask">>(
+    input: T,
+    emit: Emit,
+    run: (input: T, emit: Emit) => Promise<void>,
+  ) {
+    const events =
+      launch.secrets?.length || servers ? redactEvents(hidden, emit) : { send: emit, end() {} };
+    try {
+      input.signal.throwIfAborted();
+      await run({ ...input, ask: input.ask && redactAsk(hidden, input.ask) }, events.send);
+    } catch (error) {
+      if (input.signal.aborted) throw new Error("Aborted");
+      throw new Error(redact(error instanceof Error ? error.message : String(error)));
+    } finally {
+      events.end();
+    }
   }
+  const { mcp: servers, background } = input;
+  const mcp =
+    servers &&
+    ({
+      ...servers,
+      report: (reports) => servers.report(clean(reports)),
+    } satisfies RunInput["mcp"]);
+  const kept: Background | undefined = background && {
+    ...background,
+    changed: (commands) => background.changed(clean(commands)),
+    woke: (news) => background.woke(redact(news)),
+    opened: (process) =>
+      background.opened({
+        ...process,
+        run: (next, emit) => turn(next, emit, process.run),
+        output: async (id) => redact(await process.output(id)),
+      }),
+  };
+  await turn({ ...input, mcp, background: kept }, emit, (input, emit) =>
+    agents[input.provider].run(input, emit, launch),
+  );
 }
 
 /** The provider's CLI on the PATH, or else where its installer puts it. */

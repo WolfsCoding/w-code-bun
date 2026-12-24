@@ -1,10 +1,11 @@
 import type { Preferences } from "../../../packages/preferences";
 import type { Message } from "../../../packages/protocol";
 import { toolLabel, type WorkItem } from "./toolGroups";
-import { isPreparation, isUserStop } from "./work";
+import { isPreparation, isUserStop, waitingForCommand } from "./work";
 
 type ToolCalls = Preferences["toolCalls"];
-export const isPending = (busy?: string) => busy === "Needs approval" || busy === "Waiting for input";
+export const isPending = (busy?: string) =>
+  busy === "Needs approval" || busy === "Waiting for input" || busy === waitingForCommand;
 
 /** The part of a running reply the response streaming setting lets through. */
 export function streamedMessage(

@@ -42,6 +42,8 @@ import {
   agents as adapters,
   availableProviders,
   runAgent,
+  type AgentEvent,
+  type Steer,
   type ToolStep,
 } from "../agents";
 import type { ToolCall } from "../agents/toolCalls";
@@ -87,6 +89,7 @@ import { agentTool, type AgentTool } from "./agents/agentServer";
 import { browserAgentTools } from "./agents/browserAgentTools";
 import { htmlRender } from "./pages/htmlRender";
 import type { Outcome } from "./agents/agentThreads";
+import { isPutAway, leftCommands, waitTool, type Kept } from "./agents/background";
 import { within, worktreeCleanup } from "./projects/worktreeCleanup";
 import { isRunAccess } from "../agents/access";
 import { createDevices, type Devices } from "../devices/host";
@@ -329,7 +332,7 @@ export function startHost(options: HostOptions) {
     db,
     options.mcpSecrets ?? noSecrets,
     join(resolve(dirname(options.database)), "accounts"),
-    (account) => [...jobs.values()].some((job) => accountId(job.account) === accountId(account)),
+    (account) => inUse().some((job) => accountId(job.account) === accountId(account)),
     allows,
   );
   // Each read starts the CLIs. A minute covers the app start, the dialog and its tabs.
@@ -615,6 +618,22 @@ export function startHost(options: HostOptions) {
     steer?: (message: SteerMessage) => Promise<boolean>;
   };
   const jobs = new Map<string, Running>();
+  const left = leftCommands({
+    wake: (settings, news) => agents.wake(settings, news),
+    busy: (thread) => jobs.has(thread),
+    dropped: (id) =>
+      isPutAway(sync ? sync.thread(id) : store.read().threads.find((thread) => thread.id === id)),
+    changed: () => agents.changed(),
+    use: useCli,
+  });
+  /** The turns that run, and the processes that stay for a command after theirs. */
+  const inUse = () => [...jobs.values(), ...left.kept()];
+  /** Stops the turn of a thread, or what its last turn left running. */
+  function stopThread(id: string) {
+    const job = jobs.get(id);
+    job?.stop.abort();
+    return !!job || left.close(id);
+  }
   let releaseAwake: (() => void) | undefined;
   function syncAwake() {
     const wanted = !stopping && jobs.size > 0 && resolvePreferences(preferences.read()).keepAwake;
@@ -712,6 +731,8 @@ export function startHost(options: HostOptions) {
         busy(folder) {
           if ([...jobs.values()].some((job) => [job.root, ...(job.folders ?? [])].some(within(folder))))
             return "An agent is working in it. Stop it or wait until it is done.";
+          if (left.kept().some((kept) => [kept.root, ...(kept.folders ?? [])].some(within(folder))))
+            return "A command that an agent started is running in it. Stop it first.";
           if (terminals.folders().some(within(folder)))
             return "A terminal is open in it. Close the terminal first.";
         },
@@ -1004,6 +1025,7 @@ export function startHost(options: HostOptions) {
     if ([...jobs].some(([thread, job]) => mine.has(thread) || owned.includes(job.root)))
       throw Error("Stop the running threads in " + name + " first.");
     leave();
+    for (const thread of mine) left.close(thread);
     sync?.reload(id);
     // A worktree can be a project of its own and the workspace of another project's thread.
     const used = new Set(threads.filter((thread) => !mine.has(thread.id)).map(rootOf));
@@ -1061,7 +1083,7 @@ export function startHost(options: HostOptions) {
       return { thread: { ...thread, model, effort: known ? thread.effort : undefined }, workspace };
     },
     busy: (thread) => jobs.has(thread),
-    stop: (thread) => jobs.get(thread)?.stop.abort(),
+    stop: stopThread,
   });
   const agents = agentApp(
     db,
@@ -1075,7 +1097,7 @@ export function startHost(options: HostOptions) {
       providers: found,
       models: (provider) => methods.models(provider),
       steer: async (id, message) => (await jobs.get(id)?.steer?.(message)) ?? false,
-      cancel: (id) => jobs.get(id)?.stop.abort(),
+      cancel: stopThread,
       activity: (id) =>
         !jobs.has(id) ? "idle" : replies.get(id)?.waiting() ? "waiting for the user" : "working",
       workspace: async (root) => (await checkout(root)).workspace,
@@ -1097,6 +1119,7 @@ export function startHost(options: HostOptions) {
     },
     [
       agentTool(htmlRender(frames)),
+      waitTool(left),
       ...(browser ? browserAgentTools(browser) : []),
       ...deviceTools(devices),
       ...(options.agentTools ?? []),
@@ -1105,7 +1128,7 @@ export function startHost(options: HostOptions) {
   const moves = threadMoves({
     store,
     reload: (project) => sync?.reload(project),
-    running: (thread) => jobs.has(thread),
+    running: (id) => jobs.has(id) || left.list().some(({ thread }) => thread === id),
     rootOf,
     scratch: async () => (await methods.openScratch()).project,
     worktreeOptions: (project) => resolvePreferences(preferences.read(project.root)),
@@ -1170,6 +1193,7 @@ export function startHost(options: HostOptions) {
       const active = ids.size ? await restore(store.open(), threads) : [];
       return {
         ...events,
+        commands: left.list(),
         threads: threads.filter((thread) => ids.has(thread.id)),
         activeTurns: active.filter((turn) => ids.has(turn.thread)),
       };
@@ -1580,6 +1604,8 @@ export function startHost(options: HostOptions) {
         agents.delivered(threads);
         for (const at of checkouts.values()) at.journal.acknowledge(threads);
       })();
+      for (const thread of state.threads)
+        if (isPutAway(thread) && !jobs.has(thread.id)) left.close(thread.id);
       tasks.resume(state.threads.flatMap((thread) => (thread.queue?.length ? [] : [thread.id])));
       return true;
     },
@@ -1587,6 +1613,7 @@ export function startHost(options: HostOptions) {
     async forgetThread(root, id) {
       if (typeof root !== "string" || typeof id !== "string") throw Error("Unknown workspace");
       if (jobs.has(id)) throw Error("Stop this thread before deleting it.");
+      left.close(id);
       texts.cancel("title", id);
       forgetTurns(db, store.scope(root), id);
       frames.forget(
@@ -1629,11 +1656,9 @@ export function startHost(options: HostOptions) {
       const context = await readReferences(text, readerAt(job.root), job.stop.signal, () => {});
       return job.steer?.({ ...message, prompt: prompt + context }) ?? false;
     },
-    async cancel(id) {
-      const job = jobs.get(id);
-      job?.stop.abort();
-      return !!job;
-    },
+    cancel: async (id) => stopThread(id),
+    stopCommand: async (id, command) => left.stop(id, command),
+    commandOutput: (id, command) => left.output(id, command),
     async openBuiltin() {
       return options.openBuiltin?.() ?? false;
     },
@@ -1655,8 +1680,9 @@ export function startHost(options: HostOptions) {
       headers: { "Content-Type": "application/x-ndjson", "Cache-Control": "no-store" },
     });
   }
-  // `claim` records what started the turn. It saves with the turn or stops it from starting.
-  async function run(body: Job, claim?: () => void) {
+  // `claim` records what started the turn. It saves with the turn or stops it from starting. A
+  // `wake` is a turn the agent began itself, which takes no message.
+  async function run(body: Job, claim?: () => void, wake = false) {
     const { id, provider, prompt, access, model, sessionId, effort, folders } = body;
     if (
       !id ||
@@ -1681,6 +1707,8 @@ export function startHost(options: HostOptions) {
     if (jobs.has(id)) throw Error(threadBusy);
     requireCli(provider);
     if (moves.isGone(id)) throw Error("This thread moved to another machine.");
+    const resting = left.take(body, root);
+    if (wake && !resting) throw Error("The agent's process ended.");
     const turn = db.transaction(() => {
       claim?.();
       return at.journal.start(body);
@@ -1712,6 +1740,7 @@ export function startHost(options: HostOptions) {
         writers.add(finish);
         let messageRecorded = false;
         let session = sessionId;
+        let kept: Kept | undefined;
         const steps = new Map<string, ToolStep>();
         const lookups: Promise<void>[] = [];
         const alertPhones = (event: AlertEvent) =>
@@ -1724,6 +1753,7 @@ export function startHost(options: HostOptions) {
           if (event.type === "tool") steps.set(event.value.id, event.value);
           if (event.type === "session") {
             session = event.value;
+            if (kept) kept.settings.sessionId = session;
             if (!stopping)
               ledger.enter({ thread: id, turn: turn.id, provider }, session, turn.startedAt);
           }
@@ -1758,7 +1788,6 @@ export function startHost(options: HostOptions) {
         const channel = createReplies(job.signal, emit);
         replies.set(id, channel);
         const capture = () => snapshot(root, workspace, job.signal).catch(() => null);
-        let app: ReturnType<typeof agents.join> | undefined;
         let outcome: Outcome = "failed";
         async function execute() {
           let thrown: unknown;
@@ -1826,18 +1855,23 @@ export function startHost(options: HostOptions) {
                 }),
             );
             job.signal.throwIfAborted();
-            if (mcp && access !== "read-only")
-              app = agents.join(
-                {
-                  ...{ thread: id, turn: turn.id, project, root, ...account, model, effort, access },
-                  signal: job.signal,
-                  ask: channel.ask,
-                },
-                origin,
-                emit,
-                others,
-              );
-            const servers = app?.servers;
+            const caller = {
+              ...{ thread: id, turn: turn.id, project, root, ...account, model, effort, access },
+              signal: job.signal,
+              ask: channel.ask,
+            };
+            // The process can have ended since the turn began.
+            const process = resting?.process;
+            if (wake && !process) throw Error("The agent's process ended.");
+            const fresh = process ? undefined : left.keep(body, root);
+            kept = fresh?.kept ?? resting!;
+            let send: (event: AgentEvent) => void = emit;
+            if (process) send = kept.app?.renew(caller, emit) ?? emit;
+            else if (mcp && access !== "read-only") {
+              kept.app = agents.join(caller, origin, emit, others);
+              send = kept.app.emit;
+            }
+            const servers = kept.app?.servers;
             const { disabledSkills } = resolvePreferences(
               preferences.read(store.find(project ?? "")?.root),
             );
@@ -1859,40 +1893,58 @@ export function startHost(options: HostOptions) {
                     () => {},
                   ),
               );
-            await (options.run ?? runAgent)(
-              {
-                ...(servers ? { mcp: { ...servers, disabledSkills, called: others && called } } : {}),
-                cwd: root,
-                ask: channel.ask,
-                images: body.images,
-                folders: provider === "claude" ? [...(folders ?? []), ...attachments.folder()] : folders,
-                provider,
-                prompt: prompt + context,
-                access,
-                effort,
-                model: model || undefined,
-                sessionId,
-                forkSession: body.forkSession === true,
-                resumeSessionAt: body.resumeSessionAt,
-                signal: job.signal,
-                steering(steer) {
-                  running.steer =
-                    steer &&
-                    (async ({ text, prompt, images }) => {
-                      if (!(await steer(prompt, images))) return false;
-                      emit({ type: "steer", value: text });
-                      return true;
-                    });
-                },
+            const message = {
+              ask: channel.ask,
+              images: body.images,
+              prompt: prompt + context,
+              signal: job.signal,
+              steering(steer?: Steer) {
+                running.steer =
+                  steer &&
+                  (async ({ text, prompt, images }) => {
+                    if (!(await steer(prompt, images))) return false;
+                    emit({ type: "steer", value: text });
+                    return true;
+                  });
               },
-              app?.emit ?? emit,
-              launch,
-            );
+            };
+            if (process)
+              await process.run(
+                {
+                  ...message,
+                  prompt: wake ? undefined : message.prompt,
+                  called: others && called,
+                },
+                send,
+              );
+            else
+              await (options.run ?? runAgent)(
+                {
+                  ...message,
+                  ...(servers ? { mcp: { ...servers, disabledSkills, called: others && called } } : {}),
+                  cwd: root,
+                  folders:
+                    provider === "claude" ? [...(folders ?? []), ...attachments.folder()] : folders,
+                  provider,
+                  access,
+                  effort,
+                  model: model || undefined,
+                  sessionId,
+                  forkSession: body.forkSession === true,
+                  resumeSessionAt: body.resumeSessionAt,
+                  background: fresh!.background,
+                },
+                send,
+                launch,
+              );
           } catch (e) {
             thrown = e;
             result = { type: "error", value: e instanceof Error ? e.message : String(e) };
           }
-          app?.end();
+          // Also when the turn was stopped before its process read of it.
+          if (job.signal.aborted) left.close(id);
+          if (kept?.process) kept.app?.rest();
+          else kept?.app?.end();
           await Promise.all(lookups);
           channel.close();
           const after = before
@@ -1941,6 +1993,7 @@ export function startHost(options: HostOptions) {
             releaseCli();
             agents.ended(id, outcome);
             syncAwake();
+            left.over(id);
             tasks.resume([id]);
           });
       },
@@ -2173,9 +2226,9 @@ export function startHost(options: HostOptions) {
       },
     });
   const self = {
-    /** How many agents are working. */
+    /** How many agents are working, or have a command running that closing the host would end. */
     get running() {
-      return jobs.size;
+      return new Set([...jobs.keys(), ...left.list().map(({ thread }) => thread)]).size;
     },
     origin,
     url: origin + "/#" + token,
@@ -2216,6 +2269,7 @@ export function startHost(options: HostOptions) {
       }
       // An agent can tell this from the user's Stop, and keep a goal it works towards.
       for (const job of jobs.values()) job.stop.abort("closing");
+      left.closeAll();
       const browserClosed = browser?.close();
       db.close();
       unlock();

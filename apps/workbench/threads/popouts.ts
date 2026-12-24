@@ -1,6 +1,7 @@
 import type { AgentReply, AgentRequest } from "../../../packages/agents";
 import type { Preferences } from "../../../packages/preferences";
 import type { Info, Message, Project, Stashed, Thread } from "../../../packages/protocol";
+import type { LeftCommands } from "../../../packages/protocol/background";
 import type { Look } from "../../../packages/themes";
 import type { ShownAccount } from "../agents/accounts";
 import type { SendMode } from "../chat/useChatRuns";
@@ -18,6 +19,7 @@ export type PopoutView = {
   scratch?: string;
   info: Pick<Info, "providers" | "desktop" | "scratch" | "policy">;
   accounts: ShownAccount[];
+  commands: LeftCommands[];
   suggestion?: string;
   stash: Stashed[];
   preferences: Preferences;

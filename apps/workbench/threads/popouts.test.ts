@@ -14,6 +14,7 @@ const view: PopoutView = {
   unsaved: [],
   info: { providers: { codex: true, claude: true }, desktop: true },
   accounts: [],
+  commands: [],
   stash: [],
   preferences: defaults,
   look: resolveLook("midnight", "dark", {}),

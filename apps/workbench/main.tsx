@@ -96,6 +96,7 @@ import { usePullWatches } from "./pulls/usePullWatches";
 import { useAutoSettle } from "./threadbar/useAutoSettle";
 import { useTaskEvents } from "./tasks/useTaskEvents";
 import { useAgentEvents } from "./agents/useAgentEvents";
+import { useLeftCommands } from "./agents/leftCommands";
 import { Sidebar } from "./threadbar/Sidebar";
 import { createGroup } from "./threadbar/groups";
 import { placement } from "./threadbar/model";
@@ -1257,6 +1258,7 @@ export function Workbench({ info }: { info: Info }) {
     return ws && session(thread, ws);
   }
   const accounts = useAccounts();
+  const leftCommands = useLeftCommands();
   const popouts = usePopouts(
     (id) => {
       const own = sessionOf(id);
@@ -1264,6 +1266,7 @@ export function Workbench({ info }: { info: Info }) {
       return (
         project && {
           ...{ project, scratch, accounts, stash: state.stash ?? [] },
+          commands: leftCommands.filter((item) => item.thread === id),
           info: {
             ...{ providers: info.providers, desktop: info.desktop },
             ...{ scratch, policy: info.policy },
