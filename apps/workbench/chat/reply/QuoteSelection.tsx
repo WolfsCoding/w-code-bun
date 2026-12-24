@@ -19,7 +19,7 @@ function selected(log: Element) {
   const { startContainer } = range;
   const start = startContainer instanceof Element ? startContainer : startContainer.parentElement;
   const reply = start?.closest(".chat-markdown");
-  if (!reply || !log.contains(reply)) return;
+  if (!reply || !log.contains(reply) || reply.closest(".chat-bubble")) return;
   if (!reply.contains(range.endContainer)) {
     // Selecting a whole last paragraph ends at the start of what follows the reply.
     const rest = range.cloneRange();

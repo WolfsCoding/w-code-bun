@@ -2,6 +2,7 @@ import { createContext, memo, use, useRef, useState, type ComponentProps } from 
 import Markdown, { type Components, type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Parents, RootContent } from "mdast";
+import { findMentions } from "../../../../packages/protocol/mentions";
 import { pullReference } from "../../../../packages/pulls/model";
 import { ActionMenu } from "../../ui/popover";
 import { usePreferences } from "../../settings/context";
@@ -12,8 +13,10 @@ import { Diagram } from "./Diagram";
 import { Formula } from "./Formula";
 import { GalleryContext, ImageViewer, ReplyImage, showsImage, type Gallery } from "./images";
 import { remarkMath } from "./math";
+import { MentionText } from "../MentionText";
 import { projectPath } from "./paths";
 import { tableCsv, tableHtml } from "./table";
+import { remarkWritten } from "./written";
 import "./reply.css";
 
 export type ReplyActions = { root: string; open: (path: string, line?: number) => void };
@@ -182,29 +185,47 @@ function remarkBreaks() {
   };
 }
 const plugins = [remarkGfm, remarkMath, remarkBreaks];
+const writtenPlugins = [remarkGfm, remarkMath, remarkWritten];
+
+/** Mentions are links in the text of a sent message. */
+function WrittenLink(props: Tag<"a">) {
+  const source = useSource(props.node);
+  return findMentions(source).length ? <MentionText text={source} /> : <Link {...props} />;
+}
+const writtenComponents: Components = { ...components, a: WrittenLink };
 
 // react-markdown drops drive paths as unknown protocols. Link and Image take addresses they know only.
 const keepUrl = (url: string) => url;
 
-const Block = memo(function Block({ source }: { source: string }) {
+const Block = memo(function Block({ source, written }: { source: string; written?: boolean }) {
   return (
     <SourceContext value={source}>
-      <Markdown skipHtml remarkPlugins={plugins} urlTransform={keepUrl} components={components}>
+      <Markdown
+        skipHtml
+        remarkPlugins={written ? writtenPlugins : plugins}
+        urlTransform={keepUrl}
+        components={written ? writtenComponents : components}
+      >
         {source}
       </Markdown>
     </SourceContext>
   );
 });
 
-/** An agent's text. It is untrusted: nothing in it runs, and links open only when clicked. */
+/**
+ * An agent's text, or what the user wrote. It is untrusted: nothing in it runs, and links open only
+ * when clicked.
+ */
 export function ReplyMarkdown({
   text,
   actions,
-  className,
+  className = "",
+  written,
 }: {
   text: string;
   actions: ReplyActions;
-  className: string;
+  className?: string;
+  written?: boolean;
 }) {
   const [gallery, setGallery] = useState<Gallery | null>(null);
   return (
@@ -213,7 +234,7 @@ export function ReplyMarkdown({
         <ActionsContext value={actions}>
           <GalleryContext value={setGallery}>
             {splitBlocks(text).map((source, index) => (
-              <Block key={index} source={source} />
+              <Block key={index} {...{ source, written }} />
             ))}
           </GalleryContext>
         </ActionsContext>

@@ -25,7 +25,7 @@ export function countIn(message: Message, find: RegExp) {
   return text.match(find)?.length ?? 0;
 }
 
-const parts = ".chat-markdown, .chat-bubble > div:not(.row)";
+const parts = ".chat-markdown";
 const skipped =
   ".chat-code > .row, .chat-diagram-pending, .chat-image-missing, section[data-footnotes] > h2, dialog";
 const blocks = new Set("p li h1 h2 h3 h4 h5 h6 td th pre blockquote section text div".split(" "));

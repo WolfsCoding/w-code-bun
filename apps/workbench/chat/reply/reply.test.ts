@@ -5,11 +5,10 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { isClosed, splitBlocks } from "./blocks";
 import { remarkMath } from "./math";
+import { remarkWritten } from "./written";
 
-const render = (text: string) =>
-  renderToStaticMarkup(
-    createElement(Markdown, { skipHtml: true, remarkPlugins: [remarkGfm, remarkMath], children: text }),
-  );
+const render = (text: string, remarkPlugins = [remarkGfm, remarkMath]) =>
+  renderToStaticMarkup(createElement(Markdown, { skipHtml: true, remarkPlugins, children: text }));
 const lines = (html: string) => html.replace(/\n/g, "");
 
 const samples = {
@@ -31,7 +30,7 @@ for (const [name, text] of Object.entries(samples))
   test(`cutting ${name} into blocks renders the same`, () => {
     const blocks = splitBlocks(text);
     expect(blocks.join("")).toBe(text);
-    expect(lines(blocks.map(render).join(""))).toBe(lines(render(text)));
+    expect(lines(blocks.map((block) => render(block)).join(""))).toBe(lines(render(text)));
   });
 
 test("finished blocks keep their text while the last one grows", () => {
@@ -60,6 +59,14 @@ test("knows when a fenced block has ended", () => {
 
 const formulas = (text: string) =>
   [...render(text).matchAll(/<code class="language-math[^>]*>([^<]*)</g)].map((match) => match[1]);
+test("keeps the line breaks and the HTML someone types", () => {
+  const written = (text: string) => lines(render(text, [remarkGfm, remarkWritten]));
+  expect(written("One\ntwo **three\nfour**")).toBe("<p>One<br/>two <strong>three<br/>four</strong></p>");
+  expect(written("Use <Button> here<br>")).toBe("<p>Use &lt;Button&gt; here&lt;br&gt;</p>");
+  expect(written("> <div>\n> a\n> </div>\n\n```\nb\nc\n```")).toBe(
+    "<blockquote><p>&lt;div&gt;<br/>a<br/>&lt;/div&gt;</p></blockquote><pre><code>bc</code></pre>",
+  );
+});
 test("reads the math agents write", () => {
   expect(formulas("Inline $x^2$, \\(y\\) and $a\\$b$.")).toEqual(["x^2", "y", "a\\$b"]);
   expect(formulas("$$\nE=mc^2\n$$\n\n\\[\na+b\n\\]")).toEqual(["E=mc^2", "a+b"]);

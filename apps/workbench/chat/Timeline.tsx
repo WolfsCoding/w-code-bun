@@ -21,7 +21,6 @@ import { promptLink } from "../threads/promptLinks";
 import { upcoming } from "../usage/LimitsTab";
 import { limitReset } from "./limitStop";
 import { SentAttachments, type View } from "./AttachmentChips";
-import { MentionText } from "./MentionText";
 import { clock } from "../app/time";
 import { isPending, shownWork, streamedMessage } from "./display";
 import { Copy } from "./reply/Copy";
@@ -303,7 +302,7 @@ function Work({
                   <Redo2 />
                   Steer
                 </small>
-                <div>{batch.text}</div>
+                <ReplyMarkdown written text={batch.text} actions={actions} />
               </div>
             </div>
           ) : !Array.isArray(batch) ? (
@@ -462,7 +461,7 @@ const Row = memo(function Row({
             </div>
           ))}
           <div className={long && !expand ? "folded" : ""}>
-            <MentionText text={m.text} />
+            <ReplyMarkdown written text={m.text} actions={actions} />
           </div>
           {long && (
             <button onClick={() => toggle(!expand)}>{expand ? "Show less" : "Show full message"}</button>

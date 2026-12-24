@@ -1,4 +1,4 @@
-.chat-agent .chat-markdown .chat-table {
+.chat-log .chat-markdown .chat-table {
   position: relative;
   margin: 12px 0;
 }
@@ -38,16 +38,16 @@
   width: 12px;
   height: 12px;
 }
-.chat-agent .chat-markdown li > :is(ul, ol) {
+.chat-log .chat-markdown li > :is(ul, ol) {
   margin: 2px 0;
 }
 .chat-markdown :is(.contains-task-list, .task-list-item) {
   list-style: none;
 }
-.chat-agent .chat-markdown .contains-task-list {
+.chat-log .chat-markdown .contains-task-list {
   padding-left: 4px;
 }
-.chat-agent .chat-markdown .task-list-item .contains-task-list {
+.chat-log .chat-markdown .task-list-item .contains-task-list {
   padding-left: 22px;
 }
 .task-list-item input {
@@ -82,7 +82,7 @@
   font-family: "Cambria Math", "STIX Two Math", "Latin Modern Math", math;
   font-size: 1.15em;
 }
-.chat-agent .chat-markdown .chat-math {
+.chat-log .chat-markdown .chat-math {
   display: block;
   overflow: auto hidden;
   margin: 12px 0;
