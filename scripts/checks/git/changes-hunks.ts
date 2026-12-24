@@ -501,7 +501,7 @@ try {
   await capture("wrap-punctuation");
   // Headless Chromium overlays scrollbars. Reserve the width that WebView2
   // takes from the scroll container when the same diff overflows vertically.
-  const scroller = preview.locator(":scope > .scroll");
+  const scroller = preview.locator(".diff-list > .scroll");
   const assertReveal = async (line: number, scroll: number, y: number) => {
     const active = scroller.locator("[data-first-edit] .patch-line:last-child");
     await active.waitFor();
@@ -568,9 +568,7 @@ try {
   // the same diff. Only a new opening should center the first range again.
   await page.mouse.move(825, 400);
   await page.mouse.wheel(0, 50);
-  await page.waitForFunction(
-    () => document.querySelector(".changes-preview > .scroll")?.scrollTop === 316,
-  );
+  await page.waitForFunction(() => document.querySelector(".diff-list > .scroll")?.scrollTop === 316);
   await assertReveal(13, 316, 296);
   await capture("wrap-delete-manual");
   const manual = preview.getByRole("checkbox", { name: "Select removed line 16", exact: true });

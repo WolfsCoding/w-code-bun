@@ -207,6 +207,8 @@ The pencil beside the title edits the title and the description. It does not ove
 
 **Pull Requests** and **Issues** follow the `origin` of the project. Besides GitHub that can be GitLab, Bitbucket, Azure DevOps, Forgejo or Gitea, GitCafe, TanStack Source or Cursor Origin. Sign in under **Settings → Source control & issues**, for your own server with its address. Cursor Origin uses its CLI, signed in with `origin auth login`. Bitbucket and Cursor Origin have no issues here. **Issues** can also show a Linear team or a Jira project, whatever the origin is. To merge, review or comment there, open the pull request on the service.
 
+A diff of several files has buttons in its header to fold all files, hide test files and show the files as a tree. Click a file in the tree to go to it.
+
 Working diffs hide leading and trailing whitespace changes and line ending changes, like W Code. Shown lines can still be staged one by one. A hunk that hides an edit, or that W Code shows with other lines than Git, shows a hint instead of its hunk button, and **Show Raw Changes** stages it whole.
 
 The status bar shows the line and column in a single-file diff when the modified line is available. Click the modified text to change that position. Staging a hunk keeps the current viewport in place for full-context working tree previews. Staged previews omit the working file’s encoding, line endings and indentation because the index can differ from disk. Close the preview to see the source editor’s position again.

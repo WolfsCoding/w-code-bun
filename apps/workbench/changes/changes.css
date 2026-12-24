@@ -285,9 +285,43 @@
   padding-left: 14px;
   gap: 6px;
 }
+.diff-body {
+  display: flex;
+  min-height: 0;
+}
 /* The first file's top border lies on the header's, so the two do not add up. */
-.patch-title + .scroll {
+.patch-title + .diff-body {
   margin-top: -1px;
+}
+/* The columns of a split diff measure themselves by this, so it leaves out the tree. */
+.diff-list {
+  container-type: size;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+.diff-tree {
+  flex: none;
+  width: clamp(220px, 30%, 320px);
+  padding-top: 6px;
+  overflow: hidden;
+  border-left: 1px solid var(--edge);
+}
+@container (width < 600px) {
+  .diff-body {
+    flex-direction: column-reverse;
+  }
+  .diff-tree {
+    width: auto;
+    height: min(38%, 260px);
+    border-left: none;
+    border-bottom: 1px solid var(--edge);
+  }
+}
+.workbench .diff-show-tests {
+  display: inline;
+  color: var(--blue);
 }
 .changes-preview button[aria-pressed="true"] {
   color: var(--blue);
@@ -317,7 +351,7 @@
 /* The extra scroll space can make even a short preview scrollable. Keep
    the gutter reserved while the pointer and keyboard focus are elsewhere. */
 @media (hover: hover) and (forced-colors: none) {
-  .changes-preview
+  .diff-list
     > .scroll:has(> .patch-single > .patch-code[data-expanded]):not(
       :hover,
       :has(:focus-visible)
@@ -876,6 +910,43 @@
 }
 .patch-row[data-commented] {
   box-shadow: inset 3px 0 var(--blue);
+}
+.workbench .patch-add {
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+  padding: 0;
+  justify-content: center;
+  border-radius: 4px;
+  color: var(--on-button, white);
+  background: var(--button);
+  opacity: 0;
+}
+.patch-add::before {
+  content: "+";
+  font: 600 14px / 1 var(--font-ui, Inter);
+}
+.patch-row:hover .patch-add,
+.workbench .patch-add:focus-visible {
+  opacity: 1;
+}
+/* In the split view only the side under the pointer offers it. */
+.split .patch-line:not(:hover) .patch-add:not(:focus-visible) {
+  opacity: 0;
+}
+@media (hover: none) {
+  .workbench .patch-add {
+    opacity: 0.6;
+  }
+}
+.patch-note {
+  position: sticky;
+  left: 0;
+  max-width: 720px;
+  padding: 8px 12px;
+  white-space: normal;
+  font: 400 13px / 1.5 var(--font-ui, Inter);
+  letter-spacing: normal;
 }
 .patch-comment {
   position: sticky;

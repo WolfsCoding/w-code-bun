@@ -17,7 +17,6 @@ import {
 import {
   ChevronDown,
   ChevronRight,
-  Columns2,
   EyeOff,
   FileDiff,
   FileSymlink,
@@ -25,8 +24,6 @@ import {
   Minus,
   Pilcrow,
   Plus,
-  Rows2,
-  WrapText,
   X,
 } from "lucide-react";
 import type { PreferencePatch, Preferences } from "../../../packages/preferences";
@@ -45,16 +42,14 @@ import { patchCode, withContext, type Run } from "./code";
 import { activeGuide, guideLevels } from "./guides";
 import {
   afterStage,
-  automaticLayout,
   firstChangeRange,
   gutterDigits,
-  observeDiffWidth,
   revealOffset,
   trackPosition,
-  type AutomaticLayout,
   type DiffPosition,
 } from "./layout";
 import {
+  hunkPreviews,
   parsePatch,
   rangeChanges,
   shownSelection,
@@ -62,10 +57,20 @@ import {
   type Selection,
   type ChangePosition,
   type Line,
+  type Row,
 } from "./patch";
 import { wrapLine } from "./wrap";
-import { anchorOf, commentAttachment, commentRange, rowOf, type LineComment } from "./comments";
+import {
+  anchorOf,
+  commentAttachment,
+  commentRange,
+  rowOf,
+  type Anchor,
+  type LineComment,
+} from "./comments";
 import { CommentBox } from "./CommentBox";
+import { useDiffFiles } from "./useDiffFiles";
+import { useDiffLayout } from "./useDiffLayout";
 import { useDiffNavigation, type Caret } from "./navigation";
 import { selectionRange, type GoToDiff } from "./keys";
 
@@ -100,9 +105,9 @@ type Whitespace = {
   setShow: (show: boolean) => void;
   setRaw: (raw: boolean) => void;
 };
-// W Code stores manual wrapping on the live text model. A working tree
-// buffer open in an ordinary tab can outlive the preview that toggled it.
-const bufferWrap = new WeakMap<object, boolean>();
+/** Something said about a line, shown under it. */
+export type DiffNote = { id: string; at: Anchor; view: ReactNode };
+const clean = () => false;
 type LineControl = {
   selection?: Selection;
   disabled: boolean;
@@ -186,6 +191,7 @@ const Cell = memo(function Cell({
   move,
   guides,
   activeGuide,
+  add,
 }: {
   line?: Line;
   side?: "left" | "right";
@@ -198,6 +204,8 @@ const Cell = memo(function Cell({
   /** Columns of guides on a blank line, and the column of the bright guide. */
   guides?: number;
   activeGuide?: number;
+  /** Offers a comment. The diff around it takes the click. */
+  add?: boolean;
 }) {
   if (!line) return <div className="patch-empty" />;
   const { change } = line;
@@ -235,6 +243,15 @@ const Cell = memo(function Cell({
             onChange={(event) => control.toggle(change, (event.nativeEvent as MouseEvent).shiftKey)}
           />
         )}
+        {add && !control && (side !== "left" || line.sign === "-") && (
+          <button
+            className="patch-add"
+            data-tip="Comment on this line. Shift+click to include more lines."
+            aria-label={
+              "Comment on " + (line.sign === "-" ? "removed line " + line.old : "line " + line.next)
+            }
+          />
+        )}
       </span>
       {side !== "right" && <span data-number={line.old} />}
       {side !== "left" && <span data-number={line.next} />}
@@ -269,20 +286,25 @@ const Cell = memo(function Cell({
   );
 });
 
-function FilePatch({
+export function FilePatch({
   entry,
-  title,
+  given,
+  title = "",
   draft,
   write,
   comment,
-  scope,
+  compose,
+  notes,
+  aside,
+  bare,
+  scope = "unstaged",
   range: { base, head } = {},
   split,
   wrapOriginal,
   wrapModified,
   open,
-  dirty,
-  pending,
+  dirty = clean,
+  pending = false,
   apply,
   toolbar,
   whitespace,
@@ -291,19 +313,29 @@ function FilePatch({
   setCaret,
   goToRef,
   onMetadataChange,
-  collapsed,
+  collapsed = false,
   collapse,
-}: Pick<Props, "open" | "dirty" | "goToRef" | "onMetadataChange"> &
-  HunkControl & {
-    collapsed: boolean;
-    collapse: (collapsed: boolean) => void;
+}: Partial<Pick<Props, "open" | "dirty">> &
+  Pick<Props, "goToRef" | "onMetadataChange"> &
+  Partial<HunkControl> & {
+    collapsed?: boolean;
+    collapse?: (collapsed: boolean) => void;
     entry: GitEntry;
-    title: string;
+    /** The patch, when it does not come from the repository in the workspace. */
+    given?: string;
+    title?: string;
     /** The comment being written, on any file. It outlives the refreshes that remount this. */
     draft?: LineComment;
     write?: (comment?: LineComment) => void;
     comment?: Props["comment"];
-    scope: GitScope;
+    /** Writes the comment some other way than into the next message. */
+    compose?: (comment: LineComment, rows: Row[]) => ReactNode;
+    notes?: DiffNote[];
+    /** More about the file, at the end of its title. */
+    aside?: ReactNode;
+    /** Leaves the title out. */
+    bare?: boolean;
+    scope?: GitScope;
     range?: Partial<GitRange>;
     split: boolean;
     wrapOriginal: boolean;
@@ -337,7 +369,12 @@ function FilePatch({
       ([event]) => {
         if (!event.isIntersecting || !active) return;
         observer.disconnect();
-        (base ? ws.call("rangeDiff", { base, head }, path, from) : ws.call("diff", path, scope, from))
+        (given !== undefined
+          ? Promise.resolve(given)
+          : base
+            ? ws.call("rangeDiff", { base, head }, path, from)
+            : ws.call("diff", path, scope, from)
+        )
           .then(async (data) => {
             if (active && single && !deleted && data.includes("\n@@ ") && scope === "staged") {
               // The index can differ from both disk and the open editor buffer.
@@ -393,13 +430,32 @@ function FilePatch({
       observer.disconnect();
       onMetadataChange?.(null);
     };
-  }, [path, scope, base, head, from, unavailable, showContext, single, deleted, onMetadataChange]);
+  }, [
+    path,
+    given,
+    scope,
+    base,
+    head,
+    from,
+    unavailable,
+    showContext,
+    single,
+    deleted,
+    onMetadataChange,
+  ]);
   const parts = useMemo(() => textHunks(entry, patch), [entry, patch]);
   const show = !!whitespace?.show;
+  // The notes are new with every render. Only their lines matter to the rows.
+  const noted = JSON.stringify(notes?.map((note) => note.at) ?? []);
   const { rows, added, removed, metadata, expanded, trimmed, raw } = useMemo(() => {
     const parsed = parsePatch(patch, split);
     const full = parts && context !== undefined ? withContext(parsed.rows, context, split) : undefined;
-    const trimmed = full && whitespacePreview(full, split, show);
+    const at: Anchor[] = JSON.parse(noted);
+    const trimmed = full
+      ? whitespacePreview(full, split, show)
+      : !single && whitespace && !show
+        ? hunkPreviews(parsed.rows, split, (hunk) => at.some((anchor) => rowOf(hunk, anchor) >= 0))
+        : undefined;
     // The raw patch is only a choice while something is hidden.
     const raw = !!trimmed && !!whitespace?.raw;
     const rows = (raw ? undefined : trimmed?.rows) ?? full ?? parsed.rows;
@@ -413,7 +469,7 @@ function FilePatch({
       trimmed,
       raw,
     };
-  }, [patch, split, context, !!parts, show, whitespace?.raw]);
+  }, [patch, split, context, !!parts, single, show, !!whitespace, whitespace?.raw, noted]);
   const projected = !!trimmed && !raw;
   // The raw and whitespace views show different Git lines. A line ticked in
   // one of them is not selected in a view that does not show it.
@@ -424,8 +480,8 @@ function FilePatch({
     [rows, split, added, removed, fileLines],
   );
   const codeByLine = useMemo(
-    () => patchCode(visible, path, split, expanded && !show && !raw),
-    [visible, path, split, expanded, show, raw],
+    () => patchCode(visible, path, split, (expanded || projected) && !show && !raw),
+    [visible, path, split, expanded, projected, show, raw],
   );
   // Measure each code column independently. Only unwrapped text pans with
   // the scrollbar, so the gutters and a wrapped opposite column stay fixed.
@@ -602,9 +658,14 @@ function FilePatch({
     const range = commentRange(rows, start, end, split);
     if (range) write?.({ path, ...range, text: draft?.text ?? "" });
   }
+  const commentable = !!(comment || compose) && !!write;
   function commentAt(event: ReactMouseEvent) {
     const target = event.target as HTMLElement;
-    if (!comment || !target.matches(".patch-line [data-number]:not(.patch-sign)")) return;
+    if (
+      !commentable ||
+      !target.matches(".patch-line [data-number]:not(.patch-sign), .patch-line .patch-add")
+    )
+      return;
     const row = target.closest<HTMLElement>(".patch-row")!;
     const column = split ? (row.firstElementChild!.contains(target) ? "left" : "right") : undefined;
     const line = rows[Number(row.dataset.row)][column ?? "left"];
@@ -612,17 +673,29 @@ function FilePatch({
     if (!anchor) return;
     commentOn(event.shiftKey && own ? own.start : anchor, anchor);
   }
-  const commentBox = own && comment && write && (
-    <CommentBox
-      comment={own}
-      change={(text) => write({ ...own, text })}
-      add={() => {
-        comment(commentAttachment(own, title));
-        write(undefined);
-      }}
-      cancel={() => write(undefined)}
-    />
-  );
+  const commentBox =
+    own && compose ? (
+      <div className="patch-note">{compose(own, rows)}</div>
+    ) : (
+      own &&
+      comment &&
+      write && (
+        <CommentBox
+          comment={own}
+          change={(text) => write({ ...own, text })}
+          add={() => {
+            comment(commentAttachment(own, title));
+            write(undefined);
+          }}
+          cancel={() => write(undefined)}
+        />
+      )
+    );
+  const notesAt = new Map<number, DiffNote[]>();
+  for (const note of notes ?? []) {
+    const row = rowOf(rows, note.at);
+    if (row >= 0) notesAt.set(row, [...(notesAt.get(row) ?? []), note]);
+  }
   // Wait for the wrapping pass before measuring. A layout switch or a
   // selection rerender must not navigate away from the user's scroll position.
   const measured = split
@@ -668,9 +741,14 @@ function FilePatch({
     };
   }, [expanded, position, range, measured, collapsed, visible, split, columns]);
   return (
-    <article ref={root} className={"patch-file" + (single ? " patch-single" : "")}>
-      <div className="row patch-file-title">
-        <button className="fill" aria-expanded={!collapsed} onClick={() => collapse(!collapsed)}>
+    <article
+      ref={root}
+      className={"patch-file" + (single ? " patch-single" : "")}
+      aria-label={path}
+      data-path={path}
+    >
+      <div className="row patch-file-title" hidden={bare}>
+        <button className="fill" aria-expanded={!collapsed} onClick={() => collapse?.(!collapsed)}>
           {collapsed ? <ChevronRight /> : <ChevronDown />}
           <span className="clip" data-tip={path}>
             {from && from + " → "}
@@ -684,7 +762,7 @@ function FilePatch({
             </>
           )}
         </button>
-        {!deleted && !unavailable && (
+        {open && !deleted && !unavailable && (
           <button
             data-tip
             aria-label="Open File"
@@ -728,7 +806,7 @@ function FilePatch({
             </button>
           </div>
         )}
-        {whitespace && trimmed && !collapsed && (
+        {whitespace && trimmed && !collapsed && (single || apply) && (
           <button
             className="patch-raw"
             data-tip={
@@ -755,7 +833,7 @@ function FilePatch({
             <Pilcrow />
           </button>
         )}
-        {whitespace && projected && trimmed.plain && trimmed.whitespace && !collapsed && (
+        {single && whitespace && projected && trimmed.plain && trimmed.whitespace && !collapsed && (
           <button
             className="patch-whitespace"
             onClick={() => {
@@ -766,13 +844,18 @@ function FilePatch({
             Show Whitespace Differences
           </button>
         )}
+        {aside}
         {toolbar}
       </div>
       {!collapsed && (
         <>
           {dirty(path) && !head && <p className="muted">Unsaved editor changes are excluded.</p>}
           {!rows.length ? (
-            <p className="muted">{metadata.join(" · ") || message}</p>
+            <p className="muted">
+              {projected
+                ? `Only ${(trimmed.hidden ?? "whitespace").toLowerCase()} changes, which are hidden.`
+                : metadata.join(" · ") || message}
+            </p>
           ) : (
             <pre
               ref={code}
@@ -792,7 +875,7 @@ function FilePatch({
               aria-label={single ? "Modified text" : undefined}
               className={split ? "patch-code split" : "patch-code"}
               data-expanded={expanded || undefined}
-              data-comments={!!comment || undefined}
+              data-comments={commentable || undefined}
               onClick={commentAt}
             >
               <span className="patch-unit" aria-hidden />
@@ -826,6 +909,7 @@ function FilePatch({
                         columns={!split || wrapOriginal ? columns[0] : undefined}
                         code={left && codeByLine.get(left)}
                         action={split ? undefined : hunkButton(hunkIndex)}
+                        add={commentable}
                         {...(split ? undefined : guide(left))}
                       />
                       {split && <span className="patch-gutter">{hunkButton(hunkIndex)}</span>}
@@ -838,10 +922,16 @@ function FilePatch({
                           move={navigate}
                           columns={wrapModified ? columns[1] : undefined}
                           code={right && codeByLine.get(right)}
+                          add={commentable}
                           {...guide(right)}
                         />
                       )}
                     </div>
+                    {notesAt.get(i)?.map((note) => (
+                      <div className="patch-note" key={note.id}>
+                        {note.view}
+                      </div>
+                    ))}
                     {ends?.[1] === i && commentBox}
                   </Fragment>
                 ),
@@ -882,7 +972,7 @@ function Comparison({
   onPositionChange,
   onMetadataChange,
   goToRef,
-  preferences: { diffLayout: mode, hideWhitespace, diffFiles, wrapDiff },
+  preferences,
   save,
   pending,
   setPending,
@@ -895,36 +985,15 @@ function Comparison({
   useLayoutEffect(() => {
     if (review.path) preview.current?.focus({ preventScroll: true });
   }, [review.path]);
-  const [layout, setLayout] = useState<AutomaticLayout>();
-  const [wasStacked, setWasStacked] = useState(false);
-  const [wrapSplit, setWrapSplit] = useState(() => review.buffer && bufferWrap.get(review.buffer));
-  const split = mode === "split" || (mode === "auto" && layout === "wide");
-  // W Code turns off both wrap overrides when the original editor is hidden.
-  // Restoring it leaves the second override off until the next diff opens.
-  const wrapOriginal = wrapSplit ?? (wrapDiff && !wasStacked);
-  const wrapModified = wrapSplit ?? wrapDiff;
-  useLayoutEffect(() => {
-    if (mode !== "auto") return;
-    setLayout(undefined);
-    return observeDiffWidth(preview.current!, (width, start) => {
-      setLayout((previous) => automaticLayout(previous, width, start));
-    });
-  }, [mode]);
-  useLayoutEffect(() => {
-    if (mode === "stacked" || (mode === "auto" && layout && !split)) setWasStacked(true);
-  }, [mode, layout, split]);
-  function chooseMode(value: Preferences["diffLayout"]) {
-    if (value === "auto" && layout === "temporary") setLayout("wide");
-    save({ diffLayout: value });
-  }
-  // FilePatch remounts on every refresh, so its fold lives here.
-  const [folds, setFolds] = useState<Record<string, boolean>>({});
+  const list = useRef<HTMLDivElement>(null);
+  const layout = useDiffLayout(list, preferences, save, review.buffer);
+  const { split, wrapOriginal, wrapModified } = layout;
   const [draft, write] = useState<LineComment>();
   const { scope, path, range } = review;
   // FilePatch remounts after every stage. Stay on the raw patch meanwhile.
   const [raw, setRaw] = useState(false);
   const whitespace: Whitespace = {
-    show: !hideWhitespace,
+    show: !preferences.hideWhitespace,
     raw,
     setRaw,
     setShow: (show) => save({ hideWhitespace: !show }),
@@ -984,6 +1053,15 @@ function Comparison({
     }
   };
   const files = (range?.files ?? repo.checkout?.[scope])?.filter((f) => !path || f.path === path) ?? [];
+  // FilePatch remounts on every refresh, so the folds live here.
+  const all = useDiffFiles(
+    list,
+    files,
+    () => !path && preferences.diffFiles === "collapsed",
+    preferences,
+    save,
+  );
+  const shown = path ? files : all.shown;
   // FilePatch remounts on every refresh. Only the comparison owns the
   // footer override, so refreshing must not expose the source cursor.
   const line = files.length ? caret?.line : undefined;
@@ -997,42 +1075,8 @@ function Comparison({
   const title = range?.title ?? (scope === "staged" ? "Staged Changes" : "Working Tree");
   const toolbar = (
     <>
-      <button
-        aria-pressed={mode === "auto"}
-        data-tip="Automatic diff view"
-        onClick={() => chooseMode("auto")}
-      >
-        Auto
-      </button>
-      <button
-        aria-pressed={mode === "stacked"}
-        data-tip
-        aria-label="Stacked diff view"
-        onClick={() => chooseMode("stacked")}
-      >
-        <Rows2 />
-      </button>
-      <button
-        aria-pressed={mode === "split"}
-        data-tip
-        aria-label="Split diff view"
-        onClick={() => chooseMode("split")}
-      >
-        <Columns2 />
-      </button>
-      {split && (
-        <button
-          aria-pressed={wrapModified}
-          data-tip
-          aria-label="Wrap split lines"
-          onClick={() => {
-            if (review.buffer) bufferWrap.set(review.buffer, !wrapModified);
-            setWrapSplit(!wrapModified);
-          }}
-        >
-          <WrapText />
-        </button>
-      )}
+      {layout.tools}
+      {!path && all.tools}
       <button data-tip aria-label="Close diff" onClick={close}>
         <X />
       </button>
@@ -1056,26 +1100,32 @@ function Comparison({
           {toolbar}
         </div>
       )}
-      <div className="scroll fill">
-        {!files.length && <p className="muted">No remaining changes in this comparison.</p>}
-        {files.map((entry) => (
-          <FilePatch
-            key={JSON.stringify([revision, repo.checkout?.revision, entry.path])}
-            {...{ entry, scope, range, split, wrapOriginal, wrapModified, open, dirty, pending }}
-            collapsed={folds[entry.path] ?? (!path && diffFiles === "collapsed")}
-            collapse={(value) => setFolds((old) => ({ ...old, [entry.path]: value }))}
-            {...{ draft, write, comment }}
-            position={path ? position : undefined}
-            caret={caret}
-            setCaret={path ? setCaret : undefined}
-            goToRef={path ? goToRef : undefined}
-            onMetadataChange={path ? onMetadataChange : undefined}
-            toolbar={path ? toolbar : undefined}
-            whitespace={path ? whitespace : undefined}
-            title={range?.title ?? (scope === "staged" ? "Index" : "Working Tree")}
-            apply={range || checkout?.readOnly ? undefined : apply}
-          />
-        ))}
+      <div className="diff-body fill">
+        <div className="diff-list">
+          <div className="scroll fill" ref={list}>
+            {!files.length && <p className="muted">No remaining changes in this comparison.</p>}
+            {!path && all.onlyTests}
+            {shown.map((entry) => (
+              <FilePatch
+                key={JSON.stringify([revision, repo.checkout?.revision, entry.path])}
+                {...{ entry, scope, range, split, wrapOriginal, wrapModified, open, dirty, pending }}
+                collapsed={all.folded(entry.path)}
+                collapse={(value) => all.fold(entry.path, value)}
+                {...{ draft, write, comment }}
+                position={path ? position : undefined}
+                caret={caret}
+                setCaret={path ? setCaret : undefined}
+                goToRef={path ? goToRef : undefined}
+                onMetadataChange={path ? onMetadataChange : undefined}
+                toolbar={path ? toolbar : undefined}
+                whitespace={whitespace}
+                title={range?.title ?? (scope === "staged" ? "Index" : "Working Tree")}
+                apply={range || checkout?.readOnly ? undefined : apply}
+              />
+            ))}
+          </div>
+        </div>
+        {!path && all.tree}
       </div>
     </div>
   );

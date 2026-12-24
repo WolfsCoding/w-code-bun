@@ -1,6 +1,14 @@
 import { expect, test } from "bun:test";
 import { withContext } from "./code";
-import { parsePatch, rangeChanges, shownSelection, whitespacePreview, type Row } from "./patch";
+import { rowOf } from "./comments";
+import {
+  hunkPreviews,
+  parsePatch,
+  rangeChanges,
+  shownSelection,
+  whitespacePreview,
+  type Row,
+} from "./patch";
 
 const patch = [
   "diff --git a/file b/file",
@@ -222,4 +230,25 @@ test("a selection made in the raw view loses the lines a projected view hides", 
   };
   expect(shownSelection(both, view)).toEqual({ anchor, hunks: new Map([[1, new Set([1])]]), count: 1 });
   expect(shownSelection(undefined, view)).toBeUndefined();
+});
+
+test("a compact patch hides whitespace hunk by hunk and keeps its line numbers", () => {
+  const patch =
+    "@@ -11,3 +11,3 @@\n one\n-  two\n+\ttwo\n three\n@@ -20,4 +20,4 @@\n keep\n-old\n-same \n+new\n+same\n last";
+  for (const split of [false, true]) {
+    const { rows } = parsePatch(patch, split);
+    const view = hunkPreviews(rows, split)!;
+    expect(view.rows.map((row) => row.hunk).filter(Boolean)).toEqual(["@@ -20,4 +20,4 @@"]);
+    expect([...view.hunks]).toEqual([
+      [0, true],
+      [1, true],
+    ]);
+    expect([view.plain, view.hidden]).toEqual([false, "Whitespace"]);
+    const last = view.rows.at(-1)!;
+    expect([last.left?.old, (last.right ?? last.left)?.next]).toEqual([23, 23]);
+    const kept = hunkPreviews(rows, split, (hunk) => rowOf(hunk, { side: "new", line: 12 }) >= 0)!;
+    expect(kept.rows[0].hunk).toBe("@@ -11,3 +11,3 @@");
+    expect(kept.rows[2].left).toMatchObject({ sign: " ", old: 12, next: 12 });
+  }
+  expect(hunkPreviews(parsePatch("@@ -1 +1 @@\n-a\n+b", false).rows, false)).toBeUndefined();
 });
