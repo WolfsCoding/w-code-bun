@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { parsePatch } from "./patch";
-import { textPatch } from "./textPatch";
+import { textPatch } from "../../../packages/workspace/textPatch";
 
 const shown = (patch: string) =>
   parsePatch(patch, false).rows.map(({ left, hunk }) => hunk ?? left!.sign + left!.text);

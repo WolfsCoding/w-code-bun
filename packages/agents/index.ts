@@ -8,6 +8,7 @@ import type { AgentCommand, AgentProvider, CommandScope, Emit, RunInput } from "
 import { cliProviders, providerInfo, type Found, type Provider } from "./providers";
 export type { Access, RunAccess } from "./access";
 export type { ToolStep } from "./activity";
+export type { StepPatches } from "./stepPatches";
 export type { Launch } from "./launch";
 export type { AgentReply, AgentRequest } from "./requests";
 export type { TokenUsage } from "./usage";

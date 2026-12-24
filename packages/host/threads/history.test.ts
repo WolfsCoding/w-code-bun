@@ -180,6 +180,21 @@ test("a turn the app cut short is known until a saved state holds it, unless the
   next.acknowledge(restored);
   expect(next.cutShort()).toEqual([]);
 });
+test("keeps what each tool call changed beside the replayed events, without credentials", () => {
+  const log = history(db, project.root, workspace);
+  const turn = log.start(job);
+  const file = (path: string, patch: string) => ({ path, status: "M" as const, patch });
+  const patches = (step: string, ...files: ReturnType<typeof file>[]) =>
+    turn.append({ type: "patches", value: { step, files } });
+  patches("one", file("src/a.ts", "first"));
+  patches("two", file("C:\\w\\.env.local", "TOKEN"), file("big.ts", "x".repeat(600 * 1024)));
+  patches("three", file("src/a.ts", "third"));
+  expect(log.turnPatches(job.id, "turn-1").map(({ step }) => step)).toEqual(["one", "two", "three"]);
+  expect(log.turnPatches(job.id, "turn-1")[1].files.map(({ patch }) => patch)).toEqual([null, null]);
+  expect(log.turnEvents(job.id, "turn-1")).toEqual([]);
+  forgetTurns(db, project.root, job.id);
+  expect(log.turnPatches(job.id, "turn-1")).toEqual([]);
+});
 test("checkpoints respect ignore rules, retain dirty baselines and reject stale restores", async () => {
   const cwd = project.root;
   expect(Bun.spawnSync(["git", "init", "-q"], { cwd }).exitCode).toBe(0);

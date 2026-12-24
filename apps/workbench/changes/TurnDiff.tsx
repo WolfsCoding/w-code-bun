@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { FoldVertical, History, RotateCcw, UnfoldVertical } from "lucide-react";
-import type { TurnChange, TurnEvent, TurnSummary } from "../../../packages/protocol";
+import type { StepPatches } from "../../../packages/agents";
+import type { GitEntry, TurnChange, TurnEvent, TurnSummary } from "../../../packages/protocol";
+import { textPatch } from "../../../packages/workspace/textPatch";
 import { clock, dateTime } from "../app/time";
 import { useWorkspace } from "../app/workspace";
+import { projectPath } from "../chat/reply/paths";
 import { usePreferences } from "../settings/context";
 import { ConfirmDialog, type Confirmation } from "../ui/dialogs";
 import { Select } from "../ui/Select";
 import { ChangesDiff } from "./Diff";
-import { textPatch } from "./textPatch";
 import "./turn.css";
 
 function eventLabel({ event }: TurnEvent) {
@@ -25,6 +27,8 @@ function eventLabel({ event }: TurnEvent) {
       return "Session connected";
     case "resolved":
       return "Request resolved";
+    case "patches":
+      return "Edit recorded";
     case "context":
       return "Context · " + event.value.used + " tokens";
     case "limit":
@@ -40,6 +44,29 @@ function eventLabel({ event }: TurnEvent) {
 const fileCount = (n: number) => n + (n === 1 ? " file" : " files");
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const statusOf = ({ before, after }: TurnChange) => (before === null ? "A" : after === null ? "D" : "M");
+
+/** The files of one edit, named as in the project when they are in it. */
+function editOf({ files }: StepPatches, root: string) {
+  const entries = new Map<string, GitEntry>();
+  const patches = new Map<string, string>();
+  for (const { path: reported, status, patch } of files) {
+    const inside = projectPath(reported, root);
+    const path = inside ?? reported;
+    entries.set(path, {
+      path,
+      status,
+      // There is nothing to open.
+      deleted: status === "D" || !inside || undefined,
+      unavailable:
+        patch === null
+          ? "Not kept, because the edit is large or the file may hold credentials."
+          : undefined,
+    });
+    // An agent can report several edits of a file in one call.
+    if (patch !== null) patches.set(path, [patches.get(path), patch].filter(Boolean).join("\n"));
+  }
+  return { files: [...entries.values()], patches };
+}
 
 /** The recorded files of a turn in the normal diff, and the way to restore them. */
 export function TurnDiff({
@@ -57,6 +84,8 @@ export function TurnDiff({
   const [turns, list] = useState<TurnSummary[]>();
   const [id, select] = useState(review.turn ?? "");
   const [files, changes] = useState<TurnChange[]>();
+  const [steps, setSteps] = useState<StepPatches[]>();
+  const [step, showStep] = useState(review.step ?? "");
   const [events, log] = useState<TurnEvent[]>([]);
   const [matched, setMatched] = useState<ReadonlySet<string>>(new Set());
   const [whole, setWhole] = useState<ReadonlySet<string>>(new Set());
@@ -93,6 +122,17 @@ export function TurnDiff({
       live = false;
     };
   }, [ws, thread, revision]);
+  useEffect(() => {
+    if (!status) return;
+    let live = true;
+    ws.call("turnPatches", thread, id).then(
+      (next) => live && setSteps(next),
+      (e) => live && setError(messageOf(e)),
+    );
+    return () => {
+      live = false;
+    };
+  }, [ws, thread, id, status, revision]);
   useEffect(() => {
     if (!status) return;
     let live = true;
@@ -158,6 +198,10 @@ export function TurnDiff({
       if (whole.has(path)) shown.set(path, textPatch(path, before, after, Infinity));
     return shown;
   }, [patches, files, whole]);
+  const position = steps?.findIndex((item) => item.step === step) ?? -1;
+  const shownStep = steps?.[position];
+  const edit = useMemo(() => shownStep && editOf(shownStep, ws.root), [shownStep, ws.root]);
+  const editName = `Edit ${position + 1} of ${steps?.length}`;
   function forgetAttempt(path: string) {
     ask({
       title: "Forget interrupted restore?",
@@ -327,11 +371,14 @@ export function TurnDiff({
   const open = remaining.filter((file) => !matches(file));
   const said =
     notice ||
-    (interrupted
-      ? "An interrupted restore needs review. Resume or forget it at each file marked Interrupted."
-      : rewound &&
-        remaining.length > 0 &&
-        "This turn was rewound with its files kept. Restore is no longer offered.");
+    (step && steps && !edit
+      ? "No diff was recorded for this edit. These are the files of the whole turn."
+      : interrupted
+        ? "An interrupted restore needs review. Resume or forget it at each file marked Interrupted."
+        : rewound &&
+          remaining.length > 0 &&
+          "This turn was rewound with its files kept. Restore is no longer offered.");
+  const source = "Turn “" + (current?.userText.slice(0, 80) ?? "") + "”";
   const empty = !turns
     ? "Loading…"
     : !turns.length
@@ -364,7 +411,11 @@ export function TurnDiff({
               label="Select turn"
               className="fill"
               value={id}
-              onChange={select}
+              onChange={(next) => {
+                select(next);
+                setSteps(undefined);
+                showStep("");
+              }}
               options={turns.map((turn) => [
                 turn.id,
                 dateTime(turn.started, timeFormat) +
@@ -376,7 +427,23 @@ export function TurnDiff({
           ) : (
             <strong className="fill">Turn history</strong>
           )}
-          {files && files.length > 1 && !rewound && open.length > 0 && (
+          {!!steps?.length && (
+            <Select
+              label="Edits to show"
+              className="turn-edits"
+              value={edit ? step : ""}
+              onChange={showStep}
+              options={[
+                ["", "Whole turn"],
+                ...steps.map(({ step, files: [first, ...more] }, i): [string, string] => [
+                  step,
+                  `${i + 1}. ${projectPath(first.path, ws.root) ?? first.path}` +
+                    (more.length ? ` and ${more.length} more` : ""),
+                ]),
+              ]}
+            />
+          )}
+          {!edit && files && files.length > 1 && !rewound && open.length > 0 && (
             <button
               disabled={remaining.some((file) => dirty(file.path))}
               onClick={() => void restore(false)}
@@ -384,7 +451,7 @@ export function TurnDiff({
               {batchLabel}
             </button>
           )}
-          {files && files.length > 1 && undoable.length > 0 && (
+          {!edit && files && files.length > 1 && undoable.length > 0 && (
             <button
               disabled={undoable.some((file) => dirty(file.path))}
               onClick={() => void restore(true)}
@@ -394,20 +461,24 @@ export function TurnDiff({
           )}
         </div>
         {error && <p role="alert">{error}</p>}
-        {said && <p role="status">{said}</p>}
+        {said && !edit && <p role="status">{said}</p>}
         <ChangesDiff
-          key={id}
+          key={JSON.stringify([id, edit && step])}
           {...props}
-          given={{
-            title: current
-              ? [current.provider, rewound ? "rewound" : status, current.coverage].join(" · ")
-              : "",
-            source: "Turn “" + (current?.userText.slice(0, 80) ?? "") + "”",
-            files: entries,
-            patches: shownPatches,
-            empty,
-            aside: controls,
-          }}
+          given={
+            edit
+              ? { title: editName, source: editName + " of " + source, ...edit, empty }
+              : {
+                  title: current
+                    ? [current.provider, rewound ? "rewound" : status, current.coverage].join(" · ")
+                    : "",
+                  source,
+                  files: entries,
+                  patches: shownPatches,
+                  empty,
+                  aside: controls,
+                }
+          }
         />
         {events.length > 0 && (
           <details className="turn-activity">

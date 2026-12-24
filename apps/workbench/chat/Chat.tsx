@@ -133,7 +133,8 @@ type ChatProps = {
   requests: AgentRequest[];
   respond: (id: string, answer: RequestAnswer) => Promise<void>;
   delegates: DelegateActions;
-  onReviewTurn?: (turnId: string) => void;
+  /** Shows what the turn changed, or one of its tool calls. */
+  onReviewTurn?: (turnId: string, step?: string) => void;
   /** Whether a workspace file has unsaved editor changes. */
   unsaved?: (path: string) => boolean;
   /** Called after a rewind wrote files, with the paths it removed. */
@@ -280,7 +281,9 @@ export function Chat(props: ChatProps) {
       root: ws.root,
       open: (path: string, line?: number) => latest.current.open(path, line),
       fork: (through?: number) => latest.current.fork(through),
-      onReviewTurn: props.onReviewTurn ? (id: string) => latest.current.onReviewTurn?.(id) : undefined,
+      onReviewTurn: props.onReviewTurn
+        ? (id: string, step?: string) => latest.current.onReviewTurn?.(id, step)
+        : undefined,
       rewind: isClosed(t) ? undefined : (index: number, edit: boolean) => void rewind(index, edit),
     }),
     [ws.root, !!props.onReviewTurn, isClosed(t)],

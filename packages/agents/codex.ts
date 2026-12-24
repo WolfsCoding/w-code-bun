@@ -8,6 +8,7 @@ import { codexWindows } from "./limits";
 import { checkImages, isUrl } from "./media";
 import { prepareServers } from "./mcp";
 import { commandLine, envOf, type Launch } from "./launch";
+import { codexPatches } from "./stepPatches";
 import { checkTokens, startCli } from "./process";
 import type { AgentCommand, AgentProvider, CommandScope, Emit, RunInput, Subagent } from "./provider";
 import type { AgentQuestion } from "./requests";
@@ -238,6 +239,8 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
     if (!value) return;
     if (!child && !completed) emit({ type: "status", value: item.type! });
     emit({ type: "tool", value: child ? { ...value, agent: child } : value });
+    const files = value.changes ? codexPatches(item.changes) : [];
+    if (files.length) emit({ type: "patches", value: { step: value.id, files } });
   }
 
   const server = connect(cli, {

@@ -293,6 +293,27 @@ const finish = (input_tokens: number) =>
     modelUsage: { "claude-test-1": { contextWindow: 200000 } },
   });
 const system = (subtype: string, more: object) => out({ type: "system", subtype, ...more });
+if (mode === "edit") {
+  const input = { file_path: "/w/a.ts", old_string: "left", new_string: "right" };
+  const result = (id: string, more: object) =>
+    out({
+      type: "user",
+      message: { content: [{ type: "tool_result", tool_use_id: id, content: "Done", ...more }] },
+      tool_use_result: {
+        filePath: "/w/a.ts",
+        structuredPatch: [
+          { oldStart: 7, oldLines: 1, newStart: 7, newLines: 1, lines: ["-left", "+right"] },
+        ],
+      },
+    });
+  for (const id of ["done", "failed"]) {
+    const content = [{ type: "tool_use", id, name: "Edit", input }];
+    out({ type: "assistant", uuid: "uuid-" + id, message: { content } });
+    result(id, id === "failed" ? { is_error: true } : {});
+  }
+  finish(0);
+  process.exit(0);
+}
 if (mode === "agents") {
   const init = () => system("init", { session_id: "s-agents", model: "claude-test-1" });
   const mine = { parent_tool_use_id: "spawn", agent_id: "agent-1" };

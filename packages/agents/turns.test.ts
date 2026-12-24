@@ -88,6 +88,7 @@ describe("codex", () => {
         expect(error).toBeUndefined();
         expect(asked).toHaveLength(Number(asks[access][i]));
         expect(of("tool").at(-1)?.value.status).toBe("completed");
+        expect(of("patches").map(({ value }) => value.step)).toEqual(mode === "command" ? [] : ["act"]);
         if (asked.length)
           expect(asked[0]).toMatchObject(
             mode === "command"
@@ -256,6 +257,19 @@ test("a subagent's steps and text carry its ID, and the run waits for its report
     expect(of("tool").find(({ value }) => value.output === "Internal note")).toBeUndefined();
     expect(of("status").filter((event) => event.value === "done")).toHaveLength(1);
   }
+});
+
+test("Claude's edits come with their patch, unless the edit failed", async () => {
+  const { of } = await run("claude", "edit");
+  expect(of("tool").map(({ value }) => value.id + " " + value.status)).toEqual([
+    "done running",
+    "done completed",
+    "failed running",
+    "failed failed",
+  ]);
+  expect(of("patches").map(({ value }) => value)).toMatchObject([
+    { step: "done", files: [{ path: "/w/a.ts", status: "M" }] },
+  ]);
 });
 
 test("a run reports how full the context window is", async () => {

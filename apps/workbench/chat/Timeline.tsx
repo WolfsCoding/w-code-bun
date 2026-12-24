@@ -59,7 +59,7 @@ type Actions = {
   open: (path: string, line?: number) => void;
   fork: (through?: number) => void;
   root: string;
-  onReviewTurn?: (turnId: string) => void;
+  onReviewTurn?: (turnId: string, step?: string) => void;
   rewind?: (index: number, edit: boolean) => void;
 };
 function WorkingTimer({ started }: { started?: number }) {

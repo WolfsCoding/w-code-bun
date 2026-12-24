@@ -744,6 +744,7 @@ export function startHost(options: HostOptions) {
     turns: (at, thread) => at.journal.turns(thread),
     turnEvents: (at, thread, turn, after) => at.journal.turnEvents(thread, turn, after),
     turnChanges: (at, thread, turn) => at.journal.turnChanges(thread, turn),
+    turnPatches: (at, thread, turn) => at.journal.turnPatches(thread, turn),
     previewCheckpoint(at, ...args) {
       at.validate();
       return at.journal.previewCheckpoint(...args);
@@ -1751,7 +1752,7 @@ export function startHost(options: HostOptions) {
           turn.append(event);
           // Recorded for rewinds only, so a live stream still equals its replay.
           if (event.type === "cursor") messageRecorded = true;
-          else send(event);
+          else if (event.type !== "patches") send(event);
           if (event.type === "approval" || event.type === "input") alertPhones("asks");
         };
         // A thread rebuilt from the journal then still hides what came before from the agent.

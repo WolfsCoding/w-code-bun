@@ -80,6 +80,8 @@ export type Review = {
   range?: GitRange & { title: string; files: GitEntry[] };
   /** Shows what a turn recorded instead. Empty for the latest turn. */
   turn?: string;
+  /** Starts with one tool call of the turn. */
+  step?: string;
   /** The repository inside the workspace the files belong to, when it is not the workspace's own. */
   repository?: Repository;
   path?: string;

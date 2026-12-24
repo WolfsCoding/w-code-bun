@@ -12,6 +12,9 @@
 .turn-head > .fill {
   min-width: 160px;
 }
+.turn-head > .turn-edits {
+  max-width: 240px;
+}
 .turn-diff > p {
   margin: 0;
   padding: 4px 14px;

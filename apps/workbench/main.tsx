@@ -980,10 +980,10 @@ export function Workbench({ info }: { info: Info }) {
       if (next) browser.show(false, id);
       setReviews((old) => ({ ...old, [id]: next }));
     };
-    const reviewTurn = (turn: string) => {
+    const reviewTurn = (turn: string, step?: string) => {
       // A page would cover the editor.
       if (isPage(panels[id])) view("Threads", false, id);
-      setReview({ scope: "unstaged", turn, refresh: () => refresh(root), error: report });
+      setReview({ scope: "unstaged", turn, step, refresh: () => refresh(root), error: report });
     };
     const reveal = () => setReveals((old) => ({ ...old, [id]: (old[id] ?? 0) + 1 }));
     const release = (path: string) => closeFile(path, root);
@@ -2029,7 +2029,7 @@ export function Workbench({ info }: { info: Info }) {
                         }
                       : undefined
                   }
-                  onReviewTurn={(turn) => s?.reviewTurn(turn)}
+                  onReviewTurn={(turn, step) => s?.reviewTurn(turn, step)}
                   unsaved={(path) =>
                     !!s &&
                     Object.keys(s.files).some(

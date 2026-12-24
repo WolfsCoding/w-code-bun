@@ -7,6 +7,10 @@ export type Snapshot = {
   incomplete: boolean;
 };
 
+/** Whether a file is one that usually holds credentials. The journal never keeps its text. */
+export const holdsCredentials = (path: string) =>
+  /(^|[\\/])(?:\.env(?:\..*)?|\.npmrc|\.netrc|\.ssh|.*\.(?:key|pem|pfx))($|[\\/])/i.test(path);
+
 // Use the project's Git ignore rules without creating objects, altering its index or touching refs.
 // Only bounded text changes are retained. The journal retains the baseline until the after-snapshot commits.
 export async function snapshot(
@@ -53,7 +57,7 @@ export async function snapshot(
       incomplete = true;
       break;
     }
-    if (/(^|\/)(?:\.env(?:\..*)?|\.npmrc|\.netrc|\.ssh|.*\.(?:key|pem|pfx))($|\/)/i.test(path)) {
+    if (holdsCredentials(path)) {
       incomplete = true;
       continue;
     }

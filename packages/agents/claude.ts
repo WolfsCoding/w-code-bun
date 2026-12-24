@@ -7,6 +7,7 @@ import { claudeMessage } from "./media";
 import { prepareServers } from "./mcp";
 import { commandLine, envOf, type Launch } from "./launch";
 import { checkTokens, isShim, startCli } from "./process";
+import { claudePatches } from "./stepPatches";
 import type {
   AgentCommand,
   AgentProvider,
@@ -117,6 +118,8 @@ type Frame = {
   isReplay?: boolean;
   parent_tool_use_id?: string | null;
   agent_id?: string;
+  /** What the tool reports beside the text the model gets. */
+  tool_use_result?: unknown;
   is_error?: boolean;
   result?: string;
   model?: string;
@@ -192,6 +195,8 @@ function reader(send: Emit) {
         // Claude's note to itself that the agent went to the background.
         const away = started && background.has(started.id);
         send({ type: "tool", value: away ? { ...value, output: undefined } : value });
+        const files = value.status === "completed" ? claudePatches(frame.tool_use_result) : [];
+        if (files.length) send({ type: "patches", value: { step: value.id, files } });
         if (started && !away && value.status !== "running")
           agent(started.id, { status: value.status, ...(value.output && { report: value.output }) });
       }

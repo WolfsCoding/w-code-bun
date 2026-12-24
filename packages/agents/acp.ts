@@ -7,6 +7,7 @@ import type { CliSetup } from "./clis";
 import { commandLine, type Launch } from "./launch";
 import { checkImages, readImage } from "./media";
 import { startCli } from "./process";
+import { acpPatches } from "./stepPatches";
 import type { AgentCommand, AgentProvider, Emit, RunInput } from "./provider";
 import { providerInfo, type Provider } from "./providers";
 import { acpUsage } from "./usage";
@@ -368,8 +369,11 @@ async function run(agent: AcpAgent, input: RunInput, emit: Emit, launch: Launch)
       emit({ type: "text", value: text, ...(starts && { startsMessage: true }) });
     } else if (type === "tool_call" || type === "tool_call_update") {
       fresh = true;
-      const step = acpStep(merge(event));
+      const call = merge(event);
+      const step = acpStep(call);
       if (step) emit({ type: "tool", value: step });
+      if (step?.changes)
+        emit({ type: "patches", value: { step: step.id, files: acpPatches(call.content) } });
     } else if (type === "usage_update" && typeof event.used === "number")
       emit({
         type: "context",

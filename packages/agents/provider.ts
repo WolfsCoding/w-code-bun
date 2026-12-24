@@ -6,6 +6,7 @@ import type { Launch } from "./launch";
 import type { ServersForTurn } from "./mcp";
 import type { Provider } from "./providers";
 import type { AgentReply, AgentRequest } from "./requests";
+import type { StepPatches } from "./stepPatches";
 import type { TokenUsage } from "./usage";
 
 /** How full the model's context window is after its last answer, in tokens. */
@@ -30,6 +31,8 @@ export type AgentEvent =
   | { type: "status" | "session" | "resolved" | "cursor"; value: string }
   /** A step of a subagent has `agent` set. */
   | { type: "tool"; value: ToolStep }
+  /** What a finished tool call changed. The journal keeps it, and pages ask for it. */
+  | { type: "patches"; value: StepPatches }
   | { type: "approval" | "input"; value: AgentRequest }
   | { type: "usage"; value: TokenUsage }
   | { type: "context"; value: ContextUsage }

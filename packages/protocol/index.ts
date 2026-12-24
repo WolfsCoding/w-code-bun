@@ -18,6 +18,7 @@ import type {
   AgentReply,
   ContextUsage,
   LimitHit,
+  StepPatches,
   TokenUsage,
   ToolStep,
 } from "../agents";
@@ -530,6 +531,8 @@ export type WorkspaceMethods = IssueMethods & {
   turns: (thread: string) => TurnSummary[];
   turnEvents: (thread: string, turn: string, afterSequence?: number) => TurnEvent[];
   turnChanges: (thread: string, turn: string) => TurnChange[];
+  /** What each tool call of the turn changed, in order. A running turn has those that finished. */
+  turnPatches: (thread: string, turn: string) => StepPatches[];
   previewCheckpoint: (
     thread: string,
     turn: string,
