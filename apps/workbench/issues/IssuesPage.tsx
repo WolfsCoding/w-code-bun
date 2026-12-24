@@ -7,14 +7,12 @@ import {
   issueRef,
   issueScope,
   sameIssue,
-  sameScope,
-  type IssuePage,
   type IssuePreferences,
   type IssueRef,
 } from "../../../packages/issues/types";
 import { ariaKey, commandOf } from "../../../packages/preferences/keys";
-import type { State } from "../../../packages/protocol";
-import { useWorkspace } from "../app/workspace";
+import type { Project, State } from "../../../packages/protocol";
+import { useWorkspace, WorkspaceContext, workspaceIn } from "../app/workspace";
 import { usePreferences } from "../settings/context";
 import { age } from "../app/state";
 import { dateTime } from "../app/time";
@@ -23,9 +21,11 @@ import { IssueControls } from "./IssueFilters";
 import { IssueDetailPanel } from "./IssueDetailPanel";
 import { IssueSources } from "./IssueSources";
 import { NewIssue } from "./NewIssue";
+import { merge, placeOf, readMore, readPlaces } from "./places";
 import "./issues.css";
 
 type Props = {
+  projects: Project[];
   state: State;
   change: (patch: Partial<State>) => void;
   select: (id: string) => void;
@@ -33,12 +33,7 @@ type Props = {
   selectIssue: (issue: IssueRef | undefined) => void;
   close: () => void;
 };
-function append(page: IssuePage, more: IssuePage) {
-  if (!sameScope(page, more)) throw Error("Repository changed. Refresh issues.");
-  const seen = new Set(page.rows.map((r) => r.number));
-  return { ...more, rows: [...page.rows, ...more.rows.filter((r) => !seen.has(r.number))] };
-}
-export function IssuesPage({ state, change, select, issue, selectIssue, close }: Props) {
+export function IssuesPage({ projects, state, change, select, issue, selectIssue, close }: Props) {
   const ws = useWorkspace();
   const { timeFormat } = usePreferences();
   const prefs = state.issuePreferences ?? { filters: defaultFilters, views: [] };
@@ -52,20 +47,22 @@ export function IssuesPage({ state, change, select, issue, selectIssue, close }:
   const filters = { ...prefs.filters, q: query };
   const source = prefs.sources?.[ws.project];
   const scope = source && issueScope(source);
-  const read = (cursor: string | null = null) => ws.call("issueList", filters, cursor, scope);
-  const list = useRead(JSON.stringify([filters, scope]), async () => ({ ...(await read()), pages: 1 }));
-  const { data, busy, error } = list;
+  const everywhere = !!prefs.everywhere && projects.length > 1;
+  const places = everywhere
+    ? projects.map((project) => placeOf(workspaceIn(project), prefs.sources?.[project.id]))
+    : [placeOf(ws, source)];
+  const list = useRead(
+    JSON.stringify([filters, everywhere ? places.map((p) => [p.ws.project, p.scope]) : scope]),
+    () => readPlaces(places, filters),
+  );
+  const { data: listing, busy, error } = list;
+  const data = listing && merge(listing, filters.order);
+  const only = everywhere ? undefined : listing?.parts[0]?.page;
+  const home =
+    issue?.project !== ws.project && projects.find((project) => project.id === issue?.project);
   const open = !!issue && expanded;
   function loadMore() {
-    if (!data?.next) return;
-    const cursor = data.next;
-    void list.run(
-      async () => ({
-        ...append(data, await read(cursor)),
-        pages: data.pages + 1,
-      }),
-      "more",
-    );
+    if (listing) void list.run(() => readMore(listing, filters), "more");
   }
   function choose(ref: IssueRef) {
     if (!tabs.some((tab) => sameIssue(tab, ref))) setTabs([...tabs, ref]);
@@ -73,14 +70,7 @@ export function IssuesPage({ state, change, select, issue, selectIssue, close }:
     toggle(true);
   }
   function refresh() {
-    void list.run(async () => {
-      let fresh = await read();
-      // Replay loaded pages on refresh without letting old continuations overwrite them.
-      let pages = 1;
-      for (; pages < (data?.pages ?? 1) && fresh.next; pages++)
-        fresh = append(fresh, await read(fresh.next));
-      return { ...fresh, pages };
-    });
+    void list.run(() => readPlaces(places, filters, listing));
   }
   useEffect(() => {
     const timer = setTimeout(() => debounce(prefs.filters.q), 250);
@@ -120,12 +110,16 @@ export function IssuesPage({ state, change, select, issue, selectIssue, close }:
         <div className="scroll fill">
           <div className="is-content">
             <div className="is-tools row">
-              <IssueControls prefs={prefs} save={save} scope={data ?? scope ?? issue} />
-              {data?.creates && (
+              <IssueControls
+                prefs={prefs}
+                save={save}
+                scope={everywhere ? undefined : (only ?? scope ?? issue)}
+              />
+              {only?.creates && (
                 <NewIssue
-                  key={issueKey({ ...data, number: 0 })}
-                  scope={data}
-                  service={data.service}
+                  key={issueKey({ ...only, number: 0 })}
+                  scope={only}
+                  service={only.service}
                   created={(created) => {
                     choose(issueRef(created));
                     refresh();
@@ -143,12 +137,14 @@ export function IssuesPage({ state, change, select, issue, selectIssue, close }:
               </button>
             </div>
             <IssueSources
-              page={data}
+              page={only}
               source={source}
-              choose={(next) =>
+              everywhere={projects.length > 1 ? everywhere : undefined}
+              choose={(next, all = false) =>
                 save({
                   filters: { ...prefs.filters, labels: [], assignee: "" },
                   sources: { ...prefs.sources, [ws.project]: next },
+                  everywhere: all,
                 })
               }
             />
@@ -160,7 +156,7 @@ export function IssuesPage({ state, change, select, issue, selectIssue, close }:
                   <p>{query ? "Nothing matches that." : "No issues under these filters."}</p>
                 )}
                 {data.rows.map((row) => (
-                  <div key={row.number} className="is-line">
+                  <div key={issueKey(row)} className="is-line">
                     <button
                       className="is-row"
                       aria-current={(open && sameIssue(issue, row)) || undefined}
@@ -172,7 +168,10 @@ export function IssuesPage({ state, change, select, issue, selectIssue, close }:
                           <span dir="auto" className="is-subject clip" data-tip={row.title}>
                             {row.title}
                           </span>
-                          <code>{issueName(row)}</code>
+                          <code>
+                            {everywhere && !row.key && row.repository}
+                            {issueName(row)}
+                          </code>
                           <span className="is-count row">
                             {row.assignees.slice(0, 3).map((a) => (
                               <Actor key={a} login={a} compact />
@@ -204,11 +203,25 @@ export function IssuesPage({ state, change, select, issue, selectIssue, close }:
                 {error && list.failed === "more" ? (
                   <Failure message={error} retry={loadMore} />
                 ) : (
-                  data.next && (
+                  data.more && (
                     <button disabled={!!busy} onClick={loadMore}>
                       {busy === "more" ? "Loading…" : "Load more"}
                     </button>
                   )
+                )}
+                {!!listing?.failed.length && (
+                  <details className="is-failed">
+                    <summary>
+                      {listing.failed.length === 1
+                        ? "1 project is not in this list"
+                        : listing.failed.length + " projects are not in this list"}
+                    </summary>
+                    {listing.failed.map(({ name, reason }) => (
+                      <p key={name}>
+                        <strong>{name}</strong> {reason}
+                      </p>
+                    ))}
+                  </details>
                 )}
               </>
             )}
@@ -254,7 +267,9 @@ export function IssuesPage({ state, change, select, issue, selectIssue, close }:
                 ))}
               </div>
             </div>
-            <IssueDetailPanel key={issueKey(issue)} {...{ issue, state, select, change, refresh }} />
+            <WorkspaceContext.Provider value={home ? workspaceIn(home) : ws}>
+              <IssueDetailPanel key={issueKey(issue)} {...{ issue, state, select, change, refresh }} />
+            </WorkspaceContext.Provider>
           </div>
         </div>
       )}

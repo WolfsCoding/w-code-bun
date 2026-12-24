@@ -8,6 +8,8 @@ export type IssueRef = IssueScope & {
   number: number;
   /** What its tracker calls it, such as `ENG-12`. Left out where that is `#12`. */
   key?: string;
+  /** The W Code project whose origin and sign-in reach it. The host does not need it. */
+  project?: string;
 };
 /** A Linear team or Jira project the user can show in place of the repository's own issues. */
 export type IssueSource = IssueScope & { service: string; name: string };
@@ -36,6 +38,8 @@ export type IssuePreferences = {
   width?: number;
   /** The team or project a W Code project shows instead of its repository's issues. */
   sources?: Record<string, IssueSource | undefined>;
+  /** Lists the issues of every project instead of the selected one's. */
+  everywhere?: boolean;
 };
 
 export type IssueRow = IssueLink & {
@@ -122,6 +126,7 @@ export const issueRef = (ref: IssueRef): IssueRef => ({
   ...issueScope(ref),
   number: ref.number,
   ...(ref.key && { key: ref.key }),
+  ...(ref.project && { project: ref.project }),
 });
 export const issueName = (ref: IssueRef) => ref.key ?? "#" + ref.number;
 export const sameScope = (a: IssueScope, b: IssueScope) =>

@@ -375,6 +375,14 @@
   border-radius: 16px;
   padding: 2px 8px;
 }
+.is-failed {
+  margin-top: 16px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.is-failed summary {
+  cursor: pointer;
+}
 .is-refused {
   margin: 10px 14px -4px;
 }

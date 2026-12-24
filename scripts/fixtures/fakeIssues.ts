@@ -80,7 +80,12 @@ export function fakeIssues(repository: string, viewer: string, issues: FakeIssue
       switch (name) {
         case "Issues": {
           const state = /is:(open|closed)/.exec(variables.q)?.[1].toUpperCase();
-          const listed = issues.filter((issue) => !state || issue.state === state);
+          const words = [...variables.q.matchAll(/ "([^"]*)"/g)].map(([, word]) => word.toLowerCase());
+          const listed = issues.filter(
+            (issue) =>
+              (!state || issue.state === state) &&
+              words.every((word) => issue.title.toLowerCase().includes(word)),
+          );
           return {
             repository: about,
             search: nodes(listed.toSorted((a, b) => b.number - a.number).map(raw)),

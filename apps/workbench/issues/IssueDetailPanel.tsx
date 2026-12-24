@@ -46,6 +46,7 @@ function linked(t: Thread, d: IssueRef) {
 }
 const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 function ThreadLinks({ state, change, select, d }: Links & { d: IssueDetail }) {
+  const { project } = useWorkspace();
   const ref = useRef<HTMLDialogElement>(null);
   const [q, setQ] = useState("");
   const [only, setOnly] = useState(false);
@@ -62,7 +63,7 @@ function ThreadLinks({ state, change, select, d }: Links & { d: IssueDetail }) {
     const { title, url } = d;
     const issues = linked(t, d)
       ? t.issues?.filter((link) => !sameIssue(link, d))
-      : [...(t.issues ?? []), { ...issueRef(d), title, url }];
+      : [...(t.issues ?? []), { ...issueRef({ ...d, project }), title, url }];
     change({
       threads: state.threads.map((other) => (other.id === t.id ? { ...other, issues } : other)),
     });
