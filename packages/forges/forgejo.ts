@@ -1,6 +1,6 @@
 import { path, ServiceError, utc, type Api } from "./http";
 import type { ServiceContext } from "./index";
-import { pageOf, type IssueService, type ServiceIssue } from "./issues";
+import { openOrClosed, pageOf, type IssueService, type ServiceIssue } from "./issues";
 import { splitPatch } from "./patch";
 import type { PullEvent, PullService } from "./pulls";
 
@@ -422,6 +422,8 @@ export function forgejoIssues({ api, site, host, repository, login }: ServiceCon
         ...row(item),
         ...page_,
         body: item.body ?? "",
+        can: [],
+        ...openOrClosed(row(item).state),
         pulls: pulls.filter((pull, at) => pulls.findIndex(({ url }) => url === pull.url) === at),
         events: entries.flatMap((entry) => {
           const said = text(entry);

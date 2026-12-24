@@ -29,6 +29,7 @@ import {
 } from "../../../packages/issues/types";
 import { useWorkspace } from "../app/workspace";
 import { age } from "../app/state";
+import { useDraftText, writeDraft } from "../pulls/drafts";
 import { Actor, Candidates, Failure, Glyph, Label, Pop, useRead } from "./common";
 
 function relative(stamp: string) {
@@ -162,9 +163,11 @@ function Editor({
   field: "title" | "body";
   value: string;
   cancel: () => void;
-  submit: (value: string) => void;
+  submit: (text: string, from: string) => void;
   busy: boolean;
 }) {
+  // A refresh may bring another text while this one is being edited.
+  const [from] = useState(value);
   const [draft, setDraft] = useState(value);
   const title = field === "title";
   return (
@@ -172,7 +175,7 @@ function Editor({
       className="is-edit"
       onSubmit={(e) => {
         e.preventDefault();
-        submit(title ? draft.trim() : draft);
+        submit(title ? draft.trim() : draft, from);
       }}
       onKeyDown={(e) => {
         if (e.key === "Escape") cancel();
@@ -220,9 +223,12 @@ export function IssueDetailPanel({
 }: Links & { issue: IssueRef; refresh: () => void }) {
   const ws = useWorkspace();
   const read = useRead(issueKey(issue), () => ws.call("issueDetail", issue));
-  const { data: d, busy, error } = read;
+  const { data: d, error } = read;
   const [editing, edit] = useState<"title" | "body" | null>(null);
-  const [comment, setComment] = useState("");
+  const [writing, setWriting] = useState(false);
+  const [refused, refuse] = useState("");
+  const drafts = "w-code-issue:" + issueKey(issue);
+  const comment = useDraftText(drafts, "comment");
   const [copied, copy] = useState("");
   async function copyLink() {
     if (!d) return;
@@ -258,21 +264,31 @@ export function IssueDetailPanel({
         {error ? <Failure message={error} retry={read.refresh} /> : <p>Loading issue…</p>}
       </div>
     );
-  const closed = d.state === "CLOSED";
-  const writable = d.writable;
-  function write(action: IssueAction) {
-    if (busy || !writable) return;
-    void read.run(async () => {
-      const next = await ws.call("issueAction", issue, action);
-      if ("comment" in action) setComment("");
-      edit(null);
+  const busy = writing ? "write" : read.busy;
+  const may = (kind: IssueAction["kind"]) => d.can.includes(kind);
+  async function write(action: IssueAction) {
+    if (busy) return;
+    setWriting(true);
+    refuse("");
+    try {
+      await ws.call("issueAction", issue, action);
+      if (action.kind === "comment") writeDraft(drafts, "comment", "");
+      if (action.kind === "edit") edit(null);
+      void read.refresh();
       refresh();
-      return next;
-    }, "write");
+    } catch (e) {
+      refuse(e instanceof Error ? e.message : String(e));
+    } finally {
+      setWriting(false);
+    }
+  }
+  function pick(kind: "labels" | "assignees", now: string[], name: string) {
+    if (now.includes(name)) void write({ kind, add: [], remove: [name] });
+    else void write({ kind, add: [name], remove: kind === "assignees" && d?.oneAssignee ? now : [] });
   }
   const timeline = [...d.events, ...d.comments].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   function post() {
-    if (comment.trim()) write({ comment: comment.trim() });
+    if (comment.trim()) void write({ kind: "comment", body: comment.trim() });
   }
   return (
     <>
@@ -291,34 +307,39 @@ export function IssueDetailPanel({
               <ExternalLink />
             </a>
             <span className="fill" />
-            {writable ? (
+            {may("status") ? (
               <Pop
-                label={"Issue state, " + (closed ? "Closed" : "Open")}
+                label={"Issue state, " + d.status}
                 disabled={!!busy}
                 buttonClass="is-tool"
                 trigger={
                   <>
                     <Glyph row={d} />
-                    {closed ? "Closed" : "Open"}
+                    {d.status}
                     <ChevronDown />
                   </>
                 }
               >
-                {(close) => (
-                  <button
-                    onClick={() => {
-                      write({ state: closed ? "OPEN" : "CLOSED" });
-                      close();
-                    }}
-                  >
-                    {closed ? "Reopen issue" : "Close issue"}
-                  </button>
-                )}
+                {(close) =>
+                  d.statuses.map((status) => (
+                    <button
+                      key={status.id}
+                      aria-label={status.name}
+                      onClick={() => {
+                        void write({ kind: "status", status: status.id });
+                        close();
+                      }}
+                    >
+                      <Glyph row={status} />
+                      {status.name}
+                    </button>
+                  ))
+                }
               </Pop>
             ) : (
               <span className="row">
                 <Glyph row={d} />
-                {closed ? "Closed" : "Open"}
+                {d.status}
               </span>
             )}
             <ThreadLinks d={d} {...links} />
@@ -347,14 +368,14 @@ export function IssueDetailPanel({
               value={d.title}
               busy={!!busy}
               cancel={() => edit(null)}
-              submit={(title) => write({ title })}
+              submit={(text, from) => void write({ kind: "edit", field: "title", text, from })}
             />
           ) : (
             <div className="row">
               <h2 className="fill" dir="auto">
                 {d.title}
               </h2>
-              {writable && (
+              {may("edit") && (
                 <button aria-label="Edit title" onClick={() => edit("title")}>
                   <PenLine />
                 </button>
@@ -365,15 +386,17 @@ export function IssueDetailPanel({
             <Actor login={d.author} />
             opened {relative(d.createdAt)}
             {d.closedAt && " · closed " + relative(d.closedAt)}
-            {!writable && " · Read-only"}
+            {!d.can.length && " · Read-only"}
           </div>
         </div>
         <details open>
           <summary>
             Description
-            {writable && editing !== "body" && (
+            {may("edit") && editing !== "body" && (
               <button
                 aria-label="Edit description"
+                disabled={!!d.bodyLocked}
+                data-tip={d.bodyLocked}
                 onClick={(e) => {
                   e.preventDefault();
                   e.currentTarget.closest("details")!.open = true;
@@ -390,7 +413,7 @@ export function IssueDetailPanel({
               value={d.body}
               busy={!!busy}
               cancel={() => edit(null)}
-              submit={(body) => write({ body })}
+              submit={(text, from) => void write({ kind: "edit", field: "body", text, from })}
             />
           ) : (
             <Body text={d.body.trim() || "_No description provided._"} />
@@ -409,19 +432,19 @@ export function IssueDetailPanel({
             Labels
             <div className="row fill">
               {d.labels.length ? d.labels.map((l) => <Label key={l.name} label={l} />) : "None"}
-              {writable && (
+              {may("labels") && (
                 <Pop label="Change labels" disabled={!!busy} trigger={<Plus />}>
                   {(close) => (
                     <Candidates
                       scope={d}
                       kind="labels"
                       selected={d.labels.map((l) => l.name)}
-                      onPick={(name, o) => {
-                        write({
-                          labels: d.labels.some((l) => l.name === name)
-                            ? d.labels.filter((l) => l.name !== name)
-                            : [...d.labels, o.labels.find((l) => l.name === name)!],
-                        });
+                      onPick={(name) => {
+                        pick(
+                          "labels",
+                          d.labels.map((l) => l.name),
+                          name,
+                        );
                         close();
                       }}
                     />
@@ -435,7 +458,7 @@ export function IssueDetailPanel({
             Assignees
             <div className="row fill">
               {d.assignees.length ? d.assignees.map((a) => <Actor key={a} login={a} />) : "None"}
-              {writable && (
+              {may("assignees") && (
                 <Pop label="Change assignees" disabled={!!busy} trigger={<Plus />}>
                   {(close) => (
                     <Candidates
@@ -443,11 +466,7 @@ export function IssueDetailPanel({
                       kind="assignees"
                       selected={d.assignees}
                       onPick={(name) => {
-                        write({
-                          assignees: d.assignees.includes(name)
-                            ? d.assignees.filter((a) => a !== name)
-                            : [...d.assignees, name],
-                        });
+                        pick("assignees", d.assignees, name);
                         close();
                       }}
                     />
@@ -505,7 +524,12 @@ export function IssueDetailPanel({
           )}
         </details>
       </div>
-      {writable && (
+      {refused && (
+        <div className="is-refused">
+          <Failure message={refused} />
+        </div>
+      )}
+      {may("comment") && (
         <form
           className="is-comment"
           onSubmit={(e) => {
@@ -519,7 +543,7 @@ export function IssueDetailPanel({
             aria-label="Add a comment"
             value={comment}
             disabled={busy === "write"}
-            onChange={(e) => setComment(e.target.value)}
+            onChange={(e) => writeDraft(drafts, "comment", e.target.value)}
             onKeyDown={(e) => {
               if (
                 (e.metaKey || e.ctrlKey) &&

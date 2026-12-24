@@ -1,7 +1,7 @@
 import { runState, together, webUrl } from "./checks";
 import { path, ServiceError, utc, type Api } from "./http";
 import type { ServiceContext } from "./index";
-import { pageOf, type IssueService, type ServiceIssue } from "./issues";
+import { openOrClosed, pageOf, type IssueService, type ServiceIssue } from "./issues";
 import type { PullEvent, PullService } from "./pulls";
 
 // Follows https://git.cafe/api/openapi/json, checked against the live answers for theo/t3code.
@@ -407,6 +407,8 @@ export function gitcafeIssues(context: ServiceContext): IssueService {
           url: `${site}/${repository}/pulls/${pull.number}`,
         })),
         events: [],
+        can: [],
+        ...openOrClosed(row(item).state),
         reactions: (item.reactionCounts?.items ?? []).flatMap(({ emojiValue = "", count }) => {
           const content = reactions[emojiValue.replaceAll("\uFE0F", "")];
           return content ? [{ content, count }] : [];

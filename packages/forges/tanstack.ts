@@ -1,7 +1,7 @@
 import { runState, together, webUrl } from "./checks";
 import { path, ServiceError, utc, type Api } from "./http";
 import type { ServiceContext } from "./index";
-import { pageOf, type IssueService, type ServiceIssue } from "./issues";
+import { openOrClosed, pageOf, type IssueService, type ServiceIssue } from "./issues";
 import { splitPatch } from "./patch";
 import type { PullEvent, PullService } from "./pulls";
 
@@ -335,6 +335,8 @@ export function tanstackIssues({ api, site, host, repository }: ServiceContext):
         ...page,
         labels: paint(talk.labels),
         body: talk.body ?? "",
+        can: [],
+        ...openOrClosed(row(talk).state),
         pulls: (talk.fixedBy ?? []).map((pull) => ({
           host,
           repository,

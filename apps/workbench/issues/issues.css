@@ -375,6 +375,12 @@
   border-radius: 16px;
   padding: 2px 8px;
 }
+.is-refused {
+  margin: 10px 14px -4px;
+}
+.is-refused .is-failure {
+  margin: 0;
+}
 .is-comment {
   margin: 10px 14px 14px;
   padding: 11px 12px 9px;

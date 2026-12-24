@@ -57,13 +57,34 @@ export type IssuePage = IssueScope & {
   rows: IssueRow[];
   next: string | null;
 };
-export type IssueComment = { id: string; author: string; createdAt: string; body: string; url: string };
+export type IssueComment = {
+  id: string;
+  author: string;
+  createdAt: string;
+  body: string;
+  url: string;
+  /** A note that the customer of a service desk does not see. */
+  internal?: boolean;
+};
 export type CommentPage = { comments: IssueComment[]; older: string | null };
+/** A move an issue can make, such as "Close issue", or the state it goes to where a tracker has more. */
+export type IssueStatus = Pick<IssueRow, "state" | "stateReason"> & { id: string; name: string };
 export type IssueDetail = IssueRow &
   CommentPage & {
     service: string;
     body: string;
-    writable: boolean;
+    /** The writes this account can ask for as the issue stands now. */
+    can: IssueAction["kind"][];
+    /** The tracker's own name for the state it is in. */
+    status: string;
+    /** Where it can be moved from there. */
+    statuses: IssueStatus[];
+    /** It takes one assignee at most, so a new one replaces the other. */
+    oneAssignee?: boolean;
+    /** Why its description cannot be rewritten here without losing something. */
+    bodyLocked?: string;
+    /** Its comments are internal notes, unless one is meant for the customer. */
+    serviceDesk?: boolean;
     pulls: IssueLink[];
     events: { id: string; createdAt: string; actor: string; text: string }[];
     reactions: { content: string; count: number }[];
@@ -74,20 +95,21 @@ export type IssueOptions = {
   moreLabels: boolean;
   moreAssignees: boolean;
 };
+/** A write to an existing issue. */
 export type IssueAction =
-  | { state: "OPEN" | "CLOSED" }
-  | { title: string }
-  | { body: string }
-  | { comment: string }
-  | { labels: IssueLabel[] }
-  | { assignees: string[] };
+  | { kind: "status"; status: string }
+  /** `from` is the text the edit started from. It is refused when that is no longer the text. */
+  | { kind: "edit"; field: "title" | "body"; text: string; from: string }
+  | { kind: "comment"; body: string; toCustomer?: boolean }
+  | { kind: "labels" | "assignees"; add: string[]; remove: string[] };
 export type IssueMethods = {
   /** Without a scope, the issues of the repository that origin names. */
   issueList: (filters: IssueFilters, after?: string | null, scope?: IssueScope) => IssuePage;
   issueDetail: (ref: IssueRef) => IssueDetail;
   issueComments: (ref: IssueRef, before: string) => CommentPage;
   issueOptions: (scope: IssueScope) => IssueOptions;
-  issueAction: (ref: IssueRef, action: IssueAction) => IssueDetail;
+  /** Only says that it worked. Read the issue again to see it. */
+  issueAction: (ref: IssueRef, action: IssueAction) => null;
   /** The Linear teams and Jira projects of the accounts the user signed in to. */
   issueSources: () => IssueSource[];
   createIssue: (scope: IssueScope, issue: NewIssue) => IssueLink;

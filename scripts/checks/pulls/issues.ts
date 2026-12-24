@@ -79,7 +79,13 @@ const rows: IssueDetail[] = [
     events: [{ id: "l", actor: "jules", createdAt: ago(450), text: "added accessibility" }],
     reactions: [{ content: "THUMBS_UP", count: 3 }],
     pulls: [],
-    writable: true,
+    can: ["status", "edit", "comment", "labels", "assignees"],
+    status: i === 9 ? "Closed" : "Open",
+    statuses: [
+      i === 9
+        ? { id: "open", name: "Reopen issue", state: "OPEN", stateReason: null }
+        : { id: "closed", name: "Close issue", state: "CLOSED", stateReason: null },
+    ],
   };
 });
 const listed = { service: "GitHub", creates: false, repository };
@@ -141,19 +147,40 @@ try {
     if (method === "issueAction") {
       if (mode === "reject") return route.fulfill({ status: 400, body: "Comment could not be posted." });
       const action = b as IssueAction;
-      if ("comment" in action) {
+      if (action.kind === "comment") {
         item.comments.push({
           id: "demo",
-          body: action.comment,
+          body: action.body,
           author: "remy",
           createdAt: ago(0),
           url: item.url,
         });
         item.commentCount++;
-      } else Object.assign(item, action);
+      } else if (action.kind === "edit") item[action.field] = action.text;
+      else if (action.kind === "status") {
+        const open = action.status === "open";
+        item.state = open ? "OPEN" : "CLOSED";
+        item.status = open ? "Open" : "Closed";
+        item.statuses = [
+          open
+            ? { id: "closed", name: "Close issue", state: "CLOSED", stateReason: null }
+            : { id: "open", name: "Reopen issue", state: "OPEN", stateReason: null },
+        ];
+      } else if (action.kind === "labels")
+        item.labels = labels.filter(
+          ({ name }) =>
+            action.add.includes(name) ||
+            (item.labels.some((label) => label.name === name) && !action.remove.includes(name)),
+        );
+      else
+        item.assignees = [
+          ...item.assignees.filter((name) => !action.remove.includes(name)),
+          ...action.add,
+        ];
       writes++;
+      return route.fulfill({ json: null });
     }
-    return route.fulfill({ json: mode === "readOnly" ? { ...item, writable: false } : item });
+    return route.fulfill({ json: mode === "readOnly" ? { ...item, can: [] } : item });
   });
   await page.goto(host.url);
   await page

@@ -264,6 +264,9 @@ export function linearIssues({ api, site, host, repository }: ServiceContext): I
         ...comments(item.comments),
         commentCount: item.comments.nodes.length,
         body: item.description ?? "",
+        can: [],
+        status: item.state.name,
+        statuses: [],
         // Linear's GitHub and GitLab integrations record pull requests as attachments.
         pulls: item.attachments.nodes.flatMap(({ title, url }) => {
           const ref = pullReference(url);

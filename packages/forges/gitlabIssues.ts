@@ -1,7 +1,7 @@
 import { gone, graphql, missing, present, type Nodes, type Person } from "./gitlab";
 import { path } from "./http";
 import type { ServiceContext } from "./index";
-import type { IssueService, ServiceIssue } from "./issues";
+import { openOrClosed, type IssueService, type ServiceIssue } from "./issues";
 
 type Named = Nodes<{ title: string; color: string }>;
 type Issue = {
@@ -153,6 +153,8 @@ export function gitlabIssues({ api, site, host, repository, login }: ServiceCont
         ...row(item),
         ...comments(number, item.notes),
         body: item.description ?? "",
+        can: [],
+        ...openOrClosed(row(item).state),
         pulls: related.map((pull) => ({
           host,
           repository: pull.references?.full.replace(/!\d+$/, "") ?? repository,

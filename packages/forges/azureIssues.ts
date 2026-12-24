@@ -239,6 +239,9 @@ export function azureIssues({ api, site, host, repository }: ServiceContext): Is
         ...row(found, closed),
         ...page,
         body: markdown(fields[field], formats?.[field]),
+        can: [],
+        status: fields["System.State"] ?? "",
+        statuses: [],
         pulls: await linked(relations),
         events: (updates.value ?? [])
           .filter(({ id }) => id > 1)

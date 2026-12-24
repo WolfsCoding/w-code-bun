@@ -63,7 +63,7 @@ test("lists, reads and creates GitLab issues", async () => {
   const detail = await issues.issueDetail({ ...scope, number: 12 });
   expect(detail).toMatchObject({
     service: "GitLab",
-    writable: false,
+    can: [],
     comments: [{ author: "maya", body: "I can reproduce this with the keyboard alone." }],
     events: [{ actor: "maya", text: "added bug label" }],
     reactions: [{ content: "THUMBS_UP", count: 2 }],

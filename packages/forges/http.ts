@@ -1,7 +1,7 @@
 export type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 type Query = Record<string, string | number | boolean | undefined>;
 type Send = {
-  method?: "GET" | "POST";
+  method?: "GET" | "POST" | "PUT" | "PATCH";
   query?: Query;
   body?: unknown;
   /** The content type of `body`, where that is not plain JSON. */
@@ -134,6 +134,13 @@ export function createApi(
     get: async <T>(path: string, query?: Query) => (await json<T>(path, { query })).data,
     post: async <T>(path: string, body: unknown, query?: Query) =>
       (await json<T>(path, { method: "POST", body, query })).data,
+    /** A write whose answer does not matter. Some have none. */
+    write: async (
+      method: "POST" | "PUT" | "PATCH",
+      path: string,
+      body: unknown,
+      options?: Pick<Send, "query" | "type">,
+    ) => void (await send(path, { ...options, method, body })),
     text: async (path: string, query?: Query) =>
       (await send(path, { query, accept: "text/plain, */*" })).text,
   };

@@ -188,6 +188,9 @@ export function jiraIssues({ api, site, host, repository }: ServiceContext): Iss
         ...page,
         commentCount: total,
         body: adfToMarkdown(item.fields.description),
+        can: [],
+        status: item.fields.status.name,
+        statuses: [],
         pulls: [],
         events: (item.changelog?.histories ?? []).flatMap((entry) =>
           entry.items.flatMap(texts).map((text, at) => ({
