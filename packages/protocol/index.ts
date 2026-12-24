@@ -1,6 +1,7 @@
 import type { SearchOptions, SearchResults } from "./search";
 import type { SourceReply, SourceRequest } from "./sourceFiles";
 import type { Project, ProjectAction, ProjectConfig, ProjectIcon, ProjectPatch } from "./project";
+import type { OpenTarget, Place } from "./open";
 import type { Repository } from "./repository";
 import type { CleanupReport, RemovedWorktree, WorktreeLoss, WorktreeRemoval } from "./worktree";
 import type { IssueLink, IssueMethods, IssuePreferences } from "../issues/types";
@@ -560,6 +561,8 @@ export type WorkspaceMethods = IssueMethods & {
   files: () => { paths: string[]; truncated: boolean };
   changeEntry: (operation: ExplorerOperation) => boolean;
   revealEntry: (path: string) => boolean;
+  /** Opens a file or folder in another app on the host's computer. An empty path is the workspace. */
+  openIn: (path: string, target: OpenTarget["id"], place?: Place) => boolean;
   /**
    * The full path of a folder to attach to a message. A host with native dialogs asks for it,
    * others take a typed path. Null when the user cancels.
@@ -741,6 +744,8 @@ export type Methods = {
   /** Saves a secret for a message to a private file and returns its path. It lasts 24 hours. */
   saveSecret: (value: string) => string;
   init: () => Info;
+  /** The editors on the host's computer that `openIn` can use. Empty without the desktop app. */
+  openTargets: () => OpenTarget[];
   /** Keeps how a thread's terminals are arranged, for the next load of the page. */
   arrangeTerminals: (thread: string, layout: import("./terminal").TerminalLayout | null) => boolean;
   /** Ends a shell and drops what it printed. False when the host has none with this id. */

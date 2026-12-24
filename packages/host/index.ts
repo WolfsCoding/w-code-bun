@@ -30,6 +30,8 @@ import {
   ensureFolder,
   fullPath,
 } from "./projects/newProject";
+import { checkPlace, runsWhenOpened } from "../protocol/open";
+import type { Launcher } from "../launch";
 import { findFavicon, imageUrl } from "./projects/projectImage";
 import { replyImage } from "./pages/replyImage";
 import { mcpApps } from "./mcp/apps";
@@ -146,6 +148,8 @@ export type HostOptions = {
   /** Whether the page draws the window controls. Read again on each load. */
   windows?: boolean;
   revealEntry?: (absolutePath: string) => void;
+  /** Opens files and folders in other apps on this computer. */
+  launcher?: Launcher;
   /** Names a custom frontend. It keeps its own project list, threads and preferences. */
   frontend?: string;
   /**
@@ -778,6 +782,14 @@ export function startHost(options: HostOptions) {
     revealEntry(at, path) {
       if (!options.revealEntry) throw Error("Reveal is only available on desktop");
       options.revealEntry(at.workspace.existingEntry(path));
+      return true;
+    },
+    async openIn(at, path, target, place) {
+      if (!options.launcher) throw Error("Only the desktop app can open other apps.");
+      const entry = path ? at.workspace.existingEntry(path) : at.root;
+      if (target !== "default") await options.launcher.open(target, entry, at.root, checkPlace(place));
+      else if (runsWhenOpened(entry)) throw Error("Opening this file would run it.");
+      else if (!options.launcher.openDefault(entry)) throw Error("No app could open this.");
       return true;
     },
     async attachFolder(at, path) {
@@ -1510,6 +1522,7 @@ export function startHost(options: HostOptions) {
       }
     },
     saveSecret: async (value) => secrets.save(await typed(value)),
+    openTargets: async () => options.launcher?.editors() ?? [],
     async init() {
       const started = this.device ? undefined : startProject;
       if (!this.device) startProject = undefined;

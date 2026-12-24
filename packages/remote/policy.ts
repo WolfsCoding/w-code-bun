@@ -19,6 +19,8 @@ const methods: (keyof Methods)[] = [
   "useFrontend",
   "restoreFrontend",
   "revealEntry",
+  "openIn",
+  "openTargets",
   "windowTitle",
   "popOut",
   "popIn",

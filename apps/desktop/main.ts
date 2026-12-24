@@ -1,6 +1,12 @@
 import { on as onMenu, setApplicationMenu } from "electrobun/main/app-menu";
 import { BrowserWindow } from "electrobun/main/browser-window";
-import { openExternal, openFileDialog, showMessageBox, showItemInFolder } from "electrobun/main/utils";
+import {
+  openExternal,
+  openFileDialog,
+  openPath,
+  showMessageBox,
+  showItemInFolder,
+} from "electrobun/main/utils";
 import { GlobalShortcut } from "electrobun/main/native";
 import { join, dirname, resolve } from "node:path";
 import { homedir } from "node:os";
@@ -17,6 +23,7 @@ import { memorySecrets, osSecrets, type SecretStore } from "../../packages/conne
 import { promptLinks } from "../../packages/connect/promptLinks";
 import { sweepServerFolders } from "../../packages/agents/mcp";
 import { windowsSnapShots } from "../../packages/snapshots/windows";
+import { launcher } from "../../packages/launch";
 import { control } from "../../packages/remote/control";
 import { bridgePreload, openRemoteWindow } from "./remoteWindow";
 import { desktopUpdates } from "./updates";
@@ -56,6 +63,7 @@ try {
 }
 
 const hosts = new Set<ReturnType<typeof startHost>>();
+const apps = launcher(openPath);
 const running = () => [...hosts].reduce((count, host) => count + host.running, 0);
 const updates = policy?.limits.updates === false ? undefined : await desktopUpdates(profile, running);
 await updates?.installAtStart();
@@ -250,6 +258,7 @@ function openWindow(folder?: string, assets = bundled) {
         }
       : undefined,
     revealEntry: showItemInFolder,
+    launcher: apps,
     database,
     chooseFolder(startIn) {
       const folder = startIn.replace(/^~(?=$|[\\/])/, () => homedir());

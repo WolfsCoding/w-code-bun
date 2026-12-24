@@ -15,6 +15,7 @@ The desktop and browser entry points share a web client and a Bun host. All runt
 | packages/browser | The pages of the [built-in browser](browser.md), their picture and input, and the tools agents use on them |
 | packages/mcp | The MCP server model and its validation, shared by the page and the host |
 | packages/editor | File buffers, text input, syntax, commands, search, undo and group state |
+| packages/launch | Finding the editors on this computer and starting them |
 | packages/policy | What an administrator decided: reading, checking and applying it |
 | packages/themes | Theme library, color derivation, and theme file import and export |
 | packages/extensions | Bundled contributions and validation of local prompt manifests |

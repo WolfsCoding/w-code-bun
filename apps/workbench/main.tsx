@@ -24,6 +24,7 @@ import {
   FilePlus2,
   Files,
   FileSearch,
+  SquareArrowOutUpRight,
   SquarePen,
 } from "lucide-react";
 import { EditorGroups } from "./editor/editorGroups";
@@ -63,6 +64,7 @@ import { ProjectIcon } from "./projects/ProjectIcon";
 import { useActionRuns } from "./projects/useActionRuns";
 import { useProjectConfigs } from "./projects/useProjectConfigs";
 import { AllowActions } from "./projects/SharedActions";
+import { OpenInContext, placeIn, useOpenIn } from "./app/openIn";
 import { Breadcrumbs } from "./editor/Breadcrumbs";
 import {
   initial,
@@ -242,6 +244,7 @@ export function Workbench({ info }: { info: Info }) {
   const settings = useSettings(info, state, change, report, workspace?.project);
   const { preferences } = settings;
   useLanguage(preferences.language, report);
+  const openIn = useOpenIn(info.desktop, preferences.openIn, settings.write, report);
   const terminal = useTerminal(info, preferences, workspace && selected.id, workspace?.root);
   const browser = useBrowser({
     enabled: !!info.browser,
@@ -982,6 +985,12 @@ export function Workbench({ info }: { info: Info }) {
       if (next) browser.show(false, id);
       setReviews((old) => ({ ...old, [id]: next }));
     };
+    /** Opens the active file at its cursor, or else the project, in another app. */
+    function openElsewhere() {
+      const path = review ? "" : active;
+      const place = path && file && !rendered ? placeIn(file.text, group.views[path]) : undefined;
+      openIn?.open({ ws, path, place });
+    }
     const reveal = () => setReveals((old) => ({ ...old, [id]: (old[id] ?? 0) + 1 }));
     const release = (path: string) => closeFile(path, root);
     function dispatch(action: GroupAction) {
@@ -1235,6 +1244,7 @@ export function Workbench({ info }: { info: Info }) {
       update,
       dispatch,
       open,
+      openElsewhere,
       openToSide,
       closeTab,
       edit,
@@ -1627,6 +1637,16 @@ export function Workbench({ info }: { info: Info }) {
             <FilePen />,
           ]),
         ["Issues", () => view("Issues"), undefined, <CircleDot />],
+        ...(openIn
+          ? [
+              [
+                `Open ${s.active && !s.review ? "file" : "project"} in another app`,
+                s.openElsewhere,
+                shownKey("openIn"),
+                <SquareArrowOutUpRight />,
+              ] as Action,
+            ]
+          : []),
         ...(browser.enabled
           ? [["Toggle browser", toggleBrowser, shownKey("browser"), <Globe />] as Action]
           : []),
@@ -1721,6 +1741,7 @@ export function Workbench({ info }: { info: Info }) {
         settings: () => view("Settings"),
         newThread: () => void newThread(),
         addProject,
+        openIn: openIn && s?.openElsewhere,
         worktrees: hasWorktrees && !dialog ? () => showWorktrees(true) : undefined,
         switchThread,
         save: () => s?.save(),
@@ -2390,7 +2411,11 @@ export function Workbench({ info }: { info: Info }) {
       </div>
     </WorkspaceContext.Provider>
   );
-  return <PreferencesContext value={preferences}>{workbench}</PreferencesContext>;
+  return (
+    <PreferencesContext value={preferences}>
+      <OpenInContext value={openIn}>{workbench}</OpenInContext>
+    </PreferencesContext>
+  );
 }
 const container = document.getElementById("root")!;
 // A hot update runs this file again with the workbench already in place.

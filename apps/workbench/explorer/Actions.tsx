@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { use, useLayoutEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import {
   FolderSearch,
@@ -14,6 +14,7 @@ import {
   Trash2,
   ExternalLink,
   FileText,
+  SquareArrowOutUpRight,
   AtSign,
   X,
   type LucideIcon,
@@ -24,6 +25,7 @@ import { usePreferences } from "../settings/context";
 import { shortcutText } from "../ui/shortcut";
 import type { Info } from "../../../packages/protocol";
 import { bare, parent } from "./useExplorerTree";
+import { openIcon, OpenInContext } from "../app/openIn";
 import { mention, type PathChange } from "./tabs";
 
 export type ExplorerActions = {
@@ -35,7 +37,7 @@ export type ExplorerActions = {
   revealId: number;
 };
 export type Action =
-  | { kind: "menu"; path: string; x: number; y: number }
+  | { kind: "menu" | "Open with"; path: string; x: number; y: number }
   | { kind: "New file" | "New folder" | "Rename" | "Delete" | "Open preview"; path: string };
 type Props = {
   action: Action;
@@ -58,6 +60,7 @@ async function download(ws: Workspace, path: string) {
 export function Actions({ action, show, info, actions, toggleHidden, refresh, error }: Props) {
   const ws = useWorkspace();
   const preferences = usePreferences();
+  const openIn = use(OpenInContext);
   const box = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const { kind, path } = action;
@@ -70,7 +73,7 @@ export function Actions({ action, show, info, actions, toggleHidden, refresh, er
   useLayoutEffect(() => {
     const dialog = box.current!;
     dialog.showModal();
-    if (action.kind === "menu") {
+    if ("x" in action) {
       dialog.style.left = Math.max(6, Math.min(action.x, innerWidth - dialog.offsetWidth - 6)) + "px";
       dialog.style.top = Math.max(6, Math.min(action.y, innerHeight - dialog.offsetHeight - 6)) + "px";
     }
@@ -93,11 +96,24 @@ export function Actions({ action, show, info, actions, toggleHidden, refresh, er
   }, []);
 
   const items: (Item | null)[] = [];
+  const opened = { ws, path: name, folder };
+  const targets = openIn?.targets(opened) ?? [];
+  const openWith = targets.map(({ id, label }): Item => [
+    openIcon(id, folder),
+    label,
+    () => openIn?.open(opened, id),
+  ]);
   if (!folder) {
     items.push([ExternalLink, "Open in new tab", () => actions.open(name)]);
     if (/\.(md|mdx|markdown|mdown|mkd)$/i.test(name))
       items.push([FileText, "Open preview", () => show({ kind: "Open preview", path })]);
     if (!info.desktop) items.push([Download, "Download", () => void download(ws, name).catch(error)]);
+  }
+  if (openWith.length && "x" in action) {
+    const [Icon, label, run] = openWith[0];
+    items.push([Icon, "Open in " + label, run]);
+    if (openWith.length > 1)
+      items.push([SquareArrowOutUpRight, "Open with…", () => show({ ...action, kind: "Open with" })]);
   }
   if (info.desktop && name)
     items.push([
@@ -159,11 +175,11 @@ export function Actions({ action, show, info, actions, toggleHidden, refresh, er
     }
   }
 
-  const menu = action.kind === "menu";
+  const menu = "x" in action;
   return (
     <dialog
       ref={box}
-      aria-label={menu ? "File actions" : kind}
+      aria-label={kind === "menu" ? "File actions" : kind}
       className={
         menu
           ? "popup explorer-menu"
@@ -196,7 +212,7 @@ export function Actions({ action, show, info, actions, toggleHidden, refresh, er
             }
           }}
         >
-          {items.map((item, i) => {
+          {(kind === "Open with" ? openWith : items).map((item, i) => {
             if (!item) return <div key={i} className="rule" />;
             const [Icon, label, run, hint] = item;
             return (

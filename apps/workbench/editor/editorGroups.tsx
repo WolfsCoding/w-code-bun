@@ -18,7 +18,9 @@ import type { Thread, State, Repo } from "../../../packages/protocol";
 import { FileIcon } from "../panels";
 import { FilePreview } from "../previews/FilePreview";
 import { hasSource, previewOf, showsPreview } from "../previews/kinds";
+import { OpenInButton, placeIn } from "../app/openIn";
 import { nameOf, positionLabel } from "../app/state";
+import { useWorkspace } from "../app/workspace";
 import "./editorGroups.css";
 
 type Props = {
@@ -87,6 +89,7 @@ function GroupView({
   children,
   review,
 }: GroupProps & { findSession: FindSession }) {
+  const ws = useWorkspace();
   const { id, active, tabs, pinned } = group;
   const input = useRef<HTMLDivElement>(null);
   const strip = useRef<HTMLDivElement>(null);
@@ -205,6 +208,15 @@ function GroupView({
           <button data-tip aria-label={preview ? "Show Source" : "Show Preview"} onClick={togglePreview}>
             {preview ? <CodeXml /> : <Eye />}
           </button>
+        )}
+        {active && (
+          <OpenInButton
+            opened={() => ({
+              ws,
+              path: active,
+              place: file && !preview ? placeIn(file.text, group.views[active]) : undefined,
+            })}
+          />
         )}
         {(file || preview) && (
           <button data-tip aria-label="Split Editor Right" onClick={split}>
