@@ -1,5 +1,6 @@
 import { providerIds, providerNames } from "../../../packages/agents/providers";
 import type {
+  LoggedUsage,
   ModelPrice,
   Project,
   Provider,
@@ -27,6 +28,8 @@ export type Entry = TokenUsage & {
   model: string;
   time?: number;
   kind?: UsageRecord["kind"];
+  /** Set on usage read from a session's log. Several requests can share an entry, so it is no turn. */
+  log?: { session: string; folder: string };
 };
 export type Tokens = {
   total: number;
@@ -38,39 +41,41 @@ export type Tokens = {
   turns: number;
   /** Calls that wrote a title or a commit message. They are no turns. */
   texts: number;
-  /** US dollars at list prices. Tokens of a model without one are in `unpriced` instead. */
+  /** US dollars. Tokens of a model without a price are in `unpriced` instead. */
   cost: number;
   costs: { input: number; cacheRead: number; cacheWrite: number; output: number };
   /** What the cache reads would have cost more as plain input. */
   saved: number;
   unpriced: number;
 };
+export type Row = Pick<Tokens, "total" | "cost" | "unpriced">;
 /** What rows are ranked and drawn by. */
 export type Metric = "cost" | "tokens";
-export type Bucket = {
-  start: number;
-  total: number;
-  cost: number;
-  byProvider: Record<Provider, { tokens: number; cost: number }>;
-};
+export type Bucket = Row & { start: number; byProvider: Record<Provider, Row> };
 export type Summary = {
   resolution: "hour" | "day";
   buckets: Bucket[];
   totals: Tokens;
-  providers: (Tokens & { provider: Provider })[];
+  /** Sessions run outside W Code, each counted once. */
+  sessions: number;
+  providers: (Tokens & { provider: Provider; sessions: number })[];
   models: (Tokens & { provider: Provider; model: string })[];
-  /** Listed projects by tokens. Usage of deleted threads and removed projects comes last, without an id. */
-  projects: {
+  /** Listed projects by tokens. What belongs to none of them comes last, without an id. */
+  projects: (Row & {
     id?: string;
     name: string;
     /** Its threads cannot be opened until it is restored. */
     archived?: true;
-    total: number;
-    cost: number;
-    threads: { id: string; title: string; provider: Provider; total: number; cost: number }[];
-  }[];
+    threads: (Row & {
+      id: string;
+      title: string;
+      provider: Provider;
+      /** All sessions one CLI ran in the project outside W Code. There is no thread to open. */
+      outside?: true;
+    })[];
+  })[];
   /** Titles and commit messages by tokens. They belong to no thread's row. */
-  texts: { kind: NonNullable<Entry["kind"]>; total: number; cost: number; count: number }[];
+  texts: (Row & { kind: NonNullable<Entry["kind"]>; count: number })[];
   /** Tokens of turns without a time. They count in All time and in no other range. */
   undated: number;
   /** Counts a Claude turn of a build that saved its input without the cached part. */
@@ -79,33 +84,70 @@ export type Summary = {
 
 /**
  * The host's records, and the usage of saved messages it has no record of: a turn still
- * running, or one from a profile older than the journal.
+ * running, or one from a profile older than the journal. Then what the logs of other sessions
+ * hold.
  */
-export function entries(records: UsageRecord[], threads: Thread[]): Entry[] {
+export function entries(records: UsageRecord[], threads: Thread[], logged?: LoggedUsage): Entry[] {
   const known = new Set(records.map((record) => record.turn));
   const all: Entry[] = [...records];
+  // The host cannot tell that a message without a record is counted here. Its session's log
+  // holds the same usage.
+  const counted = new Map<string, number>();
   // A fork starts with a copy of its parent's messages, so the parent claims them first.
   for (const thread of threads.toSorted((a, b) => Number(!!a.parent) - Number(!!b.parent)))
     for (const message of thread.messages) {
       if (message.role !== "assistant" || !message.usage) continue;
       if (message.turnId ? known.has(message.turnId) : thread.parent) continue;
       if (message.turnId) known.add(message.turnId);
+      const time = message.finishedAt ?? message.createdAt;
+      if (thread.sessionId)
+        counted.set(thread.sessionId, Math.max(counted.get(thread.sessionId) ?? 0, time ?? Infinity));
       all.push({
         ...message.usage,
         thread: thread.id,
         provider: thread.provider,
         model: message.usage.model ?? "",
-        time: message.finishedAt ?? message.createdAt,
+        time,
       });
     }
+  for (const { session, thread = "", ...usage } of logged?.rows ?? []) {
+    const { id, provider, folder } = logged!.sessions[session];
+    if (usage.time <= (counted.get(id) ?? 0)) continue;
+    all.push({ ...usage, thread, provider, log: { session: id, folder } });
+  }
   return all;
+}
+
+const slashes = (path: string) => {
+  const plain = path.replaceAll("\\", "/").replace(/\/$/, "");
+  return /^[a-z]:|^\/\//i.test(plain) ? plain.toLowerCase() : plain;
+};
+/** Finds the project a folder is in, or whose thread has it as its worktree. The closest wins. */
+function projectOf(projects: Project[], threads: Thread[]) {
+  const roots = [
+    ...projects.map(({ id, root }) => ({ id, root: slashes(root) })),
+    ...threads.flatMap(({ project, worktree }) =>
+      worktree ? [{ id: project, root: slashes(worktree) }] : [],
+    ),
+  ].sort((a, b) => b.root.length - a.root.length);
+  const known = new Map<string, string | undefined>();
+  return (folder: string) => {
+    if (!known.has(folder)) {
+      const path = slashes(folder);
+      known.set(folder, roots.find(({ root }) => path === root || path.startsWith(root + "/"))?.id);
+    }
+    return known.get(folder);
+  };
 }
 
 export const projectLabel = ({ name, archived }: Pick<Project, "name" | "archived">) =>
   archived ? name + " (archived)" : name;
 
+const none = (): Row => ({ total: 0, cost: 0, unpriced: 0 });
+const perId = <Value>(make: () => Value) =>
+  Object.fromEntries(providerIds.map((id) => [id, make()])) as Record<Provider, Value>;
 const empty = (): Tokens => ({
-  total: 0,
+  ...none(),
   input: 0,
   cachedInput: 0,
   cacheWrite: 0,
@@ -113,10 +155,8 @@ const empty = (): Tokens => ({
   reasoning: 0,
   turns: 0,
   texts: 0,
-  cost: 0,
   costs: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 },
   saved: 0,
-  unpriced: 0,
 });
 function costsOf(usage: Entry, price: ModelPrice) {
   const { input, output, cachedInput = 0, cacheWrite = 0 } = usage;
@@ -146,7 +186,7 @@ function add(sum: Tokens, usage: Entry, price: ModelPrice | undefined) {
   sum.output += usage.output;
   sum.reasoning += usage.reasoning ?? 0;
   if (usage.kind) sum.texts++;
-  else sum.turns++;
+  else if (!usage.log) sum.turns++;
 }
 
 function startOf(time: number, resolution: Summary["resolution"]) {
@@ -180,8 +220,12 @@ export function summarize(
   const resolution = range === "1" ? "hour" : "day";
   const threads = new Map(options.threads.map((thread) => [thread.id, thread]));
   const listed = new Map(options.projects.map((project) => [project.id, project]));
+  const holder = projectOf(options.projects, options.threads);
+  // A row of a log without a thread was used outside W Code.
+  const outside = (entry: Entry) => (entry.thread ? undefined : entry.log);
   const home = (entry: Entry) => {
-    const project = threads.get(entry.thread)?.project;
+    const log = outside(entry);
+    const project = log ? holder(log.folder) : threads.get(entry.thread)?.project;
     return project !== undefined && listed.has(project) ? project : undefined;
   };
   const matching = all.filter(
@@ -202,11 +246,8 @@ export function summarize(
   for (let start = first; start <= last; start = step(start, resolution, 1))
     buckets.push({
       start,
-      total: 0,
-      cost: 0,
-      byProvider: Object.fromEntries(
-        providerIds.map((provider) => [provider, { tokens: 0, cost: 0 }]),
-      ) as Bucket["byProvider"],
+      ...none(),
+      byProvider: perId(none),
     });
   const at = new Map(buckets.map((bucket) => [bucket.start, bucket]));
 
@@ -216,6 +257,7 @@ export function summarize(
   const perProject = new Map<string | undefined, Summary["projects"][number]>();
   const perThread = new Map<string, Summary["projects"][number]["threads"][number]>();
   const perKind = new Map<string, Summary["texts"][number]>();
+  const sessions = perId(() => new Set<string>());
   let undated = 0;
   let uncached = false;
   for (const entry of matching) {
@@ -224,69 +266,79 @@ export function summarize(
     if (range !== "all" && (entry.time === undefined || entry.time < first)) continue;
     const price = options.prices?.[entry.model];
     const cost = price ? sumOf(costsOf(entry, price)) : 0;
+    const count = (row: Row) => {
+      row.total += tokens;
+      row.cost += cost;
+      if (!price) row.unpriced += tokens;
+    };
     add(totals, entry, price);
     // Those builds saved no model either. Later ones always have it from Claude.
     if (entry.provider === "claude" && !entry.model && !entry.cachedInput && !entry.cacheWrite)
       uncached = true;
     const bucket = entry.time === undefined ? undefined : at.get(startOf(entry.time, resolution));
     if (bucket) {
-      bucket.total += tokens;
-      bucket.cost += cost;
-      bucket.byProvider[entry.provider].tokens += tokens;
-      bucket.byProvider[entry.provider].cost += cost;
+      count(bucket);
+      count(bucket.byProvider[entry.provider]);
     }
     const { provider, model } = entry;
-    if (!perProvider.has(provider)) perProvider.set(provider, { ...empty(), provider });
+    if (!perProvider.has(provider)) perProvider.set(provider, { ...empty(), provider, sessions: 0 });
     add(perProvider.get(provider)!, entry, price);
+    const log = outside(entry);
+    if (log) sessions[provider].add(log.session);
     const key = provider + "\n" + model;
     if (!perModel.has(key)) perModel.set(key, { ...empty(), provider, model });
     add(perModel.get(key)!, entry, price);
 
     const { kind } = entry;
     if (kind) {
-      const row = perKind.get(kind) ?? { kind, total: 0, cost: 0, count: 0 };
-      row.total += tokens;
-      row.cost += cost;
+      const row = perKind.get(kind) ?? { ...none(), kind, count: 0 };
+      count(row);
       row.count++;
       perKind.set(kind, row);
       continue;
     }
     const id = home(entry);
     const owner = id === undefined ? undefined : listed.get(id);
-    if (!perProject.has(id))
-      perProject.set(id, {
+    const group = id ?? (log ? "outside" : undefined);
+    if (!perProject.has(group))
+      perProject.set(group, {
         id,
-        name: owner ? projectLabel(owner) : "Deleted threads and removed projects",
+        name: owner
+          ? projectLabel(owner)
+          : log
+            ? "Outside W Code, in other folders"
+            : "Deleted threads and removed projects",
         archived: owner?.archived,
-        total: 0,
-        cost: 0,
+        ...none(),
         threads: [],
       });
-    const project = perProject.get(id)!;
-    project.total += tokens;
-    project.cost += cost;
+    const project = perProject.get(group)!;
+    count(project);
     const thread = id === undefined ? undefined : threads.get(entry.thread);
-    if (!thread) continue;
-    let row = perThread.get(thread.id);
+    if (!thread && !log) continue;
+    const line = thread?.id ?? "outside\n" + provider + "\n" + group;
+    let row = perThread.get(line);
     if (!row) {
-      row = { id: thread.id, title: thread.title, provider: thread.provider, total: 0, cost: 0 };
-      perThread.set(thread.id, row);
+      row = thread
+        ? { ...none(), id: line, title: thread.title, provider: thread.provider }
+        : { ...none(), id: line, title: "Outside W Code", provider, outside: true };
+      perThread.set(line, row);
       project.threads.push(row);
     }
-    row.total += tokens;
-    row.cost += cost;
+    count(row);
   }
-  type Ranked = { total: number; cost: number };
-  const largest = (a: Ranked, b: Ranked) =>
+  const largest = (a: Row, b: Row) =>
     (options.metric === "cost" ? b.cost - a.cost : 0) || b.total - a.total;
   const projects = [...perProject.values()].sort(
     (a, b) => Number(a.id === undefined) - Number(b.id === undefined) || largest(a, b),
   );
   for (const project of projects) project.threads.sort(largest);
+  for (const item of perProvider.values()) item.sessions = sessions[item.provider].size;
   return {
     resolution,
     buckets,
     totals,
+    sessions: Object.values(sessions).reduce((sum, { size }) => sum + size, 0),
     providers: [...perProvider.values()].sort(largest),
     models: [...perModel.values()].sort(largest),
     projects,

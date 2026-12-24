@@ -10,6 +10,7 @@ import {
 } from "../themes";
 import type { Bindings } from "./keymap";
 import type { Language } from "./languages";
+import type { OwnPrices } from "./prices";
 import type { SnoozePreset } from "./snooze";
 import type { CustomShell } from "./shells";
 
@@ -125,6 +126,9 @@ export type Preferences = {
   resumeAfterLimits: boolean;
   autoUpdate: boolean;
   gitFetchSeconds: number;
+  /** Count Claude Code and Codex sessions run outside the app, from the logs they keep. */
+  outsideUsage: boolean;
+  modelPrices: OwnPrices;
   twoLineFolderRows: boolean;
   bindings: Bindings;
 };
@@ -239,6 +243,8 @@ export const defaults: Preferences = {
   resumeAfterLimits: false,
   autoUpdate: true,
   gitFetchSeconds: 0,
+  outsideUsage: true,
+  modelPrices: {},
   twoLineFolderRows: false,
   bindings: {},
 };

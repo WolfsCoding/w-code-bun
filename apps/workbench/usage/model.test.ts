@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { Project, Thread, UsageRecord } from "../../../packages/protocol";
+import type { LoggedUsage, Project, Thread, UsageRecord } from "../../../packages/protocol";
 import { createThread } from "../state";
 import {
   allowance,
@@ -67,7 +67,7 @@ test("a week totals every project, provider and model, newest day last", () => {
     17, 18, 19, 20, 21, 22, 23,
   ]);
   expect(week.buckets.map((bucket) => bucket.total)).toEqual([0, 0, 0, 10, 0, 550, 1200]);
-  expect(week.buckets[5].byProvider).toMatchObject({ codex: { tokens: 0 }, claude: { tokens: 550 } });
+  expect(week.buckets[5].byProvider).toMatchObject({ codex: { total: 0 }, claude: { total: 550 } });
   expect(week.totals).toMatchObject({
     total: 1760,
     input: 1447,
@@ -288,8 +288,8 @@ test("titles and commit messages count their tokens, but as no turn of any threa
   });
   expect(week.projects).toEqual(before.projects);
   expect(week.texts).toEqual([
-    { kind: "commit", total: 100, cost: 0, count: 1 },
-    { kind: "title", total: 30, cost: 0, count: 2 },
+    { kind: "commit", total: 100, cost: 0, unpriced: 100, count: 1 },
+    { kind: "title", total: 30, cost: 0, unpriced: 30, count: 2 },
   ]);
   expect(week.models.find((row) => row.model === "small")).toMatchObject({ turns: 0, texts: 3 });
 });
@@ -346,5 +346,64 @@ test("figures are short but never round a part to nothing or to all", () => {
     "29.4%",
     ">99.9%",
     "100.0%",
+  ]);
+});
+
+test("sessions outside the app count in the project they ran in, but as no turn or thread", () => {
+  const logged: LoggedUsage = {
+    sessions: [
+      { id: "s1", provider: "claude", folder: "/orbit/src" },
+      { id: "s2", provider: "codex", folder: "/orbital" },
+      { id: "s3", provider: "codex", folder: "/trees/feature" },
+      { id: "old", provider: "codex", folder: "/orbit" },
+    ],
+    rows: [
+      { session: 0, model: "opus", time: at(22), input: 70, output: 7 },
+      { session: 0, model: "opus", time: at(21), input: 700, output: 70 },
+      { session: 1, model: "gpt-test", time: at(22), input: 5, output: 0 },
+      { session: 2, model: "gpt-test", time: at(22), input: 3, output: 0 },
+      // A turn the user stopped. Its thread is known.
+      { session: 2, model: "gpt-test", time: at(22), input: 40, output: 0, thread: "a" },
+      // Used before and after the only message that an early build saved without a record.
+      { session: 3, model: "gpt-test", time: at(19), input: 900, output: 0 },
+      { session: 3, model: "gpt-test", time: at(21), input: 11, output: 0 },
+    ],
+  };
+  const saved = [
+    thread("a", "/orbit"),
+    thread("b", "/comet", { worktree: "/trees/feature" }),
+    thread("c", "/orbit", {
+      sessionId: "old",
+      messages: [{ role: "assistant", text: "", finishedAt: at(20), usage: { input: 900, output: 90 } }],
+    }),
+  ];
+  const week = summarize(entries([], saved, logged), { range: "7", now, threads: saved, projects });
+  expect(week.totals).toMatchObject({ total: 847 + 5 + 3 + 40 + 990 + 11, turns: 1 });
+  expect(week.sessions).toBe(4);
+  expect(week.providers.map(({ provider, sessions }) => [provider, sessions])).toEqual([
+    ["codex", 3],
+    ["claude", 1],
+  ]);
+  expect(
+    week.projects.map(({ id, name, total, threads }) => [
+      id,
+      name,
+      total,
+      threads.map((row) => [row.title, row.total]),
+    ]),
+  ).toEqual([
+    [
+      "/orbit",
+      "orbit",
+      1888,
+      [
+        ["Thread c", 990],
+        ["Outside W Code", 847],
+        ["Thread a", 40],
+        ["Outside W Code", 11],
+      ],
+    ],
+    ["/comet", "comet", 3, [["Outside W Code", 3]]],
+    [undefined, "Outside W Code, in other folders", 5, [["Outside W Code", 5]]],
   ]);
 });

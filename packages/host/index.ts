@@ -63,6 +63,12 @@ import { allowsProvider, refusal, type Policy } from "../policy";
 import type { Updater } from "../update";
 import { pullGuides } from "./guides";
 import { usageLedger } from "./usage";
+import { sessionLogs } from "./sessionLogs";
+import { logFolders, type LogFolders } from "../agents/sessionLogs";
+import { limitSources } from "./limitSources";
+import { diagnostics } from "./diagnostics";
+import { storage } from "./storage";
+import { describeError } from "../diagnostics";
 import { mcpStore, noSecrets, type McpSecrets } from "./mcp";
 import type { AgentConfigs } from "./agentConfigs";
 import { findServers } from "./mcpImport";
@@ -181,7 +187,9 @@ export type HostOptions = {
   redeem?: ReturnType<typeof accountReset>;
   /** Reads model prices. A host with its own `run` knows none unless it passes this. */
   prices?: ReturnType<typeof modelPrices>;
-  /** Where the secrets of MCP servers are kept. Without it none can be saved. */
+  /** The session logs of the CLIs. A host with its own `run` reads none unless it passes this. */
+  logs?: LogFolders;
+  /** Where the secrets of MCP servers and the tokens of quota sources are kept. Without it none can be saved. */
   mcpSecrets?: McpSecrets;
   /** Redirects the addresses CLIs are installed from and their versions are read from. */
   cliSource?: (url: string) => string;
@@ -293,6 +301,14 @@ export function startHost(options: HostOptions) {
   const preferences = preferenceStore(db, store.scope, options.frontend, policy);
   const ledger = usageLedger(db, options.frontend);
   const frames = frameStore(db);
+  const logs =
+    options.frontend === undefined && (options.logs || !options.run)
+      ? sessionLogs(db, options.logs ?? (() => logFolders(accounts.homes())))
+      : undefined;
+  const readsLogs = () => logs && resolvePreferences(preferences.read(), "device").outsideUsage;
+  // Claude Code deletes its logs after 30 days, so they are read without Usage being opened too.
+  const logTimer = setInterval(() => void (readsLogs() && logs?.read(0).catch(() => {})), 3 * 3600000);
+  logTimer.unref();
   const secrets = secretFiles(join(dirname(options.database), "secrets"));
   const vault = onePassword(
     () => resolvePreferences(preferences.read(), "device").onePasswordAccount,
@@ -400,6 +416,29 @@ export function startHost(options: HostOptions) {
     if (!mcp) throw Error("MCP servers require the built-in workbench.");
     return mcp;
   }
+  const quotas =
+    options.frontend === undefined
+      ? limitSources(db, options.mcpSecrets ?? noSecrets, limitsStop.signal)
+      : undefined;
+  const quotaReads = cachedLimits(async () => quotas?.read() ?? [], 60000);
+  function quotaSources() {
+    if (!quotas) throw Error("Quota sources require the built-in workbench.");
+    return quotas;
+  }
+  const health =
+    options.frontend === undefined
+      ? diagnostics(options.database, {
+          desktop: !!options.chooseFolder,
+          tools: !options.run,
+          reveal: options.revealEntry,
+        })
+      : undefined;
+  function ownHealth() {
+    if (!health) throw Error("Diagnostics require the built-in workbench.");
+    return health;
+  }
+  const ownStorage = () =>
+    storage({ database: options.database, db, logs, log: ownHealth(), busy: () => jobs.size > 0 });
   // Worktree threads live in the built-in workbench's project list.
   const worktreeSupport = options.frontend === undefined;
   db.run(
@@ -1206,6 +1245,12 @@ export function startHost(options: HostOptions) {
     async usage() {
       return ledger.list();
     },
+    async loggedUsage() {
+      return readsLogs() ? logs!.usage() : { sessions: [], rows: [] };
+    },
+    async readSessionLogs() {
+      return readsLogs() ? logs!.read(1000) : { read: 0, total: 0, failed: 0, done: true };
+    },
     async archivedThreads() {
       return store
         .list()
@@ -1228,6 +1273,18 @@ export function startHost(options: HostOptions) {
       await limits().catch(() => {});
       return outcome;
     },
+    limitSources: async () => quotaSources().list(),
+    addLimitSource: async (source) => quotaSources().add(source),
+    removeLimitSource: async (id) => quotaSources().remove(id),
+    sourceLimits: (fresh) => quotaReads(fresh === true),
+    diagnostics: async () => ownHealth().read(),
+    saveDiagnostics: async () => ownHealth().save(),
+    async pageError(problem) {
+      health?.pageError(problem);
+      return true;
+    },
+    storage: async () => ownStorage().read(),
+    clearStorage: async (part) => ownStorage().clear(part),
     modelPrices(models) {
       if (!Array.isArray(models) || !models.every((model) => typeof model === "string"))
         throw Error("Invalid models");
@@ -1659,7 +1716,11 @@ export function startHost(options: HostOptions) {
         const emit = (reported: WireEvent) => {
           let event = reported;
           if (event.type === "tool") steps.set(event.value.id, event.value);
-          if (event.type === "session") session = event.value;
+          if (event.type === "session") {
+            session = event.value;
+            if (!stopping)
+              ledger.enter({ thread: id, turn: turn.id, provider }, session, turn.startedAt);
+          }
           if (event.type === "usage" && !stopping) {
             const total =
               adapters[provider].sessionUsage && session ? { session, total: event.value } : undefined;
@@ -1694,6 +1755,7 @@ export function startHost(options: HostOptions) {
         let app: ReturnType<typeof agents.join> | undefined;
         let outcome: Outcome = "failed";
         async function execute() {
+          let thrown: unknown;
           let before = null;
           let result: WireEvent = { type: "end", value: "" };
           try {
@@ -1821,6 +1883,7 @@ export function startHost(options: HostOptions) {
               launch,
             );
           } catch (e) {
+            thrown = e;
             result = { type: "error", value: e instanceof Error ? e.message : String(e) };
           }
           app?.end();
@@ -1841,6 +1904,7 @@ export function startHost(options: HostOptions) {
                 };
           if (job.signal.aborted) result = { type: "error", value: "Stopped", stoppedByUser: true };
           outcome = job.signal.aborted ? "stopped" : result.type === "end" ? "completed" : "failed";
+          if (!stopping) ledger.leave({ thread: id, turn: turn.id });
           result = {
             ...result,
             startedAt: turn.startedAt,
@@ -1853,6 +1917,12 @@ export function startHost(options: HostOptions) {
             review.coverage,
             review.files,
           );
+          health?.log.turn({
+            provider,
+            outcome,
+            seconds: (Date.now() - turn.startedAt) / 1000,
+            ...(thrown !== undefined && outcome === "failed" && { problem: describeError(thrown) }),
+          });
           finish(result);
           if (!job.signal.aborted) alertPhones(result.type === "end" ? "finished" : "failed");
         }
@@ -2055,8 +2125,17 @@ export function startHost(options: HostOptions) {
         if (!url.pathname.startsWith("/api/")) throw Error("Unknown request");
         return await answer(url.pathname.slice(5), req);
       } catch (error) {
+        const method = url.pathname.slice(5);
+        const unknownPage = error instanceof UnknownPage;
+        if (
+          !unknownPage &&
+          (["run", "follow"].includes(method) ||
+            Object.hasOwn(scoped, method) ||
+            Object.hasOwn(methods, method))
+        )
+          health?.log.request(method, error);
         return new Response(error instanceof Error ? error.message : "Bad request", {
-          status: error instanceof UnknownPage ? 409 : 400,
+          status: unknownPage ? 409 : 400,
         });
       }
     },
@@ -2112,6 +2191,9 @@ export function startHost(options: HostOptions) {
       void previews.close();
       limitsStop.abort();
       clis?.close();
+      clearInterval(logTimer);
+      logs?.close();
+      health?.log.close();
       texts.close();
       tasks.close();
       created?.close();

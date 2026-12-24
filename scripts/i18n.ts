@@ -68,6 +68,7 @@ function tableTexts() {
 // The sentences these files return or throw are shown with `t(problem.message)`.
 const messageFiles = [
   "apps/workbench/settings/notifications.ts",
+  "packages/diagnostics/index.ts",
   "packages/host/tasks.ts",
   "packages/mcp/index.ts",
   "packages/tasks/index.ts",

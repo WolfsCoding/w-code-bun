@@ -107,6 +107,12 @@ export function accountStore(
 
   return {
     entries,
+    /** The folders of the accounts that do not leave it to the CLI. */
+    homes: () =>
+      list().flatMap((account) => {
+        const home = homeOf(account);
+        return home ? [{ provider: account.provider, home }] : [];
+      }),
     find,
     byId(id: string) {
       const account = list().find((item) => item.id === id);

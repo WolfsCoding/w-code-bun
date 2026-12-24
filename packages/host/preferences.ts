@@ -18,6 +18,7 @@ import { isLocked, type Policy } from "../policy";
 import { validBindings } from "../preferences/keymap";
 import { validShellName, validShells } from "../preferences/shells";
 import { languages, type Language } from "../preferences/languages";
+import { validOwnPrices } from "../preferences/prices";
 import { validSnoozePresets } from "../preferences/snooze";
 import { accelerator, isGlobalKey } from "../snapshots";
 import { isCustomTheme, isThemeId, maxCustomThemes } from "../themes";
@@ -129,6 +130,8 @@ export function validPreference(key: keyof Preferences, value: unknown) {
       return validSnoozePresets(value);
     case "bindings":
       return validBindings(value);
+    case "modelPrices":
+      return validOwnPrices(value, modelPattern);
     default:
       return typeof defaults[key] === "boolean" && typeof value === "boolean";
   }

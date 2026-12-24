@@ -58,7 +58,7 @@ const untranslated = [
   new RegExp(`^(${builtIns.map((theme) => theme.name).join("|")})$`),
   /^(gpt|claude)-[\w.-]+$/,
   /orbit$/,
-  /^(\d+ px|Inter|Consolas, .*|OT)$/,
+  /^(\d+ px|[\d.]+ [KMGT]?B|Inter|Consolas, .*|OT)$/,
   // What the fields of a dialog suggest, and an hour.
   /^(\{ "version": 1|\.composer \{|notes$|npx$|\d\d Uhr$)/,
   /^(Code - OSS|Codicons|xterm\.js( fit addon)?)$/,
@@ -115,8 +115,9 @@ try {
       const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
       for (let node = walker.nextNode(); node; node = walker.nextNode()) {
         const parent = node.parentElement!;
-        // Code and keys are the same everywhere.
-        if (!parent.closest("code, pre, kbd, script, style")) found.push(node.textContent!.trim());
+        // Code, keys and the diagnostics report are the same everywhere.
+        if (!parent.closest("code, pre, kbd, script, style, [translate=no]"))
+          found.push(node.textContent!.trim());
       }
       for (const el of root.querySelectorAll("*"))
         for (const name of ["aria-label", "data-tip", "placeholder", "title", "alt"]) {

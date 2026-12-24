@@ -437,6 +437,72 @@
   padding: 2px 6px;
   text-align: left;
 }
+.usage-page button.us-set {
+  min-height: 22px;
+  margin: -2px -6px -2px auto;
+  padding: 2px 6px;
+  color: var(--fg);
+}
+.us-heading {
+  gap: 8px;
+}
+.us-prices[open] {
+  width: min(760px, 92vw);
+}
+.us-prices > form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.us-price-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  padding: 0 24px 20px;
+  overflow-y: auto;
+  font-size: 13px;
+}
+.us-price {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(4, 92px) 26px;
+  align-items: center;
+  gap: 8px;
+}
+.us-price > span {
+  color: var(--muted);
+  font-size: 12px;
+}
+.us-price > input {
+  min-width: 0;
+  height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--input-edge);
+  border-radius: 7px;
+}
+.us-price > input[aria-invalid="true"] {
+  border-color: var(--negative);
+}
+.us-price > input:not(:first-child) {
+  font-variant-numeric: tabular-nums;
+}
+.us-price > p {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--negative);
+}
+.us-price-rows > .us-price-add {
+  align-self: flex-start;
+  margin-left: -6px;
+}
+@media (width < 640px) {
+  .us-price {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) 26px;
+  }
+  .us-price > :first-child {
+    grid-column: 1 / -1;
+  }
+}
 .us-limits {
   display: flex;
   flex-direction: column;
@@ -449,6 +515,14 @@
 }
 .us-limits h3 {
   gap: 8px;
+}
+.us-limits h3 small {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.us-window-bar {
+  --us-color: var(--blue);
 }
 .us-limits h3 .provider {
   width: 20px;

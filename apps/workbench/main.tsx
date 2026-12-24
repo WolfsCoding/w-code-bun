@@ -110,6 +110,7 @@ import { sendToModels, type ModelPick } from "./threads/severalModels";
 import { SideChatHead, SideChatPane, SideChatsButton } from "./threads/SideChat";
 import { useSideChats } from "./threads/useSideChats";
 import { GlobalPanel, Panels } from "./panels";
+import { noteProblems } from "./problems";
 import { Palette, type WorkbenchDialog, type Action } from "./dialogs";
 import type { DiffMetadata, Review } from "./changes-diff";
 import { RepositoryDiff, reviewPath, type StateAt } from "./changes-repositories";
@@ -2355,6 +2356,7 @@ export function Workbench({ info }: { info: Info }) {
             projects={everyProject}
             limits={limits.limits}
             readLimits={limits.read}
+            savePrices={(modelPrices) => settings.write("device", { modelPrices })}
             {...{ select, report }}
           />
         )}
@@ -2390,6 +2392,7 @@ const container = document.getElementById("root")!;
 // A hot update runs this file again with the workbench already in place.
 if (!container.firstChild) {
   installKeymap();
+  noteProblems();
   const root = createRoot(container);
   const poppedOut = new URLSearchParams(location.search).get("thread");
   if (poppedOut) root.render(<Popout id={poppedOut} />);

@@ -1000,6 +1000,14 @@ export const background: Field[] = [
       "Fetch the current branch’s remote in the background to keep ahead and behind counts fresh. Set to 0 to disable.",
     unit: "seconds",
   },
+  {
+    kind: "switch",
+    id: "outsideUsage",
+    title: "Usage outside W Code",
+    description:
+      "Count Claude Code and Codex sessions you run in a terminal or another app on the Usage page. Their logs are only read, and only on this computer.",
+    terms: "tokens cost sessions logs terminal",
+  },
 ];
 export const autoUpdate: Field = {
   kind: "switch",
@@ -1077,6 +1085,12 @@ export const searchItems: Result[] = [
   { page: "Providers", id: "account-kiro", title: "Kiro", terms: "aws kiro-cli" },
   { page: "Providers", id: "account-fx", title: "fx", terms: "agent cli" },
   {
+    page: "Providers",
+    id: "quota-add",
+    title: "Quota sources",
+    terms: "usage limits hub cliproxyapi http endpoint management key token accounts",
+  },
+  {
     page: "MCP servers",
     id: "mcp-add",
     title: "MCP servers",
@@ -1127,6 +1141,18 @@ export const searchItems: Result[] = [
   },
   { page: "Environments", id: "local", title: "Local environment", terms: "machine providers" },
   { page: "Maintenance", id: "diagnostics", title: "Diagnostics", terms: "status refresh CLI" },
+  {
+    page: "Maintenance",
+    id: "storage",
+    title: "Storage",
+    terms: "disk space size clean up clear delete compact database log temporary files secrets",
+  },
+  {
+    page: "Maintenance",
+    id: "report",
+    title: "Diagnostics report",
+    terms: "report a problem logs events errors processes cpu memory copy save export",
+  },
   {
     page: "Labs",
     id: "folders",

@@ -131,6 +131,8 @@ History, checkpoints, settings, extensions and unsaved recovery buffers are stor
 
 Images, PDFs, audio, video and fonts open as previews. For Markdown, CSV, HTML and SVG files and Jupyter notebooks, **Show Preview** in the tab bar switches between the source and the preview, and **Open Preview to the Side** in More Editor Actions shows both. The preview of an HTML file runs the scripts in it, [closed off from the workbench](docs/architecture.md#previews).
 
+**Settings → Maintenance** shows how much space this data takes and clears the parts that can go: usage read from CLI logs, unused database space, the diagnostics log, secrets added to messages and leftover temporary files. It names what will be deleted and asks first. To report a problem, use **Copy report** or **Save report** there. The report lists versions, processes and recent errors without prompts, file contents, paths or tokens.
+
 Editor Find remembers Match case, Match whole word, Use Regular Expression and Preserve Case across projects. Each split keeps its own options until you switch files. When you return from Issues or Pull Requests, both splits keep their queries. The active split reloads the saved options and clears Find in Selection. The other split keeps its scope if the file is unchanged. Find and Replace text clears on reload.
 
 In Source Control, open a working file to compare its changes. Full-file previews start at the first change. Use **Auto**, **Stacked** or **Split** to choose the layout. **Wrap split lines** affects the current comparison. If the file is also open in the editor, its wrap choice can survive switching previews while that buffer remains open.

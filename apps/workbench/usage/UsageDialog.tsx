@@ -1,23 +1,29 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { RefreshCw, X } from "lucide-react";
 import type {
+  LoggedUsage,
+  LogProgress,
   ModelPrice,
   Project,
   Provider,
   ProviderLimits,
+  SourceLimits,
   Thread,
   UsageRecord,
 } from "../../../packages/protocol";
+import { ownPriceOf, type OwnPrices } from "../../../packages/preferences/prices";
 import { call } from "../api";
 import { ProjectIcon } from "../projects/ProjectIcon";
 import { usePreferences } from "../settings/context";
 import { Select } from "../ui/Select";
 import { periodLabel } from "./Chart";
 import { Limits, Mark } from "./LimitsTab";
+import { PriceDialog } from "./PriceDialog";
 import { Segments } from "./Segments";
 import { TokensTab } from "./TokensTab";
 import {
   entries,
+  plural,
   projectLabel,
   providerNames,
   providers,
@@ -67,6 +73,7 @@ export function UsageDialog({
   report,
   limits,
   readLimits,
+  savePrices,
 }: {
   /** The threads of the projects that are not archived. */
   threads: Thread[];
@@ -80,13 +87,23 @@ export function UsageDialog({
   /** What the host last read, shared with the ring. */
   limits?: { list: ProviderLimits[]; now: number };
   readLimits: (fresh?: boolean) => Promise<void>;
+  savePrices: (prices: OwnPrices) => void;
 }) {
-  const { timeFormat } = usePreferences();
+  const { timeFormat, modelPrices } = usePreferences();
   const [{ metric, range }, setSaved] = useState(saved);
   const [project, setProject] = useState("");
   const [provider, setProvider] = useState<Provider | "">("");
-  const [usage, setUsage] = useState<{ records: UsageRecord[]; archived: Thread[]; now: number }>();
+  const [usage, setUsage] = useState<{
+    records: UsageRecord[];
+    logged: LoggedUsage;
+    archived: Thread[];
+    now: number;
+  }>();
+  const [logs, setLogs] = useState<LogProgress & { done: boolean }>();
+  const open = useRef(true);
   const [prices, setPrices] = useState<{ table: Record<string, ModelPrice>; failed?: boolean }>();
+  const [pricing, setPricing] = useState<{ model?: string }>();
+  const [sources, setSources] = useState<SourceLimits[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const backdrop = useRef(false);
@@ -99,7 +116,11 @@ export function UsageDialog({
     const el = dialog.current!;
     el.showModal();
     el.focus();
-    return () => el.close();
+    open.current = true;
+    return () => {
+      open.current = false;
+      el.close();
+    };
   }, []);
   function save(patch: Partial<Saved>) {
     const next = { metric, range, ...patch };
@@ -108,22 +129,36 @@ export function UsageDialog({
       localStorage.setItem(STORAGE, JSON.stringify(next));
     } catch {}
   }
-  const readUsage = () =>
-    Promise.all([call("usage"), call("archivedThreads")]).then(
-      ([records, archived]) => setUsage({ records, archived, now: Date.now() }),
-      report,
+  const loadUsage = () =>
+    Promise.all([call("usage"), call("loggedUsage"), call("archivedThreads")]).then(
+      ([records, logged, archived]) => setUsage({ records, logged, archived, now: Date.now() }),
     );
+  /** Shows what is known, then again once the session logs are read up to their ends. */
+  async function readUsage() {
+    try {
+      await loadUsage();
+      while (open.current) {
+        const progress = await call("readSessionLogs");
+        setLogs(progress);
+        if (!progress.done) continue;
+        if (progress.total) await loadUsage();
+        return;
+      }
+    } catch (error) {
+      report(error);
+    }
+  }
   useEffect(() => {
     void readUsage();
   }, [running, projects]);
+  const everyLimit = (fresh = false) =>
+    Promise.all([readLimits(fresh), call("sourceLimits", fresh).then(setSources)]).catch(report);
   useEffect(() => {
-    void readLimits().catch(report);
+    void everyLimit();
   }, []);
   function refresh() {
     setRefreshing(true);
-    void (metric === "limits" ? readLimits(true).catch(report) : readUsage()).finally(() =>
-      setRefreshing(false),
-    );
+    void (metric === "limits" ? everyLimit(true) : readUsage()).finally(() => setRefreshing(false));
   }
   const listed = projects.some((item) => item.id === project) ? project : "";
   // A project restored since the last read has its threads in both lists.
@@ -132,8 +167,9 @@ export function UsageDialog({
     ...threads,
     ...(usage?.archived.filter((thread) => archived.has(thread.project)) ?? []),
   ];
-  const all = usage && entries(usage.records, everyThread);
-  const models = all && JSON.stringify([...new Set(all.map((entry) => entry.model))].sort());
+  const all = usage && entries(usage.records, everyThread, usage.logged);
+  const used = [...new Set(all?.map((entry) => entry.model))].sort();
+  const models = all && JSON.stringify(used);
   useEffect(() => {
     if (models === undefined) return;
     let current = true;
@@ -145,6 +181,12 @@ export function UsageDialog({
       current = false;
     };
   }, [models]);
+  const own = Object.fromEntries(
+    used.flatMap((model) => {
+      const price = ownPriceOf(modelPrices, model);
+      return price ? [[model, price]] : [];
+    }),
+  );
   const summary =
     all &&
     metric !== "limits" &&
@@ -157,7 +199,7 @@ export function UsageDialog({
       project: listed || undefined,
       provider: provider || undefined,
       metric,
-      prices: prices?.table,
+      prices: { ...prices?.table, ...own },
     });
   const first = summary && summary.buckets[0];
   const last = summary && summary.buckets.at(-1);
@@ -269,14 +311,30 @@ export function UsageDialog({
                 limits={limits?.list}
                 now={limits?.now ?? 0}
                 provider={provider || undefined}
-                {...{ timeFormat, readLimits }}
+                {...{ sources, timeFormat, readLimits }}
               />
             ) : summary ? (
               <>
-                {prices?.failed && (
-                  <p className="us-note">Model prices could not be loaded, so costs are missing.</p>
+                {logs && !logs.done && (
+                  <p className="us-note" role="status">
+                    Reading the logs of sessions outside W Code
+                    {logs.total > 0 && ", " + Math.floor((logs.read / logs.total) * 100) + "%"}…
+                  </p>
                 )}
-                <TokensTab {...{ summary, metric, range, timeFormat, select }} />
+                {logs?.done && logs.failed > 0 && (
+                  <p className="us-note">
+                    {plural(logs.failed, "session log")} could not be read. Usage in{" "}
+                    {logs.failed === 1 ? "it" : "them"} may be missing here.
+                  </p>
+                )}
+                {prices?.failed && (
+                  <p className="us-note">List prices could not be loaded, so costs are missing.</p>
+                )}
+                <TokensTab
+                  {...{ summary, metric, range, timeFormat, select }}
+                  own={own}
+                  setPrice={(model) => setPricing({ model })}
+                />
               </>
             ) : (
               <p className="us-note">Reading usage…</p>
@@ -284,6 +342,15 @@ export function UsageDialog({
           </div>
         </div>
       </div>
+      {pricing && (
+        <PriceDialog
+          prices={modelPrices}
+          model={pricing.model}
+          models={used.filter(Boolean)}
+          save={savePrices}
+          close={() => setPricing(undefined)}
+        />
+      )}
     </dialog>
   );
 }

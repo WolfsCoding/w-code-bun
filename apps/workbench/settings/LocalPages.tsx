@@ -8,7 +8,7 @@ import {
   Search,
   Trash2,
 } from "lucide-react";
-import { counted, t } from "../i18n";
+import { t } from "../i18n";
 import { version } from "../../../package.json";
 import { resolvePreferences } from "../../../packages/preferences";
 import type { Info, Project, SourceControlStatus, State, Thread } from "../../../packages/protocol";
@@ -24,8 +24,11 @@ import { dateTime } from "../time";
 import type { ProjectActions } from "../workspace";
 import { checkAccounts } from "../accounts";
 import { Advanced, FieldControl, Group, Row, Switch, type ControlProps } from "./Controls";
+import { AppHealth } from "./Diagnostics";
 import { Forges } from "./Forges";
 import { Providers } from "./Providers";
+import { QuotaSources } from "./QuotaSources";
+import { StorageUse } from "./Storage";
 import { UpdateRow } from "../update/Update";
 import { applies, autoUpdate, background, folderRows, healthCheck, type Page } from "./catalog";
 import { CleanupResult } from "./CleanupResult";
@@ -356,6 +359,7 @@ export function LocalPages(props: Props) {
           )}
         </Group>
       )}
+      {page === "Providers" && scope === "device" && <QuotaSources />}
       {page === "Source control & issues" && scope === "device" && <SourceControl />}
       {page === "Worktrees" && prefs.worktreeCleanup && <CleanupResult />}
       {page === "Environments" && (
@@ -381,11 +385,10 @@ export function LocalPages(props: Props) {
           <section id="pref-diagnostics" tabIndex={-1}>
             <Group title={t("Diagnostics")} action={refresh}>
               <Providers {...{ controller, scope }} brief />
-              <Row id="storage" title={t("Workspace storage")} description={t("Local SQLite profile")}>
-                {counted(state.threads.length, "{count} thread", "{count} threads")}
-              </Row>
             </Group>
           </section>
+          <StorageUse threads={state.threads.length} />
+          <AppHealth desktop={info.desktop} format={prefs.timeFormat} />
         </>
       )}
       {page === "Labs" && (

@@ -124,7 +124,37 @@ export function usageLedger(db: Database, frontend = "") {
       if (wrong.length) db.run("UPDATE projects SET data=? WHERE root=?", [JSON.stringify(saved), root]);
     }
   }
-  // The last table marks the journal as read, so all of this is saved together or not at all.
+  /** Which session each turn ran in and when, for turns from before that was kept. */
+  function readSessions() {
+    const turns = db
+      .query<
+        {
+          scope: string;
+          thread: string;
+          id: string;
+          provider: Provider;
+          session: string;
+          started: number;
+          ended: number | null;
+        },
+        []
+      >(
+        `SELECT scope,thread,id,provider,session,started,
+          (SELECT max(time) FROM turnEvents e WHERE e.scope=t.scope AND e.thread=t.thread AND e.id=t.id) AS ended
+          FROM turns t WHERE session IS NOT NULL`,
+      )
+      .all();
+    for (const { scope, thread, id, provider, session, started, ended } of turns) {
+      const owner = frontendOf(scope);
+      if (owner === undefined) continue;
+      db.run(
+        `INSERT INTO turnSessions VALUES(?1,?2,?3,?4,?5,?6,?7,
+          EXISTS(SELECT 1 FROM turnUsage WHERE frontend=?1 AND thread=?2 AND turn=?3))`,
+        [owner, thread, id, provider, session, started, ended ?? started],
+      );
+    }
+  }
+  // Each part is saved together with the table that marks it as done, or not at all.
   db.transaction(() => {
     db.run(`CREATE TABLE IF NOT EXISTS turnUsage(
       frontend TEXT NOT NULL, thread TEXT NOT NULL, turn TEXT NOT NULL,
@@ -137,9 +167,32 @@ export function usageLedger(db: Database, frontend = "") {
       provider TEXT NOT NULL, model TEXT NOT NULL, time INTEGER NOT NULL,
       input INTEGER NOT NULL, output INTEGER NOT NULL, cachedInput INTEGER NOT NULL,
       cacheWrite INTEGER NOT NULL, reasoning INTEGER NOT NULL)`);
-    if (has("codexSessions")) return;
-    db.run("CREATE TABLE codexSessions(session TEXT PRIMARY KEY, total TEXT NOT NULL)");
-    if (has("turnEvents")) readJournal();
+    if (!has("codexSessions")) {
+      db.run("CREATE TABLE codexSessions(session TEXT PRIMARY KEY, total TEXT NOT NULL)");
+      if (has("turnEvents")) readJournal();
+    }
+    // The sessions behind the turns, so the logs the CLIs keep of them are not counted again.
+    if (!has("turnSessions")) {
+      db.run(`CREATE TABLE turnSessions(
+        frontend TEXT NOT NULL, thread TEXT NOT NULL, turn TEXT NOT NULL,
+        provider TEXT NOT NULL, session TEXT NOT NULL, start INTEGER NOT NULL, end INTEGER,
+        counted INTEGER NOT NULL, PRIMARY KEY(frontend,thread,turn))`);
+      if (has("turnEvents")) readSessions();
+      // Codex sessions of deleted threads. Their totals are in the ledger up to now.
+      db.run(
+        `INSERT INTO turnSessions SELECT '','',session,'codex',session,0,?,1 FROM codexSessions
+          WHERE session NOT IN (SELECT session FROM turnSessions WHERE provider='codex')`,
+        [Date.now()],
+      );
+    }
+    // Turns the app was closed on.
+    db.run(
+      `UPDATE turnSessions SET end=max(start,coalesce((SELECT time FROM turnUsage u
+        WHERE u.frontend=turnSessions.frontend AND u.thread=turnSessions.thread
+          AND u.turn=turnSessions.turn),${has("turnEvents") ? "(SELECT max(time) FROM turnEvents e WHERE e.thread=turnSessions.thread AND e.id=turnSessions.turn)," : ""}start))
+        WHERE end IS NULL AND frontend=?`,
+      [frontend],
+    );
   })();
   const rows = db.query<UsageRecord, [string]>(
     `SELECT thread,turn,provider,model,time,input,output,cachedInput,cacheWrite,reasoning
@@ -159,9 +212,29 @@ export function usageLedger(db: Database, frontend = "") {
     record: db.transaction(
       (turn: Turn, usage: TokenUsage, codex?: { session: string; total: TokenUsage }) => {
         write(frontend, turn, usage);
+        db.run("UPDATE turnSessions SET counted=1 WHERE frontend=? AND thread=? AND turn=?", [
+          frontend,
+          turn.thread,
+          turn.turn,
+        ]);
         if (codex) saveTotal(codex.session, codex.total);
       },
     ),
+    /** The provider's session a turn runs in, until `leave`. */
+    enter({ thread, turn, provider }: Omit<Turn, "model" | "time">, session: string, start: number) {
+      db.run(
+        `INSERT INTO turnSessions VALUES(?,?,?,?,?,?,NULL,0)
+          ON CONFLICT DO UPDATE SET session=excluded.session`,
+        [frontend, thread, turn, provider, session, start],
+      );
+    },
+    leave: ({ thread, turn }: Pick<Turn, "thread" | "turn">) =>
+      db.run("UPDATE turnSessions SET end=? WHERE frontend=? AND thread=? AND turn=?", [
+        Date.now(),
+        frontend,
+        thread,
+        turn,
+      ]),
     /** A one-shot call that wrote a title or a commit message. */
     recordText({ kind, thread, provider, model, time }: Text, usage: TokenUsage) {
       db.query("INSERT INTO textUsage VALUES(?,?,?,?,?,?,?,?,?,?,?,?)").run(

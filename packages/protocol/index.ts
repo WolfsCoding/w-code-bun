@@ -24,7 +24,10 @@ import type {
 import type { AccountEntry, AccountInput } from "../agents/accounts";
 import type { CliInfo, CliRun } from "../agents/clis";
 import type { Found } from "../agents/providers";
-import type { ProviderLimits, ResetOutcome, UsageWindow } from "../agents/limits";
+import type { ProviderLimits, ResetCredits, ResetOutcome, UsageWindow } from "../agents/limits";
+import type { LimitSource, LimitSourceInput, SourceLimits } from "../host/limitSources";
+import type { Diagnostics, Problem } from "../diagnostics";
+import type { Storage, StoragePart } from "../host/storage";
 import type { ModelPrice } from "../host/prices";
 import type { FoundServer, McpServerEntry, McpServerInput } from "../mcp";
 import type { ForgeAccount, SignIn } from "../forges/services";
@@ -107,8 +110,26 @@ export type UsageRecord = TokenUsage & {
   /** Set for a call that wrote a text, such as a title. It is no turn, and `turn` its own ID. */
   kind?: "title" | "commit" | "suggestion" | "pull" | "guide";
 };
-export type { ModelPrice, ProviderLimits, ResetOutcome, UsageWindow };
 export type { Repository } from "./repository";
+/**
+ * What the CLIs' session logs hold and `usage` does not. `session` is an index into `sessions`,
+ * and `time` starts a quarter of an hour. A row with a `thread` is of a turn of the app that was
+ * stopped, or of a subagent, and every other one was used outside of the app.
+ */
+export type LoggedUsage = {
+  sessions: { id: string; provider: Provider; folder: string }[];
+  rows: (Omit<TokenUsage, "model"> & {
+    session: number;
+    model: string;
+    time: number;
+    thread?: string;
+  })[];
+};
+/** In bytes. `failed` counts the logs that could not be read. */
+export type LogProgress = { read: number; total: number; failed: number };
+export type { ModelPrice, ProviderLimits, ResetCredits, ResetOutcome, UsageWindow };
+export type { LimitSource, LimitSourceInput, SourceLimits };
+export type { Storage, StoragePart };
 export type { Project, ProjectAction, ProjectColor, ProjectIcon, ProjectPatch } from "./project";
 export type ThreadGroup = { id: string; name: string; icon?: ProjectIcon };
 export type Thread = {
@@ -806,6 +827,10 @@ export type Methods = {
   installUpdate: () => boolean;
   /** Every turn's recorded usage, including turns of threads that are no longer listed. */
   usage: () => UsageRecord[];
+  /** Usage of Claude Code and Codex sessions the app has no record of, as far as their logs were read. */
+  loggedUsage: () => LoggedUsage;
+  /** Reads the session logs on. Answers when that is done, or within a second with how far it is. */
+  readSessionLogs: () => LogProgress & { done: boolean };
   /** The saved threads of archived projects, which no other call loads. */
   archivedThreads: () => Thread[];
   /**
@@ -815,6 +840,22 @@ export type Methods = {
   usageLimits: (fresh?: boolean) => ProviderLimits[];
   /** Spends one of the account's banked resets, of the given option if it has any. It cannot be undone. */
   redeemReset: (provider: Provider, option?: string, account?: string) => ResetOutcome;
+  /** The quota sources the user added. Never a token. */
+  limitSources: () => LimitSource[];
+  addLimitSource: (source: LimitSourceInput) => LimitSource[];
+  removeLimitSource: (id: string) => LimitSource[];
+  /** What the added sources report. Kept for a minute as `usageLimits` is. */
+  sourceLimits: (fresh?: boolean) => SourceLimits[];
+  /** The app's own log, processes and versions. Nothing in it is private. */
+  diagnostics: () => Diagnostics;
+  /** Writes the last answer of `diagnostics` to a text file and shows it. Desktop only. */
+  saveDiagnostics: () => boolean;
+  /** Puts an error of the page in the app's log. */
+  pageError: (problem: Problem) => boolean;
+  /** What the app's data takes up on this computer. */
+  storage: () => Storage;
+  /** Deletes one part for good and returns what is left. */
+  clearStorage: (part: StoragePart) => Storage;
   /** The list prices of these models. A model without a known price is left out. */
   modelPrices: (models: string[]) => Record<string, ModelPrice>;
   sourceControl: () => SourceControlStatus;
