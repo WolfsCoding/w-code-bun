@@ -703,13 +703,21 @@ export function Chat(props: ChatProps) {
           <GoalNotice thread={t} busy={!!busy} send={props.resume} />
           <Tasks thread={t} busy={!!busy} />
           <Subagents
-            {...{ thread: t, status, delegates: props.delegates }}
+            {...{ thread: t, status, delegates: props.delegates, actions }}
             openNative={(step) => subagent.show([step])}
           />
           <BackgroundCommands thread={t.id} report={report} />
           <Watching t={t} stop={() => patch({ watching: undefined })} />
           <Queue t={t} patch={patch} busy={!!busy} disabled={!!trouble} sendNow={startQueued} />
-          {request && <Request key={request.id} request={request} respond={respond} />}
+          {request && (
+            <Request
+              key={request.id}
+              request={request}
+              respond={respond}
+              cancel={cancel}
+              actions={actions}
+            />
+          )}
           <div
             className={"composer" + (drag ? " drop" : "")}
             hidden={pending}

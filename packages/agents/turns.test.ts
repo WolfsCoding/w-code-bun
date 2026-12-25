@@ -98,6 +98,24 @@ describe("codex", () => {
       }
   });
 
+  test("the same request can be recognized in a later turn, and says what allowing it covers", async () => {
+    const asked: AgentRequest[] = [];
+    const ask = async (request: AgentRequest) => {
+      asked.push(request);
+      return { allow: true };
+    };
+    for (const mode of ["command", "command", "requests", "mcp-ask"])
+      await run("codex", mode, { access: "approval-required", ask });
+    expect(asked.map(({ session }) => session)).toEqual([
+      "this exact command",
+      "this exact command",
+      "every change to files in this folder, except hidden ones",
+      "every use of add from notes",
+    ]);
+    expect(asked[0].grant).toBe(asked[1].grant!);
+    expect(new Set(asked.map(({ grant }) => grant)).size).toBe(3);
+  });
+
   test("a declined command fails, the turn goes on, and nobody to ask means no", async () => {
     for (const ask of [async () => ({ allow: false }), undefined]) {
       const { of, text } = await run("codex", "command", { ask });

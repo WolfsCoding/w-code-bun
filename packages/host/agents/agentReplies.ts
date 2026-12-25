@@ -1,16 +1,31 @@
 import type { AgentRequest, AgentReply, AgentEvent } from "../../agents";
+import { answeredStep, withFiles } from "./answers";
+import type { Remembered } from "./approvals";
 
-export function createReplies(signal: AbortSignal, emit: (event: AgentEvent) => void) {
+export function createReplies(
+  signal: AbortSignal,
+  emit: (event: AgentEvent) => void,
+  remembered?: Remembered,
+) {
   const pending = new Map<string, { request: AgentRequest; accept: (reply: AgentReply) => void }>();
+  let closing = false;
   function respond(id: string, reply: AgentReply) {
     const waiting = pending.get(id);
     if (!waiting || typeof reply?.allow !== "boolean") return false;
     pending.delete(id);
-    waiting.accept(reply);
+    waiting.accept(withFiles(reply));
+    // A turn that ends leaves its question without an answer, which is not the user's.
+    if (waiting.request.questions && !closing)
+      emit({ type: "tool", value: answeredStep(waiting.request, reply) });
     emit({ type: "resolved", value: id });
+    if (!reply.allow || !reply.remember || !remembered) return true;
+    remembered.keep(waiting.request, reply.remember);
+    for (const [other, { request }] of pending)
+      if (remembered.covers(request)) respond(other, { allow: true });
     return true;
   }
   function close() {
+    closing = true;
     for (const id of pending.keys()) respond(id, { allow: false });
   }
   signal.addEventListener("abort", close, { once: true });
@@ -28,9 +43,11 @@ export function createReplies(signal: AbortSignal, emit: (event: AgentEvent) => 
     waiting: () => pending.size > 0,
     ask(request: AgentRequest): Promise<AgentReply> {
       if (signal.aborted || pending.has(request.id)) return Promise.resolve({ allow: false });
+      if (remembered?.covers(request)) return Promise.resolve({ allow: true });
       return new Promise((accept) => {
         pending.set(request.id, { request, accept });
-        emit({ type: request.questions || request.secret ? "input" : "approval", value: request });
+        const { grant, ...value } = request;
+        emit({ type: request.questions || request.secret ? "input" : "approval", value });
       });
     },
   };

@@ -6,6 +6,7 @@ import type { LineCounts } from "./lineCounts";
 import { connect, type Json } from "./appServer";
 import { EFFORT, type Model } from "./catalog";
 import type { CliSetup } from "./clis";
+import { thisRequest } from "./grants";
 import { commandLine, type Launch } from "./launch";
 import { checkImages, readImage } from "./media";
 import { startCli } from "./process";
@@ -431,9 +432,12 @@ async function run(agent: AcpAgent, input: RunInput, emit: Emit, launch: Launch)
     const call = merge(toolCall);
     const detail = acpDetail(call);
     if (!(once ?? always) || !input.ask || detail.length > MAX_DETAIL) return answer(by("reject_once"));
+    const name = kindNames[call.kind ?? ""] ?? "Tool";
     const reply = await input.ask({
       id: crypto.randomUUID(),
-      name: kindNames[call.kind ?? ""] ?? "Tool",
+      name,
+      // The detail leaves out what a command's other arguments say, so those count too.
+      ...(once && thisRequest(name, detail, call.rawInput)),
       detail: once
         ? detail
         : `${detail}\n\nThe agent only offers to allow this for good, in every later session too.`,

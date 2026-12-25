@@ -1,6 +1,6 @@
 import type { Preferences } from "../../../packages/preferences";
 import type { Message } from "../../../packages/protocol";
-import { toolLabel, type WorkItem } from "./toolGroups";
+import { isFromUser, toolLabel, type WorkItem } from "./toolGroups";
 import { isPreparation, isUserStop, waitingForCommand } from "./work";
 
 type ToolCalls = Preferences["toolCalls"];
@@ -38,9 +38,11 @@ export function streamedMessage(
 /** The work items the tool call setting shows. */
 export function shownWork(items: WorkItem[], toolCalls: ToolCalls) {
   if (toolCalls === "showAll") return items;
-  if (toolCalls === "zen") return items.filter((item) => "stepIndex" in item && item.steer);
-  return items.filter((item) =>
-    "stepIndex" in item ? item.text : toolCalls === "hideSuccessful" && item.status !== "completed",
+  if (toolCalls === "zen") return items.filter(isFromUser);
+  return items.filter(
+    (item) =>
+      isFromUser(item) ||
+      ("stepIndex" in item ? item.text : toolCalls === "hideSuccessful" && item.status !== "completed"),
   );
 }
 

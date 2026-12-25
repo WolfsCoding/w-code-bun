@@ -42,7 +42,14 @@ export function liveActivity(items: WorkItem[] | undefined, busy?: string, trail
     if ("status" in item && item.status === "running") liveIds.add(item.id);
   }
   const last = trailingAnswer ? undefined : items?.at(-1);
-  if (!liveIds.size && busy === "Working…" && last && "status" in last && !isPreparation(last)) {
+  if (
+    !liveIds.size &&
+    busy === "Working…" &&
+    last &&
+    "status" in last &&
+    !isPreparation(last) &&
+    !last.asked
+  ) {
     // A failed last operation keeps the expandable Thinking heading, even alone.
     if (last.status === "completed" || last.status === "failed") liveIds.add(last.id);
   }

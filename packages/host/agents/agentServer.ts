@@ -1,4 +1,5 @@
 import type { AgentReply, AgentRequest, Provider, RunAccess } from "../../agents";
+import { everyUse } from "../../agents/grants";
 import { appServer, type ReadyServer } from "../../mcp";
 
 /** The run a tool call comes from. */
@@ -152,10 +153,17 @@ export function agentServer(version = "0.1.0") {
       const { effect } = tool;
       const reach = typeof effect === "string" ? effect : await effect(args, caller);
       if (asksFirst(reach, caller.access)) {
+        const outside = reach === "outside";
+        const calls = outside
+          ? " that reaches other folders or other people"
+          : " that stays in W Code and this folder";
+        const covered = tool.name + (typeof effect === "string" ? "" : calls);
         const { allow } = await caller.ask({
           id: crypto.randomUUID(),
           name: `W Code tool ${tool.name}`,
           detail: JSON.stringify(args, null, 2),
+          ...everyUse(covered, `${appServer} ${reach} ${tool.name}`),
+          ...(caller.project && { project: { id: caller.project, tool: tool.name, outside } }),
         });
         if (!allow) return text("The user declined this.", true);
       }

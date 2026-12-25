@@ -713,6 +713,11 @@ export type Skill = {
   /** Without one it is the user's own. */
   project?: string;
 };
+/**
+ * A tool of W Code that agents use unasked in a project: either its calls that reach other folders
+ * or other people, or those that don't.
+ */
+export type ToolApproval = { project: string; tool: string; outside: boolean; time: number };
 export type Methods = {
   [M in keyof WorkspaceMethods]: (
     workspace: string,
@@ -902,6 +907,9 @@ export type Methods = {
   mcpServerSignedIn: (id: string) => McpServerEntry[];
   cancelMcpSignIn: (id: string) => McpServerEntry[];
   signOutMcpServer: (id: string) => McpServerEntry[];
+  toolApprovals: () => ToolApproval[];
+  /** Asks again before this one, or before all of them. */
+  revokeToolApproval: (approval?: ToolApproval) => ToolApproval[];
   /** The servers in the settings of the installed agents, without the values written there. */
   findMcpServers: () => FoundServer[];
   /** The skills in the open projects and in the user's own agent folders. */

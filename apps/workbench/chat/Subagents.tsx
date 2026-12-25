@@ -19,6 +19,7 @@ import { delegateState, nativeSubagents, subagentSummary } from "./delegates";
 import { modelName } from "./models";
 import { sentHere } from "./rewind";
 import { toolLabel } from "./toolGroups";
+import type { ReplyActions } from "./reply/ReplyMarkdown";
 import type { RequestAnswer } from "./useChatRuns";
 import { useLiveModels } from "./useModels";
 import { liveDuration } from "./work";
@@ -107,12 +108,14 @@ export function Subagents({
   status,
   delegates: { threads, requests, open, cancel, respond },
   openNative,
+  actions,
 }: {
   thread: Thread;
   status: Record<string, string>;
   delegates: DelegateActions;
   /** Opens the timeline of an agent the thread's own agent started with this step. */
   openNative: (step: string) => void;
+  actions: ReplyActions;
 }) {
   const [chosen, choose] = useState<boolean>();
   const live = useLiveModels();
@@ -184,7 +187,12 @@ export function Subagents({
                 <Bot aria-hidden />
                 <span className="clip">{child.title}</span>
               </p>
-              <Request request={asks} respond={(request, reply) => respond(child.id, request, reply)} />
+              <Request
+                request={asks}
+                respond={(request, reply) => respond(child.id, request, reply)}
+                cancel={() => cancel(child.id)}
+                actions={actions}
+              />
             </section>
           ),
       )}

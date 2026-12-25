@@ -73,6 +73,7 @@ export async function fakeCodex(mode: string, args: string[], lines: Lines) {
       ? (
           await ask(`item/${command ? "commandExecution" : "fileChange"}/requestApproval`, {
             itemId: "act",
+            startedAtMs: Date.now() + Math.random(),
             ...(command ? { command: "bun test", cwd: "." } : {}),
           })
         ).decision === "accept"
@@ -142,7 +143,11 @@ export async function fakeCodex(mode: string, args: string[], lines: Lines) {
         mode: "form",
         message: "Allow notes to run add?",
         requestedSchema: { type: "object", properties: {} },
-        _meta: { tool_name: "add", tool_params: { text: "hi" } },
+        _meta: {
+          codex_approval_kind: "mcp_tool_call",
+          tool_name: "add",
+          tool_params: { text: "hi" },
+        },
       });
       say("MCP " + reply.action);
       return end();

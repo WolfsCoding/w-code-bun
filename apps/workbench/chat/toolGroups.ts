@@ -5,6 +5,9 @@ import { isPreparation } from "./work";
 type WorkMessage = NonNullable<Message["workMessages"]>[number];
 export type WorkItem = ToolStep | WorkMessage;
 
+/** Messages and answers the user sent into the turn. They stay in sight like the conversation. */
+export const isFromUser = (item: WorkItem) => ("stepIndex" in item ? !!item.steer : !!item.asked);
+
 // Each message is anchored before the next distinct tool, independent of how
 // many status updates arrive for earlier tools. Equal positions retain order.
 export function orderedWork(message: Message, inlineAnswer: boolean): WorkItem[] {
@@ -26,7 +29,7 @@ export function orderedWork(message: Message, inlineAnswer: boolean): WorkItem[]
 // wc-threads keeps failures first seen after the answer outside the work fold.
 // The final answer itself renders after all sections. An earlier tool's result
 // keeps its original index, even if the failure event came after the answer.
-// A message the user sent into the turn stays in the conversation as well.
+// What the user sent into the turn stays in the conversation as well.
 export function completedSections(items: WorkItem[], answerStepIndex?: number) {
   const sections: { items: WorkItem[]; fold: boolean }[] = [];
   let start = 0;
@@ -36,7 +39,8 @@ export function completedSections(items: WorkItem[], answerStepIndex?: number) {
       : Infinity;
   let toolIndex = 0;
   for (const [i, item] of items.entries()) {
-    if ("stepIndex" in item ? !item.steer : toolIndex++ < answered || item.status !== "failed") continue;
+    const late = !("stepIndex" in item) && toolIndex++ >= answered && item.status === "failed";
+    if (!late && !isFromUser(item)) continue;
     if (i > start) sections.push({ items: items.slice(start, i), fold: true });
     sections.push({ items: [item], fold: false });
     start = i + 1;
@@ -54,7 +58,7 @@ export function groupSteps(steps: WorkItem[], separateFailures: boolean) {
     if ("stepIndex" in step) {
       groups.push(step);
       batch = undefined;
-    } else if (isPreparation(step) || (separateFailures && step.status === "failed")) {
+    } else if (isPreparation(step) || step.asked || (separateFailures && step.status === "failed")) {
       groups.push([step]);
       batch = undefined;
     } else {
@@ -87,6 +91,7 @@ export function needsToolGroup(steps: ToolStep[], liveIds: ReadonlySet<string>) 
 }
 
 export function toolLabel(step: ToolStep, live = false) {
+  if (step.asked) return { icon: "tool", verb: "Answered", detail: step.detail ?? "" } as const;
   const kind = toolKind(step);
   const icon = kind === "web" ? "search" : kind;
   const verbs = live

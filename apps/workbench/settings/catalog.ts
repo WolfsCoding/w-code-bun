@@ -1136,7 +1136,7 @@ export const searchItems: Result[] = [
     id: "mcp-add",
     title: "MCP servers",
     terms:
-      "add tools model context protocol stdio http command url header secret permissions approval sign in oauth import",
+      "add tools model context protocol stdio http command url header secret permissions approval always allow ask again sign in oauth import",
   },
   {
     page: "Skills",

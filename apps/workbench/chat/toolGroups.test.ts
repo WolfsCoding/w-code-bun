@@ -39,6 +39,19 @@ test("folds split around failures first seen after an answer, including a zero c
     expect(completedSections(steps, cutoff)).toEqual([{ fold: true, items: steps }]);
 });
 
+test("answered questions stay outside the folds and tool groups, and never look like running work", () => {
+  const asked = { ...read, id: "question", name: "Question", asked: [{ question: "Which?" }] };
+  // Tools after the question keep their place, so the late failure is still found.
+  expect(completedSections([read, asked, command, failure], 3)).toEqual([
+    { fold: true, items: [read] },
+    { fold: false, items: [asked] },
+    { fold: true, items: [command] },
+    { fold: false, items: [failure] },
+  ]);
+  expect(groupSteps([read, asked, command], false)).toEqual([[read], [asked], [command]]);
+  expect(liveActivity([read, asked], "Working…")).toEqual({ liveIds: new Set(), thinking: true });
+});
+
 test("work messages split batches without shifting failure boundaries or the live answer", () => {
   const progress = { stepIndex: 1, text: "Reading", commentary: true } as const;
   const earlier = { stepIndex: 1, text: "First result" };

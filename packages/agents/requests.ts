@@ -1,5 +1,12 @@
-import { lstatSync } from "node:fs";
-import { resolve, relative, isAbsolute, sep, join } from "node:path";
+import {
+  everyEdit,
+  everyPage,
+  everyUse,
+  inWorkspace,
+  thisCommand,
+  thisRequest,
+  type Grant,
+} from "./grants";
 import type { RunInput } from "./provider";
 import { serverTool } from "./mcp";
 
@@ -17,36 +24,48 @@ const SUBJECT: Record<string, string | undefined> = {
 export type AgentQuestion = {
   header?: string;
   question: string;
-  options?: { label: string; description?: string }[];
+  /** `preview` is Markdown that shows what the option means, such as a layout or some code. */
+  options?: { label: string; description?: string; preview?: string }[];
   multiSelect?: boolean;
 };
-export type AgentRequest = {
+export type AgentRequest = Grant & {
   id: string;
   name: string;
   detail: string;
   questions?: AgentQuestion[];
   /** Values the user types into a private card. `detail` says what for. */
   secret?: { names: string[]; url?: string };
+  /** One of W Code's own tools, which the user can allow in the whole project. */
+  project?: { id: string; tool: string; outside: boolean };
 };
-export type AgentReply = { allow: boolean; answers?: Record<string, string> };
+/** A file in an answer. The agent reads `prompt`, which says where the copy is or what it holds. */
+export type AnswerFile = { name: string; file?: string; prompt: string };
+export type AgentReply = {
+  allow: boolean;
+  /** The answer to each question, under its text. */
+  answers?: Record<string, string>;
+  /** Files that belong to the answers. The host adds their prompts to what the agent gets. */
+  files?: Record<string, AnswerFile[]>;
+  /** Also allows what the request's grant covers, for as long as this says. */
+  remember?: "session" | "project";
+};
 export type ControlRequest = {
   request_id: string;
   request: { subtype: string; tool_name: string; input: Record<string, unknown>; tool_use_id?: string };
 };
 
-// Restricted Claude also checks its working directories. Reject outside and linked
-// targets here before presenting an edit as a workspace-only operation.
-function inWorkspace(root: string, file: unknown) {
-  if (typeof file !== "string" || !file || file.includes("\0")) return false;
-  const path = relative(root, resolve(root, file));
-  if (!path || isAbsolute(path)) return false;
-  let current = root;
-  for (const part of path.split(sep)) {
-    if (part === ".." || part.toLowerCase() === ".git" || part.includes(":")) return false;
-    current = join(current, part);
-    if (lstatSync(current, { throwIfNoEntry: false })?.isSymbolicLink()) return false;
+const editTarget = (name: string, args: Record<string, unknown>) =>
+  name === "NotebookEdit" ? args.notebook_path : args.file_path;
+function grantFor(name: string, args: Record<string, unknown>, { access, cwd }: RunInput): Grant {
+  const mcp = serverTool(name);
+  if (mcp) return everyUse(`${mcp.tool} from ${mcp.server}`, name);
+  if (CLAUDE_EDIT_TOOLS.includes(name)) return everyEdit(access, cwd, [editTarget(name, args)]);
+  if (CLAUDE_COMMAND_TOOLS.includes(name)) {
+    const { description, timeout, ...rest } = args;
+    return thisCommand({ ...rest, shell: name });
   }
-  return true;
+  const page = name === "WebFetch" && URL.parse(String(args.url));
+  return page && page.host ? everyPage(page.host) : thisRequest(name, args);
 }
 
 // Replies carry the decision only. Never accept replacement tool arguments from the renderer.
@@ -75,7 +94,8 @@ export async function permission(frame: ControlRequest, input: RunInput) {
                 (o) =>
                   typeof o?.label !== "string" ||
                   !o.label.trim() ||
-                  (o.description !== undefined && typeof o.description !== "string"),
+                  (o.description !== undefined && typeof o.description !== "string") ||
+                  (o.preview !== undefined && typeof o.preview !== "string"),
               ))),
       )
     )
@@ -88,7 +108,7 @@ export async function permission(frame: ControlRequest, input: RunInput) {
   const edit = CLAUDE_EDIT_TOOLS.includes(name) && input.access !== "full-access";
   const command = CLAUDE_COMMAND_TOOLS.includes(name);
   const mcp = serverTool(name);
-  const target = name === "NotebookEdit" ? args.notebook_path : args.file_path;
+  const target = editTarget(name, args);
   if (edit && !inWorkspace(input.cwd, target)) return deny;
   if (command && (typeof args.command !== "string" || !args.command.trim())) return deny;
   const subject = SUBJECT[name] && args[SUBJECT[name]];
@@ -105,7 +125,8 @@ export async function permission(frame: ControlRequest, input: RunInput) {
         : "Change is too large to review. Send smaller edits.",
     };
   const shown = command ? "Command" : mcp ? `MCP tool ${mcp.tool} from ${mcp.server}` : name;
-  const reply = await input.ask({ id: request_id, name: shown, detail, questions });
+  const grant = questions ? {} : grantFor(name, args, input);
+  const reply = await input.ask({ id: request_id, name: shown, detail, questions, ...grant });
   if (!reply.allow || input.signal.aborted || (edit && !inWorkspace(input.cwd, target))) return deny;
   if (
     questions &&
