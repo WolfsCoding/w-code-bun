@@ -172,6 +172,7 @@ export const ImageOff = icon("image-off");
 export const Import = icon("inbox-in");
 export const Inbox = icon("inbox");
 export const Info = icon("info");
+export const Insights = icon("insights");
 export const Kanban = icon("kanban");
 export const Key = icon("key");
 export const KeyRound = icon("key-2");

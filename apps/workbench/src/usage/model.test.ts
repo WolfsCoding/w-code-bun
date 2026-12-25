@@ -8,7 +8,7 @@ import {
   entries,
   formatPercent,
   formatTokens,
-  ring,
+  modelLimit,
   scale,
   summarize,
   tokenTypes,
@@ -238,42 +238,44 @@ test("an allowance says what is left and when it resets", () => {
   expect(allowance({ label: "Monthly", usedPercent: 5 }, now)).toEqual({ left: 95 });
 });
 
-test("the ring shows the window closest to its limit, and nothing without one", () => {
-  expect(ring()).toEqual({ label: "Usage" });
-  expect(ring([])).toEqual({ label: "Usage" });
-  expect(ring([{ provider: "claude", checkedAt: now, error: "Not signed in." }])).toEqual({
-    label: "Usage",
+test("the ring shows the model's own limit, else the week, else the session", () => {
+  const session = { label: "Session", usedPercent: 38, minutes: 300 };
+  const weekly = { label: "Weekly", usedPercent: 61.6, minutes: 10080 };
+  const fable = { label: "Fable", usedPercent: 12, minutes: 10080 };
+  const claude = [session, weekly, fable];
+  expect(modelLimit(claude, ["claude-fable-5-2", "Fable 5.2"])).toEqual({
+    percent: 12,
+    label: "Fable 12% used, weekly 62% used, session 38% used",
   });
-  expect(
-    ring([
-      {
-        provider: "codex",
-        checkedAt: now,
-        windows: [
-          { label: "Session", usedPercent: 38 },
-          { label: "Weekly", usedPercent: 12 },
-        ],
-      },
-      { provider: "claude", checkedAt: now, error: "Not signed in." },
-    ]),
-  ).toEqual({ label: "Usage · Codex session 38% used", percent: 38 });
-  expect(
-    ring([
-      { provider: "codex", checkedAt: now, windows: [{ label: "Weekly", usedPercent: 40 }] },
-      {
-        provider: "claude",
-        checkedAt: now,
-        windows: [
-          { label: "Session", usedPercent: 3 },
-          { label: "Weekly", usedPercent: 61.6 },
-        ],
-      },
-    ]),
-  ).toEqual({ label: "Usage · Claude weekly 62% used", percent: 61.6 });
-  // Nothing used is a value too, not an unknown one.
-  expect(
-    ring([{ provider: "claude", checkedAt: now, windows: [{ label: "Weekly", usedPercent: 0 }] }]),
-  ).toEqual({ label: "Usage · Claude weekly 0% used", percent: 0 });
+  expect(modelLimit(claude, ["claude-opus-5-6", "Opus 5.6"])).toEqual({
+    percent: 61.6,
+    label: "Weekly 62% used, session 38% used",
+  });
+  expect(modelLimit([session, fable], ["claude-opus-5-6", ""])).toEqual({
+    percent: 38,
+    label: "Session 38% used",
+  });
+  expect(modelLimit([fable], ["claude-opus-5-6", ""])).toBeUndefined();
+  expect(modelLimit([], ["", ""])).toBeUndefined();
+});
+
+test("the ring reads the windows Codex and Antigravity keep for some models", () => {
+  const spark = [
+    { label: "Session", usedPercent: 1, minutes: 300 },
+    { label: "Weekly", usedPercent: 2, minutes: 10080 },
+    { label: "Session · GPT-5.3-Codex-Spark", usedPercent: 3, minutes: 300 },
+    { label: "Weekly · GPT-5.3-Codex-Spark", usedPercent: 4, minutes: 10080 },
+  ];
+  expect(modelLimit(spark, ["gpt-5.3-codex-spark", ""])?.label).toBe(
+    "Weekly · GPT-5.3-Codex-Spark 4% used, session · GPT-5.3-Codex-Spark 3% used",
+  );
+  expect(modelLimit(spark, ["gpt-6.3-astra", ""])?.label).toBe("Weekly 2% used, session 1% used");
+  const antigravity = [
+    { label: "Weekly", usedPercent: 5, minutes: 10080 },
+    { label: "Weekly · Claude and GPT", usedPercent: 6, minutes: 10080 },
+  ];
+  expect(modelLimit(antigravity, ["", "Claude Sonnet 5.6"])?.percent).toBe(6);
+  expect(modelLimit(antigravity, ["", "Gemini 4 Pro"])?.percent).toBe(5);
 });
 
 test("titles and commit messages count their tokens, but as no turn of any thread", () => {

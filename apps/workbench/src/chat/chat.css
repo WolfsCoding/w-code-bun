@@ -850,6 +850,16 @@ a.chat-mention:hover {
   white-space: nowrap;
   min-width: 0;
 }
+.agent-chat .compose-tools .chat-limit-ring {
+  flex: none;
+}
+.chat-limit-ring span {
+  --track: color-mix(in srgb, currentColor 30%, transparent);
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  mask: radial-gradient(closest-side, transparent 65%, black 70%);
+}
 .agent-chat .compose-tools .chat-compact {
   flex: none;
   padding-inline: 8px;

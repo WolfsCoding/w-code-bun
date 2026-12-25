@@ -416,20 +416,38 @@ export function scale(peak: number, least = 1, count = 4) {
   return { max, ticks: Array.from({ length: Math.round(max / size) + 1 }, (_, i) => i * size) };
 }
 
-const short: Record<UsageAgent, string> = { ...usageNames, claude: "Claude" };
-/** The rail's ring: the window closest to its limit across the providers, or no value at all. */
-export function ring(limits: ProviderLimits[] = []): { label: string; percent?: number } {
-  let top: { provider: UsageAgent; window: UsageWindow } | undefined;
-  for (const item of limits)
-    for (const window of "windows" in item ? item.windows : [])
-      if (!top || window.usedPercent > top.window.usedPercent) top = { provider: item.provider, window };
-  if (!top) return { label: "Usage" };
-  const { usedPercent } = top.window;
-  const label = top.window.label.replace(/^(Session|Weekly|Monthly)\b/, (word) => word.toLowerCase());
-  const used = 100 - Math.round(100 - usedPercent);
+const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+const usedShare = ({ label, usedPercent }: UsageWindow) =>
+  label + " " + Math.round(usedPercent) + "% used";
+/**
+ * What a model spends, for the composer's ring: the model's own window, else the account's longest
+ * one. The label names the others after it. `names` are the model's ID and name.
+ */
+export function modelLimit(windows: UsageWindow[], names: string[]) {
+  const ids = names.map(slug);
+  const spent = windows
+    .flatMap((window) => {
+      const span = /^(Session|Weekly|Monthly|\d+-hour)(?: · (.+))?$/.exec(window.label);
+      const kind = span ? span[1] : window.label;
+      const scope = span ? span[2] : window.label;
+      // Antigravity meters two families in one window, "Claude and GPT".
+      const own = scope?.split(" and ").some((part) => ids.some((id) => id.includes(slug(part))));
+      return scope && !own ? [] : [{ window, kind, own: !!own }];
+    })
+    .sort((a, b) => Number(b.own) - Number(a.own) || (b.window.minutes ?? 0) - (a.window.minutes ?? 0))
+    // A week the model has for itself stands in for the account's.
+    .filter(({ kind }, at, all) => all.findIndex((other) => other.kind === kind) === at)
+    .map(({ window }) => window);
+  if (!spent.length) return;
+  const [main, ...others] = spent;
   return {
-    label: `Usage · ${short[top.provider]} ${label} ${used}% used`,
-    percent: usedPercent,
+    percent: main.usedPercent,
+    label: [
+      usedShare(main),
+      ...others.map((window) =>
+        usedShare(window).replace(/^(Session|Weekly|Monthly)/, (word) => word.toLowerCase()),
+      ),
+    ].join(", "),
   };
 }
 

@@ -6,6 +6,7 @@ import {
   GitBranch,
   GitPullRequest,
   Globe,
+  Insights,
   Menu as MenuIcon,
   MessagesSquare,
   PanelLeft,
@@ -281,6 +282,7 @@ export function PageLinks({
   hidden,
   back,
   thread,
+  usage,
 }: {
   page: Page | undefined;
   open: (page: Page) => void;
@@ -288,6 +290,7 @@ export function PageLinks({
   hidden: readonly string[];
   /** Without a selected thread there is no project whose page could open. */
   thread: boolean;
+  usage?: () => void;
 }) {
   return (
     <nav className="wc-pages row" aria-label="Pages">
@@ -312,6 +315,11 @@ export function PageLinks({
             ),
         )
       )}
+      {!hidden.includes("usage") && (
+        <button data-tip aria-label="Usage" aria-haspopup="dialog" onClick={usage}>
+          <Insights />
+        </button>
+      )}
     </nav>
   );
 }
@@ -330,7 +338,6 @@ export function ActivityRail({
   tools,
   thread,
   files,
-  usage,
   notice,
 }: {
   panel: Panel | null;
@@ -340,8 +347,6 @@ export function ActivityRail({
   thread: boolean;
   /** Without a selected thread there is no workspace to show files, search or changes for. */
   files: boolean;
-  /** The ring. Without a percent no limit is known and it stays empty. */
-  usage?: { label: string; percent?: number };
   notice?: ReactNode;
 }) {
   function control([name, label, Glyph]: (typeof panels)[number]) {
@@ -389,16 +394,6 @@ export function ActivityRail({
         </button>
       )}
       {panels.slice(-1).map(control)}
-      {usage && (
-        <button data-tip aria-label={usage.label} aria-haspopup="dialog" onClick={tools.usage}>
-          <span
-            className="wc-usage"
-            style={{
-              backgroundImage: `conic-gradient(currentColor ${usage.percent ?? 0}%,var(--track) 0)`,
-            }}
-          />
-        </button>
-      )}
     </nav>
   );
 }

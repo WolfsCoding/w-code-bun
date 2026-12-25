@@ -5,6 +5,7 @@ import { call } from "../app/api";
 const EVERY = 5 * 60000;
 
 /** The limits the host last read: at the start, every few minutes in a visible window, and on `read`. */
+export type LimitsState = ReturnType<typeof useLimits>;
 export function useLimits() {
   const [limits, setLimits] = useState<{ list: ProviderLimits[]; now: number }>();
   const read = (fresh = false) =>

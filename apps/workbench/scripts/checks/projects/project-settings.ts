@@ -150,8 +150,8 @@ try {
     if (step === "after") await shot("workbench");
   }
   await page
-    .getByRole("navigation", { name: "Thread Tools" })
-    .getByRole("button", { name: /^Usage/ })
+    .getByRole("navigation", { name: "Pages" })
+    .getByRole("button", { name: "Usage", exact: true })
     .click();
   const usage = page.getByRole("dialog", { name: "Usage", exact: true });
   await usage.getByRole("button", { name: "Tokens", exact: true }).click();

@@ -8,7 +8,7 @@ import type {
   UsageWindow,
 } from "@w-code/protocol";
 import { accountId, type AccountRef } from "@w-code/agents/accounts";
-import { accountLabel, findAccount, useAccounts } from "../agents/accounts";
+import { accountLabel, findAccount, useAccounts, type ShownAccount } from "../agents/accounts";
 import { call } from "../app/api";
 import { ConfirmDialog } from "../ui/dialogs";
 import { Popover } from "../ui/popover";
@@ -76,6 +76,39 @@ export function upcoming(time: number, now: number, format?: TimeFormat) {
   return new Date(time).toLocaleDateString([], { month: "short", day: "numeric" }) + ", " + at;
 }
 
+export function Credits({
+  report,
+  now,
+  busy,
+  redeem,
+}: {
+  report: Report;
+  now: number;
+  busy: boolean;
+  redeem: (credit: Credit) => void;
+}) {
+  if (!report.resets) return null;
+  return (
+    <div className="us-credits">
+      {choices(report, now).map(({ summary, action, credit }) => (
+        <p key={credit?.option ?? ""} className="row">
+          {summary}
+          {credit && (
+            <button
+              className="us-use"
+              aria-label={credit.option && action + " " + summary}
+              disabled={busy}
+              onClick={() => redeem(credit)}
+            >
+              {busy ? "Using…" : action}
+            </button>
+          )}
+        </p>
+      ))}
+    </div>
+  );
+}
+
 function Details({
   report,
   window,
@@ -92,7 +125,7 @@ function Details({
   redeem: (credit: Credit) => void;
 }) {
   const { left, refill, timeLeft } = allowance(window, now);
-  const { provider, name, resets } = report;
+  const { provider, name } = report;
   return (
     <>
       <p className="us-account row">
@@ -135,25 +168,7 @@ function Details({
           </>
         )}
       </dl>
-      {resets && (
-        <div className="us-credits">
-          {choices(report, now).map(({ summary, action, credit }) => (
-            <p key={credit?.option ?? ""} className="row">
-              {summary}
-              {credit && (
-                <button
-                  className="us-use"
-                  aria-label={credit.option && action + " " + summary}
-                  disabled={busy}
-                  onClick={() => redeem(credit)}
-                >
-                  {busy ? "Using…" : action}
-                </button>
-              )}
-            </p>
-          ))}
-        </div>
-      )}
+      <Credits {...{ report, now, busy, redeem }} />
     </>
   );
 }
@@ -295,46 +310,13 @@ function WindowCard({
   );
 }
 
-export function Limits({
-  limits,
-  sources,
-  provider,
-  now,
-  timeFormat,
-  readLimits,
-}: {
-  limits?: ProviderLimits[];
-  sources: SourceLimits[];
-  provider?: UsageAgent;
-  now: number;
-  timeFormat?: TimeFormat;
-  readLimits: (fresh?: boolean) => Promise<void>;
-}) {
-  const [confirming, confirm] = useState<Credit>();
-  const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState<{ account: string; text: string }>();
-  const accounts = useAccounts();
-  async function redeem({ provider, account, option }: Credit) {
-    const say = (text: string) => setStatus({ account: accountId({ provider, account }), text });
-    setBusy(true);
-    say("Using reset credit…");
-    try {
-      const outcome = await call("redeemReset", provider, option, account);
-      const fresh = await readLimits(true).then(
-        () => true,
-        () => false,
-      );
-      say(outcomes[outcome] + (fresh ? "" : " Refresh to see your new limits."));
-    } catch (error) {
-      say(error instanceof Error ? error.message : String(error));
-    } finally {
-      setBusy(false);
-    }
-  }
-  if (!limits) return <p className="us-note">Asking the installed CLIs…</p>;
-  if (!limits.length && !sources.length)
-    return <p className="us-note">No installed CLI reported its limits.</p>;
-  type Failed = Omit<Report, "windows"> & { error: string };
+type Failed = Omit<Report, "windows"> & { error: string };
+export function reportsOf(
+  accounts: readonly ShownAccount[],
+  limits: ProviderLimits[],
+  sources: SourceLimits[],
+  provider?: UsageAgent,
+) {
   const all: (Report | Failed)[] = [
     // The last read can still hold an account that was removed or turned off since.
     ...limits
@@ -352,8 +334,69 @@ export function Limits({
     ),
   ];
   const shown = all.filter((item) => !provider || item.provider === provider);
-  const reports = shown.filter((item) => "windows" in item);
-  const failed = shown.filter((item) => "error" in item);
+  return {
+    reports: shown.filter((item) => "windows" in item),
+    failed: shown.filter((item) => "error" in item),
+  };
+}
+
+/** Spends a banked reset once `confirmation`, which has to be rendered, was answered. */
+export function useRedeem(readLimits: (fresh?: boolean) => Promise<void>) {
+  const [confirming, confirm] = useState<Credit>();
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState<{ account: string; text: string }>();
+  async function redeem({ provider, account, option }: Credit) {
+    const say = (text: string) => setStatus({ account: accountId({ provider, account }), text });
+    setBusy(true);
+    say("Using reset credit…");
+    try {
+      const outcome = await call("redeemReset", provider, option, account);
+      const fresh = await readLimits(true).then(
+        () => true,
+        () => false,
+      );
+      say(outcomes[outcome] + (fresh ? "" : " Refresh to see your new limits."));
+    } catch (error) {
+      say(error instanceof Error ? error.message : String(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const confirmation = confirming && (
+    <ConfirmDialog
+      dialog={{
+        title: "Use a reset credit?",
+        description: confirming.description,
+        confirmLabel: "Use credit",
+        onConfirm: () => void redeem(confirming),
+      }}
+      close={() => confirm(undefined)}
+    />
+  );
+  return { busy, status, confirm, confirmation };
+}
+
+export function Limits({
+  limits,
+  sources,
+  provider,
+  now,
+  timeFormat,
+  readLimits,
+}: {
+  limits?: ProviderLimits[];
+  sources: SourceLimits[];
+  provider?: UsageAgent;
+  now: number;
+  timeFormat?: TimeFormat;
+  readLimits: (fresh?: boolean) => Promise<void>;
+}) {
+  const { busy, status, confirm, confirmation } = useRedeem(readLimits);
+  const accounts = useAccounts();
+  if (!limits) return <p className="us-note">Asking the installed CLIs…</p>;
+  if (!limits.length && !sources.length)
+    return <p className="us-note">No installed CLI reported its limits.</p>;
+  const { reports, failed } = reportsOf(accounts, limits, sources, provider);
   return (
     <div className="us-limits">
       {poolsOf(reports).map((pool) => (
@@ -400,17 +443,7 @@ export function Limits({
               </p>
             ),
         )}
-      {confirming && (
-        <ConfirmDialog
-          dialog={{
-            title: "Use a reset credit?",
-            description: confirming.description,
-            confirmLabel: "Use credit",
-            onConfirm: () => void redeem(confirming),
-          }}
-          close={() => confirm(undefined)}
-        />
-      )}
+      {confirmation}
     </div>
   );
 }

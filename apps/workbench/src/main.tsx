@@ -196,7 +196,6 @@ import { installAreas } from "./navigation/areas";
 import { cycleAppearance, themeItems } from "./themes/commands";
 import { UsageDialog } from "./usage/UsageDialog";
 import { useLimits } from "./usage/limits";
-import { ring } from "./usage/model";
 import { fileDialog } from "./navigation/fileDialog";
 import { commandPalette } from "./palette/commandPalette";
 import type { MessageHit } from "./palette/messages";
@@ -2410,6 +2409,7 @@ export function Workbench({ info }: { info: Info }) {
                 back={() => view("Threads")}
                 hidden={preferences.hiddenNavigationEntries}
                 thread={!!s}
+                usage={tools.usage}
               />
             </Sidebar>
           </div>
@@ -2562,7 +2562,7 @@ export function Workbench({ info }: { info: Info }) {
                 <Chat
                   ref={chat}
                   key={chatThread.id}
-                  {...{ info, thread: chatThread, threads: state.threads, status }}
+                  {...{ info, thread: chatThread, threads: state.threads, status, limits }}
                   suggestion={nextPrompt.of(chatThread)}
                   dismissSuggestion={() => nextPrompt.dismiss(chatThread.id)}
                   stash={state.stash ?? []}
@@ -2751,7 +2751,7 @@ export function Workbench({ info }: { info: Info }) {
             <SideChatPane id={side.id}>
               <Chat
                 key={side.id}
-                {...{ info, thread: side, threads: state.threads, status }}
+                {...{ info, thread: side, threads: state.threads, status, limits }}
                 suggestion={nextPrompt.of(side)}
                 dismissSuggestion={() => nextPrompt.dismiss(side.id)}
                 stash={state.stash ?? []}
@@ -2807,11 +2807,6 @@ export function Workbench({ info }: { info: Info }) {
             tools={tools}
             thread={!!s}
             files={listed}
-            usage={
-              preferences.hiddenNavigationEntries.includes("usage")
-                ? undefined
-                : ring(limits.limits?.list)
-            }
             notice={<LowOn show={(row) => settings.openPage("Maintenance", undefined, row)} />}
             toggle={(name) => (panel === name && right ? rightPane(false) : view(name))}
           />

@@ -14,6 +14,7 @@ import { PreferencesContext } from "../settings/context";
 import { appearance } from "../settings/look";
 import { paletteVars } from "../themes/palette";
 import { Tooltip } from "../ui/Tooltip";
+import { useLimits } from "../usage/limits";
 import { WorkspaceContext, workspaceOf, type ProjectActions } from "../app/workspace";
 import {
   applyChange,
@@ -47,6 +48,7 @@ const never = async () => {};
 /** The page of a thread's own window. The main window holds its state, see usePopouts. */
 export function Popout({ id }: { id: string }) {
   const [view, setView] = useState<PopoutView>();
+  const limits = useLimits();
   const channel = useRef<BroadcastChannel>(null);
   const post = (message: ToMain) => channel.current?.postMessage(message);
   useEffect(() => {
@@ -128,7 +130,7 @@ export function Popout({ id }: { id: string }) {
         >
           <main className="pane right full-chat">
             <Chat
-              {...{ thread, projects, requests }}
+              {...{ thread, projects, requests, limits }}
               info={view.info}
               status={status ? { [id]: status } : {}}
               titling={view.titling}

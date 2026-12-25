@@ -336,13 +336,6 @@ html.wc-maximized .workbench [data-window-action="maximize"] {
   width: 19px;
   height: 19px;
 }
-.wc-usage {
-  --track: color-mix(in srgb, currentColor 30%, transparent);
-  width: 19px;
-  height: 19px;
-  border-radius: 50%;
-  mask: radial-gradient(closest-side, transparent 65%, black 70%);
-}
 .wc-low svg {
   color: #f59e0b;
 }

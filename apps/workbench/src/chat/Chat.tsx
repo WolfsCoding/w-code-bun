@@ -34,6 +34,7 @@ import {
 } from "@w-code/icons";
 import type { Info, Message, Thread, Attachment, Stashed, WireEvent } from "@w-code/protocol";
 import type { AgentRequest } from "@w-code/agents";
+import { accountId } from "@w-code/agents/accounts";
 import { accountLabel, accountTrouble, useAccounts } from "../agents/accounts";
 import { call } from "../app/api";
 import { useWorkspace, type ProjectActions } from "../app/workspace";
@@ -126,6 +127,9 @@ import { ThreadPlace } from "../worktrees/ThreadPlace";
 import type { ModelPick } from "../threads/severalModels";
 import { sideQuestion } from "../threads/sideChats";
 import { ThreadDetails, useDetailsRoom, type ThreadDetail } from "../threads/ThreadDetails";
+import { ProviderLimits } from "../usage/ProviderLimits";
+import type { LimitsState } from "../usage/limits";
+import { modelLimit } from "../usage/model";
 import { stops } from "./stopKey";
 import "./chat.css";
 
@@ -140,6 +144,7 @@ type ChatProps = {
   stash: Stashed[];
   setStash: (entries: Stashed[]) => void;
   status: Record<string, string>;
+  limits: LimitsState;
   /** Whether a model is writing the thread's title. */
   titling?: boolean;
   patch: (change: Partial<Thread> | ((thread: Thread) => Partial<Thread>), id?: string) => void;
@@ -216,7 +221,7 @@ const forkActions = {
   rewind: "Rewind Conversation",
   fork: "Fork from Response",
 };
-type Picker = "model" | "attach" | "permissions";
+type Picker = "model" | "attach" | "permissions" | "limits";
 
 export function Chat(props: ChatProps) {
   const ws = useWorkspace();
@@ -446,6 +451,11 @@ export function Chat(props: ChatProps) {
     if (!trouble) loadModels(t);
   }, [t.provider, t.account, trouble]);
   const { id: modelId, model } = threadModel(t, live);
+  const spent = props.limits.limits?.list.find((item) => accountId(item) === accountId(t));
+  const limit =
+    spent && "windows" in spent && !several.length
+      ? modelLimit(spent.windows, [modelId, model?.name ?? ""])
+      : undefined;
   const effort = threadEffort(model, t.effort);
   const effortBars =
     effort && preferences.effortDisplay === "bars" ? effortGlyph(effortsOf(model), effort) : null;
@@ -1128,6 +1138,22 @@ export function Chat(props: ChatProps) {
                   <small>{stale}</small>
                 </button>
               )}
+              {limit && (
+                <button
+                  className="chat-limit-ring"
+                  data-tip={limit.label}
+                  aria-label={"Limits: " + limit.label}
+                  aria-haspopup="dialog"
+                  aria-expanded={picker === "limits"}
+                  onClick={() => pick("limits")}
+                >
+                  <span
+                    style={{
+                      backgroundImage: `conic-gradient(currentColor ${limit.percent}%,var(--track) 0)`,
+                    }}
+                  />
+                </button>
+              )}
               <button
                 data-tip="Select agent and model"
                 aria-expanded={picker === "model"}
@@ -1198,6 +1224,8 @@ export function Chat(props: ChatProps) {
                   />
                 ) : picker === "permissions" ? (
                   <Permissions t={t} patch={patch} close={close} />
+                ) : picker === "limits" ? (
+                  <ProviderLimits provider={t.provider} {...props.limits} />
                 ) : (
                   <div className="popup chat-attach">
                     <button
