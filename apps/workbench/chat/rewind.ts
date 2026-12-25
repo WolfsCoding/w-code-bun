@@ -1,5 +1,7 @@
 import { canResumeAt, providerInfo } from "../../../packages/agents/providers";
 import type { Message, Thread, TurnChange, TurnSummary, WireEvent } from "../../../packages/protocol";
+import { attachedNames } from "../../../packages/protocol/transcript";
+import { addAttachments } from "./attachments";
 
 export type RewindTarget = {
   index: number;
@@ -85,13 +87,17 @@ export function pickerRows(
         !(busy && index === thread.messages.length - 1)
       : sentHere(thread, message) &&
         !!rewindTarget(thread, index, turns) &&
-        (action === "rewind" || !!message.text.trim());
+        (action === "rewind" || !!message.text.trim() || !!message.attachments?.length);
   return thread.messages
     .flatMap((message, index): [label: string, index: number, hint: string][] => {
       if (!listed(message, index)) return [];
       const turn = sentHere(thread, message) && ordinal.get(message.turnId!);
       return [
-        [preview(message.text) || "Attachment", index, turn ? "Turn " + turn : "Inherited response"],
+        [
+          preview(message.text || attachedNames(message.attachments)) || "Attachment",
+          index,
+          turn ? "Turn " + turn : "Inherited response",
+        ],
       ];
     })
     .reverse();
@@ -116,7 +122,7 @@ export function rewindCopy(
         ? `Rewind “${thread.title}” by one turn?`
         : `Rewind “${thread.title}” by ${turns} turns?`,
     description: [
-      preview(target.message.text),
+      preview(target.message.text || attachedNames(target.message.attachments)),
       resumes
         ? "This removes the selected turn and all later turns from the conversation and provider history. External actions and separate provider memory remain."
         : `This removes the selected turn and all later turns from the conversation. ${
@@ -156,6 +162,11 @@ export function rewound(
     ...(target.index === 0 && { start: { kind: "checkout" } }),
     sessionId: resumeSessionAt ? thread.sessionId : undefined,
     resumeSessionAt,
-    ...(edit ? { draft: [thread.draft, target.message.text].filter(Boolean).join("\n\n") } : {}),
+    ...(edit
+      ? {
+          draft: [thread.draft, target.message.text].filter(Boolean).join("\n\n"),
+          attachments: addAttachments(thread.attachments ?? [], target.message.attachments ?? []),
+        }
+      : {}),
   };
 }

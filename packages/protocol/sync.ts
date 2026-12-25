@@ -4,6 +4,7 @@ import type { ActiveTurn, Message, Project, State, Thread } from "./index";
 export const ownThreadFields: ReadonlySet<string> = new Set<keyof Thread>([
   "draft",
   "attachments",
+  "editing",
   "tabs",
   "preview",
   "active",

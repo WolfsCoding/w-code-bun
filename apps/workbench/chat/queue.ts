@@ -1,6 +1,6 @@
 import type { Preferences } from "../../../packages/preferences";
 import type { FollowUp, Message, Thread } from "../../../packages/protocol";
-import { attachedFolders } from "./attachments";
+import { attachedFolders, hasContent } from "./attachments";
 import { isCommand } from "./commands";
 import { isUserStop } from "./work";
 
@@ -26,9 +26,44 @@ export function moveQueued(thread: Queued, id: string, by: -1 | 1): Partial<Thre
   return { queue };
 }
 
-export function editQueued(thread: Queued, id: string, text: string): Partial<Thread> {
-  return { queue: (thread.queue ?? []).map((item) => (item.id === id ? { ...item, text } : item)) };
+/**
+ * Puts a queued message into the message box and its draft aside. The queue waits meanwhile, or the
+ * turn could end and send the message half-written.
+ */
+export function beginEdit(thread: Thread, id: string, running: boolean): Partial<Thread> {
+  const item = thread.queue?.find((queued) => queued.id === id);
+  if (!item || thread.editing) return {};
+  const { draft, attachments, queueHeld } = thread;
+  return {
+    editing: { id, draft, attachments, held: !!queueHeld, running },
+    draft: item.text,
+    attachments: item.attachments ?? [],
+    queueHeld: true,
+  };
 }
+
+/** Brings the draft back. A message that left the queue meanwhile joins it again when saved. */
+export function endEdit(thread: Thread, save: boolean): Partial<Thread> {
+  const { editing, draft: text, attachments, queue = [] } = thread;
+  if (!editing) return {};
+  const item: FollowUp = { id: editing.id, text, attachments };
+  const next = !save
+    ? queue
+    : queue.some(({ id }) => id === item.id)
+      ? queue.map((queued) => (queued.id === item.id ? item : queued))
+      : [item, ...queue];
+  return {
+    editing: undefined,
+    draft: editing.draft,
+    attachments: editing.attachments ?? [],
+    queue: next,
+    queueHeld: editing.held && next.length > 0,
+  };
+}
+
+/** Whether the turn that would have sent the next message completed during the edit. */
+export const sendsAfterEdit = ({ editing, messages }: Thread, running: boolean) =>
+  !!editing?.running && !editing.held && !running && messages.at(-1)?.role !== "error";
 
 /** Why a follow-up cannot join the turn this thread is running. Nothing when it can. */
 export function steerBlock(
@@ -95,7 +130,7 @@ export function sendLabel(
 /** Moves the unsent message into the queue, where it waits until something starts it. */
 export function holdDraft(thread: Thread): Partial<Thread> {
   const { draft: text, attachments } = thread;
-  if (!text.trim()) return {};
+  if (!hasContent(text, attachments)) return {};
   return {
     ...enqueue(thread, { id: crypto.randomUUID(), text, attachments }),
     draft: "",

@@ -11,14 +11,19 @@ import type {
   Project,
   ProviderStatus,
 } from "../../../packages/protocol";
-import { appendReplyText, appendSteer, CONTINUE_PROMPT } from "../../../packages/protocol/transcript";
+import {
+  appendReplyText,
+  appendSteer,
+  attachedNames,
+  CONTINUE_PROMPT,
+} from "../../../packages/protocol/transcript";
 import { plainMentions } from "../../../packages/protocol/mentions";
 import { wouldEndCommands } from "../../../packages/protocol/background";
 import { threadBusy } from "../../../packages/tasks";
 import { call, run } from "../app/api";
 import { isClosed, promptFor, titleSeed } from "../app/state";
 import { sidePrompt, sideRun } from "../threads/sideChats";
-import { attachedFolders, attachmentLabel, attachmentPrompt } from "./attachments";
+import { attachedFolders, attachmentPrompt, hasContent } from "./attachments";
 import { expandMentions } from "./mentions";
 import { completedText, waitingForCommand } from "./work";
 import { afterLimit, resumeTime, type LimitRules } from "./limitStop";
@@ -35,12 +40,11 @@ export type SendMode = "send" | "steer" | "compact";
 /** What the user answers a request with. Secrets go to the host alone, by name. */
 export type RequestAnswer = AgentReply | { secrets: Record<string, string> };
 
+/** T3 Code's text for a message that holds only files. */
+const filesOnly =
+  "[User attached one or more files without additional text. Respond using the conversation context and the attached files.]";
 const images = (draft: FollowUp) =>
   draft.attachments?.flatMap((a) => (a.image ? [a.file ?? a.image] : []));
-const copies = (draft: FollowUp) => {
-  const files = draft.attachments?.flatMap((a) => a.file ?? []);
-  return files?.length ? { copies: files } : {};
-};
 
 export function useChatRuns(
   state: State,
@@ -65,7 +69,8 @@ export function useChatRuns(
   /** The message as the provider reads it: the text, what it mentions and the attachments. */
   const draftPrompt = (draft: FollowUp) =>
     [
-      expandMentions(draft.text, state.threads, projects),
+      expandMentions(draft.text, state.threads, projects) ||
+        (draft.attachments?.every(({ comment }) => comment === undefined) && filesOnly),
       ...(draft.attachments ?? []).map(attachmentPrompt),
     ]
       .filter(Boolean)
@@ -128,13 +133,13 @@ export function useChatRuns(
     const user: Message = {
       role: "user",
       text: draft.text,
-      files: draft.attachments?.map(attachmentLabel),
+      ...(draft.attachments?.length ? { attachments: draft.attachments } : {}),
       ...(thread.fresh || resume?.fresh ? { fresh: true } : {}),
-      ...copies(draft),
       ran: { provider, account, model },
       turnId,
       createdAt: now,
     };
+    const shownText = draft.text || attachedNames(draft.attachments);
     const assistant: Message = { role: "assistant", text: "", turnId, createdAt: now };
     let currentStatus = "";
     function working(text: string) {
@@ -163,8 +168,8 @@ export function useChatRuns(
         id,
       );
     else {
-      const title = titleSeed(user.text);
-      if (thread.title === "New thread") started({ ...thread, title }, plainMentions(user.text));
+      const title = titleSeed(shownText);
+      if (thread.title === "New thread") started({ ...thread, title }, plainMentions(shownText));
       patch(
         (t) => ({
           ...(from === "queue"
@@ -225,7 +230,7 @@ export function useChatRuns(
           forkSession: sessionId ? forkSession : undefined,
           resumeSessionAt: sessionId ? resumeSessionAt : undefined,
           prompt: thread.side ? sidePrompt(prompt, { sessionId, forkSession }) : prompt,
-          userText: draft.text,
+          userText: shownText,
           prepareWorkspace: !thread.messages.length && !sessionId,
           images: images(draft),
           folders,
@@ -261,7 +266,8 @@ export function useChatRuns(
             working("Streaming…");
             reply((m) => ({ ...m, ...appendReplyText(m, event) }));
           }
-          if (event.type === "steer") reply((m) => ({ ...m, ...appendSteer(m, event.value) }));
+          if (event.type === "steer")
+            reply((m) => ({ ...m, ...appendSteer(m, event.value, undefined, event.attachments) }));
           if (event.type === "usage") reply((m) => ({ ...m, usage: event.value }));
           if (event.type === "goal") reply((m) => ({ ...m, goal: event.value }));
           if (event.type === "tasks") reply((m) => ({ ...m, tasks: event.value }));
@@ -422,7 +428,7 @@ export function useChatRuns(
 
   function send(t: Thread, how: SendMode = "send") {
     const draft: FollowUp = { id: crypto.randomUUID(), text: t.draft, attachments: t.attachments };
-    if (!draft.text.trim() || isClosed(t)) return;
+    if (!hasContent(draft.text, draft.attachments) || isClosed(t)) return;
     if (how === "steer" && active.current.has(t.id)) {
       patch({ draft: "", attachments: [] }, t.id);
       void steer(t.id, draft);
@@ -445,24 +451,12 @@ export function useChatRuns(
         // The running turn already has the conversation.
         prompt: draftPrompt(draft),
         images: images(draft),
+        attachments: draft.attachments,
       });
     } catch (error) {
       report(error);
     }
-    if (sent) {
-      // The steer itself is in the journal without its files, so the turn's message names them.
-      const added = copies(draft).copies;
-      if (added)
-        patch((t) => {
-          const last = t.messages.findLastIndex((m) => m.role === "user");
-          return {
-            messages: t.messages.map((m, i) =>
-              i === last ? { ...m, copies: [...(m.copies ?? []), ...added] } : m,
-            ),
-          };
-        }, id);
-      return;
-    }
+    if (sent) return;
     // The turn ended first, so nothing was sent. The message is next in line instead, and
     // starts now when that turn is already over here too.
     if (!active.current.has(id)) advance.current.add(id);
@@ -474,7 +468,7 @@ export function useChatRuns(
    */
   function sendQueued(t: Thread, item?: string) {
     const draft = item ? t.queue?.find((queued) => queued.id === item) : t.queue?.[0];
-    if (!draft?.text.trim() || isClosed(t)) return;
+    if (!draft || !hasContent(draft.text, draft.attachments) || isClosed(t)) return;
     if (!active.current.has(t.id)) {
       void launch(t, draft, "queue");
       return;

@@ -43,6 +43,7 @@
     "dompurify": "^3.5.2",
     "diff": "8.0.3",
     "electrobun": "2.0.8",
+    "heic-to": "1.5.2",
     "ignore": "7",
     "katex": "^0.19.1",
     "lucide-react": "^1.94.0",

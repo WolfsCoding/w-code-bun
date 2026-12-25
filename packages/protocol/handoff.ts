@@ -1,6 +1,7 @@
 // What is picked, its order and its limits follow T3 Code's handoffBudget.ts. See NOTICE.md.
 import type { Message, Thread } from "./index";
-import { CONTINUE_PROMPT } from "./transcript";
+import { expandQuotes } from "./mentions";
+import { attachedNames, CONTINUE_PROMPT } from "./transcript";
 
 /** T3 Code's 16,000 tokens, at four bytes each. It fits every model beside the work to come. */
 const budget = 64_000;
@@ -23,14 +24,14 @@ const bytes = (text: string) => new TextEncoder().encode(text).length;
 function itemsOf(message: Message, at: number): Item[] {
   const say = (kind: "user" | "assistant" | "error", text: string, who: string = kind): Item[] =>
     text.trim() ? [{ at, kind, text: `${who}: ${text}` }] : [];
-  if (message.role === "user")
+  if (message.role === "user") {
+    const files = message.files?.join(", ") || attachedNames(message.attachments);
     return say(
       "user",
-      [message.text, message.files?.length && "Attached: " + message.files.join(", ")]
-        .filter(Boolean)
-        .join("\n"),
+      [expandQuotes(message.text), files && "Attached: " + files].filter(Boolean).join("\n"),
       message.from === undefined ? "user" : `agent of the thread “${message.from}”`,
     );
+  }
   if (message.role === "error") return say("error", message.text);
   const steps = message.steps ?? [];
   const notes = message.workMessages ?? [];

@@ -1,4 +1,4 @@
-import { findMentions, replaceMentions } from "../../../packages/protocol/mentions";
+import { expandQuotes, findMentions, replaceMentions } from "../../../packages/protocol/mentions";
 import type { Project, Provider, Thread } from "../../../packages/protocol";
 import { names } from "./models";
 
@@ -22,9 +22,7 @@ export function transcript(thread: Pick<Thread, "messages">, limit: number) {
  * adds pull requests and issues, which only it can look up.
  */
 export function expandMentions(text: string, threads: Thread[], projects: Project[]) {
-  const found = new Map(
-    findMentions(text).map((item) => [JSON.stringify(item.mention), item] as const),
-  );
+  const found = new Map(findMentions(text).map((item) => [JSON.stringify(item.mention), item] as const));
   const threadCount = [...found.values()].filter(({ mention }) => mention.kind === "thread").length;
   const context = [...found.values()].flatMap(({ mention, label }) => {
     const name = JSON.stringify(label.slice(1));
@@ -49,8 +47,9 @@ export function expandMentions(text: string, threads: Thread[], projects: Projec
         : "It has no messages yet.",
     ].join(" ");
   });
-  const prompt = replaceMentions(text, ({ mention, label, start, end }) =>
-    mention.kind === "pull" || mention.kind === "issue" ? text.slice(start, end) : label,
+  const spelled = expandQuotes(text);
+  const prompt = replaceMentions(spelled, ({ mention, label, start, end }) =>
+    mention.kind === "pull" || mention.kind === "issue" ? spelled.slice(start, end) : label,
   );
   return [prompt, ...context].join("\n\n");
 }

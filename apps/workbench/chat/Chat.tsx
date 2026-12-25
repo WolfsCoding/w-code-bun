@@ -15,6 +15,7 @@ import { flushSync } from "react-dom";
 import {
   ArchiveRestore,
   ArrowUp,
+  Check,
   CircleAlert,
   Ellipsis,
   Eraser,
@@ -22,16 +23,16 @@ import {
   Folder,
   GitFork,
   KeyRound,
-  MessageSquare,
   ListPlus,
   Minimize2,
+  LoaderCircle,
   Monitor,
   Paperclip,
+  Pencil,
   Redo2,
   Square,
-  X,
 } from "lucide-react";
-import type { Info, Thread, Attachment, Stashed, WireEvent } from "../../../packages/protocol";
+import type { Info, Message, Thread, Attachment, Stashed, WireEvent } from "../../../packages/protocol";
 import type { AgentRequest } from "../../../packages/agents";
 import { accountLabel, accountTrouble, useAccounts } from "../agents/accounts";
 import { call } from "../app/api";
@@ -64,21 +65,40 @@ import { Tasks } from "./Tasks";
 import { Watching } from "./Watching";
 import { ModelPicker } from "./ModelPicker";
 import { effortGlyph, effortLabel, effortsOf, modelName, threadEffort, threadModel } from "./models";
-import { SnapShotChip } from "./SnapShotChip";
+import { DraftAttachments } from "./AttachmentChips";
+import { AttachmentViewer, type Viewed } from "./AttachmentViewer";
+import { dropSend, holdSend, releaseSend, useHeld } from "./heldSends";
 import { TraitIcons } from "./ModelTraits";
 import { loadModels, useLiveModels } from "./useModels";
 import { permissionModes } from "./permissions";
-import { enterIntent, followUpAction, otherShortcut, sendLabel, steerBlock } from "./queue";
+import {
+  beginEdit,
+  endEdit,
+  enterIntent,
+  followUpAction,
+  otherShortcut,
+  sendLabel,
+  sendsAfterEdit,
+  steerBlock,
+} from "./queue";
 import { useSuggestions } from "./composer";
 import { commandBlock, isClear, isCommand, type Suggestion } from "./commands";
 import { useAgentCommands } from "./useAgentCommands";
 import { isCompact, useStaleContext } from "./compaction";
 import { contextOf } from "./context";
 import { waitingForCommand } from "./work";
-import { addAttachments, detectSecret } from "./attachments";
+import { addAttachments, detectSecret, hasContent } from "./attachments";
 import { recall, sentPrompts, type Recalled } from "./history";
 import { StashMenu, stashLimit } from "./Stash";
-import { attachFiles, checkAttachments, inlineText, pastedName, pathNote, useCopying } from "./files";
+import {
+  attachFiles,
+  checkAttachments,
+  droppedFiles,
+  inlineText,
+  pastedName,
+  pathNote,
+  useCopying,
+} from "./files";
 import { PromptEditor, type PromptHandle } from "./PromptEditor";
 import { tokenBefore } from "./mentions";
 import { useMentions } from "./useMentions";
@@ -180,6 +200,7 @@ export function Chat(props: ChatProps) {
   const [loading, load] = useState(false);
   const copying = useCopying(t.id);
   const reading = loading || !!copying;
+  const held = useHeld(t.id);
   const [error, warn] = useState("");
   const [token, suggest] = useState("");
   const [index, focus] = useState(0);
@@ -190,11 +211,21 @@ export function Chat(props: ChatProps) {
   const latest = useRef(props);
   latest.current = props;
   const [dialog, show] = useState<WorkbenchDialog>();
+  const [viewed, setViewed] = useState<Viewed>();
   const working = () => {
     const { status, requests, thread } = latest.current;
     if (status[thread.id] || requests.length)
       throw Error("Finish or stop pending turns before rewinding.");
+    if (thread.editing) throw Error("Save or cancel the queued message first.");
   };
+  function finishEdit(save: boolean) {
+    const { thread, patch, status } = latest.current;
+    const sends = sendsAfterEdit(thread, !!status[thread.id]);
+    warn("");
+    flushSync(() => patch((thread) => endEdit(thread, save)));
+    if (sends) latest.current.sendQueued();
+    input.current?.focus();
+  }
   const report = (e: unknown) => warn(e instanceof Error ? e.message : String(e));
   // The second picker of wc-threads forks.ts.
   async function pickMessage(action: "edit" | "rewind" | "fork") {
@@ -295,6 +326,8 @@ export function Chat(props: ChatProps) {
       root: ws.root,
       open: (path: string, line?: number) => latest.current.open(path, line),
       fork: (through?: number) => latest.current.fork(through),
+      view: (items: Attachment[], index: number) => setViewed({ items, index }),
+      quoteMissing: () => warn("The quoted reply is not in this thread."),
       onReviewTurn: props.onReviewTurn
         ? (id: string, step?: string) => latest.current.onReviewTurn?.(id, step)
         : undefined,
@@ -304,8 +337,13 @@ export function Chat(props: ChatProps) {
   );
   const reuse = useCallback((text: string, before?: number) => {
     const { thread, patch } = latest.current;
-    const content = text || thread.messages.slice(0, before).findLast((m) => m.role === "user")?.text;
-    patch({ draft: [thread.draft.trimEnd(), content].filter(Boolean).join("\n\n") });
+    const sent: Partial<Message> | undefined = text
+      ? { text }
+      : thread.messages.slice(0, before).findLast((message) => message.role === "user");
+    patch({
+      draft: [thread.draft.trimEnd(), sent?.text].filter(Boolean).join("\n\n"),
+      attachments: addAttachments(thread.attachments ?? [], sent?.attachments ?? []),
+    });
     input.current?.focus();
   }, []);
   const agentCommands = useAgentCommands(token[0] === "/" || token[0] === "$", t);
@@ -343,8 +381,15 @@ export function Chat(props: ChatProps) {
   const trouble = allowsProvider(info.policy, t.provider)
     ? accountTrouble(accounts, t)
     : accountLabel(accounts, t) + ": " + notAllowed(info.policy!);
-  const valid = !!t.draft.trim() && !trouble && !reading && !starting && !props.preparing;
   const attachments = t.attachments ?? [];
+  // A message can be sent while its files are attached, and goes out with them.
+  const waits = !!copying && !t.editing && !several.length && !isCommand(t.draft);
+  const valid =
+    (hasContent(t.draft, attachments) || !!copying) &&
+    !trouble &&
+    !starting &&
+    !props.preparing &&
+    (!reading || waits);
   const note = pathNote(attachments, t.provider);
   const permission = permissionModes[t.access];
   const context = contextOf(t);
@@ -391,6 +436,7 @@ export function Chat(props: ChatProps) {
     }
   }
   function stashDraft() {
+    if (t.editing) return warn("Save or cancel the queued message first.");
     if (reading) return warn("Wait for the files to finish attaching before stashing this prompt.");
     if (!t.draft.trim() && !attachments.length) {
       if (stash.length === 1 && stashIndex === undefined) restoreStashed(stash[0]);
@@ -421,11 +467,14 @@ export function Chat(props: ChatProps) {
   const preferred = busy === waitingForCommand ? "steer" : preferences.followUpBehavior;
   const followUp = (other: boolean) =>
     busy ? followUpAction(preferred, other, steerBlocked) : undefined;
-  const steers = followUp(false) === "steer";
-  const sending = sendLabel(followUp(false), steerBlocked, queued);
+  const steers = !t.editing && followUp(false) === "steer";
+  const sending = t.editing
+    ? { name: "Save queued message" }
+    : sendLabel(followUp(false), steerBlocked, queued);
   function submit(other = false) {
-    if (pending || !valid) return;
+    if (pending || !valid || held) return;
     close();
+    if (t.editing) return finishEdit(true);
     warn("");
     if (isClear(t.draft) && !attachments.length) {
       patch({ draft: "" });
@@ -440,8 +489,10 @@ export function Chat(props: ChatProps) {
     const blocked = isCommand(t.draft) && !queued && commandBlock(t);
     if (blocked) return warn(blocked);
     if (several.length) return void startSeveral();
-    if (stale && !t.keepHistory && !isCompact(t.draft)) return send("compact");
-    send(followUp(other) === "steer" ? "steer" : "send");
+    const compacts = stale && !t.keepHistory && !isCompact(t.draft);
+    const how = compacts ? "compact" : followUp(other) === "steer" ? "steer" : "send";
+    if (copying) holdSend(t.id, how);
+    else send(how);
   }
   /** The next message then starts a new session. */
   function clear() {
@@ -468,6 +519,13 @@ export function Chat(props: ChatProps) {
     warn("");
     close();
   }
+  /** Changes an attachment in the unsent message and where it is open. */
+  function replaceViewed(item: Attachment, next: Attachment) {
+    const swap = (items: Attachment[] = []) =>
+      items.map((other) => (other.file === item.file && other.image === item.image ? next : other));
+    latest.current.patch((thread) => ({ attachments: swap(thread.attachments) }), t.id);
+    setViewed((open) => open && { ...open, items: swap(open.items) });
+  }
   /** Copying a large file takes a while, so the thread is named and another one may be open then. */
   async function upload(picked: File[]) {
     if (reading || !picked.length) return;
@@ -477,10 +535,14 @@ export function Chat(props: ChatProps) {
       // This puts a new thread into the list, where the files find it.
       patch({ attachments });
       const { added, failed } = await attachFiles(t.id, picked, attachments, preferences.resizeImages);
-      latest.current.patch(
-        (thread) => ({ attachments: addAttachments(thread.attachments ?? [], added) }),
-        t.id,
+      flushSync(() =>
+        latest.current.patch(
+          (thread) => ({ attachments: addAttachments(thread.attachments ?? [], added) }),
+          t.id,
+        ),
       );
+      if (failed.length) dropSend(t.id);
+      else releaseSend(t.id);
       warn(failed.join("\n"));
     } catch (e) {
       warn(e instanceof Error ? e.message : String(e));
@@ -497,6 +559,20 @@ export function Chat(props: ChatProps) {
     } catch (e) {
       report(e);
     }
+  }
+  function chooseFolder(dropped?: string) {
+    if (info.desktop) {
+      void attachFolder();
+      if (dropped) warn(`A dropped folder does not say where it is. Choose “${dropped}” again.`);
+      return;
+    }
+    close();
+    show({
+      title: dropped ? `Where is “${dropped}”?` : "Attach folder",
+      placeholder: dropped ? `Full path of “${dropped}”` : "Full path of a folder on this computer",
+      items: [],
+      submit: (path) => void attachFolder(path),
+    });
   }
   function closeSecret() {
     // The page behind a modal dialog takes no focus, so it has to be gone first.
@@ -567,6 +643,7 @@ export function Chat(props: ChatProps) {
     function keys(e: KeyboardEvent) {
       // With a side chat open there are two composers. The keys are for the one in use.
       if (pending || !!document.activeElement?.closest(".side-chat") !== !!t.side) return;
+      if (e.key === "Escape" && !picker) dropSend(t.id);
       if (e.key === "Escape" && (picker || token || stashIndex !== undefined)) {
         e.preventDefault();
         close();
@@ -713,7 +790,49 @@ export function Chat(props: ChatProps) {
           />
           <BackgroundCommands thread={t.id} report={report} />
           <Watching t={t} stop={() => patch({ watching: undefined })} />
-          <Queue t={t} patch={patch} busy={!!busy} disabled={!!trouble} sendNow={startQueued} />
+          <Queue
+            t={t}
+            patch={patch}
+            busy={!!busy}
+            disabled={!!trouble}
+            sendNow={startQueued}
+            edit={
+              reading
+                ? undefined
+                : (id) => {
+                    patch(beginEdit(t, id, !!busy));
+                    input.current?.focus();
+                  }
+            }
+          />
+          {t.editing && (
+            <Banner
+              icon={<Pencil />}
+              title="Editing a queued message"
+              detail={
+                t.editing.draft || t.editing.attachments?.length
+                  ? "Your draft comes back afterwards."
+                  : undefined
+              }
+            >
+              <button disabled={reading} onClick={() => finishEdit(false)}>
+                Cancel
+              </button>
+            </Banner>
+          )}
+          {held && (
+            <Banner
+              icon={<LoaderCircle className="spin" />}
+              title={
+                copying && copying.files > 1
+                  ? `Sending once ${copying.files} files are ready`
+                  : "Sending once the file is ready"
+              }
+              detail="Edit or press Esc to cancel"
+            >
+              <button onClick={() => dropSend(t.id)}>Cancel</button>
+            </Banner>
+          )}
           {request && (
             <Request
               key={request.id}
@@ -734,9 +853,10 @@ export function Chat(props: ChatProps) {
             onDrop={(e) => {
               e.preventDefault();
               dragging(false);
-              if ([...e.dataTransfer.items].some((item) => item.webkitGetAsEntry()?.isDirectory))
-                return warn("A dropped folder does not say where it is. Use Attach folder… instead.");
-              void upload([...e.dataTransfer.files]);
+              const { files, folder } = droppedFiles(e.dataTransfer);
+              void upload(files);
+              // The page is not told where a dropped folder is.
+              if (folder) chooseFolder(folder);
             }}
           >
             {token && !picker && (
@@ -780,45 +900,12 @@ export function Chat(props: ChatProps) {
               </div>
             )}
             {(attachments.length > 0 || reading) && (
-              <div className="chat-files scroll">
-                {attachments.map((file, i) => {
-                  const remove = () => patch({ attachments: attachments.filter((_, idx) => idx !== i) });
-                  if (file.source)
-                    return (
-                      <SnapShotChip
-                        key={i}
-                        {...{ file, remove }}
-                        source={file.source}
-                        disabled={reading}
-                      />
-                    );
-                  return (
-                    <button
-                      data-tip={
-                        file.comment === undefined
-                          ? "Remove attachment · " + file.name
-                          : "Remove comment · " + file.comment
-                      }
-                      key={i}
-                      disabled={reading}
-                      onClick={remove}
-                    >
-                      {file.image ? (
-                        <img src={file.image} alt="" />
-                      ) : file.folder ? (
-                        <Folder />
-                      ) : file.comment !== undefined ? (
-                        <MessageSquare />
-                      ) : file.secret ? (
-                        <KeyRound />
-                      ) : (
-                        <FileCode />
-                      )}
-                      <span className="clip">{file.name}</span>
-                      <X />
-                    </button>
-                  );
-                })}
+              <DraftAttachments
+                items={attachments}
+                disabled={reading}
+                view={(items, index) => setViewed({ items, index, unsent: true })}
+                remove={(i) => patch({ attachments: attachments.filter((_, idx) => idx !== i) })}
+              >
                 {reading && (
                   <small role="status">
                     Attaching…
@@ -827,7 +914,7 @@ export function Chat(props: ChatProps) {
                       : ""}
                   </small>
                 )}
-              </div>
+              </DraftAttachments>
             )}
             {note && <p className="chat-file-note">{note}</p>}
             {(starting || props.preparing) && (
@@ -858,6 +945,7 @@ export function Chat(props: ChatProps) {
                 return true;
               }}
               onChange={(text, at) => {
+                dropSend(t.id);
                 patch({ draft: text });
                 warn("");
                 openStash(undefined);
@@ -986,7 +1074,7 @@ export function Chat(props: ChatProps) {
                   ))}
                 {!several.length && <TraitIcons t={t} model={model} id={modelId} />}
               </button>
-              {(!busy || !!t.draft.trim()) && (
+              {(!busy || hasContent(t.draft, attachments) || !!copying) && (
                 <button
                   className="submit"
                   data-tip={sending.tip ?? true}
@@ -994,10 +1082,10 @@ export function Chat(props: ChatProps) {
                   aria-keyshortcuts={
                     busy && !steerBlocked ? otherShortcut(preferences.sendShortcut) : undefined
                   }
-                  disabled={!valid}
+                  disabled={!valid || held}
                   onClick={(e) => submit(e.ctrlKey || e.metaKey)}
                 >
-                  {steers ? <Redo2 /> : queued ? <ListPlus /> : <ArrowUp />}
+                  {t.editing ? <Check /> : steers ? <Redo2 /> : queued ? <ListPlus /> : <ArrowUp />}
                 </button>
               )}
               {busy && !pending && (
@@ -1053,19 +1141,7 @@ export function Chat(props: ChatProps) {
                         }}
                       />
                     </label>
-                    <button
-                      className="item"
-                      onClick={() => {
-                        if (info.desktop) return void attachFolder();
-                        close();
-                        show({
-                          title: "Attach folder",
-                          placeholder: "Full path of a folder on this computer",
-                          items: [],
-                          submit: (path) => void attachFolder(path),
-                        });
-                      }}
-                    >
+                    <button className="item" onClick={() => chooseFolder()}>
                       <Folder />
                       Attach folder…
                     </button>
@@ -1141,6 +1217,15 @@ export function Chat(props: ChatProps) {
       )}
       {secret && (
         <SecretDialog secret={secret} save={saveSecret} asText={pasteAsText} close={closeSecret} />
+      )}
+      {viewed && (
+        <AttachmentViewer
+          items={viewed.items}
+          index={viewed.index}
+          desktop={info.desktop}
+          replace={viewed.unsent ? replaceViewed : undefined}
+          close={() => setViewed(undefined)}
+        />
       )}
       {dialog && (
         <Palette

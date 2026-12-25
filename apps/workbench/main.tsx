@@ -82,9 +82,10 @@ import { Chat, type ChatHandle } from "./chat/Chat";
 import { Announcer } from "./chat/Announcer";
 import { delegatesOf } from "./chat/delegates";
 import { addAttachments } from "./chat/attachments";
-import { checkAttachments } from "./chat/files";
+import { checkAttachments, copyPicture } from "./chat/files";
 import { isPending } from "./chat/display";
 import { useChatRuns, type SendMode } from "./chat/useChatRuns";
+import { useHeldSends } from "./chat/heldSends";
 import { holdDraft } from "./chat/queue";
 import { firstMessage } from "./chat/titles";
 import { useSnapShots } from "./chat/useSnapShots";
@@ -253,7 +254,8 @@ export function Workbench({ info }: { info: Info }) {
     thread: at,
     linkTarget: preferences.browserLinkTarget,
     reveal: () => page && view("Threads"),
-    picked(id, attachment) {
+    async picked(id, picked) {
+      const attachment = await copyPicture(picked);
       const thread = latestState.current.threads.find((x) => x.id === id);
       if (!thread) return;
       try {
@@ -879,6 +881,9 @@ export function Workbench({ info }: { info: Info }) {
     setUp: (thread, root) => void actionRuns.setUp(thread, root),
     ...{ rootOf, patch, deliver, report },
   });
+  const sendDraft = (thread: Thread, how?: SendMode) =>
+    worktreeStarts.begin(thread) || deliver(thread, how);
+  useHeldSends(state.threads, sendDraft);
   // The host starts a scheduled run and keeps its thread until a saved state holds it.
   const taskVersion = useTaskEvents(({ threads, activeTurns, continued }) => {
     const held = latestState.current.threads;
@@ -900,7 +905,8 @@ export function Workbench({ info }: { info: Info }) {
   useAgentEvents({ threads: state.threads, status, rootOf, set, follow, projects: relist });
   const attachSnapShot = ({ image, source }: SnapShot) =>
     attachPicture({ name: snapShotName(source), image, source });
-  function attachPicture(file: Attachment) {
+  async function attachPicture(picture: Attachment) {
+    const file = await copyPicture(picture);
     const thread = latestState.current.threads.find((x) => x.id === at);
     try {
       if (thread && !thread.settled)
@@ -2091,7 +2097,7 @@ export function Workbench({ info }: { info: Info }) {
                     cancel: (id) => void call("cancel", id).catch(report),
                   }}
                   sendToModels={(picks) => sendToSeveral(chatThread, picks)}
-                  send={(how) => worktreeStarts.begin(chatThread) || deliver(chatThread, how)}
+                  send={(how) => sendDraft(chatThread, how)}
                   checkedOut={info.worktrees ? (s ? startingBranch(s.repo) : "") : undefined}
                   preparing={worktreeStarts.preparing(chatThread.id)}
                   sendQueued={(item) => sendQueued(chatThread, item)}

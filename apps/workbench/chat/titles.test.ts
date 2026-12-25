@@ -18,4 +18,6 @@ test("a title comes from the first message the user sent", () => {
     { role: "user" as const, text: "Second" },
   ];
   expect(firstMessage({ ...thread, messages })).toBe("First");
+  const files = [{ role: "user" as const, text: "", attachments: [{ name: "a.md" }, { name: "b.md" }] }];
+  expect(firstMessage({ ...thread, messages: files })).toBe("a.md, b.md");
 });

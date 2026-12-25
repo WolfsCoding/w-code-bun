@@ -33,7 +33,7 @@ import { ChangeCounts } from "./ChangeCounts";
 import { CommandOutput, TurnContext } from "./CommandOutput";
 import { limitReset } from "./limitStop";
 import { Handoff } from "./Handoff";
-import { MentionText } from "./MentionText";
+import { SentAttachments, type View } from "./AttachmentChips";
 import { clock } from "../app/time";
 import { Answered } from "./Answered";
 import { isPending, shownWork, streamedMessage } from "./display";
@@ -43,6 +43,7 @@ import { Visuals } from "./reply/Frame";
 import { onGrown } from "./reply/grown";
 import { projectPath } from "./reply/paths";
 import { QuoteSelection } from "./reply/QuoteSelection";
+import { useQuoteSources } from "./reply/quotes";
 import { ReplyMarkdown } from "./reply/ReplyMarkdown";
 import { sentHere } from "./rewind";
 import { SubagentWork } from "./Subagents";
@@ -74,6 +75,9 @@ type Actions = {
   open: (path: string, line?: number) => void;
   fork: (through?: number) => void;
   root: string;
+  view: View;
+  /** Called when the reply a quote is from is not in this conversation. */
+  quoteMissing: () => void;
   onReviewTurn?: (turnId: string, step?: string) => void;
   rewind?: (index: number, edit: boolean) => void;
 };
@@ -326,12 +330,13 @@ function Work({
         {groupSteps(items, !busy && !fold).map((batch, i) =>
           !Array.isArray(batch) && batch.steer ? (
             <div className="chat-steer" key={"message-" + i}>
+              {batch.attachments && <SentAttachments items={batch.attachments} view={actions.view} />}
               <div className="chat-bubble">
                 <small className="row" data-tip="Steered the running turn">
                   <Redo2 />
                   Steer
                 </small>
-                <div>{batch.text}</div>
+                <ReplyMarkdown written text={batch.text} actions={actions} />
               </div>
             </div>
           ) : !Array.isArray(batch) ? (
@@ -489,7 +494,10 @@ const Row = memo(function Row({
   const stepsOnly = (!busy || pending) && !m.text && items.length && !changes.size;
   const long = user && (m.text.length > 750 || m.text.split("\n").length > 8);
   return (
-    <article className={user ? "chat-user" : stepsOnly ? "chat-agent chat-steps-only" : "chat-agent"}>
+    <article
+      className={user ? "chat-user" : stepsOnly ? "chat-agent chat-steps-only" : "chat-agent"}
+      data-message={index}
+    >
       {!user && (
         <TurnContext value={recorded}>
           <Work
@@ -505,8 +513,9 @@ const Row = memo(function Row({
       )}
       <Visuals steps={message.steps} addToDraft={reuse} />
       {!stopped && notice}
+      {user && m.attachments && <SentAttachments items={m.attachments} view={actions.view} />}
       {user ? (
-        <div className="chat-bubble">
+        <div className="chat-bubble" hidden={!m.text && !m.files?.length && m.from === undefined}>
           {m.from !== undefined && (
             <div className="row">
               <Bot />
@@ -520,7 +529,7 @@ const Row = memo(function Row({
             </div>
           ))}
           <div className={long && !expand ? "folded" : ""}>
-            <MentionText text={m.text} />
+            <ReplyMarkdown written text={m.text} actions={actions} />
           </div>
           {long && (
             <button onClick={() => toggle(!expand)}>{expand ? "Show less" : "Show full message"}</button>
@@ -570,12 +579,12 @@ const Row = memo(function Row({
           {link && <Copy text={link} title="Copy prompt link" icon={<Link />} />}
           {user ? (
             <>
-              <button data-tip aria-label="Use in draft" onClick={() => reuse(m.text)}>
+              <button data-tip aria-label="Use in draft" onClick={() => reuse("", index + 1)}>
                 <RotateCcw />
               </button>
               {rewindable && !readOnly && actions.rewind && (
                 <>
-                  {m.text.trim() && (
+                  {(m.text.trim() || !!m.attachments?.length) && (
                     <button
                       data-tip
                       aria-label="Edit from Here"
@@ -640,6 +649,9 @@ export function Timeline({
   const [away, setAway] = useState(false);
   const [count, show] = useState(80);
   const start = Math.max(0, thread.messages.length - count);
+  const load = (from: number) => show(thread.messages.length - from);
+  const { messages } = thread;
+  useQuoteSources({ log, messages, start, load, missing: actions.quoteMissing });
   useLayoutEffect(() => {
     const el = log.current!;
     const sent = openAtLastMessage && Array.from(el.querySelectorAll(".chat-user")).at(-1);

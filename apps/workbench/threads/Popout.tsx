@@ -7,6 +7,7 @@ import { setLeftCommands } from "../agents/leftCommands";
 import { call } from "../app/api";
 import { Announcer } from "../chat/Announcer";
 import { Chat } from "../chat/Chat";
+import { useHeldSends } from "../chat/heldSends";
 import { useLanguage } from "../i18n";
 import { PolicyContext } from "../policy/Managed";
 import { PreferencesContext } from "../settings/context";
@@ -92,6 +93,7 @@ export function Popout({ id }: { id: string }) {
       post({ to: "main", id, type: "call", name, args } as ToMain & PopoutCall),
     [id],
   );
+  useHeldSends(view ? [view.thread] : [], (_, how) => ask("send", how));
   useLanguage(view?.preferences.language ?? "system", console.error);
   const workspace = view && workspaceOf(view.thread, [view.project]);
   if (!view || !workspace) return null;

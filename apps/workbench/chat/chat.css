@@ -143,7 +143,9 @@
 }
 .chat-steer {
   display: flex;
-  justify-content: flex-end;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
   padding: 4px 4px 10px;
 }
 .chat-user .chat-bubble,
@@ -170,40 +172,49 @@
 .chat-agent {
   padding: 2px 4px 8px;
 }
-.chat-agent .chat-markdown {
+.chat-log .chat-markdown {
   /* The article owns the inset for both Markdown and message actions. */
   padding: 0;
   margin: 0;
   color: color-mix(in srgb, var(--fg) 90%, transparent);
 }
-.chat-agent .chat-markdown p,
-.chat-agent .chat-markdown :is(ul, ol, blockquote) {
+.chat-bubble .chat-markdown {
+  color: inherit;
+  white-space: normal;
+}
+.chat-log .chat-markdown p,
+.chat-log .chat-markdown :is(ul, ol, blockquote) {
   margin: 10.4px 0;
 }
-.chat-agent .chat-markdown :is(h1, h2, h3, h4) {
+.chat-log .chat-markdown blockquote {
+  padding-inline-start: 10px;
+  border-inline-start: 2px solid color-mix(in srgb, var(--fg) 25%, transparent);
+  color: var(--muted);
+}
+.chat-log .chat-markdown :is(h1, h2, h3, h4) {
   line-height: 1.3;
   margin: 20px 0 8px;
   font-weight: 600;
 }
-.chat-agent .chat-markdown h1 {
+.chat-log .chat-markdown h1 {
   font-size: 1.54em;
 }
-.chat-agent .chat-markdown h2 {
+.chat-log .chat-markdown h2 {
   font-size: 1.38em;
 }
-.chat-agent .chat-markdown h3 {
+.chat-log .chat-markdown h3 {
   font-size: 1.23em;
 }
-.chat-agent .chat-markdown > :first-child {
+.chat-log .chat-markdown > :first-child {
   margin-top: 0;
 }
-.chat-agent .chat-markdown > :last-child {
+.chat-log .chat-markdown > :last-child {
   margin-bottom: 0;
 }
-.chat-agent .chat-markdown strong {
+.chat-log .chat-markdown strong {
   font-weight: 600;
 }
-.chat-agent .chat-markdown :not(pre) > code {
+.chat-log .chat-markdown :not(pre) > code {
   font-family: var(--font-mono, Consolas, "Courier New", monospace);
   padding: 0.1em 0.35em;
   font-size: 0.85em;
@@ -212,8 +223,8 @@
   border: 1px solid transparent;
   border-radius: 4px;
 }
-.chat-agent .chat-markdown a,
-.chat-agent .chat-markdown .chat-link {
+.chat-log .chat-markdown a:where(:not(.chat-mention)),
+.chat-log .chat-markdown .chat-link {
   display: inline;
   padding: 0;
   min-height: 0;
@@ -221,24 +232,24 @@
   text-decoration: none;
   font: inherit;
 }
-.chat-agent .chat-markdown :is(a, .chat-link):hover {
+.chat-log .chat-markdown :is(a, .chat-link):hover {
   text-decoration: underline;
 }
-.chat-agent .chat-code,
+.chat-log .chat-code,
 .chat-log .chat-changes {
   background: var(--chat-widget);
   border-radius: 8px;
   overflow: hidden;
   margin-top: 12px;
 }
-.chat-agent .chat-code {
+.chat-log .chat-code {
   border: 1px solid var(--edge);
 }
-.chat-agent .chat-code .row {
+.chat-log .chat-code .row {
   padding: 4px 8px;
   color: var(--muted);
 }
-.chat-agent .chat-markdown .chat-code pre {
+.chat-log .chat-markdown .chat-code pre {
   overflow: auto;
   margin: 0;
   padding: 10px 12px;
@@ -801,6 +812,14 @@
 a.chat-mention:hover {
   text-decoration: underline;
 }
+.agent-chat .chat-mention[data-kind="quote"] {
+  min-height: 0;
+  text-align: start;
+  cursor: pointer;
+}
+.agent-chat .chat-mention[data-kind="quote"]:hover {
+  background: color-mix(in srgb, var(--blue) 28%, transparent);
+}
 .agent-chat .compose-tools {
   margin-top: 8px;
   gap: 6px;
@@ -954,24 +973,6 @@ a.chat-mention:hover {
 }
 .agent-chat .chat-window[data-level="full"] {
   color: var(--negative);
-}
-.agent-chat .chat-files {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin: 0 4px 6px;
-  max-height: 14vh;
-}
-.chat-files button {
-  max-width: 100%;
-  font-size: 12px;
-  background: var(--hover);
-}
-.chat-files img {
-  width: 40px;
-  height: 32px;
-  border-radius: 4px;
-  object-fit: cover;
 }
 .agent-chat .chat-stash-tab {
   display: flex;
@@ -1315,12 +1316,10 @@ a.chat-mention:hover {
   padding: 8px;
   line-height: 15px;
 }
-.agent-chat .chat-queue input {
-  background: var(--surface);
-  border: 1px solid var(--edge);
-  border-radius: 6px;
-  padding: 6px;
-  margin-block: 4px;
+.chat-queue .chat-queue-files {
+  gap: 3px;
+  padding-inline: 4px;
+  color: var(--muted);
 }
 .chat-queue .chat-queue-note {
   margin-inline: 8px;

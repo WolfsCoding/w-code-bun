@@ -736,8 +736,11 @@ try {
       ["GITHUB_TOKEN", secrets[1]],
     ],
   );
-  await chat.getByText(shared + " (folder)", { exact: true }).waitFor();
-  await chat.getByText("DEPLOY_KEY (secret)", { exact: true }).waitFor();
+  await chat.locator(".chat-sent-more").click();
+  await chat
+    .locator(`.chat-sent-file[data-tip=${JSON.stringify(shared)}]`, { hasText: "Folder" })
+    .waitFor();
+  await chat.locator('.chat-sent-file[data-tip="DEPLOY_KEY"]', { hasText: "Secret" }).waitFor();
   await capture("sent-attachments");
   await input.fill("Check the search tests");
   await input.press("Enter");
@@ -784,8 +787,8 @@ try {
   await input.fill("Hold until resumed");
   await input.press("Control+Enter");
   await title("Edit follow-up").click();
-  await page.getByLabel("Edit follow-up").fill("Revised after the run");
-  await title("Save follow-up").click();
+  await input.fill("Revised after the run");
+  await title("Save queued message").click();
   await txt("Revised after the run").waitFor();
   await input.fill("Earlier follow-up");
   await input.press("Control+Enter");

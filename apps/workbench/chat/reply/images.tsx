@@ -100,31 +100,42 @@ export function Viewer({
   title,
   tools,
   children,
+  zoom = true,
+  dismissable,
+  closeLabel = "Close",
   close,
 }: {
   title: string;
   tools?: ReactNode;
   children: ReactNode;
   close: () => void;
+  zoom?: boolean;
+  /** Whether a click outside closes it. */
+  dismissable?: boolean;
+  closeLabel?: string;
 }) {
   const [full, setFull] = useState(false);
   return (
-    <Modal label={title} className="chat-viewer" close={close}>
+    <Modal label={title} className="chat-viewer" {...{ close, dismissable }}>
       <header className="row">
         <span className="fill clip">{title}</span>
         {tools}
-        <button data-tip aria-label="Close" onClick={close}>
+        <button data-tip aria-label={closeLabel} onClick={close}>
           <X />
         </button>
       </header>
-      <button
-        data-initial-focus
-        className={full ? "scroll full" : "scroll"}
-        aria-label={full ? "Fit to window" : "Actual size"}
-        onClick={() => setFull(!full)}
-      >
-        {children}
-      </button>
+      {zoom ? (
+        <button
+          data-initial-focus
+          className={full ? "scroll full" : "scroll"}
+          aria-label={full ? "Fit to window" : "Actual size"}
+          onClick={() => setFull(!full)}
+        >
+          {children}
+        </button>
+      ) : (
+        <div className="chat-viewer-file">{children}</div>
+      )}
     </Modal>
   );
 }

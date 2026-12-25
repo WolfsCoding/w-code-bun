@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { attachmentFiles, fileName } from "./attachments";
@@ -56,6 +64,28 @@ test("old copies that nothing saved names are deleted", async () => {
   expect(existsSync(unused)).toBeTrue();
   files.sweep(Date.now() + 25 * 60 * 60 * 1000);
   expect([kept, unused, other].map((path) => existsSync(path))).toEqual([true, false, true]);
+});
+
+test("only a copy can be opened, and a deleted one says so", async () => {
+  const upload = crypto.randomUUID();
+  const path = await write(upload, "a.txt", 0, "x");
+  expect(files.find(path)).toBe(path);
+  const outside = join(profile, "secret.txt");
+  writeFileSync(outside, "secret");
+  const linked = join(profile, "attachments", crypto.randomUUID());
+  mkdirSync(join(profile, "elsewhere"));
+  writeFileSync(join(profile, "elsewhere", "secret.txt"), "secret");
+  symlinkSync(join(profile, "elsewhere"), linked, "junction");
+  for (const other of [
+    outside,
+    join(dirname(path), "..", "..", "secret.txt"),
+    join(linked, "secret.txt"),
+    dirname(path),
+    undefined,
+  ])
+    expect(() => files.find(other)).toThrow("Invalid attachment");
+  rmSync(path);
+  expect(() => files.find(path)).toThrow("This file is gone");
 });
 
 test("a turn takes no image from elsewhere on the computer", async () => {

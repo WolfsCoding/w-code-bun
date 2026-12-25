@@ -215,11 +215,11 @@ try {
 
   // Edit the first, move the last up, remove the one now last.
   await tip(queue, "Edit follow-up").first().click();
-  await queue.getByRole("textbox", { name: "Edit follow-up" }).fill("Add tests for tags");
-  await tip(queue, "Save follow-up").click();
   // An edit pauses the queue so that the turn cannot end and send it half-written.
   assert.equal(await note.innerText(), "Paused");
-  await queue.getByRole("button", { name: "Resume", exact: true }).click();
+  await input.fill("Add tests for tags");
+  await button("Save queued message").click();
+  assert.equal(await note.innerText(), "Starts when this turn completes");
   await tip(queue, "Move up").last().click();
   assert.deepEqual(await queued(), ["Add tests for tags", "Bump the version", "Update the docs"]);
   const persisted = (has: string, lacks = "\0") =>
