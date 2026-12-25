@@ -13,6 +13,7 @@ From a checkout, run `bun run build:web` once, then `bun run w-code <command>`. 
 | Stop it                                   | `w-code stop`                                                 |
 | Choose who may reach this computer        | `w-code network off\|tailscale\|lan [--port <number>]`        |
 | Come in through a relay                   | `w-code network relay <address>`, `w-code network relay off`  |
+| Share the browser and local ports         | `w-code network dev-servers on\|off`                          |
 | Run a relay for others to meet at         | `w-code relay [--host <address>] [--port <number>]`           |
 | Let one device in                         | `w-code pair`                                                 |
 | List devices, and end access              | `w-code devices`, `w-code revoke <id>`, `w-code revoke --all` |

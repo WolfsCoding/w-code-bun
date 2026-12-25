@@ -111,7 +111,7 @@ export function overRelay(relay: string, key: string, Socket: typeof WebSocket):
         throw Error("Cancelled");
       }
       signal?.addEventListener("abort", abort);
-      const content = utf8.encode(body);
+      const content = typeof body === "string" ? utf8.encode(body) : body;
       const from = reader(stream);
       const length = { ...headers, "Content-Length": String(content.length), Connection: "close" };
       write(head(`${method} ${path} HTTP/1.1`, length));

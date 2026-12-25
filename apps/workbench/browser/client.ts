@@ -7,8 +7,10 @@ import type {
   ThreadBrowser,
 } from "../../../packages/browser/types";
 
+/** `device`: this page belongs to a paired device, so the pages run on another computer. */
 type State = {
   ready: boolean;
+  device: boolean;
   available: boolean;
   threads: Record<string, ThreadBrowser>;
   profiles: BrowserProfile[];
@@ -17,7 +19,7 @@ export type BrowserClient = ReturnType<typeof browserClient>;
 
 /** The window's one line to the pages of all threads. It connects with the first subscriber. */
 function browserClient() {
-  let state: State = { ready: false, available: true, threads: {}, profiles: [] };
+  let state: State = { ready: false, device: false, available: true, threads: {}, profiles: [] };
   let socket: WebSocket | undefined;
   const watchers = new Set<() => void>();
   const listeners = new Set<(event: BrowserEvent) => void>();
@@ -35,8 +37,8 @@ function browserClient() {
       if (typeof data !== "string") return onFrame ? onFrame(data) : send({ type: "ack" });
       const event = JSON.parse(data) as BrowserEvent;
       if (event.type === "ready") {
-        const { available, threads, profiles } = event;
-        set({ ready: true, available, threads, profiles });
+        const { device, available, threads, profiles } = event;
+        set({ ready: true, device, available, threads, profiles });
       }
       if (event.type === "profiles") set({ ...state, profiles: event.profiles });
       if (event.type === "thread")

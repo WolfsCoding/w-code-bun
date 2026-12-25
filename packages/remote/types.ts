@@ -1,4 +1,5 @@
 import type { Access } from "../agents/access";
+import type { LocalServer } from "../browser/types";
 import type { Message, Thread } from "../protocol";
 
 /** Tailscale listens on the tailnet address, and lan on every private one. */
@@ -32,7 +33,13 @@ export type PairingCode = {
 };
 /** What alerts on phones say: nothing, that something happened, or in which thread too. */
 export type AlertMode = "off" | "private" | "named";
-export type RelayState = { url: string; state: "connecting" | "online" | "failed"; error?: string };
+export type RelayState = {
+  url: string;
+  state: "connecting" | "online" | "failed";
+  /** Whether it serves the page guests need. A relay from before that does not. */
+  guests?: true;
+  error?: string;
+};
 export type AccessSnapshot = {
   label: string;
   network: NetworkMode;
@@ -42,6 +49,8 @@ export type AccessSnapshot = {
   tailscaleServe: boolean;
   relay?: RelayState;
   alerts: AlertMode;
+  /** Whether paired devices may use the built-in browser and reach local ports. */
+  devServers: boolean;
   devices: (Device & { online: boolean })[];
   /** Why the gateway is not reachable the way it was asked to be. */
   problem?: string;
@@ -54,6 +63,7 @@ export type AccessAction =
   | { type: "relay"; url: string; key: string }
   | { type: "relayOff" }
   | { type: "alerts"; mode: AlertMode }
+  | { type: "devServers"; on: boolean }
   | { type: "code" }
   | { type: "revoke"; id: string }
   | { type: "revokeAll" };
@@ -69,21 +79,31 @@ export type Machine = {
   /** Whether an SSH, WSL or relay connection is open. */
   connected: boolean;
 };
+/** A port of another machine that this computer has at `localhost` too. */
+export type Forward = { machine: string; port: number; local: number };
 /** Only the app on this computer sends these. */
 export type MachineAction =
   | { type: "list" }
   | { type: "add"; link: string }
   | { type: "ssh"; target: string }
   | { type: "wsl"; distro: string }
-  | { type: "open" | "disconnect" | "forget"; id: string };
+  | { type: "open" | "disconnect" | "forget"; id: string }
+  /** Lists its dev servers. `shareServers` turns them on there, over SSH or WSL. */
+  | { type: "servers" | "shareServers"; id: string }
+  | { type: "forward" | "stopForward"; id: string; port: number };
 export type MachineReply = {
   machines: Machine[];
   /** WSL distributions on this computer. */
   distros: string[];
+  forwards: Forward[];
+  /** The dev servers of the machine that was asked. None at all when it does not share them. */
+  servers?: LocalServer[] | null;
   /** The machine's workbench with its session, when the page has to open it itself. */
   url?: string;
 };
 
+/** A file a guest sent along. It waits on the host until the owner takes or dismisses it. */
+export type GuestFile = { id: string; name: string; size: number };
 /** A link that shows one thread to one browser. */
 export type GuestLink = {
   id: string;
@@ -95,19 +115,21 @@ export type GuestLink = {
   joined: boolean;
   /** Whether the guest may propose messages. */
   messages: boolean;
+  /** Whether files may come along with them. */
+  files: boolean;
   /** Messages that wait for the owner. None runs by itself. */
-  proposed: { id: string; text: string; at: number }[];
+  proposed: { id: string; text: string; at: number; files?: GuestFile[] }[];
 };
 export type GuestAction =
   | { type: "list" }
-  | { type: "share"; thread: string; hours: number; messages: boolean }
+  | { type: "share"; thread: string; hours: number; messages: boolean; files?: boolean }
   | { type: "stop"; id: string }
   /** Takes a proposed message off the list, used or not. */
   | { type: "answer"; id: string; message: string };
 export type GuestReply = {
   links: GuestLink[];
   /** The new link, for each address of this computer. Shown once. */
-  urls?: { url: string; kind: Endpoint["kind"] }[];
+  urls?: { url: string; kind: Endpoint["kind"] | "relay" }[];
 };
 /** An agent outside W Code, such as Claude Code in a terminal, that signed in over MCP. */
 export type OutsideAgent = {
@@ -140,8 +162,9 @@ export type GuestThread = {
   running: boolean;
   expires: number;
   mayAsk: boolean;
-  /** The guest's own messages that wait. */
-  asked: string[];
+  mayAttach: boolean;
+  /** The guest's own messages that wait, with the names of their files. */
+  asked: { text: string; files: string[] }[];
   messages: {
     role: Message["role"];
     /** Empty for an error, which can name files and accounts. */

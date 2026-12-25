@@ -13,6 +13,7 @@ import { createRoot } from "react-dom/client";
 import {
   Blocks,
   CircleDot,
+  EthernetPort,
   FilePen,
   Globe,
   FolderGit2,
@@ -1979,6 +1980,13 @@ export function Workbench({ info }: { info: Info }) {
       .filter(([, run]) => run !== commands)
       .map(([label, ...rest]) => [label === "New Thread" ? "New thread" : label, ...rest]);
     items.push(["New project", () => setAdding({ start: "new" }), undefined, <FolderGit2 />]);
+    if (info.remote && !info.remote.device)
+      items.push([
+        "Forward a port from another machine",
+        () => view("W Connect"),
+        undefined,
+        <EthernetPort />,
+      ]);
     items.push([
       "Find Thread",
       () => {

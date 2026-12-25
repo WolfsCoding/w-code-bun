@@ -1,11 +1,19 @@
 import type { ServerWebSocket } from "bun";
+import type { Socket } from "node:net";
 import { addresses, isOwnHost, mayConnect, ownNames } from "./network";
 import { UnknownPage } from "../host/threads/sync";
+import { dialLocal, servePort, tunnelPort, type ServedPort } from "./ports";
 import { Refused, type RemoteStore } from "./store";
 import type { Device, Endpoint, HostDescriptor, NetworkMode, PairReply } from "./types";
 
 /** Every socket names the session it was opened with, so that revoking it closes the socket. */
-export type SocketData = { device?: string; page?: string; service?: "terminal" | "browser" };
+export type SocketData = {
+  device?: string;
+  page?: string;
+  service?: "terminal" | "browser";
+  /** A connection to a local port of this computer, which the socket carries. */
+  local?: { socket: Socket; pipe?: ServedPort };
+};
 type Upgrade = (request: Request, data: SocketData, headers: Record<string, string>) => boolean;
 
 export type GatewayDeps = {
@@ -23,6 +31,10 @@ export type GatewayDeps = {
   /** Answers an agent outside W Code, or nothing when the request is not from one. */
   outside?: (request: Request, path: string, who: string) => Promise<Response> | undefined;
   websocket: Bun.WebSocketHandler<SocketData>;
+  /** The app's own ports, which no device gets a connection to. */
+  ownPorts: () => number[];
+  /** Where dev servers of this computer listen. Tests use another address than their own. */
+  loopback?: string[];
   tailnetName: () => string | undefined;
   /** Where the network modes listen. Tests stay on loopback. */
   bind?: { lan: string; tailnet?: string; port: number };
@@ -121,6 +133,27 @@ export function createGateway(deps: GatewayDeps) {
     return device;
   };
 
+  async function openPort(request: Request, port: number, accept: Upgrade) {
+    const allowed = () => {
+      if (!store.settings().devServers)
+        throw new Refused(403, "That computer does not share its dev servers.");
+    };
+    allowed();
+    if ([...deps.ownPorts(), ...servers.map((server) => server.port)].includes(port))
+      throw new Refused(403, "This is W Code's own port.");
+    const socket = await dialLocal(port, deps.loopback);
+    if (!socket) throw new Refused(404, "Nothing listens on this port.");
+    try {
+      allowed();
+      if (accept(request, { local: { socket } }, { "sec-websocket-protocol": protocolHeader })) return;
+    } catch (error) {
+      socket.destroy();
+      throw error;
+    }
+    socket.destroy();
+    return new Response(null, { status: 400 });
+  }
+
   async function handle(
     request: Request,
     server: Bun.Server<SocketData>,
@@ -141,6 +174,8 @@ export function createGateway(deps: GatewayDeps) {
         const device = signedIn(socketToken(request));
         const accept: Upgrade = (request, data, headers) =>
           server.upgrade(request, { data: { ...data, device: device.id }, headers });
+        const port = tunnelPort(path);
+        if (port) return await openPort(request, port, accept);
         if (deps.upgrade(request, path, device, accept)) return;
         return new Response(null, { status: 404 });
       }
@@ -196,13 +231,23 @@ export function createGateway(deps: GatewayDeps) {
           sockets.get(key)!.add(ws);
           // Revoked between the check and this event.
           if (!store.devices().some((device) => device.id === key)) return ws.close(4001);
-          void websocket.open?.(ws);
+          const { local } = ws.data;
+          if (local) local.pipe = servePort(local.socket, ws);
+          else void websocket.open?.(ws);
+        },
+        message(ws, message) {
+          const { local } = ws.data;
+          if (local) local.pipe?.message(message);
+          else void websocket.message?.(ws, message);
         },
         close(ws, code, reason) {
           const open = sockets.get(ws.data.device!);
           open?.delete(ws);
           if (!open?.size) sockets.delete(ws.data.device!);
-          void websocket.close?.(ws, code, reason);
+          const { local } = ws.data;
+          if (!local) return void websocket.close?.(ws, code, reason);
+          if (local.pipe) local.pipe.closed();
+          else local.socket.destroy();
         },
       },
       fetch: handle,
@@ -295,6 +340,14 @@ export function createGateway(deps: GatewayDeps) {
     },
     online: (device: string) => sockets.has(device) || !!streams.get(device)?.size,
     disconnect,
+    /** Has every device load its page again, and ends what it had of this computer's dev servers. */
+    reload() {
+      for (const socket of [...sockets.values()].flatMap((open) => [...open])) {
+        const { page, local, service } = socket.data;
+        if (page !== undefined) socket.close(4002, "Reload");
+        else if (local || service === "browser") socket.close(1008, "Turned off");
+      }
+    },
     stop,
   };
 }

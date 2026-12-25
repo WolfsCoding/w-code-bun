@@ -18,7 +18,12 @@ function accessKey(profile: string) {
 }
 
 /** Runs a relay until it is told to stop. */
-export async function runRelay(options: { profile: string; hostname?: string; port?: number }) {
+export async function runRelay(options: {
+  profile: string;
+  assets: string;
+  hostname?: string;
+  port?: number;
+}) {
   const { WCB_RELAY_KEY } = process.env;
   const { key, file } = WCB_RELAY_KEY
     ? { key: WCB_RELAY_KEY.trim(), file: undefined }
@@ -26,7 +31,8 @@ export async function runRelay(options: { profile: string; hostname?: string; po
   const ended = Promise.withResolvers<void>();
   process.once("SIGINT", () => ended.resolve());
   process.once("SIGTERM", () => ended.resolve());
-  const relay = startRelay({ accessKey: key, hostname: options.hostname, port: options.port });
+  const { assets, hostname, port } = options;
+  const relay = startRelay({ accessKey: key, assets, hostname, port });
   // A log is no place for the key.
   const shown = !file ? "from WCB_RELAY_KEY" : process.stdout.isTTY ? key : "in " + file;
   console.log(`Relay       ${relay.url}\nAccess key  ${shown}\nPress Ctrl+C to stop.`);

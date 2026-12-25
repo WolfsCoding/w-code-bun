@@ -89,7 +89,7 @@ export function StartPage({
           <p>Enter an address above, or run a dev script. Local servers show up here.</p>
         </>
       )}
-      {!secret && (
+      {!secret && !browser.read().device && (
         <button className="wb-import" disabled={!ready} onClick={signIn}>
           Import sign-ins…
         </button>

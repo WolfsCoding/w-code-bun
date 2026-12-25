@@ -1,9 +1,11 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { Laptop, Terminal, Trash2, Unplug } from "lucide-react";
+import { Fragment, useEffect, useState, type FormEvent } from "react";
+import { EthernetPort, Laptop, Terminal, Trash2, Unplug } from "lucide-react";
+import type { LocalServer } from "../../../packages/browser/types";
 import type { ConnectSnapshot } from "../../../packages/connect/types";
 import type { Machine, MachineAction, MachineReply } from "../../../packages/remote/types";
 import { call } from "../app/api";
 import { Row, type Context } from "./Connections";
+import { MachinePorts } from "./Ports";
 import "./access.css";
 
 const kinds: Record<Machine["kind"], string> = {
@@ -16,6 +18,7 @@ const waits: Partial<Record<MachineAction["type"], string>> = {
   ssh: "Connecting over SSH. The first time, W Code copies itself there.",
   wsl: "Starting W Code in WSL. The first time, W Code copies itself there.",
   open: "Connecting…",
+  servers: "Looking for dev servers…",
 };
 
 function useMachines(desktop: boolean, tick?: unknown) {
@@ -24,6 +27,8 @@ function useMachines(desktop: boolean, tick?: unknown) {
   const [wait, setWait] = useState("");
   /** A machine's address the browser would not open by itself. It holds a session. */
   const [blocked, setBlocked] = useState<string>();
+  /** The last answer of each machine about its dev servers. */
+  const [servers, setServers] = useState<Record<string, LocalServer[] | null>>({});
   async function act(action: MachineAction) {
     // A tab only opens during the click. The other machine must not reach back into this page.
     const opens = action.type === "open" || action.type === "ssh" || action.type === "wsl";
@@ -35,6 +40,9 @@ function useMachines(desktop: boolean, tick?: unknown) {
     try {
       const reply = await call("machines", action);
       setData(reply);
+      const { servers } = reply;
+      if (servers !== undefined && "id" in action)
+        setServers((old) => ({ ...old, [action.id]: servers }));
       if (reply.url && tab) tab.location.replace(reply.url);
       else {
         tab?.close();
@@ -83,12 +91,14 @@ function useMachines(desktop: boolean, tick?: unknown) {
       )}
     </>
   );
-  return { data, act, busy: !!wait, notes };
+  return { data, servers, act, busy: !!wait, notes };
 }
 
 /** Other computers whose W Code this one uses. */
 export function Machines({ tick, add }: { tick: ConnectSnapshot; add: () => void }) {
-  const { data, act, busy, notes } = useMachines(tick.desktop, tick);
+  const { data, servers, act, busy, notes } = useMachines(tick.desktop, tick);
+  /** The machine whose dev servers are on show. One with forwarded ports always shows them. */
+  const [listing, list] = useState<string>();
   const [removing, remove] = useState<string>();
   return (
     <section aria-busy={busy} inert={busy}>
@@ -126,41 +136,64 @@ export function Machines({ tick, add }: { tick: ConnectSnapshot; add: () => void
                 </div>
               </Row>
             );
+          const listed = listing === id && id in servers;
+          const shown = listed || data.forwards.some((forward) => forward.machine === id);
           return (
-            <div className="wc-row" key={id}>
-              <div className="wc-machine">
-                <i className={"wc-dot" + (connected ? " online" : "")} />
-                {kind === "direct" || kind === "relay" ? <Laptop /> : <Terminal />}
-                <div>
-                  <strong>{label}</strong>
-                  <p>
-                    {kinds[kind]} · {target.replace(/^http:\/\/|#.*/g, "")}
-                    {connected && " · Connected"}
-                  </p>
+            <Fragment key={id}>
+              <div className="wc-row">
+                <div className="wc-machine">
+                  <i className={"wc-dot" + (connected ? " online" : "")} />
+                  {kind === "direct" || kind === "relay" ? <Laptop /> : <Terminal />}
+                  <div>
+                    <strong>{label}</strong>
+                    <p>
+                      {kinds[kind]} · {target.replace(/^http:\/\/|#.*/g, "")}
+                      {connected && " · Connected"}
+                    </p>
+                  </div>
+                </div>
+                <div className="wc-actions">
+                  <button
+                    className="wc-action"
+                    aria-label={"Open " + label}
+                    onClick={() => act({ type: "open", id })}
+                  >
+                    Open
+                  </button>
+                  <button
+                    data-tip="Dev servers and ports"
+                    aria-label={"Dev servers on " + label}
+                    aria-expanded={listed}
+                    onClick={async () => {
+                      if (listed) list(undefined);
+                      else if (await act({ type: "servers", id })) list(id);
+                    }}
+                  >
+                    <EthernetPort />
+                  </button>
+                  {connected && (
+                    <button
+                      data-tip="Disconnect"
+                      aria-label={"Disconnect " + label}
+                      onClick={() => act({ type: "disconnect", id })}
+                    >
+                      <Unplug />
+                    </button>
+                  )}
+                  <button data-tip="Remove" aria-label={"Remove " + label} onClick={() => remove(id)}>
+                    <Trash2 />
+                  </button>
                 </div>
               </div>
-              <div className="wc-actions">
-                <button
-                  className="wc-action"
-                  aria-label={"Open " + label}
-                  onClick={() => act({ type: "open", id })}
-                >
-                  Open
-                </button>
-                {connected && (
-                  <button
-                    data-tip="Disconnect"
-                    aria-label={"Disconnect " + label}
-                    onClick={() => act({ type: "disconnect", id })}
-                  >
-                    <Unplug />
-                  </button>
-                )}
-                <button data-tip="Remove" aria-label={"Remove " + label} onClick={() => remove(id)}>
-                  <Trash2 />
-                </button>
-              </div>
-            </div>
+              {shown && (
+                <MachinePorts
+                  machine={machine}
+                  servers={listed ? servers[id] : undefined}
+                  forwards={data.forwards}
+                  act={act}
+                />
+              )}
+            </Fragment>
           );
         })}
         {data && !data.machines.length && (

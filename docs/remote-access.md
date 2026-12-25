@@ -44,6 +44,15 @@ Agents are found through the `PATH` of your login shell on the other side. If `c
 
 If WSL connects but does not open, check that `localhostForwarding` is not turned off in `.wslconfig`.
 
+## Open a dev server on another machine
+
+A dev server on another machine listens on that machine's `localhost`. Two ways lead there, and both are off until **Dev servers** is on at that machine, under **W Connect → Sharing & access**. Without a window there, run `w-code network dev-servers on`. For SSH and WSL, this computer offers **Turn on there**.
+
+- **In the machine's window**: the [built-in browser](browser.md) runs on that machine and shows its pages here. Links to `localhost` in a conversation open in it. The machine needs Microsoft Edge, Google Chrome or Chromium.
+- **As a port of this computer**: under **W Connect → Environments**, choose **Dev servers** next to the machine, then **Forward**, or type a port. `localhost` here then leads to that port there, for your browser, a debugger or a database client. The number stays the same unless something here already uses it. Forwarding ends when you stop it, disconnect the machine or close W Code.
+
+**Dev servers lets every paired device reach every local port of that machine**, databases without a password included. A device can run commands there anyway, so this adds convenience and not a new trust. A forwarded port is open to every program and user on this computer, as a local dev server is.
+
 ## Use a relay
 
 A relay connects two computers when neither can reach the other, for example at home and at work. It passes on encrypted data. It can see which addresses connect and when, and it cannot read or change what they send. W Code has no public relay, so you run your own:
@@ -52,7 +61,7 @@ A relay connects two computers when neither can reach the other, for example at 
 2. On the computer you want to reach, open **W Connect → Sharing & access**, choose **Set up…** next to **Relay** and enter the relay's address and access key. This needs no open port and no firewall rule.
 3. Choose **Pair a device** there, copy the link with the relay's address, and paste it under **Add a machine** on the other computer.
 
-Browsers cannot use a relay, and neither can guests. **Turn off** ends every connection through it.
+Paired browsers cannot use a relay, because the page they would load has to come from the computer itself. [Guests](#share-one-thread-with-a-guest) can. **Turn off** ends every connection through it.
 
 The access key only lets computers register at the relay. Someone who has it can use your relay, and still cannot get into a computer without a pairing code. Limit connections per address in the proxy if the relay is on the internet: W Code's relay caps how many each computer gets, not who takes them.
 
@@ -70,11 +79,14 @@ The thread here becomes read-only once the other machine has it. **Continue here
 
 ## Share one thread with a guest
 
-Choose **Share with a guest…** from a thread's menu and send the link to one person. It needs network access or Tailscale HTTPS to be on, and the guest has to be on a network that reaches this computer. Guests cannot come in through a relay or the W Connect account.
+Choose **Share with a guest…** from a thread's menu and send the link to one person. It needs network access, Tailscale HTTPS or a relay to be on. Without a relay, the guest has to be on a network that reaches this computer. Guests cannot come in through the W Connect account.
+
+With a relay, the dialog also shows a link that works from any network. The relay needs an address that starts with `https` and a W Code that has the page for guests, so update W Code there if the link is missing. What the guest reads and sends stays encrypted between their browser and this computer. The page that decrypts it comes from the relay's server, though. Whoever controls that server could change the page and then read this one thread, or ask for things in the guest's name. They still get nothing else of this computer, and nothing runs until you send it. Use the relay link only with a relay you trust.
 
 - The link opens in one browser, once. It ends after an hour, a day or a week, when you choose **Stop sharing**, when you make a new link for the thread, and when the thread is archived or deleted.
 - The guest reads the messages and what the agent writes, as it is written. They do not get files, commands, tool output, error texts, drafts, queued messages or other threads. Anything you or the agent wrote into the conversation is visible, so look through it first.
 - With **Allow messages** the guest can ask for up to three things at a time. Each waits over your composer. **Put in composer** adds it to your draft, and nothing runs until you send it. The agent then works with the thread's own permissions, so read the message as you would a stranger's.
+- With **Allow files** as well, up to four files and 10 MB can come with a message, pasted pictures included. They wait on this computer, next to the message, with a preview of pictures. **Put in composer** attaches them to your draft. Dismissing the message or ending the link deletes them.
 
 **W Connect → Sharing & access** lists every guest link.
 
@@ -93,4 +105,4 @@ An agent reads every project and thread, also with **Read only**, so do not let 
 
 ## Verify
 
-`bun test packages/remote packages/host/threads/sync.test.ts` covers wrong, expired and reused codes, guessing, revoked sessions, foreign origins, DNS rebinding, the sign-in of outside agents and two pages on one host. After `bun run build:web`, `bun scripts/checks/remote/remote.ts` pairs a second browser and uses one thread from both, `bun scripts/checks/remote/machines.ts` adds and opens another machine, `bun scripts/checks/threads/move-thread.ts` moves a thread with changed files between two hosts, and `bun scripts/checks/remote/guests.ts` shares a thread with a second browser. `bun scripts/checks/remote/outside-agents.ts` signs in an MCP client and lets it start a thread. Nobody has signed in with the real Claude Code or Codex yet. `bun scripts/checks/remote/relay.ts` pairs and uses a machine through a relay. `bun test packages/workspace/pack.test.ts` covers what a move sends and refuses. All stay on loopback and use fakes for Tailscale, SSH and WSL. The SSH and WSL tests run the real scripts in a local shell. Nobody has run them against a real SSH server or WSL yet, or the relay on a public server.
+`bun test packages/remote packages/host/threads/sync.test.ts` covers wrong, expired and reused codes, guessing, revoked sessions, foreign origins, DNS rebinding, the sign-in of outside agents and two pages on one host. After `bun run build:web`, `bun scripts/checks/remote/remote.ts` pairs a second browser and uses one thread from both, `bun scripts/checks/remote/machines.ts` adds and opens another machine, `bun scripts/checks/threads/move-thread.ts` moves a thread with changed files between two hosts, and `bun scripts/checks/remote/guests.ts` shares a thread with a second browser, directly and through a relay. `bun scripts/checks/remote/dev-servers.ts` forwards a port and opens a dev server in the machine's browser. `bun scripts/checks/remote/outside-agents.ts` signs in an MCP client and lets it start a thread. Nobody has signed in with the real Claude Code or Codex yet. `bun scripts/checks/remote/relay.ts` pairs and uses a machine through a relay. `bun test packages/workspace/pack.test.ts` covers what a move sends and refuses. All stay on loopback and use fakes for Tailscale, SSH and WSL. The SSH and WSL tests run the real scripts in a local shell. Nobody has run them against a real SSH server or WSL yet, or the relay on a public server.

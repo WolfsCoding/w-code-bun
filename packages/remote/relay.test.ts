@@ -1,14 +1,19 @@
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
-import { rm } from "node:fs/promises";
-import { resolve } from "node:path";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { overRelay } from "../../apps/mobile/src/core/relay";
 import { fixture } from "../../scripts/fixtures/fixture";
 import { memorySecrets, type SecretStore } from "../connect/secrets";
 import { startHost } from "../host";
+import type { Info } from "../protocol";
 import { register, startRelay, type Challenge } from "./relay";
 import { FRAME_LIMIT, newIdentity, type Identity } from "./tunnel";
 import type {
   AccessAction,
   AccessReply,
+  GuestAction,
+  GuestReply,
   MachineAction,
   MachineReply,
   PairReply,
@@ -288,6 +293,8 @@ async function computer() {
   return {
     access: (action: AccessAction) => call("access", action) as Promise<AccessReply>,
     machines: (action: MachineAction) => call("machines", action) as Promise<MachineReply>,
+    init: () => call("init") as Promise<Info>,
+    guests: (action: GuestAction) => call("guests", action) as Promise<GuestReply>,
     async restart() {
       await host.close();
       host = start();
@@ -350,6 +357,89 @@ test("a machine pairs, works and is revoked through a relay that learns nothing"
   await there.access({ type: "revoke", id: devices[0].id });
   expect(await closed).toBe(4001);
   expect((await call("init")).status).toBe(401);
+});
+
+test("a guest reads a thread and sends a file through a relay that learns neither", async () => {
+  const assets = await mkdtemp(join(tmpdir(), "w-code-relay-"));
+  ends.push(() => rm(assets, { recursive: true, force: true }));
+  await mkdir(join(assets, "guest"));
+  await Bun.write(join(assets, "guest/index.html"), "<title>Shared thread</title>");
+  await Bun.write(join(assets, "secret.txt"), "not for guests");
+  const spy = curious();
+  const there = await computer();
+  const [thread] = (await there.init()).state.threads;
+  const share = {
+    type: "share",
+    thread: thread.id,
+    hours: 1,
+    messages: true,
+    files: true,
+  } as const;
+  await expect(there.guests(share)).rejects.toThrow("Turn on network access or a relay");
+  await there.access({ type: "relay", url: spy.url, key: accessKey });
+  await expect(there.guests(share)).rejects.toThrow("Update W Code on the relay");
+  expect((await fetch(relay.url + "/guest")).status).toBe(404);
+
+  await there.access({ type: "relayOff" });
+  await relay.stop();
+  relay = startRelay({ accessKey, port: 0, assets });
+  const page = await fetch(relay.url + "/guest");
+  expect(await page.text()).toContain("Shared thread");
+  expect(page.headers.get("content-security-policy")).toContain("default-src 'none'");
+  for (const path of ["/secret.txt", "/guest/../secret.txt", "/guest/%2e%2e/secret.txt", "/index.html"])
+    expect((await fetch(relay.url + path)).status).toBe(404);
+
+  await there.access({ type: "relay", url: spy.url, key: accessKey });
+  const { urls } = await there.guests(share);
+  expect(urls!.map(({ kind }) => kind)).toEqual(["relay"]);
+  const [, base, secret, key] = /^(.+)\/guest#([\w-]{43})\.([\w-]{43})$/.exec(urls![0].url)!;
+  expect(base).toBe(spy.url);
+  const net = overRelay(base, key, WebSocket);
+  async function post(path: string, body: object, token = "") {
+    const written = body instanceof FormData ? new Response(body) : Response.json(body);
+    const answer = await net.request({
+      path,
+      headers: {
+        "Content-Type": written.headers.get("content-type")!,
+        ...(token && { authorization: "Bearer " + token }),
+      },
+      body: new Uint8Array(await written.arrayBuffer()),
+    });
+    return { status: answer.status, text: await answer.text() };
+  }
+  const { token } = JSON.parse((await post("/guest/join", { secret })).text);
+  expect((await post("/guest/join", { secret })).status).toBe(401);
+  const read = await post("/guest/thread", {}, token);
+  expect(read.status).toBe(200);
+  expect(JSON.parse(read.text).title).toBe(thread.title);
+
+  // More than the 512 KB that may be on the way at once.
+  const bytes = crypto.getRandomValues(new Uint8Array(60_000));
+  const form = new FormData();
+  form.set("text", "Look at this drawing");
+  form.append("file", new File(Array(20).fill(bytes), "drawing.png"));
+  expect((await post("/guest/message", form, token)).status).toBe(200);
+  const [link] = (await there.guests({ type: "list" })).links;
+  expect(link.proposed).toMatchObject([
+    { text: "Look at this drawing", files: [{ name: "drawing.png", size: 1_200_000 }] },
+  ]);
+
+  // A guest who is in reaches nothing but the shared thread.
+  expect((await post("/api/init", [], token)).status).toBe(401);
+  const seen = spy.seen();
+  for (const private_ of [
+    secret,
+    token,
+    thread.title,
+    "Look at this drawing",
+    "drawing.png",
+    "/guest/join",
+  ])
+    expect(seen.includes(private_)).toBeFalse();
+  expect(seen.includes(bytes.subarray(0, 32))).toBeFalse();
+
+  await there.guests({ type: "stop", id: link.id });
+  expect((await post("/guest/thread", {}, token)).status).toBe(401);
 });
 
 test("the way back survives a restart of the relay and the host, and ends when it is turned off", async () => {

@@ -68,6 +68,7 @@ export type Settings = {
   tailscaleServe?: boolean;
   relay?: { url: string; key: string };
   alerts?: AlertMode;
+  devServers?: boolean;
   label?: string;
   /** Agents outside W Code. `key` signs the ids of the programs that ask to sign in. */
   outside?: { on: boolean; key: string };
@@ -138,6 +139,7 @@ export function remoteStore(db: Database, now: () => number = Date.now) {
       tailscaleServe: row.tailscaleServe,
       relay: row.relay,
       alerts: row.alerts,
+      devServers: row.devServers,
       label: row.label,
       outside: row.outside,
     }),

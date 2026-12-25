@@ -169,7 +169,7 @@ const lines = (stdout: string) =>
 export async function startThere(
   shell: Shell,
   runtime: Runtime,
-  options: { pair: boolean; port?: number; problem: (stderr: string) => string },
+  options: { pair: boolean; port?: number; devServers?: boolean; problem: (stderr: string) => string },
 ): Promise<RemoteHost> {
   const { version, archive } = runtime;
   const found = await shell(probe(version), { timeout: 60_000 });
@@ -194,6 +194,7 @@ export async function startThere(
       throw Error("Could not copy W Code to the other machine. " + sent.stderr.trim().slice(-300));
   }
   const args = ["connect", ...(options.pair ? ["--pair"] : [])];
+  if (options.devServers) args.push("--dev-servers");
   if (options.port) args.push("--port", String(options.port));
   const started = await shell(launch(version, args.join(" ")), { timeout: 60_000 });
   const reply = lines(started.stdout)[0];

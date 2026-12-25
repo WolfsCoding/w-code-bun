@@ -1,5 +1,7 @@
 import type { ServerWebSocket } from "bun";
 import { createHmac, hkdfSync, timingSafeEqual } from "node:crypto";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { agree, FRAME_LIMIT, isKey, newIdentity, WINDOW, type Identity } from "./tunnel";
 
 /*
@@ -10,6 +12,8 @@ import { agree, FRAME_LIMIT, isKey, newIdentity, WINDOW, type Identity } from ".
  *                     its own key, then hears {"open": <id>} for everyone who wants in
  *   /accept/<id>      the host takes that connection
  *   /connect/<key>    a client asks for the host with this key, and hears "open" once it is there
+ *
+ * A browser has no other place to get the guest page from, so the relay serves that one too.
  */
 export type Challenge = { challenge: string; key: string };
 export type Registration = { host: string; access: string; proof: string };
@@ -50,6 +54,22 @@ If a pairing link brought you here, do not open it in a browser. Paste it in W C
 computer, under W Connect > Add a machine, or scan it with the W Code app.
 `;
 
+const guestPage: Record<string, string> = {
+  "/guest": "guest/index.html",
+  "/guest/guest.js": "guest/guest.js",
+  "/guest/guest.css": "guest/guest.css",
+  "/pair/pair.css": "pair/pair.css",
+  "/inter.woff2": "inter.woff2",
+  "/mark.svg": "mark.svg",
+};
+const guestHeaders = {
+  "Cache-Control": "no-store",
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "no-referrer",
+  "Content-Security-Policy":
+    "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+};
+
 export type RelayOptions = {
   /** Only hosts that know it may register. */
   accessKey: string;
@@ -57,14 +77,18 @@ export type RelayOptions = {
   port?: number;
   /** How long a side may take to answer. */
   patience?: number;
+  /** The built workbench, for the guest page in it. Without one, guests cannot come in here. */
+  assets?: string;
 };
 export function startRelay({
   accessKey,
   hostname = "127.0.0.1",
   port = 4790,
   patience = 10_000,
+  assets = "",
 }: RelayOptions) {
   if (accessKey.length < 16) throw Error("The relay's access key needs at least 16 characters.");
+  const guests = !!assets && existsSync(join(assets, "guest/index.html"));
   const hosts = new Map<string, Host>();
   const waiting = new Map<string, Peer>();
 
@@ -86,7 +110,7 @@ export function startRelay({
     const before = hosts.get(host);
     hosts.set(host, { socket: ws, clients: before?.clients ?? new Set() });
     before?.socket.close(4000, "Replaced");
-    ws.send('{"ready":true}');
+    ws.send(JSON.stringify({ ready: true, ...(guests && { guests }) }));
     return true;
   }
   const server = Bun.serve<Data>({
@@ -95,10 +119,13 @@ export function startRelay({
     maxRequestBodySize: 1024,
     fetch(request, server) {
       const { pathname } = new URL(request.url);
-      if (request.headers.get("upgrade")?.toLowerCase() !== "websocket")
+      if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") {
+        if (guests && request.method === "GET" && Object.hasOwn(guestPage, pathname))
+          return new Response(Bun.file(join(assets, guestPage[pathname])), { headers: guestHeaders });
         return request.method === "GET" && (pathname === "/" || pathname === "/pair")
           ? new Response(about, { headers: { "X-Content-Type-Options": "nosniff" } })
           : new Response(null, { status: 404 });
+      }
       const [, role, name = "", ...rest] = pathname.split("/");
       const take = (data: Data) =>
         server.upgrade(request, { data }) ? undefined : new Response(null, { status: 400 });

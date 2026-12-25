@@ -774,9 +774,12 @@ export function Chat(props: ChatProps) {
         <GuestBar
           thread={t}
           use={
-            isClosed(t)
+            isClosed(t) || reading
               ? undefined
-              : (text) => patch({ draft: [t.draft, text].filter(Boolean).join("\n\n") })
+              : (text, files) => {
+                  patch({ draft: [t.draft, text].filter(Boolean).join("\n\n") });
+                  void upload(files);
+                }
           }
         />
       )}

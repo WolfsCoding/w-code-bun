@@ -19,7 +19,13 @@ import {
   X,
 } from "lucide-react";
 import type { Attachment } from "../../../packages/protocol";
-import { addressOf, privateProfile, searchUrl, type BrowserTab } from "../../../packages/browser/types";
+import {
+  addressOf,
+  isLoopback,
+  privateProfile,
+  searchUrl,
+  type BrowserTab,
+} from "../../../packages/browser/types";
 import { commandOf } from "../../../packages/preferences/keys";
 import { call } from "../app/api";
 import { usePreferences } from "../settings/context";
@@ -64,7 +70,7 @@ export function BrowserPane({
   ownWindow?: boolean;
   close: () => void;
 }) {
-  const { ready, available, threads, profiles } = useBrowserState(true);
+  const { ready, device, available, threads, profiles } = useBrowserState(true);
   const state = threads[thread];
   const tabs = state?.tabs ?? [];
   const tab = tabs.find((tab) => tab.id === state.active);
@@ -126,6 +132,8 @@ export function BrowserPane({
   const zoom = (step: -1 | 0 | 1) => browser.send({ type: "zoom", tab: tab!.id, step });
   const openOutside = () =>
     desktop ? void call("openLink", tab!.url) : void window.open(tab!.url, "_blank", "noopener");
+  // `localhost` of another computer means nothing in the browser of this one.
+  const reachable = !!tab?.url && !(device && isLoopback(new URL(tab.url).hostname));
   const screenshot = () => browser.send({ type: "screenshot", tab: tab!.id });
   const attachScreenshot = useEffectEvent(async (id: string, image: string) => {
     const shown = tabs.find((tab) => tab.id === id);
@@ -344,7 +352,12 @@ export function BrowserPane({
             ...(narrow
               ? [
                   ...places,
-                  { label: "Open in your browser", icon: <ExternalLink />, action: openOutside },
+                  {
+                    label: "Open in your browser",
+                    icon: <ExternalLink />,
+                    disabled: !reachable,
+                    action: openOutside,
+                  },
                   {
                     label: marking ? "Stop marking up" : "Mark up the page",
                     icon: <SquareMousePointer />,
@@ -371,7 +384,7 @@ export function BrowserPane({
                 ]),
           ]}
         />
-        {tab?.url && !narrow && (
+        {reachable && !narrow && (
           <button data-tip aria-label="Open in your browser" onClick={openOutside}>
             <ExternalLink />
           </button>

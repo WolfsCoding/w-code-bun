@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useState } from "react";
 import { call } from "../app/api";
 import type { Attachment } from "../../../packages/protocol";
-import { webAddress } from "../../../packages/browser/types";
+import { isLoopback, webAddress } from "../../../packages/browser/types";
 import { browser, useBrowserState } from "./client";
 import { usePageWindows, type WindowView } from "./pageWindows";
 
@@ -60,7 +60,9 @@ export function useBrowser({
     if (!url) return;
     // As in T3 Code, a modified click opens the link in the other place.
     const other = event.ctrlKey || event.metaKey || event.button === 1;
-    const here = enabled && !!thread && (linkTarget === "app") !== other;
+    // On a paired device `localhost` in a reply means the host, which only this browser reaches.
+    const there = browser.read().device && isLoopback(new URL(url).hostname);
+    const here = enabled && !!thread && (there || (linkTarget === "app") !== other);
     if (here) open(url);
     // The native window swallows new windows, so its host opens the system's browser.
     else if (desktop) void call("openLink", url).catch(report);

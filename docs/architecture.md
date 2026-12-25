@@ -216,11 +216,20 @@ The host the desktop app starts listens on loopback, with a token only its own w
 | --- | --- | --- |
 | The app's own window | A token made at start, in the URL fragment. Loopback listener only | Everything |
 | The `w-code` command | A token in `host.json` in the profile, readable by the user only, gone when the host stops. Loopback listener only, and never from a web page | Status, codes, devices, network, opening a project, stopping the host. `window` returns the window's address, so this token is worth as much as the window's |
-| A paired device: a browser, the mobile app, or W Code on another machine | A device session from a one-time code | Everything the workbench does, terminals included. It cannot create codes, list or revoke other devices, change network access, share threads, or use this computer's connections to other machines. Methods in `localOnly` in `packages/remote/policy.ts` are refused, and native dialogs never open for it |
-| A guest | A guest session from a link for one thread | Read that thread. With **Allow messages**, propose a message, which runs only when the owner sends it. A guest session is not a device session: it is checked by other code, and no `/api/` route accepts it |
+| A paired device: a browser, the mobile app, or W Code on another machine | A device session from a one-time code | Everything the workbench does, terminals included. It uses the built-in browser and local ports only while **Dev servers** is on. It cannot create codes, list or revoke other devices, change network access, share threads, or use this computer's connections to other machines. Methods in `localOnly` in `packages/remote/policy.ts` are refused, and native dialogs never open for it |
+| A guest | A guest session from a link for one thread | Read that thread. With **Allow messages**, propose a message, which runs only when the owner sends it. With **Allow files** too, files can come along. A guest session is not a device session: it is checked by other code, and no `/api/` route accepts it |
 | An agent outside the app, on this computer | A token from an OAuth sign-in the user allowed in W Code | The tools in `packages/host/agents/outsideTools.ts` over `/mcp`: read projects and threads, and beyond **Read only** start, message and stop them. No `/api/` route accepts the token |
 
 A new protocol method is open to devices unless it is added to `localOnly`. That is safe because a device already has a shell. It is never open to guests, whose routes are written out by hand.
+
+### Dev servers
+
+**Dev servers** is off at first, and only the window and the `w-code` command can turn it on. While it is off, the gateway answers neither of the two routes below. Turning it off ends the open ones and reloads the pages of paired devices.
+
+- `/api/browser` is the socket of the built-in browser. A device uses the pages of every thread as the window does. It cannot read sign-ins of other browsers, remove cookies or open a folder on the computer's screen: `hostOnly` in `packages/browser/index.ts` lists those requests.
+- `/tunnel/<port>` carries one TCP connection to a port on this computer's loopback, in one WebSocket. It dials nothing but loopback and refuses the host's and the gateway's own ports. A device with a shell could do the same, and the route saves it from doing so. `packages/remote/ports.ts` holds both ends. Each end sends up to 1 MiB before the other reported that it passed it on, so a slow reader fills no memory.
+
+The other end listens on 127.0.0.1 only. It takes the same port when nothing answers there, and any free one otherwise. Before that it asks the machine for a port only this computer listens on. If that works, both share one loopback, as WSL with mirrored networking does, and a forward would lead back to itself.
 
 ### Pairing and removal
 
@@ -285,6 +294,8 @@ A link carries 32 random bytes in its fragment. The first browser swaps them for
 
 What a guest gets is built field by field in `view`, so a new field on a thread or message stays private until someone adds it there. Tools are only counted, and an error is only named as one, because both can hold paths, accounts and secrets. A proposed message is stored with the link, not in the thread. Characters that hide text are removed from it, since the owner decides by what they see.
 
+Files are taken only for a link that allows them, one message at a time, and a body that grows past the limit is not read on. They wait in `guest-files` in the profile under a random id, so a name the guest chose never becomes a path. Whatever no waiting message names is deleted, at start too. Only the owner's own window can read them.
+
 ### Outside agents
 
 `packages/remote/outsideAgents.ts` lets a CLI in a terminal use W Code over MCP. While the user has it on, the gateway runs, on loopback if nothing else needs it. The routes answer only a loopback connection whose Host is `localhost` or `127.0.0.1`, and refuse every request with an Origin, so the network, Tailscale Serve and web pages do not get in. A port someone forwards here, or a relay, looks like this computer. The sign-in is what stops those.
@@ -303,7 +314,9 @@ The two ends set up their own encryption through it: X25519 with a fresh key on 
 | --- | --- |
 | The addresses of both ends, the host's key, when they connect and how much they send | Codes, sessions, threads, files, commands |
 
-It can refuse, delay or cut connections. It cannot read, change or replay them, and a connection it cuts is reset, so it does not pass for a finished one. A host proves that it owns its key, so nobody can take its place, and it needs the relay's access key to register. Neither is sent: both answer a challenge. Whoever knows a host's key can open a connection to it, and then needs a code or a session like everyone else. A browser cannot use a relay: the page would have to come from the relay, which could then change it.
+It can refuse, delay or cut connections. It cannot read, change or replay them, and a connection it cuts is reset, so it does not pass for a finished one. A host proves that it owns its key, so nobody can take its place, and it needs the relay's access key to register. Neither is sent: both answer a challenge. Whoever knows a host's key can open a connection to it, and then needs a code or a session like everyone else. A paired browser cannot use a relay: the page would have to come from the relay, which could then change it, and a device has a shell.
+
+Guests are the exception, because a guest link opens one thread and nothing else. The relay serves the guest page, a fixed list of files, and says so when a host registers. The link is `<relay>/guest#<secret>.<host key>`, offered only when the relay has the page and an `https` or loopback address. The page then speaks the protocol below with the phone app's client in `apps/mobile/src/core`. A relay that only watches learns nothing. One that changes the page can read that thread and propose messages as the guest.
 
 A client opens one WebSocket to `<relay>/connect/<host key>` for each TCP connection it would make to the gateway, and waits for the text `open`. From then on every message is binary:
 

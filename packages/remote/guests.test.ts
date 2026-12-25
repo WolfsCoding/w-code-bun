@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -136,6 +136,7 @@ test("a guest reads one conversation and nothing else of it", async () => {
     title: "Thread shared",
     running: false,
     mayAsk: false,
+    mayAttach: false,
     asked: [],
     messages: [
       { role: "user", text: "shared words" },
@@ -288,6 +289,88 @@ test("a guest's message waits, runs nothing and cannot hide text", async () => {
   await guests({ type: "answer", id: link.id, message: waiting.proposed[0].id });
   expect((await view(token)).asked).toHaveLength(2);
 });
+
+test("files wait on the host until the owner answers, and never outlive the link", async () => {
+  const stored = () => {
+    try {
+      return readdirSync(join(folder, "profile/guest-files"));
+    } catch {
+      return [];
+    }
+  };
+  const send = (token: string, text: string, files: [name: string, size: number][]) => {
+    const form = new FormData();
+    form.set("text", text);
+    for (const [name, size] of files) form.append("file", new File(["x".repeat(size)], name));
+    return fetch(gateway + "/guest/message", {
+      method: "POST",
+      headers: { authorization: "Bearer " + token },
+      body: form,
+    });
+  };
+  const without = await join_((await share({ thread: "other", messages: true })).secret);
+  expect((await send(without, "Look", [["a.txt", 1]])).status).toBe(403);
+  // Files need messages to come along with.
+  expect((await share({ thread: "other", files: true })).link.files).toBe(false);
+
+  const { link, secret } = await share({ messages: true, files: true });
+  const token = await join_(secret);
+  expect(await view(token)).toMatchObject({ mayAsk: true, mayAttach: true });
+  expect((await send("wrong", "Look", [["a.txt", 1]])).status).toBe(401);
+  const MB = 1024 * 1024;
+  const five: [string, number][] = Array.from({ length: 5 }, (_, i) => [i + ".txt", 1]);
+  expect((await send(token, "Look", five)).status).toBe(403);
+  expect((await send(token, "Look", [["big.bin", 10 * MB + 1]])).status).toBe(403);
+  expect((await send(token, "Look", [["huge.bin", 12 * MB]])).status).toBe(403);
+  expect((await send(token, "", [])).status).toBe(403);
+  expect(stored()).toEqual([]);
+
+  const names: [string, number][] = [
+    ["../../profile/state.sqlite", 3],
+    ["photo\u202egnp.exe", 4],
+  ];
+  expect((await send(token, "", names)).status).toBe(200);
+  const proposed = async () =>
+    (await guests({ type: "list" })).links.find(({ id }) => id === link.id)!.proposed;
+  const [{ files }] = await proposed();
+  expect(files).toMatchObject([
+    { name: "state.sqlite", size: 3 },
+    { name: "photognp.exe", size: 4 },
+  ]);
+  expect(stored().sort()).toEqual(files!.map(({ id }) => id).sort());
+  expect((await view(token)).asked).toEqual([{ text: "", files: ["state.sqlite", "photognp.exe"] }]);
+  const read = (id: string) =>
+    fetch(host.origin + "/api/guestFile", {
+      method: "POST",
+      headers: { origin: host.origin, authorization: "Bearer " + new URL(host.url).hash.slice(1) },
+      body: JSON.stringify([id]),
+    });
+  expect(await (await read(files![0].id)).text()).toBe("xxx");
+  for (const id of ["../state.sqlite", "", crypto.randomUUID()]) expect((await read(id)).ok).toBe(false);
+  // Not even the one who sent it gets it back, and no device does.
+  expect((await post("/api/guestFile", [files![0].id], token)).status).toBe(401);
+  const { code } = (await local("access", { type: "code" })) as AccessReply;
+  const device: PairReply = await (await post("/pair", { code: code!.code })).json();
+  expect((await post("/api/guestFile", [files![0].id], device.token)).ok).toBe(false);
+
+  expect((await send(token, "Two", [["two.bin", 9 * MB]])).status).toBe(200);
+  expect((await send(token, "Three", [["three.bin", 10 * MB]])).status).toBe(200);
+  expect((await send(token, "Four", [["four.bin", 1]])).status).toBe(429);
+  await guests({ type: "answer", id: link.id, message: (await proposed())[0].id });
+  expect(stored()).toHaveLength(2);
+  expect((await send(token, "Too much together", [["five.bin", 2 * MB]])).status).toBe(429);
+  expect(stored()).toHaveLength(2);
+  expect(prompts).toEqual([]);
+
+  // What nothing names any more goes at the next start, and what waits stays.
+  await Bun.write(join(folder, "profile/guest-files/left-over"), "x");
+  await host.close();
+  host = start();
+  gateway = ((await local("access", { type: "snapshot" })) as AccessReply).endpoints[0].url;
+  expect(stored()).toHaveLength(2);
+  await guests({ type: "stop", id: link.id });
+  expect(stored()).toEqual([]);
+}, 20_000);
 
 test("guessing is cut off, and other origins and names are refused", async () => {
   const { secret } = await share();

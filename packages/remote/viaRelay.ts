@@ -82,7 +82,11 @@ export function joinRelay(
         late = setTimeout(() => ws.close(), HEARTBEAT * 2.5);
       }
       try {
-        const message = JSON.parse(String(data)) as Partial<Challenge> & { ready?: true; open?: string };
+        const message = JSON.parse(String(data)) as Partial<Challenge> & {
+          ready?: true;
+          guests?: true;
+          open?: string;
+        };
         if (message.challenge && isKey(message.key) && !answered) {
           answered = true;
           ws.send(JSON.stringify(register(message as Challenge, identity, key)));
@@ -90,7 +94,7 @@ export function joinRelay(
           clearTimeout(late);
           late = setTimeout(() => ws.close(), HEARTBEAT * 2.5);
           wait = 1000;
-          become({ state: "online" });
+          become({ state: "online", ...(message.guests && { guests: true }) });
         } else if (state.state === "online" && /^[\w-]{32}$/.test(message.open ?? ""))
           accept(message.open!);
       } catch {

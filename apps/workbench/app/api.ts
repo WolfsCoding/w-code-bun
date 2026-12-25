@@ -98,7 +98,7 @@ export function connectTerminal(
 }
 /** The token goes in the first message, where no log or address keeps it. */
 export function connectBrowser() {
-  const socket = new WebSocket("/api/browser");
+  const socket = new WebSocket("/api/browser", protocols);
   socket.binaryType = "arraybuffer";
   socket.onopen = () =>
     socket.send(JSON.stringify({ type: "open", token: token ?? "", scale: devicePixelRatio }));
@@ -151,6 +151,8 @@ export const browserDownload = (id: string) => post("browserDownload", [id]);
 export const deviceFrame = async (id: string) => (await post("deviceFrame", [id])).blob();
 /** The screen of a running device as it changes. See `devices/video.ts` for its form. */
 export const deviceVideo = async (id: string) => (await post("deviceVideo", [id])).body!;
+/** The bytes of a file a guest sent along. */
+export const guestFile = async (id: string) => (await post("guestFile", [id])).arrayBuffer();
 /** Calls a method in the workspace with this root. Components reach it through `Workspace.call`. */
 export async function callIn<M extends keyof WorkspaceMethods>(
   root: string,

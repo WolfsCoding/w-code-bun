@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { join } from "node:path";
 import { renderSVG } from "uqr";
 import { osSecrets, type SecretStore } from "../connect/secrets";
 import { expoPush, phoneAlerts, type PushSender } from "./alerts";
@@ -19,6 +20,7 @@ import type {
   OutsideAction,
   OutsideReply,
   PairingCode,
+  RelayState,
   TailscaleStatus,
 } from "./types";
 import { joinRelay, relayUrl } from "./viaRelay";
@@ -39,10 +41,11 @@ export type RemoteOptions = {
   /** Ends the process, for a host that is one. */
   stop?: () => void;
   bind?: GatewayDeps["bind"];
+  loopback?: GatewayDeps["loopback"];
   /** Sends alerts to phones. Expo's service unless told. */
   push?: PushSender;
 };
-type Deps = Pick<GatewayDeps, "asset" | "call" | "left" | "upgrade" | "websocket"> & {
+type Deps = Pick<GatewayDeps, "asset" | "call" | "left" | "ownPorts" | "upgrade" | "websocket"> & {
   assets: string;
   guests: Pick<Parameters<typeof guestLinks>[1], "thread" | "title" | "changed">;
   outside: Pick<Parameters<typeof outsideAgents>[1], "serve" | "allows" | "blocked">;
@@ -52,6 +55,16 @@ function checkedPort(port: number) {
   if (!Number.isInteger(port) || port < 1024 || port > 65535)
     throw Error("Pick a port from 1024 to 65535.");
   return port;
+}
+
+/** Why a guest cannot come in through this relay. */
+function guestProblem({ url, state, guests }: RelayState) {
+  if (state !== "online") return "The relay is not connected. Try again once it is.";
+  if (!guests) return "Update W Code on the relay first. It does not have the page for guests yet.";
+  // Anyone on the way could change a page that comes without encryption.
+  const { protocol, hostname } = new URL(url);
+  if (protocol !== "https:" && !["127.0.0.1", "localhost", "[::1]"].includes(hostname))
+    return "Guests need a relay whose address starts with https.";
 }
 
 /** Paired devices and the gateway of one host. */
@@ -67,7 +80,11 @@ export function createRemote(db: Database, options: RemoteOptions, deps: Deps) {
     devices: store.devices,
     send: options.push ?? expoPush(),
   });
-  const guests = guestLinks(db, { ...deps.guests, now: options.now });
+  const guests = guestLinks(db, {
+    ...deps.guests,
+    folder: join(options.profile, "guest-files"),
+    now: options.now,
+  });
   const outside = outsideAgents(db, {
     ...deps.outside,
     store,
@@ -81,6 +98,7 @@ export function createRemote(db: Database, options: RemoteOptions, deps: Deps) {
     store,
     tailnetName: () => tailscale.name,
     bind: options.bind,
+    loopback: options.loopback,
   });
   const secrets = options.machineSecrets ?? ((id) => osSecrets(options.profile, "machine-" + id));
   let runtime: Promise<Runtime> | undefined;
@@ -99,7 +117,7 @@ export function createRemote(db: Database, options: RemoteOptions, deps: Deps) {
     checked = Date.now();
   }
   let relayed: ReturnType<typeof joinRelay> | undefined;
-  const join = (relay: { url: string; key: string }) =>
+  const joinAt = (relay: { url: string; key: string }) =>
     joinRelay(relay, { publicKey: store.publicKey, privateKey: store.privateKey }, () =>
       gateway.ensure(),
     );
@@ -107,7 +125,7 @@ export function createRemote(db: Database, options: RemoteOptions, deps: Deps) {
   const started = (async () => {
     const { network, relay } = store.settings();
     if (network === "off" && !needed()) return;
-    if (relay) relayed = join(relay);
+    if (relay) relayed = joinAt(relay);
     await checkTailscale();
     if (!closed) await gateway.set(network, needed());
   })().catch((error) => console.error("Could not start remote access.", error));
@@ -123,6 +141,7 @@ export function createRemote(db: Database, options: RemoteOptions, deps: Deps) {
       tailscaleServe,
       ...(relayed && { relay: relayed.state }),
       alerts: store.settings().alerts ?? "off",
+      devServers: !!store.settings().devServers,
       devices: store.devices().map((device) => ({ ...device, online: gateway.online(device.id) })),
       problem: gateway.problem,
     };
@@ -167,7 +186,7 @@ export function createRemote(db: Database, options: RemoteOptions, deps: Deps) {
         break;
       case "relay": {
         const relay = { url: relayUrl(action.url), key: String(action.key).trim() };
-        const next = join(relay);
+        const next = joinAt(relay);
         const { state, error } = await next.settled;
         if (closed || state !== "online") {
           next.close();
@@ -188,6 +207,11 @@ export function createRemote(db: Database, options: RemoteOptions, deps: Deps) {
       case "alerts":
         if (!["off", "private", "named"].includes(action.mode)) throw Error("Unknown alerts");
         store.save({ alerts: action.mode });
+        break;
+      case "devServers":
+        if (typeof action.on !== "boolean") throw Error("Unknown request");
+        store.save({ devServers: action.on });
+        gateway.reload();
         break;
       case "code":
         await checkTailscale();
@@ -214,16 +238,21 @@ export function createRemote(db: Database, options: RemoteOptions, deps: Deps) {
     access,
     async guests(action: GuestAction): Promise<GuestReply> {
       await started;
-      const { endpoints } = snapshot();
-      if (action?.type === "share" && !endpoints.length)
-        throw Error("Turn on network access under W Connect → Sharing & access first.");
+      const { endpoints, relay } = snapshot();
+      const relayProblem = relay && guestProblem(relay);
+      if (action?.type === "share" && !endpoints.length && (!relay || relayProblem))
+        throw Error(
+          relayProblem ?? "Turn on network access or a relay under W Connect → Sharing & access first.",
+        );
       const secret = guests.act(action);
-      return {
-        links: guests.links(),
-        ...(secret && {
-          urls: endpoints.map(({ url, kind }) => ({ url: url + "/guest#" + secret, kind })),
-        }),
-      };
+      if (!secret) return { links: guests.links() };
+      const urls: NonNullable<GuestReply["urls"]> = endpoints.map(({ url, kind }) => ({
+        url: url + "/guest#" + secret,
+        kind,
+      }));
+      if (relay && !relayProblem)
+        urls.push({ url: `${relay.url}/guest#${secret}.${store.publicKey}`, kind: "relay" });
+      return { links: guests.links(), urls };
     },
     /** Agents on this computer that use W Code from outside. */
     async outside(action: OutsideAction): Promise<OutsideReply> {
@@ -237,7 +266,13 @@ export function createRemote(db: Database, options: RemoteOptions, deps: Deps) {
         ...(outside.isOn() && { url: `http://127.0.0.1:${gateway.port}/mcp` }),
       };
     },
+    guestFile: guests.file,
     alerts,
+    /** Whether paired devices may use the built-in browser and reach local ports. */
+    get devServers() {
+      return !!store.settings().devServers;
+    },
+    port: () => gateway.port,
     label: () => store.label,
     /** The gateway's loopback port. It starts the gateway when none runs. */
     async gatewayPort(wanted?: number) {
