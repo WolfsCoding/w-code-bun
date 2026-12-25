@@ -63,7 +63,7 @@ const untranslated = [
   /orbit$/,
   /^(\d+ px|[\d.]+ [KMGT]?B|Inter|Consolas, .*|OT)$/,
   // What the fields of a dialog suggest, and an hour.
-  /^(\{ "version": 1|\.composer \{|notes$|npx$|npm run |\*\.ts: |threadRunning && |\d\d Uhr$)/,
+  /^(\{ "version": 1|(codex|grok)$|~\/\.(codex|grok)$|\.composer \{|notes$|npx$|npm run |\*\.ts: |threadRunning && |\d\d Uhr$)/,
   /^(Code - OSS|Icons - Maintained|LunIcons|xterm\.js( fit addon)?)$/,
 ];
 
@@ -82,6 +82,8 @@ async function open(language: Language) {
   await page.route("**/api/sourceControl", (route) =>
     route.fulfill({ json: { git: "2.50.0", gh: "2.0.0", account: "example" } }),
   );
+  // This host starts no programs, so it doesn't list agents to download either.
+  await page.route("**/api/registryAgents", (route) => route.fulfill({ json: [] }));
   await page.goto(host.url);
   await page.locator(".we-input").first().waitFor();
   return page;
@@ -137,6 +139,7 @@ try {
   for (const [page, opener] of [
     ["Appearance", "Add theme"],
     ["Appearance", "Create theme"],
+    ["Providers", "Add provider"],
     ["MCP servers", "Add server…"],
     ["Scheduled tasks", "Add task"],
   ]) {

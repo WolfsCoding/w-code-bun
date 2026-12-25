@@ -295,7 +295,7 @@ export async function everyPage(browser: Browser, shots?: string) {
     await label("Git fetch interval").press("Enter");
     await behind.waitFor();
 
-    await settings("Providers", true);
+    await settings("Providers");
     await label("Health check interval").fill("1");
     await Promise.all([
       page.waitForResponse((r) => r.url().endsWith("/api/checkProviders") && r.ok()),
@@ -381,7 +381,7 @@ export async function everyPage(browser: Browser, shots?: string) {
       await value("Diff layout", "stacked");
       await on("Hide whitespace changes", false);
       await value("Default diff file state", "collapsed");
-      await settings("Providers", true);
+      await settings("Providers");
       await value("Health check interval", "900");
       await settings("Threads");
       await value("Reasoning effort", "high");

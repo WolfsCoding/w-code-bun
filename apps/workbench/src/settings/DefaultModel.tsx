@@ -3,6 +3,7 @@
 import { useEffect, useId, useState, type KeyboardEvent } from "react";
 import { Check, ChevronDown, Search, Star, StarOutline } from "@w-code/icons";
 import { accountName, refOf } from "@w-code/agents/accounts";
+import { inOrder } from "@w-code/agents/ownModels";
 import { cliProviders, providerNames } from "@w-code/agents/providers";
 import { allowsProvider, isDecided } from "@w-code/policy";
 import type { PreferencePatch, Preferences } from "@w-code/preferences";
@@ -53,11 +54,12 @@ type PickerProps = {
   anchor: HTMLElement;
   chosen: Chosen;
   favorites: readonly string[];
+  order: readonly string[];
   setFavorites: (keys: string[]) => void;
   pick: (choice: Choice) => void;
   close: () => void;
 };
-function Picker({ anchor, chosen, pick, close, ...props }: PickerProps) {
+function Picker({ anchor, chosen, order, pick, close, ...props }: PickerProps) {
   const id = useId();
   const policy = usePolicy();
   const live = useLiveModels();
@@ -72,7 +74,7 @@ function Picker({ anchor, chosen, pick, close, ...props }: PickerProps) {
   const all = accounts.flatMap(({ provider, ready }): Choice[] => {
     if (!ready) return [];
     if (!isKept(provider)) return [{ id: "", name: providerNames[provider], provider }];
-    return modelsOf(live, { provider })
+    return inOrder(modelsOf(live, { provider }), { provider }, order)
       .filter((model) => !model.hidden)
       .map((model) => ({ ...model, provider }));
   });
@@ -297,6 +299,7 @@ export function DefaultModel({ prefs, mixed, update, setFavorites }: Props) {
           anchor={anchor}
           chosen={prefs}
           favorites={prefs.favoriteModels}
+          order={prefs.modelOrder}
           setFavorites={setFavorites}
           pick={({ provider, id }) =>
             update({

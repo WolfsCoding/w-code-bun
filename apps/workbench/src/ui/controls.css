@@ -1,4 +1,4 @@
-/* T3 Code's button and the frame of its wizard, in the colors of the theme. */
+/* T3 Code's button, color, redacted text and wizard, in the colors of the theme. */
 .workbench .wc-button {
   position: relative;
   flex: none;
@@ -142,6 +142,106 @@
   background: color-mix(in srgb, var(--negative) 22%, transparent);
 }
 
+.workbench .wc-redacted {
+  display: inline;
+  min-height: 0;
+  max-width: 100%;
+  padding: 0;
+  border-radius: 4px;
+  color: var(--muted);
+  font:
+    11px/1.5 var(--font-mono, "Cascadia Mono"),
+    Consolas,
+    monospace;
+  overflow-wrap: anywhere;
+  transition: filter 0.15s;
+}
+.workbench .wc-redacted[aria-pressed="false"] {
+  filter: blur(4px);
+  user-select: none;
+}
+.workbench .wc-redacted:hover {
+  background: none;
+}
+
+.wc-plane {
+  position: relative;
+  height: 144px;
+  overflow: hidden;
+  background-image:
+    linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, transparent);
+  cursor: crosshair;
+  touch-action: none;
+}
+.wc-plane:has(:focus-visible),
+.wc-hue:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+.wc-plane input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.wc-plane label > span {
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
+  z-index: 1;
+  visibility: hidden;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--menu);
+  color: var(--fg);
+  font-size: 12px;
+  line-height: 16px;
+  pointer-events: none;
+}
+.wc-plane input:focus-visible + span {
+  visibility: visible;
+}
+/* The thumb sits on any color, so it carries a light and a dark ring of its own. */
+.wc-thumb {
+  --size: 12px;
+  position: absolute;
+  top: calc(var(--y, 0.5) * (100% - var(--size)) + var(--size) / 2);
+  left: calc(var(--x) * (100% - var(--size)) + var(--size) / 2);
+  width: var(--size);
+  height: var(--size);
+  translate: -50% -50%;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px #0006;
+}
+.wc-thumb[data-dragging="false"] {
+  transition:
+    left 80ms linear,
+    top 80ms linear,
+    background-color 80ms linear;
+}
+.wc-hue {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 24px;
+  border-radius: 12px;
+  cursor: pointer;
+  touch-action: none;
+}
+.wc-hue::before {
+  content: "";
+  width: 100%;
+  height: 10px;
+  border-radius: 5px;
+  background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 12%);
+}
+.wc-hue > .wc-thumb {
+  --size: 16px;
+}
+
 .wc-wizard[open] {
   --ring: color-mix(in srgb, var(--fg) 6%, transparent);
   display: flex;
@@ -172,6 +272,68 @@
   font-size: 14px;
   line-height: 20px;
 }
+.wc-wizard > header > ol {
+  display: grid;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
+  gap: 4px;
+  margin: 0;
+  padding: 4px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--fg) 4%, transparent);
+  box-shadow: 0 0 0 1px var(--ring);
+  list-style: none;
+}
+.workbench .wc-wizard > header > ol button {
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+}
+.workbench .wc-wizard > header > ol button[aria-current] {
+  background: color-mix(in srgb, var(--fg) 5%, var(--bg));
+  color: var(--fg);
+  box-shadow: inset 0 0 0 1px var(--ring);
+}
+.workbench .wc-wizard > header > ol button:disabled {
+  opacity: 1;
+}
+.wc-wizard > header > ol button > span:first-child {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--fg) 5%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--fg) 10%, transparent);
+}
+.wc-wizard > header > ol button[aria-current] > span:first-child {
+  background: color-mix(in srgb, var(--button) 10%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--button) 30%, transparent);
+  color: var(--blue);
+}
+.wc-wizard > header > ol button > span[data-done="true"]:first-child {
+  background: var(--button);
+  box-shadow: 0 0 0 1px var(--button);
+  color: var(--on-button, white);
+}
+.wc-wizard-panel {
+  min-height: 0;
+  padding: 20px 24px;
+  overflow: auto;
+  background: color-mix(in srgb, var(--fg) 2%, transparent);
+  box-shadow: 0 0 0 1px var(--ring);
+}
+.wc-wizard-panel > .pref-row + .pref-row {
+  margin-top: 4px;
+}
 .wc-wizard footer {
   display: flex;
   flex-wrap: wrap;
@@ -180,8 +342,144 @@
   height: auto;
   padding: 16px 24px;
 }
+@media (width < 640px) {
+  .wc-wizard > header > ol .clip {
+    display: none;
+  }
+  .workbench .wc-wizard > header > ol button {
+    justify-content: center;
+  }
+}
 .wc-wizard > form {
   display: flex;
   flex-direction: column;
   min-height: 0;
+}
+
+.wc-save {
+  position: relative;
+  display: inline-block;
+  width: 0;
+  height: 20px;
+  vertical-align: top;
+  font-weight: 400;
+}
+.wc-save > span {
+  position: absolute;
+  left: 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+.wc-save [role="status"] {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+/* Most saves are done before this shows. */
+.wc-save[data-status="saving"] > span {
+  animation: wc-save-show 0s 0.4s both;
+}
+@keyframes wc-save-show {
+  from {
+    visibility: hidden;
+  }
+}
+.wc-save[data-status="failed"] [role="status"] {
+  color: var(--negative);
+}
+.workbench .wc-save svg.lunicon {
+  width: 12px;
+  height: 12px;
+}
+
+.wc-alert {
+  --tone: var(--blue);
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  gap: 0 8px;
+  align-items: center;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--tone) 32%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--tone) 4%, transparent);
+  color: var(--fg);
+  font-size: 14px;
+  line-height: 20px;
+}
+.wc-alert[data-tone="warning"] {
+  --tone: var(--t-warningForeground, #f2bd6d);
+}
+.workbench[data-theme="light"] .wc-alert[data-tone="warning"] {
+  --tone: var(--t-warningForeground, #965700);
+}
+.wc-alert[data-tone="error"] {
+  --tone: var(--negative);
+}
+.workbench .wc-alert > svg.lunicon {
+  width: 16px;
+  height: 16px;
+  color: var(--tone);
+}
+.wc-alert > div {
+  display: grid;
+  gap: 2px;
+  justify-items: start;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.workbench .wc-alert strong {
+  font-size: 14px;
+  font-weight: 500;
+}
+.workbench .wc-alert p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 20px;
+}
+.wc-command {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  max-width: 100%;
+  min-width: 0;
+  margin-top: 6px;
+  padding: 2px 2px 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.workbench .wc-command > code {
+  font-size: 12px;
+}
+.wc-fold {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+.wc-fold > div:not([hidden]) {
+  width: 100%;
+}
+.wc-fold > .wc-button > svg {
+  transition: rotate 0.15s;
+}
+.wc-fold > .wc-button[aria-expanded="true"] > svg {
+  rotate: 90deg;
+}
+.wc-popover.button-menu {
+  min-width: min(160px, 100vw - 32px);
+  max-width: min(288px, 100vw - 32px);
+}
+.button-menu > h4 {
+  margin: 0;
+  padding: 6px 8px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
 }

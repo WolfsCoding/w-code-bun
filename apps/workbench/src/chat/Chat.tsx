@@ -1218,6 +1218,7 @@ export function Chat(props: ChatProps) {
                     patch={patch}
                     close={close}
                     favorites={preferences.favoriteModels}
+                    order={preferences.modelOrder}
                     setFavorites={props.setFavoriteModels}
                     several={several}
                     setSeveral={draft && props.sendToModels ? setSeveral : undefined}

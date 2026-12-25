@@ -6,7 +6,7 @@ import { fakeProgram } from "@w-code/agents/fixtures/program";
 import { fakeSource, withoutClis } from "@w-code/agents/fixtures/source";
 import { startHost, type HostOptions } from "@w-code/host";
 import { fixture } from "@w-code/testing/fixture";
-import { choose, tip } from "@w-code/testing/ui";
+import { addProvider, choose, tip } from "@w-code/testing/ui";
 import { repoPath } from "@w-code/testing/repo";
 
 // Run after build:web. What ACP agents can do inside a turn, with fake agents on the PATH: they ask
@@ -60,21 +60,17 @@ try {
   await tip(page, "Settings").click();
   const settings = page.getByRole("dialog", { name: "Settings" });
   await settings.getByRole("button", { name: "Providers", exact: true }).click();
-  await settings.getByRole("switch", { name: "Use Kiro" }).click();
-  await settings.getByText("Signed in as sam@example.com").waitFor();
+  await addProvider(page, "Kiro");
+  await settings.getByText("Signed in", { exact: true }).first().waitFor();
   for (const [name, program] of [
     ["My agent", added],
     ["Forgetful", forgetful],
-  ]) {
-    await settings.getByRole("button", { name: "Add account…" }).click();
-    await choose(page.getByRole("dialog").getByRole("combobox", { name: "Provider" }), "acp");
-    const add = page.getByRole("dialog", { name: "Add agent", exact: true });
-    await add.getByLabel("Name", { exact: true }).fill(name);
-    await add.getByLabel("Program").fill(program);
-    await add.getByLabel("Launch arguments, one per line").fill("acp");
-    await add.getByRole("button", { name: "Add agent" }).click();
-    await add.waitFor({ state: "detached" });
-  }
+  ])
+    await addProvider(page, name, async (add) => {
+      await add.getByLabel("Command").fill(program);
+      await add.getByRole("button", { name: "Add argument" }).click();
+      await add.getByLabel("Argument 1", { exact: true }).fill("acp");
+    });
   await page.keyboard.press("Escape");
   const picker = page.getByRole("dialog", { name: "Choose model" });
   async function pick(provider: string, model: string) {

@@ -1,70 +1,117 @@
-.registry-dialog[open] {
-  width: min(640px, 92vw);
+.registry {
+  display: grid;
+  gap: 12px;
 }
-.registry-dialog .wc-confirm-copy {
-  flex: none;
-  padding-bottom: 12px;
+.registry-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
 }
-.registry-dialog .wc-command-input {
-  flex: none;
-  padding: 0 24px;
-  border-block: 1px solid var(--edge);
+.pref-modal .registry-heading p {
+  margin-top: 2px;
+  line-height: 16px;
 }
-.registry-list {
-  height: 420px;
-  min-height: 120px;
+.registry-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+}
+.registry-search:focus-within {
+  outline: 1px solid var(--blue);
+  outline-offset: -1px;
+}
+.workbench .registry-search input {
+  flex: 1;
+  outline: none;
+}
+.workbench .registry > .wc-alert {
+  padding: 12px 14px;
+  color: var(--fg);
+}
+.pref-modal .registry-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 112px;
+  font-size: 14px;
+}
+.workbench .registry-empty {
+  display: grid;
+  gap: 4px;
+  place-content: center;
+  justify-items: center;
+  min-height: 112px;
+  border: 1px dashed var(--line);
+  border-radius: 16px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.registry-empty > strong {
+  color: var(--fg);
+  font-size: 14px;
+  font-weight: 500;
+}
+.registry > ul {
   margin: 0;
-  padding: 8px 24px;
-  overflow: auto;
+  padding: 0;
   list-style: none;
 }
-.registry-list > li {
+.registry li {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 8px 0;
+  padding: 10px 0;
 }
-.registry-list > li[role="status"] {
-  justify-content: center;
-  padding-block: 48px;
-  color: var(--muted);
-}
-.registry-list > li > :is(img, svg.lunicon) {
+.workbench .registry li > :is(img, svg.lunicon) {
   flex: none;
-  width: 20px;
-  height: 20px;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
 }
 /* The registry only takes icons in one color, which an image shows in black. */
-.workbench:not([data-theme="light"]) .registry-list img {
+.workbench:not([data-theme="light"]) .registry li > img {
   filter: invert(1);
 }
-.registry-list > li > div {
+.registry li > div {
   flex: 1;
   display: grid;
   gap: 2px;
   min-width: 0;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
 }
-.registry-list small {
+.workbench .registry li small {
   color: var(--muted);
   font-size: 12px;
+  font-weight: 400;
+  line-height: 20px;
 }
-.workbench .registry-list > li > a {
+.registry li > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.registry li > span > small {
+  padding: 0 8px;
+}
+.workbench .registry li a {
   display: grid;
   flex: none;
   place-items: center;
   width: 28px;
   height: 28px;
-  border-radius: 7px;
+  border-radius: 8px;
   color: var(--muted);
 }
-.workbench .registry-list > li > a:hover {
+.workbench .registry li a:hover {
   background: var(--hover);
   color: var(--fg);
 }
-.registry-list > li > a svg.lunicon {
-  width: 14px;
-  height: 14px;
-}
-.registry-list .pref-action {
-  flex: none;
+.workbench .registry li a svg.lunicon {
+  width: 16px;
+  height: 16px;
 }

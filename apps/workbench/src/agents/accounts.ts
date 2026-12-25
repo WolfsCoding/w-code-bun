@@ -4,11 +4,13 @@ import {
   accountName,
   firstAccount,
   type AccountEntry,
+  type AccountInput,
   type AccountRef,
 } from "@w-code/agents/accounts";
 import { cliProviders, providerNames } from "@w-code/agents/providers";
 import type { Info } from "@w-code/protocol";
 import { call } from "../app/api";
+import { forgetModels } from "../chat/useModels";
 
 type Found = Pick<Info, "providers" | "accounts">;
 /** `ready` is whether a thread can run on the account: it is on and its CLI was found. */
@@ -38,6 +40,31 @@ export async function checkAccounts() {
   const [providers, accounts] = await Promise.all([call("checkProviders"), call("accounts")]);
   showAccounts({ providers, accounts });
 }
+
+// Each save starts from what the one before it left, so two quick changes both stay.
+let saves: Promise<unknown> = Promise.resolve();
+function inTurn<Result>(work: () => Promise<Result>) {
+  const done = saves.then(work);
+  saves = done.catch(() => {});
+  return done;
+}
+const looks: (keyof AccountInput)[] = ["name", "color"];
+export const changeAccount = (id: string, patch: Partial<AccountInput>) =>
+  inTurn(async () => {
+    const account = accounts.find((item) => item.id === id);
+    if (!account) throw Error("This account no longer exists.");
+    const { installed: _, ready: __, ...saved } = account;
+    await call("saveAccount", { ...saved, ...patch });
+    if (Object.keys(patch).some((key) => !looks.includes(key as keyof AccountInput))) forgetModels(id);
+    await checkAccounts();
+  });
+/** Resolves with the ID the host gave the account. */
+export const addAccount = (input: AccountInput) =>
+  inTurn(async () => {
+    const entries = await call("saveAccount", input);
+    await checkAccounts();
+    return entries.find(({ provider, name }) => provider === input.provider && name === input.name)!.id;
+  });
 export function useAccounts() {
   return useSyncExternalStore(
     (notify) => {

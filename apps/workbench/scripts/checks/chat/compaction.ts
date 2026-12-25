@@ -131,7 +131,6 @@ try {
   await later.keyboard.press("Control+Comma");
   const settings = later.getByRole("dialog", { name: "Settings" });
   await settings.getByRole("button", { name: "Providers", exact: true }).click();
-  await settings.getByText("Advanced", { exact: true }).click();
   await settings.getByRole("switch", { name: "Compact idle threads" }).click();
   await shot(later, "setting");
   await later.keyboard.press("Escape");

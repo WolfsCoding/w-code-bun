@@ -168,11 +168,12 @@ export function accountStore(
               env.push({ name: value.name, secret: value.secret });
             } else env.push({ name: value.name, value: value.value });
           }
-          const { provider, name, enabled, binary, args, home } = input;
+          const { provider, name, enabled, binary, args, home, color } = input;
           const id = before?.id ?? crypto.randomUUID().slice(0, 8);
           const account: Account = {
             ...{ id, provider, name, enabled, binary, args, env, home },
             ...(registry && { registry }),
+            ...(color && { color }),
           };
           write.run(id, JSON.stringify(account));
           const kept = keysOf(account);

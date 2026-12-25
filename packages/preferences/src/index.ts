@@ -124,6 +124,8 @@ export type Preferences = {
   /** Models the CLIs do not list, and listed ones the pickers leave out, by the same keys. */
   customModels: CustomModel[];
   hiddenModels: string[];
+  /** The models the user moved, in their order, by the same keys. */
+  modelOrder: string[];
   reuseModel: boolean;
   reuseTabs: boolean;
   snoozePresets: SnoozePreset[];
@@ -268,6 +270,7 @@ export const defaults: Preferences = {
   favoriteModels: [],
   customModels: [],
   hiddenModels: [],
+  modelOrder: [],
   reuseModel: true,
   reuseTabs: false,
   snoozePresets: [

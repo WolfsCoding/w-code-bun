@@ -138,6 +138,7 @@ export function validPreference(key: keyof Preferences, value: unknown) {
     case "favoriteModels":
       return Array.isArray(value) && value.length <= 200 && value.every(isModelKey);
     case "hiddenModels":
+    case "modelOrder":
       return Array.isArray(value) && value.length <= 500 && value.every(isModelKey);
     case "customModels":
       return Array.isArray(value) && value.length <= 100 && value.every(isCustomModel);

@@ -94,8 +94,14 @@ try {
     assert.ok(await row("mode").getByRole("button", { name, exact: true }).isDisabled());
 
   await open("Providers");
-  await row("codexModel").getByText("Orbit Labs does not allow this.").waitFor();
-  for (const key of ["codexModel", "claudeModel"]) assert.ok(await held(row(key).locator("input")));
+  await settings
+    .getByRole("region", { name: "Codex" })
+    .getByText("Orbit Labs does not allow this.")
+    .waitFor();
+  assert.equal(await settings.getByRole("switch", { name: "Enable Codex" }).count(), 0);
+  assert.ok(await held(row("codexModel").locator("input")));
+  await settings.getByRole("navigation", { name: "Providers" }).getByText("Claude Code").click();
+  assert.ok(await held(row("claudeModel").locator("input")));
   await managed("claudeModel").waitFor();
 
   await open("Threads");

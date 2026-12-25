@@ -7,7 +7,7 @@ import { fakeSource, withoutClis } from "@w-code/agents/fixtures/source";
 import type { SecretStore } from "@w-code/connect/secrets";
 import { startHost, type HostOptions } from "@w-code/host";
 import { fixture } from "@w-code/testing/fixture";
-import { choose, tip } from "@w-code/testing/ui";
+import { addProvider, tip } from "@w-code/testing/ui";
 import { repoPath } from "@w-code/testing/repo";
 
 // Run after build:web. The real host talks ACP to fake agents: one the user adds in Settings, and
@@ -54,7 +54,11 @@ try {
   let page = await open();
   const settings = () => page.getByRole("dialog", { name: "Settings" });
   const button = (name: string) => settings().getByRole("button", { name, exact: true });
-  const row = (name: string) => settings().locator(".pref-provider").filter({ hasText: name });
+  const row = (name: string) =>
+    settings()
+      .getByRole("navigation", { name: "Providers", exact: true })
+      .getByRole("button")
+      .filter({ hasText: name });
   const shot = async (name: string) => {
     if (!shots) return;
     await page.waitForTimeout(250);
@@ -85,29 +89,30 @@ try {
   // The providers beyond Codex and Claude Code are off until they are wanted.
   await tip(page, "Settings").click();
   await button("Providers").click();
-  await row("Kiro").getByText("Off. No thread can use it.").waitFor();
-  await settings().getByRole("switch", { name: "Use Kiro" }).click();
-  await row("Kiro").getByText("Signed in as sam@example.com").waitFor();
-  await settings().getByRole("switch", { name: "Use fx" }).click();
+  await row("Codex").waitFor();
+  assert.equal(await row("Kiro").count(), 0);
+  await addProvider(page, "Kiro");
+  await row("Kiro").getByText("Signed in", { exact: true }).waitFor();
+  await addProvider(page, "fx");
   await row("fx").getByText("Not signed in").waitFor();
 
   // Adding an agent says that nothing holds it to a mode.
-  await button("Add account…").click();
-  await choose(page.getByRole("dialog").getByRole("combobox", { name: "Provider" }), "acp");
-  const add = page.getByRole("dialog", { name: "Add agent", exact: true });
-  await add.getByLabel("Name", { exact: true }).fill("Gateway");
-  await add.getByText("W Code Bun can't hold it to a permission mode").waitFor();
-  await add.getByRole("button", { name: "Add agent" }).click();
-  await add.getByText("Enter the command that starts the agent").waitFor();
-  await shot("01-add-agent");
-  await add.getByLabel("Program").fill(added);
-  await add.getByLabel("Launch arguments, one per line").fill("acp");
-  await add.getByRole("button", { name: "Add variable" }).click();
-  await add.getByLabel("Name of variable 1").fill("GATEWAY_KEY");
-  await add.getByLabel("Value of variable 1").fill(SECRET);
-  await add.getByRole("button", { name: "Add agent" }).click();
-  await add.waitFor({ state: "detached" });
-  await row("Gateway").getByText("CLI detected").waitFor();
+  await addProvider(page, "Gateway", async (add) => {
+    await add.getByText("It decides itself what it asks you about").waitFor();
+    await add.getByRole("button", { name: "Add provider" }).click();
+    await add.getByText("Enter the command that starts the agent").waitFor();
+    await shot("01-add-agent");
+    await add.getByLabel("Command").fill(added);
+    await add.getByRole("button", { name: "Add argument" }).click();
+    await add.getByLabel("Argument 1", { exact: true }).fill("acp");
+  });
+  const gateway = settings().getByRole("region", { name: "Gateway", exact: true });
+  await gateway.getByRole("button", { name: "Add variable" }).click();
+  await gateway.getByLabel("Environment variable name 1").fill("GATEWAY_KEY");
+  await gateway.getByLabel("Environment variable value 1").fill(SECRET);
+  await gateway.getByLabel("Environment variable value 1").blur();
+  await gateway.getByPlaceholder("••••••••").waitFor();
+  await row("Gateway").getByText("Ready", { exact: true }).waitFor();
   await shot("02-providers");
   await page.keyboard.press("Escape");
 
@@ -179,9 +184,11 @@ try {
   // Removing the agent deletes its secret.
   await tip(page, "Settings").click();
   await button("Providers").click();
+  await row("Gateway").click();
   await shot("08-light-providers");
-  await tip(settings(), "Remove Gateway").click();
-  const confirm = page.getByRole("alertdialog", { name: "Remove Gateway?" });
+  await button("More actions for Gateway").click();
+  await page.getByRole("menuitem", { name: "Remove provider" }).click();
+  const confirm = page.getByRole("alertdialog", { name: "Remove the Gateway provider?" });
   await confirm.getByRole("button", { name: "Remove agent" }).click();
   await row("Gateway").waitFor({ state: "detached" });
   assert.equal(secrets.size, 0);

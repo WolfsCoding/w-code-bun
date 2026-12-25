@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Model } from "./catalog";
-import { firstModel, withOwnModels } from "./ownModels";
+import { firstModel, inOrder, withOwnModels } from "./ownModels";
 
 const opus: Model = {
   id: "claude-opus-5-6",
@@ -40,4 +40,11 @@ test("a hidden model stays known, and a thread without a model does not start on
   expect(withOwnModels([opus], work, own)).toEqual([opus]);
   expect(firstModel([{ ...opus, hidden: true }])?.id).toBe(opus.id);
   expect(firstModel([{ id: "next", name: "Next", custom: true }])).toBeUndefined();
+});
+
+test("moved models come first, for the account they were moved in", () => {
+  const next: Model = { id: "next", name: "Next" };
+  const order = ["claude:next", "claude:gone", "claude:" + old.id];
+  expect(inOrder([opus, old, next], claude, order)).toEqual([next, old, opus]);
+  expect(inOrder([opus, old, next], work, order)).toEqual([opus, old, next]);
 });

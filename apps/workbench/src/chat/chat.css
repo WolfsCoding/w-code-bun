@@ -1932,7 +1932,7 @@ a.chat-mention:hover {
 .chat-model-rail button {
   position: relative;
 }
-.chat-model-initial {
+.account-initial {
   position: absolute;
   right: 4px;
   bottom: 3px;

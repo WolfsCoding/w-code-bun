@@ -16,6 +16,8 @@ type Shape<Value> = {
   home: string;
   /** The agent of the ACP Registry it was made from, which has its program and arguments. */
   registry?: string;
+  /** Six-digit hex. Tells the account from others of its provider. */
+  color?: string;
 };
 /**
  * One sign-in of a provider, with its own way to start the CLI. The first account of a provider
@@ -42,6 +44,9 @@ export const firstAccount = (provider: Provider): Account => ({
   env: [],
   home: "",
 });
+/** Whether a first account is as W Code Bun made it, apart from being on or off. */
+export const isUntouched = ({ id, provider, name, binary, args, env, home, color }: Account) =>
+  id === provider && !name && !binary && !args.length && !env.length && !home && !color;
 export const accountName = ({ provider, name }: Pick<Account, "provider" | "name">) =>
   name || providerInfo[provider].name;
 
@@ -83,7 +88,7 @@ function codexArgs(args: string[]) {
       return `W Code Bun can't pass on ${option}. Codex threads take -c key=value and --strict-config.`;
     const setting = inline ?? args[++i];
     const key = /^\s*([\w."'-]+)\s*=/.exec(setting ?? "")?.[1].replace(/["']/g, "");
-    if (!key) return "Write each setting as -c and key=value, on two lines.";
+    if (!key) return "Write each setting as -c key=value.";
     if (key === "features" || /^features\..*(hook|plugin|app|connector)/.test(key))
       return `Codex can't get ${key} here, because permission modes depend on it. Set it in Codex's own config.toml.`;
   }
@@ -133,7 +138,7 @@ export function accountProblem(
   if (/[\\/]/.test(binary) && !fullPath.test(binary))
     return { field: "binary", message: "Enter the full path, or only the name of the command." };
   if (args.some((arg) => control.test(arg)) || args.join("").length > 8000)
-    return { field: "args", message: "Use shorter arguments, one per line." };
+    return { field: "args", message: "Use shorter arguments on one line." };
   if (args.length && !takesArgs(provider))
     return { field: "args", message: `${providerInfo[provider].name} takes no arguments here.` };
   const refused = argsProblem[provider]?.(args);
@@ -148,7 +153,7 @@ export function accountProblem(
       return {
         field: "value",
         index,
-        message: "A secret needs at least 8 characters. Turn off Secret for a shorter value.",
+        message: "A secret needs at least 8 characters. Make a shorter value plain text.",
       };
     if (homeVariable && value.name.toUpperCase() === homeVariable)
       return { field: "value", index, message: "Use the field for the folder above instead." };
@@ -165,9 +170,13 @@ const isText = (value: unknown) => typeof value === "string";
 /** Whether a request has the shape of an account. `accountProblem` checks what it says. */
 export function isAccountInput(input: unknown): input is AccountInput {
   if (!input || typeof input !== "object") return false;
-  const { id, provider, name, enabled, binary, args, env, home } = input as Record<string, unknown>;
+  const { id, provider, name, enabled, binary, args, env, home, color } = input as Record<
+    string,
+    unknown
+  >;
   return (
     (id === undefined || isText(id)) &&
+    (color === undefined || (typeof color === "string" && /^#[\da-f]{6}$/i.test(color))) &&
     isProvider(provider) &&
     [name, binary, home].every(isText) &&
     typeof enabled === "boolean" &&

@@ -134,6 +134,7 @@ test("the host refuses values no control can produce", () => {
     { favoriteModels: ["gemini:pro"] },
     { favoriteModels: ["claude:--resume"] },
     { hiddenModels: ["claude:--resume"] },
+    { modelOrder: ["claude:--resume"] },
     { customModels: [{ key: "claude:--resume", name: "Next" }] },
     { customModels: [{ key: "claude:next", name: " " }] },
     { customModels: [{ key: "claude:next", name: "Next", like: "--resume" }] },

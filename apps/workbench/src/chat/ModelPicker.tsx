@@ -2,9 +2,11 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent
 import { Check, ChevronUp, Search, Star, StarOutline } from "@w-code/icons";
 import { accountId, accountName, refOf } from "@w-code/agents/accounts";
 import { findModel, optionsFor } from "@w-code/agents/modelOptions";
+import { inOrder } from "@w-code/agents/ownModels";
 import { heldAccess } from "@w-code/agents/providers";
 import { allowsProvider } from "@w-code/policy";
 import type { Thread } from "@w-code/protocol";
+import { AccountInitial } from "../agents/AccountInitial";
 import { useAccounts } from "../agents/accounts";
 import { notAllowed, usePolicy } from "../policy/Managed";
 import { AgentOptions } from "./AgentOptions";
@@ -41,6 +43,8 @@ export function ModelPicker(props: {
   patch: (change: Partial<Thread>) => void;
   close: () => void;
   favorites: readonly string[];
+  /** The keys of the models the user moved in Settings. */
+  order: readonly string[];
   setFavorites: (keys: string[]) => void;
   /** The models a new thread's message goes to when there is more than one. */
   several: readonly ModelPick[];
@@ -67,7 +71,7 @@ export function ModelPicker(props: {
       ({ id, provider }) => provider === account.provider && id !== account.id,
     );
     const source = several ? { source: accountName(account) } : {};
-    const models = modelsOf(live, ref).filter((model) => !model.hidden);
+    const models = inOrder(modelsOf(live, ref), ref, props.order).filter((model) => !model.hidden);
     return models.map((model) => ({ ...model, ...ref, ...source }));
   });
   const keyOf = (choice: Choice) => modelKey(choice, choice.id);
@@ -298,11 +302,7 @@ export function ModelPicker(props: {
                   onClick={() => ready && selectTab(id)}
                 >
                   <Logo id={provider} />
-                  {id !== provider && (
-                    <i className="chat-model-initial" aria-hidden="true">
-                      {[...name][0].toUpperCase()}
-                    </i>
-                  )}
+                  <AccountInitial account={account} />
                 </button>
               );
             })}

@@ -133,6 +133,13 @@ test("a folder the user named outlives the account", async () => {
   expect(existsSync(home)).toBeTrue();
 });
 
+test("an account keeps its color until it is taken away", async () => {
+  const store = open();
+  const entry = added(await store.save(work({ env: [], color: "#ec4899" })));
+  expect(added(open().entries()).color).toBe("#ec4899");
+  expect(added(await store.save({ ...entry, color: undefined }))).not.toHaveProperty("color");
+});
+
 test("a refused save changes nothing and leaves no secret behind", async () => {
   const store = open();
   const entry = added(await store.save(work()));

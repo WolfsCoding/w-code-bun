@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { splitArgs, validShells } from "./shells";
+import { joinArgs, splitArgs, validShells } from "./shells";
 
 test("arguments split at spaces outside of quotes", () => {
   expect(splitArgs(`--login  -i`)).toEqual(["--login", "-i"]);
@@ -11,6 +11,11 @@ test("arguments split at spaces outside of quotes", () => {
   ]);
   expect(splitArgs("")).toEqual([]);
   expect(splitArgs(`-c "echo`)).toBeUndefined();
+});
+test("joined arguments split into the same ones", () => {
+  const args = ["-c", "a b", "", `say "hi"`, "it's", `"a" 'b'`, "C:\\x"];
+  expect(joinArgs(args.slice(0, 3))).toBe(`-c "a b" ""`);
+  expect(splitArgs(joinArgs(args))).toEqual(args);
 });
 test("a shell needs a name of its own and a full path", () => {
   const shell = { name: "Fish", path: "/usr/bin/fish", args: "" };

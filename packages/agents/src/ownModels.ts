@@ -34,6 +34,19 @@ export function withOwnModels(reported: Model[], ref: AccountRef, own: OwnModels
   ];
 }
 
+/** Puts the models the user moved first, in their order. The others keep the one of the CLI. */
+export function inOrder<T extends { id: string }>(
+  models: readonly T[],
+  ref: AccountRef,
+  order: readonly string[],
+) {
+  const place = ({ id }: T) => {
+    const at = order.indexOf(modelKey(ref, id));
+    return at < 0 ? order.length : at;
+  };
+  return models.toSorted((a, b) => place(a) - place(b));
+}
+
 /** The model a thread runs when it names none. */
 export const firstModel = (models: readonly Model[]) => {
   const reported = models.filter((model) => !model.custom);

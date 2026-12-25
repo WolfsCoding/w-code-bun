@@ -21,6 +21,29 @@ export async function choose(select: Locator, value: string) {
     .click();
 }
 
+/** Adds a provider on the open Providers page of Settings, which then shows its account. With
+ * `configure` it is an agent of the user's own, whose command that enters. */
+export async function addProvider(
+  page: Page,
+  provider: string,
+  configure?: (dialog: Locator) => Promise<unknown>,
+) {
+  await page.getByRole("button", { name: "Add provider", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Add provider", exact: true });
+  const step = (name: string) => dialog.getByRole("button", { name, exact: true }).click();
+  if (configure) {
+    await step("Set up manually");
+    await page.getByRole("menuitem", { name: "Run a local command" }).click();
+    await dialog.getByLabel("Name", { exact: true }).fill(provider);
+    await configure(dialog);
+  } else {
+    await dialog.getByText(provider, { exact: true }).click();
+    await step("Next");
+  }
+  await step("Add provider");
+  await dialog.waitFor({ state: "detached" });
+}
+
 /** The draft in the message box, as the Markdown the agent would get. */
 export const draftOf = (composer: Locator) =>
   composer.evaluate((node) => (node as unknown as { value: string }).value);

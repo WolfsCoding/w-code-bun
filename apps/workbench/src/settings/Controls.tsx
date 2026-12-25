@@ -146,13 +146,24 @@ export function Switch({
   title,
   value,
   update,
+  small,
+  disabled,
 }: {
   title: string;
   value: boolean;
   update: (value: boolean) => void;
+  small?: boolean;
+  disabled?: boolean;
 }) {
   return (
-    <button role="switch" aria-label={title} aria-checked={value} onClick={() => update(!value)}>
+    <button
+      role="switch"
+      aria-label={title}
+      aria-checked={value}
+      data-small={small}
+      disabled={disabled}
+      onClick={() => update(!value)}
+    >
       <span />
     </button>
   );

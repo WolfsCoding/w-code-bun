@@ -25,11 +25,12 @@ import { ConfirmDialog } from "../ui/dialogs";
 import { dateTime } from "../app/time";
 import type { ProjectActions } from "../app/workspace";
 import { checkAccounts } from "../agents/accounts";
-import { Advanced, FieldControl, Group, Row, Switch, type ControlProps } from "./Controls";
+import { FieldControl, Group, Row, Switch, type ControlProps } from "./Controls";
 import { AppHealth } from "./Diagnostics";
 import { Forges } from "./Forges";
 import { EnterpriseHosts, GithubAccount } from "./GithubAccounts";
-import { Providers } from "./Providers";
+import { ProviderPanel } from "./ProviderPanel";
+import { ProjectModels, ProviderStates } from "./Providers";
 import { QuotaSources } from "./QuotaSources";
 import { StorageUse } from "./Storage";
 import { TextApis } from "./TextApis";
@@ -357,9 +358,10 @@ export function LocalPages(props: Props) {
           )}
         </Group>
       )}
-      {page === "Providers" && (
+      {page === "Providers" && scope === "device" && <ProviderPanel {...{ controller, target }} />}
+      {page === "Providers" && scope === "project" && (
         <Group title={t("Providers")} action={refresh}>
-          <Providers {...{ controller, scope }} />
+          <ProjectModels controller={controller} />
           <Row
             id="models"
             title={t("Default models")}
@@ -371,16 +373,16 @@ export function LocalPages(props: Props) {
               {t("Thread settings")}
             </button>
           </Row>
-          {applies(healthCheck, context) && (
-            <Advanced open={target === healthCheck.id || target === compactIdle.id}>
-              <FieldControl field={healthCheck} controller={controller} scope={scope} />
-              <FieldControl field={compactIdle} controller={controller} scope={scope} />
-            </Advanced>
-          )}
         </Group>
       )}
       {page === "Providers" && scope === "device" && <TextApis />}
       {page === "Providers" && scope === "device" && <QuotaSources />}
+      {page === "Providers" && applies(healthCheck, context) && (
+        <Group title={t("Advanced")}>
+          <FieldControl field={healthCheck} controller={controller} scope={scope} />
+          <FieldControl field={compactIdle} controller={controller} scope={scope} />
+        </Group>
+      )}
       {page === "Source control & issues" && scope === "device" && <SourceControl />}
       {page === "Worktrees" && prefs.worktreeCleanup && <CleanupResult />}
       {page === "Environments" && (
@@ -405,7 +407,7 @@ export function LocalPages(props: Props) {
           </Group>
           <section id="pref-diagnostics" tabIndex={-1}>
             <Group title={t("Diagnostics")} action={refresh}>
-              <Providers {...{ controller, scope }} brief />
+              <ProviderStates />
             </Group>
           </section>
           <StorageUse threads={state.threads.length} />

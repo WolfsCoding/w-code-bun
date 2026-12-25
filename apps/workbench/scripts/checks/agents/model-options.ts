@@ -148,41 +148,50 @@ try {
   await ultracode.click();
   assert.doesNotMatch(await send("four"), /settings=/);
 
-  // Settings → Providers → Models…: hide a listed model, and add one that the CLI does not list.
+  // Settings → Providers: hide a listed model, and add one that the CLI does not list.
   const settings = page.getByRole("dialog", { name: "Settings" });
-  const models = page.getByRole("dialog", { name: "Claude Code models", exact: true });
-  const form = models.getByRole("form");
+  const models = settings.locator(".provider-editor");
+  const add = models.locator(".model-new").getByRole("button", { name: "Add" });
+  const id = models.getByLabel("Model ID");
   const button = (name: string) => models.getByRole("button", { name, exact: true });
   async function openModels() {
     await tip(page, "Settings").click();
     await settings.getByRole("button", { name: "Providers", exact: true }).click();
-    await settings.getByRole("button", { name: "Models… Claude Code" }).click();
+    await settings.getByRole("navigation", { name: "Providers" }).getByText("Claude Code").click();
   }
   async function closeModels() {
-    await button("Close").click();
     await page.keyboard.press("Escape");
     await settings.waitFor({ state: "detached" });
   }
   await openModels();
   await models.getByRole("switch", { name: "Show Opus 4.6 in the model picker" }).click();
   await button("Add custom model").click();
-  await form.getByLabel("Model ID").fill("claude-fable-5-2");
-  await form.getByRole("button", { name: "Add" }).click();
-  await form.getByText("The CLI already lists this model.").waitFor();
-  await form.getByLabel("Model ID").fill("claude next");
-  await form.getByRole("button", { name: "Add" }).click();
-  await form.getByText("Use only letters").waitFor();
-  await form.getByLabel("Model ID").fill("claude-next-6");
-  await choose(form.getByRole("combobox", { name: "Reasoning levels" }), "claude-fable-5-2");
+  await id.fill("claude-fable-5-2");
+  await add.click();
+  await models.getByText("That model is already built in.").waitFor();
+  await id.fill("claude next");
+  await add.click();
+  await models.getByText("Use only letters").waitFor();
+  await id.fill("claude-next-6");
   await shot("07-add-model");
   await page.setViewportSize({ width: 520, height: 800 });
   await shot("08-add-model-narrow");
   await page.setViewportSize({ width: 1550, height: 900 });
-  await form.getByRole("button", { name: "Add" }).click();
-  await button("Edit claude-next-6").click();
-  await form.getByLabel("Name").fill("Next 6");
+  await add.click();
+  const more = (name: string, item: string) =>
+    button("More actions for " + name)
+      .click()
+      .then(() => page.getByRole("menuitem", { name: item }).click());
+  await more("claude-next-6", "Edit name and options");
+  const editor = models.getByRole("group", { name: "Edit claude-next-6" });
+  await editor.getByLabel("Display name").fill("Next 6");
+  await choose(
+    models.getByRole("combobox", { name: "Copy options from a built-in model" }),
+    "claude-fable-5-2",
+  );
+  await editor.getByLabel("Display name").focus();
   await page.keyboard.press("Enter");
-  await button("Edit Next 6").waitFor();
+  await models.getByText("Next 6", { exact: true }).waitFor();
   await theme("light");
   await shot("09-models-light");
   await theme("midnight");
@@ -216,7 +225,12 @@ try {
   assert.equal(await option("Opus 4.6").count(), 0);
   await page.keyboard.press("Escape");
   await openModels();
-  await button("Remove Next 6").click();
+  assert.equal(await button("Remove Next 6 from favorites").getAttribute("aria-pressed"), "true");
+  await more("Next 6", "Remove");
+  await page
+    .getByRole("alertdialog", { name: "Remove Next 6?" })
+    .getByRole("button", { name: "Remove" })
+    .click();
   await models.getByRole("switch", { name: "Show Opus 4.6 in the model picker" }).click();
   await closeModels();
   await trigger.click();

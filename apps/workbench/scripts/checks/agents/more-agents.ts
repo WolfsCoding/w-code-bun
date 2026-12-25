@@ -5,7 +5,7 @@ import { chromium } from "playwright";
 import { fakeSource, withoutClis } from "@w-code/agents/fixtures/source";
 import { startHost } from "@w-code/host";
 import { fixture } from "@w-code/testing/fixture";
-import { tip } from "@w-code/testing/ui";
+import { addProvider, tip } from "@w-code/testing/ui";
 import { repoPath } from "@w-code/testing/repo";
 
 // Run after build:web. Installs OpenCode and Grok Build with their real commands from a local server,
@@ -36,7 +36,12 @@ const shot = async (name: string) => {
 const theme = (name: string) =>
   page.evaluate((name) => document.querySelector(".workbench")!.setAttribute("data-theme", name), name);
 const settings = page.getByRole("dialog", { name: "Settings" });
-const row = (name: string) => settings.locator(".pref-provider").filter({ hasText: name });
+const row = (name: string) =>
+  settings
+    .getByRole("navigation", { name: "Providers", exact: true })
+    .getByRole("button")
+    .filter({ hasText: name });
+const editor = (name: string) => settings.getByRole("region", { name, exact: true });
 const log = page.getByRole("log", { name: "Conversation" });
 const menu = page.getByRole("menu", { name: "Permissions" });
 async function providers() {
@@ -44,16 +49,13 @@ async function providers() {
   await settings.getByRole("button", { name: "Providers", exact: true }).click();
 }
 async function install(name: string) {
-  await settings.getByRole("switch", { name: `Use ${name}` }).click();
-  await row(name).getByText("CLI not found").waitFor();
-  await row(name)
-    .getByRole("button", { name: `Install… ${name}`, exact: true })
+  await addProvider(page, name);
+  await row(name).getByText("Not installed").waitFor();
+  await editor(name)
+    .getByRole("button", { name: "Install " + name, exact: true })
     .click();
-  const dialog = page.getByRole("dialog", { name: `${name} CLI` });
-  await dialog.getByRole("button", { name: `Install ${name}`, exact: true }).click();
-  await dialog.getByText("Done.").waitFor();
+  await editor(name).getByText("Done.").waitFor();
   await shot("installed-" + name);
-  await dialog.getByRole("button", { name: "Close", exact: true }).click();
   await row(name).getByText("1.0.0").waitFor();
 }
 async function pick(provider: string, model: string, effort?: string) {
@@ -83,14 +85,12 @@ try {
   await install("OpenCode");
   await install("Grok Build");
   await row("Grok Build").getByText("Not signed in").waitFor();
-  await row("Grok Build").getByRole("button", { name: "Sign in… Grok Build" }).click();
-  const cli = page.getByRole("dialog", { name: "Grok Build CLI" });
-  await cli.getByRole("button", { name: "Sign in with xAI" }).click();
-  await cli.getByRole("textbox", { name: "Reply to the command" }).fill("good code");
+  await editor("Grok Build").getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("menuitem", { name: "Sign in with xAI" }).click();
+  await editor("Grok Build").getByRole("textbox", { name: "Reply to the command" }).fill("good code");
   await page.keyboard.press("Enter");
-  await cli.getByText("Done.").waitFor();
-  await cli.getByRole("button", { name: "Close", exact: true }).click();
-  await row("Grok Build").getByText("Signed in").waitFor();
+  await editor("Grok Build").getByText("Done.").waitFor();
+  await row("Grok Build").getByText("Signed in", { exact: true }).waitFor();
   await shot("providers");
   await page.keyboard.press("Escape");
 

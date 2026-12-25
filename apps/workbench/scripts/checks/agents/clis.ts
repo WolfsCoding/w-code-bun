@@ -37,9 +37,13 @@ try {
   page.setDefaultTimeout(10000);
   await page.goto(host.url);
   const settings = page.getByRole("dialog", { name: "Settings" });
-  const row = (name: string) => settings.locator(".pref-provider").filter({ hasText: name });
-  const dialog = page.getByRole("dialog", { name: "Claude Code CLI" });
-  const action = (name: string) => dialog.getByRole("button", { name, exact: true });
+  const row = (name: string) =>
+    settings
+      .getByRole("navigation", { name: "Providers", exact: true })
+      .getByRole("button")
+      .filter({ hasText: name });
+  const claude = settings.getByRole("region", { name: "Claude Code", exact: true });
+  const action = (name: string) => claude.getByRole("button", { name, exact: true });
   const shot = async (name: string) => {
     if (!shots) return;
     await page.waitForTimeout(250);
@@ -48,46 +52,47 @@ try {
   async function providers() {
     await tip(page, "Settings").click();
     await settings.getByRole("button", { name: "Providers", exact: true }).click();
+    await row("Claude Code").click();
   }
-  const open = (label: string) =>
-    row("Claude Code")
-      .getByRole("button", { name: `${label} Claude Code`, exact: true })
-      .click();
   const scripts = () => source.asked.filter((path) => path.includes("install"));
 
   // The exact command and its source are on screen before anything is downloaded.
   await providers();
-  await row("Codex").getByText("CLI not found").waitFor();
-  await open("Install…");
-  await dialog.getByText(/^From http.*install\.(ps1|sh)$/).waitFor();
-  assert.match(await dialog.locator("code").innerText(), /install\.(ps1|sh)/);
+  await row("Codex").getByText("Not installed").waitFor();
+  await claude.getByText(/this command from http.*install\.(ps1|sh)/).waitFor();
+  assert.match(await claude.locator("code").innerText(), /install\.(ps1|sh)/);
   await shot("01-install");
   assert.deepEqual(scripts(), []);
   await action("Install Claude Code").click();
-  await dialog.getByText("Installing claude").waitFor();
-  await dialog.getByText("Done.").waitFor();
+  await claude.getByText("Installing claude").waitFor();
+  await claude.getByText("Done.").waitFor();
   assert.equal(scripts().length, 1);
-  await action("Close").click();
-  await row("Claude Code").getByText("1.0.0 · Not signed in · 2.0.0 is available").waitFor();
+  await row("Claude Code").getByText("Not signed in").waitFor();
+  await claude.getByText("v1.0.0 → v2.0.0").waitFor();
   await shot("02-installed");
 
   // Signing in: a link to open, and a code to paste that never comes back.
-  await open("Sign in…");
-  await action("Sign in with a Claude subscription").click();
-  await dialog.getByRole("link", { name: /^https:\/\/claude\.ai\/oauth/ }).waitFor();
+  await action("Sign in").click();
+  await page.getByRole("menuitem", { name: "Sign in with a Claude subscription" }).click();
+  await claude.getByRole("link", { name: /^https:\/\/claude\.ai\/oauth/ }).waitFor();
   await shot("03-sign-in");
-  // Closing the dialog leaves the command running. Another look finds it again.
-  await action("Close").click();
-  await open("Sign in…");
-  await dialog.getByRole("link", { name: /^https:\/\/claude\.ai\/oauth/ }).waitFor();
-  await dialog.getByLabel("Reply to the command").fill("good-code-123");
-  await dialog.getByRole("button", { name: "Send" }).click();
-  await dialog.getByText("Done.").waitFor();
-  assert.doesNotMatch(await dialog.innerText(), /good-code/);
-  await action("Sign out").waitFor();
+  // Closing Settings leaves the command running, and it shows under its own account only.
+  await page.keyboard.press("Escape");
+  await providers();
+  await claude.getByRole("link", { name: /^https:\/\/claude\.ai\/oauth/ }).waitFor();
+  await row("Codex").click();
+  assert.equal(await settings.locator(".cli-run").count(), 0);
+  await row("Claude Code").click();
+  await claude.getByLabel("Reply to the command").fill("good-code-123");
+  await claude.getByRole("button", { name: "Send" }).click();
+  await claude.getByText("Done.").waitFor();
+  assert.doesNotMatch(await claude.innerText(), /good-code/);
+  await action("Manage").click();
+  await page.getByRole("menuitem", { name: "Sign out" }).waitFor();
   await shot("04-signed-in");
-  await action("Close").click();
-  await row("Claude Code").getByText("Signed in as sam@example.com").waitFor();
+  await page.keyboard.press("Escape");
+  await action("Toggle account email visibility").first().click();
+  await claude.getByText("sam@example.com").waitFor();
   await page.keyboard.press("Escape");
 
   // No update while a thread works. It says what to do, and goes on once the thread stopped.
@@ -104,22 +109,18 @@ try {
   await page.getByLabel("Message agent").press("Enter");
   await tip(page, "Stop agent").first().waitFor();
   await providers();
-  await open("Update…");
-  await action("Update Claude Code to 2.0.0").click();
-  await dialog.getByText("Stop the running threads of Claude Code first.").waitFor();
+  await action("Update now").click();
+  await settings.getByText("Stop the running threads of Claude Code first.").waitFor();
   await shot("05-update-refused");
-  await action("Close").click();
   await page.keyboard.press("Escape");
   await tip(page, "Stop agent").first().click();
   await tip(page, "Stop agent").first().waitFor({ state: "detached" });
   await providers();
-  await open("Update…");
-  await action("Update Claude Code to 2.0.0").click();
-  await dialog.getByText("Downloading 100%").waitFor();
-  await dialog.getByText("Done.").waitFor();
+  await action("Update now").click();
+  await claude.getByText("Downloading 100%").waitFor();
+  await claude.getByText("Done.").waitFor();
   await shot("06-updated");
-  await action("Close").click();
-  await row("Claude Code").getByText("2.0.0 · Signed in as sam@example.com").waitFor();
+  await row("Claude Code").getByText("v2.0.0", { exact: true }).waitFor();
   await shot("07-providers");
   assert.deepEqual(errors, []);
   console.log(

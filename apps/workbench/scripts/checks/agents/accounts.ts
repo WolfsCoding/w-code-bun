@@ -7,7 +7,7 @@ import type { SecretStore } from "@w-code/connect/secrets";
 import { startHost, type HostOptions } from "@w-code/host";
 import type { State } from "@w-code/protocol";
 import { fixture } from "@w-code/testing/fixture";
-import { choose, tip } from "@w-code/testing/ui";
+import { tip } from "@w-code/testing/ui";
 import { repoPath } from "@w-code/testing/repo";
 
 // Run after build:web. The real host starts fake CLIs, found on the PATH and by a full path. They
@@ -69,7 +69,12 @@ try {
     await tip(page, "Settings").click();
     await button("Providers").click();
   }
-  const row = (name: string) => settings().locator(".pref-provider").filter({ hasText: name });
+  const row = (name: string) =>
+    settings()
+      .getByRole("navigation", { name: "Providers", exact: true })
+      .getByRole("button")
+      .filter({ hasText: name });
+  const editor = (name: string) => settings().getByRole("region", { name, exact: true });
   const trigger = () => tip(page, "Select agent and model");
   const picker = () => page.getByRole("dialog", { name: "Choose model" });
   const rail = (name: string) =>
@@ -84,28 +89,79 @@ try {
 
   // A second Claude account, with its own program, argument, variable and secret.
   await providers();
-  await button("Add account…").click();
-  const add = dialog("Add account");
-  await choose(add.getByRole("combobox", { name: "Provider" }), "claude");
-  await add.getByLabel("Name", { exact: true }).fill("Work");
-  await add.getByLabel("Launch arguments, one per line").fill("--dangerously-skip-permissions");
-  await add.getByRole("button", { name: "Add account" }).click();
+  await button("Add provider").click();
+  const add = dialog("Add provider");
+  const finish = () => add.getByRole("button", { name: "Add provider" }).click();
+  await add.getByRole("radio", { name: "Claude Code" }).check({ force: true });
+  await shot("01-add-provider");
+  await add.getByRole("button", { name: "Next" }).click();
+  const label = add.getByLabel("Name", { exact: true });
+  assert.equal(await label.inputValue(), "Claude Code 2");
+  await label.fill("");
+  await finish();
+  await add.getByText("Enter a name for this account.").waitFor();
+  await label.fill("Work");
+  await add.getByRole("button", { name: "Add accent color for Work" }).click();
+  await page.getByLabel("Custom hex accent color").fill("#ec4899");
+  await page.keyboard.press("Enter");
+  await add.getByRole("button", { name: "Change accent color for Work" }).waitFor();
+  await shot("01-details");
+  const advanced = add.getByRole("button", { name: "Advanced" });
+  await advanced.click();
+  await add.getByLabel("Launch arguments").fill("--dangerously-skip-permissions");
+  await advanced.click();
+  // The fold opens by itself when what is wrong is inside it.
+  await finish();
   await add.getByText("W Code Bun can't pass on --dangerously-skip-permissions.").waitFor();
   await shot("01-refused-argument");
-  await add.getByLabel("Launch arguments, one per line").fill("--fallback-model\nwork-model");
-  await add.getByLabel("Program").fill(nextClaude);
-  await add.getByText("W Code Bun can't check this program.").waitFor();
-  await add.getByRole("button", { name: "Add variable" }).click();
-  await add.getByLabel("Name of variable 1").fill("GATEWAY_KEY");
-  await add.getByLabel("Value of variable 1").fill(SECRET);
-  await add.getByText("every command it runs can read these").waitFor();
-  await shot("02-add-account");
-  await add.getByRole("button", { name: "Add account" }).click();
+  await add.getByLabel("Launch arguments").fill("--fallback-model 'work-model'");
+  await add.getByLabel("Command").fill(nextClaude);
+  await add.getByLabel("Command").blur();
+  await add.getByText("Permission modes only hold for the real Claude Code.").waitFor();
+  await finish();
   await add.waitFor({ state: "detached" });
-  await row("Work").getByText("CLI detected").waitFor();
-  assert.match(await row("Work").innerText(), /2 arguments · 1 variable/);
+
+  // The new account is open, with everything else about it.
+  const work = editor("Work");
+  await row("Work").getByText("Not signed in").waitFor();
+  const badge = row("Work").getByText("WO", { exact: true });
+  assert.equal(
+    await badge.evaluate((node) => getComputedStyle(node).backgroundColor),
+    "rgb(236, 72, 153)",
+  );
+  await work.getByRole("button", { name: "Add variable" }).click();
+  await work.getByLabel("Environment variable name 1").fill("GATEWAY_KEY");
+  await work.getByLabel("Environment variable value 1").fill("short");
+  await work.getByLabel("Environment variable value 1").blur();
+  await work.getByText("A secret needs at least 8 characters.").waitFor();
+  await work.getByLabel("Environment variable value 1").fill(SECRET);
+  await work.getByText("the commands it runs can read them all").waitFor();
+  await shot("02-variable");
+  await work.getByLabel("Environment variable value 1").blur();
+  await work.getByPlaceholder("••••••••").waitFor();
   assert.deepEqual([...secrets.values()], [SECRET]);
   await shot("03-providers");
+
+  // A name in use is refused. Leaving a field and clicking a switch in one go keeps both changes.
+  await row("Codex").click();
+  const codex = editor("Codex");
+  await codex.getByLabel("Display name").fill("Work");
+  await codex.getByLabel("Command").click();
+  await codex.getByText("Another account already has this name.").waitFor();
+  await codex.getByLabel("Display name").fill("Home Codex");
+  await settings().getByRole("switch", { name: "Enable Codex" }).click();
+  await row("Home Codex").getByText("Off", { exact: true }).waitFor();
+  await settings().getByRole("switch", { name: "Enable Home Codex" }).click();
+  await settings().getByRole("switch", { name: "Enable Home Codex", checked: true }).waitFor();
+  const actions = (name: string) => button("More actions for " + name);
+  await actions("Home Codex").click();
+  await page.getByRole("menuitem", { name: "Reset to defaults" }).click();
+  await page
+    .getByRole("alertdialog", { name: "Reset the Home Codex provider to its defaults?" })
+    .getByRole("button", { name: "Reset" })
+    .click();
+  await codex.waitFor();
+  assert.equal(await actions("Codex").count(), 0);
   await page.keyboard.press("Escape");
 
   // The picker lists the account's own models, and a new thread runs on it.
@@ -156,9 +212,10 @@ try {
   page = await open("light");
   await page.locator("button.model", { hasText: "WorkWork Model" }).waitFor();
   await providers();
+  await row("Work").click();
   await shot("07-light-providers");
-  await settings().getByRole("switch", { name: "Use Work" }).click();
-  await row("Work").getByText("Off. No thread can use it.").waitFor();
+  await settings().getByRole("switch", { name: "Enable Work" }).click();
+  await row("Work").getByText("Off", { exact: true }).waitFor();
   await page.keyboard.press("Escape");
   await page.getByText("Work is turned off.").waitFor();
   assert.equal(
@@ -171,8 +228,10 @@ try {
 
   // Removing it deletes the secret. The thread keeps its messages and asks for another account.
   await providers();
-  await tip(settings(), "Remove Work").click();
-  const confirm = page.getByRole("alertdialog", { name: "Remove Work?" });
+  await row("Work").click();
+  await actions("Work").click();
+  await page.getByRole("menuitem", { name: "Remove provider" }).click();
+  const confirm = page.getByRole("alertdialog", { name: "Remove the Work provider?" });
   await confirm.getByRole("button", { name: "Remove account" }).click();
   await row("Work").waitFor({ state: "detached" });
   assert.equal(secrets.size, 0);
@@ -191,7 +250,7 @@ try {
   assert.ok(!sent.some((text) => text.includes(SECRET)), "the host sent the secret back");
   assert.deepEqual(errors, []);
   console.log(
-    "Accounts passed: a refused argument, a second account with a program, an argument and a secret, its models, a thread on it, both limits, a restart, turning it off, removing it and going on with Codex.",
+    "Accounts passed: a refused argument, a second account with a color, a program, an argument and a secret, a changed and reset first one, its models, a thread on it, both limits, a restart, turning it off, removing it and going on with Codex.",
   );
 } finally {
   await browser.close();

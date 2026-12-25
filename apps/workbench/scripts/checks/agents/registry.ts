@@ -38,8 +38,12 @@ const shot = async (name: string) => {
 const theme = (name: string) =>
   page.evaluate((name) => document.querySelector(".workbench")!.setAttribute("data-theme", name), name);
 const settings = page.getByRole("dialog", { name: "Settings" });
-const row = settings.locator(".pref-provider").filter({ hasText: "Parrot" });
-const finder = page.getByRole("dialog", { name: "Find agents" });
+const row = settings
+  .getByRole("navigation", { name: "Providers", exact: true })
+  .getByRole("button")
+  .filter({ hasText: "Parrot" });
+const cli = settings.getByRole("region", { name: "Parrot", exact: true });
+const finder = page.getByRole("dialog", { name: "Add provider" });
 const log = page.getByRole("log", { name: "Conversation" });
 async function providers() {
   await tip(page, "Settings").click();
@@ -52,24 +56,33 @@ async function send(text: string) {
 try {
   await page.goto(host.url);
   await providers();
-  await settings.getByRole("button", { name: "Find agents…" }).click();
+  const find = () => settings.getByRole("button", { name: "Add provider", exact: true }).click();
+  const step = (name: string) => finder.getByRole("button", { name, exact: true }).click();
+  await find();
   const items = finder.getByRole("list", { name: "Agents" }).getByRole("listitem");
   await items.filter({ hasText: "Parrot" }).waitFor();
   // OpenCode is built in, and the fourth agent needs a tool W Code doesn't have.
   assert.equal(await items.count(), 3);
   await shot("find");
-  const search = finder.getByRole("searchbox", { name: "Search the ACP Registry" });
+  const search = finder.getByRole("searchbox", { name: "Search ACP Registry" });
   await search.fill("nothing like it");
   await finder.getByText("No compatible agents found").waitFor();
   await search.fill("glitters");
-  await finder.getByRole("button", { name: "Add Magpie" }).click();
+  await step("Choose Magpie");
+  await finder.getByText("runs it with your permissions").waitFor();
+  await shot("details");
+  await step("Add provider");
   await finder.getByRole("alert").getByText("not the file the ACP Registry names").waitFor();
   await shot("find-refused");
+  await step("Back");
   await search.fill("");
-  await finder.getByRole("button", { name: "Add Parrot" }).click();
-  const added = finder.getByRole("button", { name: "Added Parrot" });
-  await added.waitFor();
-  assert.ok(await added.isDisabled());
+  await step("Choose Parrot");
+  await step("Add provider");
+  // The new agent opens at once, with what is left to do.
+  await finder.waitFor({ state: "detached" });
+  await cli.getByRole("button", { name: "Sign in", exact: true }).waitFor();
+  await find();
+  await items.filter({ hasText: "Parrot" }).getByText("Added", { exact: true }).waitFor();
   await shot("find-added");
   await theme("light");
   await shot("find-light");
@@ -79,18 +92,13 @@ try {
   await page.setViewportSize({ width: 1550, height: 900 });
   await finder.getByRole("button", { name: "Close", exact: true }).click();
 
-  await row.getByText("1.0.0").waitFor();
-  await row.getByRole("button", { name: "CLI… Parrot" }).click();
-  const cli = page.getByRole("dialog", { name: "Parrot CLI" });
-  await cli.getByRole("button", { name: "Sign in with Example" }).click();
+  await row.getByText("v1.0.0").waitFor();
+  await cli.getByRole("button", { name: "Sign in", exact: true }).click();
   await cli.getByText("Done.").waitFor();
   await cli.getByRole("link", { name: "https://agents.example/login" }).waitFor();
   await shot("sign-in");
-  await cli.getByRole("button", { name: "Close", exact: true }).click();
-  await row.getByRole("button", { name: "Edit Parrot" }).click();
-  await page.getByText("installed it from the ACP Registry").waitFor();
+  await cli.getByText("The ACP Registry installed it").scrollIntoViewIfNeeded();
   await shot("edit");
-  await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await page.keyboard.press("Escape");
 
   async function ask() {
@@ -113,20 +121,21 @@ try {
   host = start();
   await page.goto(host.url);
   await providers();
-  await row.getByText("1.1.0 is available").waitFor();
-  await row.getByRole("button", { name: "Update… Parrot" }).click();
-  await cli.getByRole("button", { name: "Update Parrot to 1.1.0" }).click();
+  await row.getByText("Update available").waitFor();
+  await row.click();
+  await cli.getByRole("button", { name: "Update now" }).click();
   await cli.getByText("Installed Parrot 1.1.0.").waitFor();
   await cli.getByText("Done.").waitFor();
   await shot("update");
-  await cli.getByRole("button", { name: "Close", exact: true }).click();
-  await row.getByText("1.1.0", { exact: false }).waitFor();
+  await row.getByText("v1.1.0").waitFor();
   await page.keyboard.press("Escape");
   await ask();
 
   await providers();
-  await row.getByRole("button", { name: "Remove Parrot" }).click();
-  const confirm = page.getByRole("alertdialog", { name: "Remove Parrot?" });
+  await row.click();
+  await cli.getByRole("button", { name: "More actions for Parrot" }).click();
+  await page.getByRole("menuitem", { name: "Remove provider" }).click();
+  const confirm = page.getByRole("alertdialog", { name: "Remove the Parrot provider?" });
   await confirm.getByText("the downloaded program are deleted").waitFor();
   await confirm.getByRole("button", { name: "Remove agent" }).click();
   await row.waitFor({ state: "detached" });

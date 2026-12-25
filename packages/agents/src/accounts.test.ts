@@ -2,7 +2,13 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { accountProblem, firstAccount, type AccountInput } from "./accounts";
+import {
+  accountProblem,
+  firstAccount,
+  isAccountInput,
+  isUntouched,
+  type AccountInput,
+} from "./accounts";
 import { fakeProgram } from "./fixtures/program";
 import { runAgentWith, type AgentEvent, type Launch, type RunInput } from ".";
 import type { Provider } from "./providers";
@@ -99,6 +105,21 @@ test("arguments and variables that could loosen a permission mode are refused", 
   expect(problem({ env: [{ name: "CLAUDE_CODE_MANAGED_SETTINGS_PATH", value: "x" }] })).toBe("value");
   expect(problem({ env: [{ name: "Claude_Config_Dir", value: "x" }] })).toBe("value");
   expect(problem({ env: [{ name: "ANTHROPIC_BASE_URL", value: "https://x.example" }] })).toBeUndefined();
+});
+
+test("a first account counts as untouched until something about it was set", () => {
+  const first = firstAccount("kiro");
+  expect(isUntouched(first)).toBeTrue();
+  expect(isUntouched({ ...first, enabled: true })).toBeTrue();
+  for (const patch of [{ name: "Work" }, { binary: "kiro" }, { color: "#3b82f6" }, { id: "added" }])
+    expect(isUntouched({ ...first, ...patch })).toBeFalse();
+});
+
+test("the color of an account is a six-digit hex or missing", () => {
+  expect(isAccountInput(firstAccount("codex"))).toBeTrue();
+  expect(isAccountInput({ ...firstAccount("codex"), color: "#3B82f6" })).toBeTrue();
+  for (const color of ["", "red", "#fff", "#3b82f6; background: url(x)", 5])
+    expect(isAccountInput({ ...firstAccount("codex"), color })).toBeFalse();
 });
 
 test("an account needs a name of its own, full paths and secrets long enough to hide", () => {

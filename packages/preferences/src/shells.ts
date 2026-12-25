@@ -28,6 +28,20 @@ export function validShells(value: unknown): value is CustomShell[] {
   );
 }
 
+/** The line that `splitArgs` takes apart again. */
+export const joinArgs = (args: readonly string[]) =>
+  args
+    .map((arg) => {
+      if (arg && !/[\s"']/.test(arg)) return arg;
+      if (!arg.includes('"')) return `"${arg}"`;
+      if (!arg.includes("'")) return `'${arg}'`;
+      return arg
+        .split('"')
+        .map((part) => `"${part}"`)
+        .join(`'"'`);
+    })
+    .join(" ");
+
 /** Splits at spaces outside of quotes. Returns nothing when a quote is not closed. */
 export function splitArgs(text: string) {
   if (!/^(?:[^"']|"[^"]*"|'[^']*')*$/.test(text)) return;

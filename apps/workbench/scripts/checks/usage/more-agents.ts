@@ -12,6 +12,7 @@ import { agentLogsAt, agentTotals } from "@w-code/agents/fixtures/agent-logs";
 import { fakeProgram } from "@w-code/agents/fixtures/program";
 import { fakeSource, withoutClis } from "@w-code/agents/fixtures/source";
 import { repoPath } from "@w-code/testing/repo";
+import { addProvider } from "@w-code/testing/ui";
 
 const shots = resolve(process.argv[2] ?? "artifacts/more-agents");
 await mkdir(shots, { recursive: true });
@@ -65,8 +66,8 @@ try {
   await page.keyboard.press("Control+,");
   const settings = page.getByRole("dialog", { name: "Settings" });
   await settings.getByRole("button", { name: "Providers", exact: true }).click();
-  await settings.getByRole("switch", { name: "Use Antigravity" }).click();
-  await settings.getByRole("switch", { name: "Use Antigravity", checked: true }).waitFor();
+  await addProvider(page, "Antigravity");
+  await settings.getByRole("switch", { name: "Enable Antigravity", checked: true }).waitFor();
   await settings.getByRole("button", { name: "Close", exact: true }).click();
   await page.keyboard.press("Control+u");
   const refresh = usage.getByRole("button", { name: "Refresh limits", exact: true });
