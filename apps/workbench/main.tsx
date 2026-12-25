@@ -873,7 +873,9 @@ export function Workbench({ info }: { info: Info }) {
       const branch = current.branch === "(detached)" ? undefined : current.branch || undefined;
       if (ran) patch((thread) => ({ branch: thread.worktree ? undefined : branch }), ran);
     } catch (error) {
-      if (request === gitRequest.current[root]) report(error);
+      // The thread itself says that its worktree is gone, and offers to restore it.
+      const gone = (error as Error).message === "This worktree was removed.";
+      if (request === gitRequest.current[root] && !gone) report(error);
     }
   };
   useEffect(() => {
