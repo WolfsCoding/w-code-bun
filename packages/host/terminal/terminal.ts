@@ -10,6 +10,7 @@ import {
   type TerminalState,
 } from "../../protocol/terminal";
 import { splitArgs, type CustomShell } from "../../preferences/shells";
+import { busyShells } from "./busy";
 import { foundShells, type Shell } from "./shells";
 
 const windows = process.platform === "win32";
@@ -284,6 +285,12 @@ export function terminalServer(
     },
     /** The workspace roots with a running shell. */
     folders: () => [...sessions.values()].flatMap(({ cwd, exit }) => (exit === undefined ? [cwd] : [])),
+    /** How many terminals run a program, unlike a shell that waits for a command. */
+    busy: () =>
+      busyShells(
+        [...sessions.values()].flatMap(({ process, exit }) => (exit === undefined ? [process.pid] : [])),
+        shells().find((shell) => shell.name === "Git Bash")?.argv[0],
+      ),
     /** Ends the shells a paired device started, once it lost its access. */
     closeDevice(device: string) {
       for (const session of sessions.values()) if (session.device === device) end(session);
