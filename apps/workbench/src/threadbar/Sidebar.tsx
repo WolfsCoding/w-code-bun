@@ -129,6 +129,8 @@ type Props = {
   /** Deletes a thread and its turn history. */
   remove: (id: string) => Promise<void>;
   report: (error: unknown) => void;
+  /** Stays below the list. */
+  children?: ReactNode;
 };
 type Shelf = "Pinned" | "Active" | "Settled" | "Archived";
 const verbs = { Pinned: "Pinned", Active: "Moved to active", Settled: "Settled", Archived: "Archived" };
@@ -163,6 +165,7 @@ export function Sidebar({
   rowFacts,
   remove,
   report,
+  children,
 }: Props) {
   const { current, threadbar: local = {} } = state;
   const threads = useMemo(
@@ -1137,6 +1140,7 @@ export function Sidebar({
         {sections.slice(2).map(renderSection)}
       </div>
       <ActivityGraph {...{ threads, now }} />
+      {children}
       {menu && <Menu menu={menu} close={() => show(null)} />}
     </aside>
   );

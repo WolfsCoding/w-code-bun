@@ -30,7 +30,7 @@ import {
   Search,
   Server,
   Settings,
-  Smartphone,
+  Smartphone2,
   SquareDashed,
   SquarePen,
   SquareTerminal,
@@ -167,7 +167,7 @@ export function navigationMenus(o: Options): Menu[] {
       [Search, "Search in Files", () => view("Search"), shownKey("search")],
       [GitBranch, "Git Changes", () => view("Source Control"), shownKey("changes")],
     );
-  if (thread) panels.push([Smartphone, "Devices", () => view("Devices"), shownKey("devices")]);
+  if (thread) panels.push([Smartphone2, "Devices", () => view("Devices"), shownKey("devices")]);
   panels.push([Blocks, "Extensions", () => view("Extensions"), shownKey("extensions")]);
   if (tools.browser) panels.push([Globe, "Browser", tools.browser.run, shownKey("browser")]);
   if (tools.connect) panels.push([Server, "W Connect", tools.connect, shownKey("connect")]);

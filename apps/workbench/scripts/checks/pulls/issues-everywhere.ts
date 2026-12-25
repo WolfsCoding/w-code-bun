@@ -131,7 +131,10 @@ try {
   await choose("This repository");
   await row("team/web/atlas").waitFor({ state: "detached" });
   await button("New issue").waitFor();
-  await button("Back to workspace").click();
+  await page
+    .getByRole("navigation", { name: "Pages" })
+    .getByRole("button", { name: "Back", exact: true })
+    .click();
   await page.getByLabel("Thread actions").click();
   await page.getByText("Issue #12 · Focus gets lost").click();
   await page.getByRole("link", { name: "Open #12 on GitLab" }).waitFor();

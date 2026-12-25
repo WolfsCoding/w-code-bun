@@ -87,6 +87,9 @@ try {
     );
   const open = async () => {
     await (page.url() === "about:blank" ? page.goto(host.url) : page.reload());
+    const sidebar = page.getByRole("button", { name: "Threads", exact: true });
+    // A narrow window starts with the sidebar folded.
+    if ((await sidebar.getAttribute("aria-expanded")) === "false") await sidebar.click();
     await page
       .getByRole("navigation", { name: "Pages" })
       .getByRole("button", { name: "Pull Requests", exact: true })

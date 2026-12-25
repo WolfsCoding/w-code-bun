@@ -16,7 +16,6 @@ import {
   RefreshCw,
   Tag,
   Users,
-  X,
 } from "@w-code/icons";
 import { linkOf, pullRef, samePull, type PullDetail, type PullRef } from "@w-code/pulls/model";
 import type { PullProps } from ".";
@@ -439,14 +438,6 @@ export function PullInspector(props: Props) {
             <ThreadActions item={item} props={props} />
           </>
         )}
-        <button
-          className="pr-narrow"
-          data-tip
-          aria-label="Close pull requests"
-          onClick={() => props.choose(undefined)}
-        >
-          <X />
-        </button>
       </div>
       <article className="scroll fill">
         {error && (

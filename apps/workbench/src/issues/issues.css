@@ -14,6 +14,22 @@
   padding: 0 10px;
   gap: 6px;
 }
+/* As tall as the other pane headers, but without their line. */
+.workbench .issues-page .is-header {
+  border-color: transparent;
+}
+.is-list > .is-header {
+  padding: 0 16px;
+}
+.is-header h1 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+}
+.is-search,
+:where(.is-tools) .is-tool {
+  background: color-mix(in srgb, var(--fg) 5%, transparent);
+}
 .is-content {
   max-width: 1120px;
   padding: 20px clamp(12px, 3cqw, 38px);

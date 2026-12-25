@@ -404,8 +404,8 @@ export async function verifyNavigation(page: Page, native = false) {
   await page.evaluate(() => document.fonts.ready);
   await page.mouse.move(600, 22);
   assert.equal((await page.locator(".wc-titlebar").boundingBox())?.height, 44);
-  for (const name of ["Pages", "Thread Tools"])
-    assert.equal((await page.getByRole("navigation", { name }).boundingBox())?.width, 40);
+  const tools = page.getByRole("navigation", { name: "Thread Tools" });
+  assert.equal((await tools.boundingBox())?.width, 40);
   if (native) {
     assert.equal(await page.locator(".wc-window-controls button:visible").count(), 3);
     assert.equal((await button("Maximize").boundingBox())?.width, 46);

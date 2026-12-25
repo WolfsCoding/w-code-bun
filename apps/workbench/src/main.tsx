@@ -12,7 +12,7 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import {
   Blocks,
-  CircleDot,
+  Bug,
   EthernetPort,
   FilePen,
   Globe,
@@ -167,7 +167,7 @@ import { PolicyContext } from "./policy/Managed";
 import { chord, type Command as CommandId } from "@w-code/preferences/keymap";
 import { ariaKey, commandOf, installKeymap, setKeymap, shownKey } from "@w-code/preferences/keys";
 
-import { ActivityRail, PageRail, Titlebar } from "./navigation";
+import { ActivityRail, PageLinks, Titlebar } from "./navigation";
 import { BranchSwitcher } from "./navigation/BranchSwitcher";
 import { useRecentThreads } from "./navigation/recentThreads";
 import { RecentThreadSwitcher } from "./navigation/RecentThreadSwitcher";
@@ -427,14 +427,6 @@ export function Workbench({ info }: { info: Info }) {
     window.addEventListener("wcb:open-pulls", open);
     return () => window.removeEventListener("wcb:open-pulls", open);
   }, []);
-  function openPage(name: "Threads" | Page) {
-    if (name === "Pull Requests") return showPulls(null);
-    if (name !== "Threads") return view(name);
-    // Like the buttons on the right, a second click folds what the first one opened.
-    if (!isPage(panel)) return sidebar(!left);
-    view("Threads");
-    sidebar(true);
-  }
   function start(next: Thread) {
     set((s) => ({
       ...s,
@@ -2031,7 +2023,7 @@ export function Workbench({ info }: { info: Info }) {
             undefined,
             <FilePen />,
           ]),
-        ["Issues", () => view("Issues"), undefined, <CircleDot />],
+        ["Issues", () => view("Issues"), undefined, <Bug />],
         ...(openIn
           ? [
               [
@@ -2193,8 +2185,8 @@ export function Workbench({ info }: { info: Info }) {
         }}
         onPointerMove={(e) => {
           if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
-          // --pane-inset and half the gap, so the pointer holds the divider's middle.
-          const value = (index === 0 ? e.clientX : innerWidth - e.clientX) - 55;
+          // The gap or --pane-inset, and half the gap, so the pointer holds the divider's middle.
+          const value = index === 0 ? e.clientX - 9 : innerWidth - e.clientX - 55;
           const width = Math.min(innerWidth * 0.48, Math.max(index === 0 ? 195 : 300, value));
           if (index === 1 && s && !preferences.sharedPanelWidth) return patch({ panelWidth: width });
           const next = widths.slice();
@@ -2229,7 +2221,12 @@ export function Workbench({ info }: { info: Info }) {
         {...attributes}
         style={{ ...style, ...paletteVars(settings.look) }}
       >
-        <Titlebar windows={info.windows} menus={menus} projects={projectActions}>
+        <Titlebar
+          windows={info.windows}
+          menus={menus}
+          projects={projectActions}
+          sidebar={{ open: left, toggle: toggleLeft }}
+        >
           {listed && s?.repo.branch && (
             <BranchSwitcher
               key={s.ws.root}
@@ -2257,12 +2254,6 @@ export function Workbench({ info }: { info: Info }) {
               {...{ addProject, report }}
             />
           )}
-          <PageRail
-            page={page ?? "Threads"}
-            open={openPage}
-            hidden={preferences.hiddenNavigationEntries}
-            thread={!!s}
-          />
           <div className="sidebar-host" hidden={!left} style={{ width: widths[0] }}>
             <Sidebar
               {...{ info, status, state, select, order, preferences, fork, titles, canMove }}
@@ -2276,7 +2267,15 @@ export function Workbench({ info }: { info: Info }) {
               attach={attachTo}
               remove={removeThread}
               report={report}
-            />
+            >
+              <PageLinks
+                page={page}
+                open={(name) => (name === "Pull Requests" ? showPulls(null) : view(name))}
+                back={() => view("Threads")}
+                hidden={preferences.hiddenNavigationEntries}
+                thread={!!s}
+              />
+            </Sidebar>
           </div>
           {left && divider(0)}
           {s ? (
@@ -2286,7 +2285,6 @@ export function Workbench({ info }: { info: Info }) {
                   key={s.ws.root}
                   {...{ state, change, select, issue, selectIssue }}
                   projects={projects.filter((project) => project.id !== scratch)}
-                  close={() => view("Threads")}
                 />
               )}
               {page === "Pull Requests" && (

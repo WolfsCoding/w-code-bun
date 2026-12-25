@@ -19,9 +19,6 @@
 .pulls .pr-divider {
   border-right: 1px solid var(--edge);
 }
-.pulls .pr-narrow {
-  display: none;
-}
 .pulls
   :where(
     .pr-bar,
@@ -47,6 +44,10 @@
 }
 .pr-bar {
   padding: 0 16px;
+}
+/* As tall as the other pane headers, but without their line. */
+.workbench .pulls .pr-bar {
+  border-color: transparent;
 }
 .pr-bar h1 {
   font-size: 14px;
@@ -75,6 +76,10 @@
   border: 1px solid var(--input-edge);
   border-radius: 7px;
   height: 32px;
+}
+.pr-tools > button,
+.pr-search {
+  background: color-mix(in srgb, var(--fg) 5%, transparent);
 }
 .pr-tools > button {
   padding: 0 10px;
@@ -798,9 +803,6 @@
   .pulls .pr-list:has(~ .pr-detail),
   .pulls .pr-divider {
     display: none;
-  }
-  .pulls .pr-narrow {
-    display: flex;
   }
 }
 @container (max-width:615px) {

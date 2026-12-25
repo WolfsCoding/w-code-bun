@@ -66,6 +66,8 @@ try {
   await issue.getByText("#12").waitFor();
   await rows.filter({ hasText: issues[1].title }).click();
   await issue.getByText("#11").waitFor();
+  await pages.getByRole("button", { name: "Back", exact: true }).click();
+  await thread("Improve project search");
   await pages.getByRole("button", { name: "Pull Requests", exact: true }).click();
   const search = pulls.getByRole("searchbox", { name: "Search pull requests" });
   for (const number of [7, 8]) {
@@ -87,6 +89,11 @@ try {
   await pulls.getByText("No access to #7.").waitFor();
   await back();
   await back();
+  await thread("Improve project search");
+  // The open file has the focus now, and in the editor these keys indent.
+  const menu = page.getByRole("button", { name: "Application Menu" });
+  await menu.focus();
+  await back();
   await issue.getByText("#11").waitFor();
   await back();
   await issue.getByText("#12").waitFor();
@@ -97,9 +104,8 @@ try {
   await back();
   await thread("Improve project search");
 
-  // The same way forward. An issue that was folded away shows again. The open file has the focus
-  // now, and in the editor these keys indent.
-  await page.getByRole("button", { name: "Application Menu" }).focus();
+  // The same way forward. An issue that was folded away shows again.
+  await menu.focus();
   await back();
   await thread("Improve project search");
   await forward();
@@ -109,6 +115,9 @@ try {
   await issue.waitFor({ state: "hidden" });
   await forward();
   await issue.getByText("#11").waitFor();
+  await forward();
+  await thread("Improve project search");
+  await menu.focus();
   for (const number of [7, 8]) {
     // Searching goes back to the list, which is a step too.
     await forward();

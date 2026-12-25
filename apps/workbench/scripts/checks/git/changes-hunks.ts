@@ -91,8 +91,8 @@ try {
   const unstage = preview.getByRole("button", { name: "Unstage Hunk", exact: true });
   await page.goto(host.url);
   await page.locator(".we-input").first().waitFor();
-  // The side panes took their widths from 1550. The other 58 are the bar on the left and the gaps.
-  await page.setViewportSize({ width: 1608, height: 830 });
+  // The side panes took their widths from 1550. The other 12 are the gaps.
+  await page.setViewportSize({ width: 1562, height: 830 });
   await tip(page, "Source Control").click();
   await choose("Changes", "README.md");
   await preview.getByText("# Orbit", { exact: true }).waitFor();
@@ -450,7 +450,7 @@ try {
   await Bun.write(disk, original);
   git("add", file);
   await Bun.write(disk, both);
-  await page.setViewportSize({ width: 1608, height: 830 });
+  await page.setViewportSize({ width: 1562, height: 830 });
   await refresh();
   await choose("Changes");
   await stage.nth(1).waitFor();
@@ -525,10 +525,10 @@ try {
   assert.equal(await cellWidth(), beforeGutter);
   assert.deepEqual(await wraps(), [[66], [64], [64], [5, 73]]);
   await scroller.evaluate((node) => node.style.removeProperty("padding-right"));
-  await page.setViewportSize({ width: 1890, height: 830 });
+  await page.setViewportSize({ width: 1844, height: 830 });
   await addedLines.first().locator(".patch-break").waitFor({ state: "detached" });
   assert.deepEqual((await wraps()).slice(0, 3), [[], [], []]);
-  await page.setViewportSize({ width: 1608, height: 830 });
+  await page.setViewportSize({ width: 1562, height: 830 });
   await addedLines.first().locator(".patch-break").waitFor({ state: "attached" });
   assert.deepEqual(await wraps(), [[66], [64], [64], [5, 73]]);
   await chooseMode("Split");
@@ -627,13 +627,13 @@ try {
   await preview.locator(".patch-code.split").getByText("// Match names and tags.").waitFor();
   await assertReveal(14, 50, 346);
   await capture("whole-lines-split-reopen");
-  await page.setViewportSize({ width: 1608, height: 730 });
+  await page.setViewportSize({ width: 1562, height: 730 });
   await assertReveal(14, 50, 346);
   await closeDiff();
   await choose("Changes");
   await assertReveal(14, 100, 296);
   await capture("whole-lines-short-reopen");
-  await page.setViewportSize({ width: 1608, height: 830 });
+  await page.setViewportSize({ width: 1562, height: 830 });
   await preview.getByLabel("Stacked diff view").click();
   assert.equal(await disk.text(), oneSided);
   assert.equal(index(), original);

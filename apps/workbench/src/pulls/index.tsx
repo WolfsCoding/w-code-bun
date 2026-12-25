@@ -8,7 +8,6 @@ import {
   Clock,
   Layers,
   LoaderCircle,
-  MessagesSquare,
   MessageSquare,
   Plug2,
   RefreshCw,
@@ -36,7 +35,6 @@ import { countFilters, PullFilterMenu } from "./Filters";
 import type { Task } from "./findings";
 import { PullInspector } from "./Inspector";
 import { merge, partOf, readMore, readPlaces, type Listing } from "./places";
-import { withoutWatch } from "./usePullWatches";
 import "./pulls.css";
 
 /** A thread there has none of the files and folders of the selected one. */
@@ -113,7 +111,6 @@ export function PullRequests(props: PullProps) {
   const elsewhere =
     home !== thread.project ? projects.find((project) => project.id === home) : undefined;
   const views = state.pullViews ?? [];
-  const linked = thread.pullRequests ?? [];
   function restart() {
     setListing(undefined);
     load({});
@@ -199,42 +196,6 @@ export function PullRequests(props: PullProps) {
       <section className="pr-list" style={target ? { flexBasis: width + "%" } : undefined}>
         <div className="pr-bar">
           <h1>Pull requests</h1>
-          <small>{total?.toLocaleString()}</small>
-          <span className="fill" />
-          <Menu
-            title="Linked pull requests"
-            button={
-              <>
-                <MessagesSquare />
-                Linked Items{linked.length > 0 && " · " + linked.length}
-              </>
-            }
-          >
-            <div className="pr-caption">{thread.title}</div>
-            {linked.map((link) => (
-              <div key={link.url} className="row">
-                <button className="item" onClick={() => choose(link)}>
-                  <Glyph item={link} />#{link.number} {link.title}
-                </button>
-                <button
-                  data-tip
-                  aria-label={"Unlink #" + link.number}
-                  onClick={() =>
-                    props.patch((t) => ({
-                      ...withoutWatch(t, link),
-                      pullRequests: t.pullRequests?.filter((other) => !samePull(link, other)),
-                    }))
-                  }
-                >
-                  <X />
-                </button>
-              </div>
-            ))}
-            {!linked.length && <p>No linked pull requests. Browse the project to link one.</p>}
-          </Menu>
-          <button data-tip aria-label="Close pull requests" onClick={() => choose(undefined)}>
-            <X />
-          </button>
         </div>
         <div className="scroll fill" ref={list}>
           <div className="pr-page">

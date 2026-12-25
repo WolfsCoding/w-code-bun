@@ -51,7 +51,7 @@ await pullPage(
 
     await page
       .getByRole("navigation", { name: "Pages" })
-      .getByRole("button", { name: "Threads", exact: true })
+      .getByRole("button", { name: "Back", exact: true })
       .click();
     await row.locator(".tb-open").click();
     await access("Full access");

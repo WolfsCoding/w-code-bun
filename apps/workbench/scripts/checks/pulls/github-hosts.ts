@@ -133,6 +133,7 @@ try {
     github.writes.map(({ name }) => name),
     ["addComment", "mergePullRequest"],
   );
+  await open("Back");
   await open("Issues");
   await page.getByText(issue.title).first().waitFor();
   await shot("enterprise-issues");

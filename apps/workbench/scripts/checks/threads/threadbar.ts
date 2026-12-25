@@ -343,17 +343,19 @@ try {
   await pullRow.waitFor();
   await bar.waitFor({ state: "hidden" });
   await shot("narrow-pulls");
-  await page.keyboard.press("Control+b");
+  await page.getByRole("button", { name: "Threads", exact: true }).click();
+  assert.equal(await link("Issues").count(), 0);
+  await link("Back").click();
   await link("Issues").click();
   await issueRow.waitFor();
   await pullRow.waitFor({ state: "detached" });
   await bar.waitFor({ state: "hidden" });
   await issueRow.click({ trial: true });
   await shot("narrow-issues");
-  await page.getByRole("button", { name: "Back to workspace" }).click();
+  await page.keyboard.press("Control+b");
+  await link("Back").click();
 
   await page.setViewportSize({ width: 1550, height: 824 });
-  await page.keyboard.press("Control+b");
   await bar.waitFor();
   const settings = page.getByRole("dialog", { name: "Settings" });
   const toggleLink = async (name: string, visible: boolean) => {
@@ -388,7 +390,6 @@ try {
   await closeLinks();
   assert.equal(await link("Issues").count(), 0);
   assert.equal(await link("Pull Requests").count(), 0);
-  await link("Threads").waitFor();
   await openLinks();
   await toggleLink("Issues", true);
   await closeLinks();
@@ -400,6 +401,7 @@ try {
   await link("Pull Requests").click();
   await pullRow.waitFor();
   await shot("pulls");
+  await link("Back").click();
   await link("Issues").click();
   await issueRow.waitFor();
   await pullRow.waitFor({ state: "detached" });
@@ -490,7 +492,7 @@ try {
   scenario = "saved";
   const active = bar.locator(".tb-row.current");
   const originalRow = await active.boundingBox();
-  assert.deepEqual(originalRow, { x: 60, y: 93, width: 305, height: 66 });
+  assert.deepEqual(originalRow, { x: 14, y: 93, width: 305, height: 66 });
   const questions = page.getByRole("group", { name: "Agent questions" });
   const approval = page.getByRole("group", { name: "Approval required" });
   const checkAttention = async (label: "Input" | "Approval") => {

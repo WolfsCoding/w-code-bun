@@ -19,7 +19,7 @@ await pullPage(
     const threads = () =>
       page
         .getByRole("navigation", { name: "Pages" })
-        .getByRole("button", { name: "Threads", exact: true })
+        .getByRole("button", { name: "Back", exact: true })
         .click();
     /** Lets the next round of reads pass. */
     async function round() {

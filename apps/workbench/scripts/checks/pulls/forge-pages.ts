@@ -293,7 +293,7 @@ async function prove({ name, signIn, server, cli, origin, pull, issue }: Service
       await detailTitle("Trim the query").waitFor();
       await pulls.locator(".pr-row").filter({ hasText: "Trim the query" }).waitFor();
       await capture("pull-created");
-      await pulls.getByLabel("Close pull requests").filter({ visible: true }).click();
+      await nav("Back");
     }
 
     if (issue) {
@@ -370,7 +370,7 @@ async function prove({ name, signIn, server, cli, origin, pull, issue }: Service
       await page.locator(".is-row").filter({ hasText: "Add a search shortcut" }).waitFor();
       await capture("issue-created");
       // The thread leads back to the issue, also after the page was closed.
-      await button("Back to workspace").click();
+      await nav("Back");
       await open();
       await page.getByLabel("Thread actions").click();
       await page.getByText(`Issue ${issue.name} · ${issue.open}`).click();

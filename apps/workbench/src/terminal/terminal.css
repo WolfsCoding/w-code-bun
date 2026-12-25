@@ -12,9 +12,9 @@
 /* Threads and the rail stay full height. Span both the editor and conversation. */
 main.term-layout {
   display: grid;
-  grid-template-columns: auto auto auto minmax(0, 1fr) auto auto auto;
+  grid-template-columns: auto auto minmax(0, 1fr) auto auto auto;
   grid-template-rows: minmax(0, 1fr) auto;
-  grid-template-areas: "pages threads left editor right tools rail" "pages threads left terminal terminal terminal rail";
+  grid-template-areas: "threads left editor right tools rail" "threads left terminal terminal terminal rail";
 }
 .term-layout > .sidebar-host {
   grid-area: threads;
@@ -33,9 +33,6 @@ main.term-layout {
 }
 .term-layout > .rail {
   grid-area: rail;
-}
-.term-layout > .wc-pages {
-  grid-area: pages;
 }
 @media (max-width: 850px) {
   .term-layout > .sidebar-host {

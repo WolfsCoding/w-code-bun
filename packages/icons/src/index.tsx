@@ -277,6 +277,7 @@ export const ShieldOff = icon("shield-off");
 export const ShoppingBag = icon("shopping-bag");
 export const SlidersHorizontal = icon("sliders");
 export const Smartphone = icon("smartphone");
+export const Smartphone2 = icon("smartphone-2");
 export const SmilePlus = icon("emoji-add");
 export const Sparkles = icon("sparkles");
 export const Square = icon("square");

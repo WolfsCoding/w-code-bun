@@ -11,7 +11,7 @@ import {
   Power,
   RotateCcw,
   SlidersHorizontal,
-  Smartphone,
+  Smartphone2,
   Square,
   X,
 } from "@w-code/icons";
@@ -29,7 +29,7 @@ function Setup({ enable }: Pick<DeviceControls, "enable">) {
   const [agents, setAgents] = useState(false);
   return (
     <div className="devices-setup">
-      <Smartphone />
+      <Smartphone2 />
       <h2>Set up devices</h2>
       <p>
         See and control an Android emulator or phone beside this thread. W Code uses the Android tools on
@@ -196,7 +196,7 @@ function Tabs({
               onClick={() => show(device)}
               onAuxClick={(e) => e.button === 1 && close(device)}
             >
-              <Smartphone />
+              <Smartphone2 />
               <span className="clip">{device.name}</span>
             </button>
             <button aria-label={"Close " + device.name} onClick={() => close(device)}>
@@ -267,7 +267,7 @@ export function DevicesPanel({
     const label = device.name + (machine ? " on " + machine : "");
     return (
       <div className="row devices-item" key={device.id}>
-        <Smartphone />
+        <Smartphone2 />
         <div className="fill">
           <div className="clip">{device.name}</div>
           <small className="clip">

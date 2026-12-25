@@ -69,7 +69,7 @@ const check = async (view: Parameters<Parameters<typeof pullPage>[1]>[0]) => {
   await shot("handoff-lines");
   await detail.getByRole("button", { name: "Add to chat" }).last().click();
   await detail.getByRole("textbox", { name: "Comment on line 11" }).waitFor({ state: "detached" });
-  await pages.getByRole("button", { name: "Threads", exact: true }).click();
+  await pages.getByRole("button", { name: "Back", exact: true }).click();
   await chips.getByText("src/search.ts:11").waitFor();
   assert.equal(await chips.locator(".chat-file").count(), 3);
   await shot("handoff-chat");

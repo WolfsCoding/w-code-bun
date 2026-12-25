@@ -127,10 +127,7 @@ try {
   await page.getByRole("button", { name: "Close diff" }).click();
   await review.waitFor({ state: "detached" });
   await page.setViewportSize({ width: 480, height: 800 });
-  await page
-    .getByRole("navigation", { name: "Pages" })
-    .getByRole("button", { name: "Threads", exact: true })
-    .click();
+  await page.getByRole("button", { name: "Threads", exact: true }).click();
   assert.ok(await chat.evaluate((el) => el.scrollWidth <= el.clientWidth));
   await second.scrollIntoViewIfNeeded();
   await shot("edits-narrow");

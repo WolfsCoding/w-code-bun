@@ -17,7 +17,7 @@ import {
   Server,
   Settings2,
   Sparkles,
-  Smartphone,
+  Smartphone2,
   Workflow,
   Wrench,
 } from "@w-code/icons";
@@ -37,7 +37,7 @@ export const sections = {
   "Diffs & pull requests": FileDiff,
   Hotkeys: Keyboard,
   SnapShots: Camera,
-  Devices: Smartphone,
+  Devices: Smartphone2,
   Providers: Bot,
   Threads: MessagesSquare,
   "MCP servers": Plug,

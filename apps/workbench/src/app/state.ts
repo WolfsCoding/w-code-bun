@@ -89,7 +89,7 @@ export type Panel =
   | "Settings"
   | "W Connect"
   | Page;
-/** What the bar on the left opens in place of the editor and the side panel. */
+/** What the buttons below the threads open in place of the editor and the side panel. */
 export type Page = "Pull Requests" | "Issues";
 export const isPage = (panel: Panel | undefined): panel is Page =>
   panel === "Pull Requests" || panel === "Issues";

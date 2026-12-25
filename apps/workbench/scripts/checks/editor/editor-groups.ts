@@ -320,7 +320,7 @@ try {
     const previous = await flags(sibling);
     const views = [await view(0), await view(1)];
     await pages.getByRole("button", { name: panel, exact: true }).click();
-    const back = title(panel === "Issues" ? "Back to workspace" : "Close pull requests");
+    const back = pages.getByRole("button", { name: "Back", exact: true });
     await back.waitFor();
     assert.equal(await page.locator(".we-input, .we-find, .we-actions").count(), 0);
     await press("F3");
@@ -345,7 +345,7 @@ try {
   // Dismissing Find is independent of hiding the group.
   await groupFind(1).press("Escape");
   await pages.getByRole("button", { name: "Issues", exact: true }).click();
-  await title("Back to workspace").click();
+  await pages.getByRole("button", { name: "Back", exact: true }).click();
   await second.waitFor();
   assert.equal(await groupFind(1).count(), 0);
   await second.press("F3");

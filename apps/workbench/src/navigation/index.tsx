@@ -1,15 +1,17 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
-  CircleDot,
+  ArrowLeft,
+  Bug,
   Folder,
   GitBranch,
   GitPullRequest,
   Globe,
   Menu as MenuIcon,
   MessagesSquare,
+  PanelLeft,
   Search,
   Settings,
-  Smartphone,
+  Smartphone2,
   SquareTerminal,
 } from "@w-code/icons";
 import type { Page, Panel } from "../app/state";
@@ -229,17 +231,28 @@ export function Titlebar({
   menus,
   projects,
   children,
+  sidebar,
 }: {
   windows: boolean;
   menus: Menu[];
   projects: ProjectActions;
   children?: ReactNode;
+  sidebar: { open: boolean; toggle: () => void };
 }) {
   return (
     <header className="wc-titlebar row">
       {windows && <span className="wc-mark" role="img" aria-label="W Code" />}
       <ApplicationMenu menus={menus} />
       <ProjectSwitcher projects={projects} />
+      <button
+        className="wc-fold"
+        data-tip
+        aria-label="Threads"
+        aria-expanded={sidebar.open}
+        onClick={sidebar.toggle}
+      >
+        <PanelLeft />
+      </button>
       {children}
       <span className="fill" />
       {windows && (
@@ -258,39 +271,46 @@ export function Titlebar({
 }
 
 const pages = [
-  ["Threads", MessagesSquare],
   ["Pull Requests", GitPullRequest, "pullRequests"],
-  ["Issues", CircleDot, "issues"],
+  ["Issues", Bug, "issues"],
 ] as const;
-/** The bar on the left. Threads is the workbench itself, the others are pages over it. */
-export function PageRail({
+/** Below the threads: the pages that cover the workbench, or the way back from an open one. */
+export function PageLinks({
   page,
   open,
   hidden,
+  back,
   thread,
 }: {
-  page: "Threads" | Page;
-  open: (page: "Threads" | Page) => void;
+  page: Page | undefined;
+  open: (page: Page) => void;
+  back: () => void;
   hidden: readonly string[];
   /** Without a selected thread there is no project whose page could open. */
   thread: boolean;
 }) {
   return (
-    <nav className="rail wc-thread-tools wc-pages" aria-label="Pages">
-      {pages.map(
-        ([name, Glyph, entry]) =>
-          !(entry && hidden.includes(entry)) && (
-            <button
-              key={name}
-              data-tip
-              aria-label={name}
-              aria-current={page === name ? "page" : undefined}
-              disabled={!thread && name !== "Threads"}
-              onClick={() => open(name)}
-            >
-              <Glyph />
-            </button>
-          ),
+    <nav className="wc-pages row" aria-label="Pages">
+      {page ? (
+        <button className="fill" onClick={back}>
+          <ArrowLeft />
+          Back
+        </button>
+      ) : (
+        pages.map(
+          ([name, Glyph, entry]) =>
+            !hidden.includes(entry) && (
+              <button
+                key={name}
+                data-tip
+                aria-label={name}
+                disabled={!thread}
+                onClick={() => open(name)}
+              >
+                <Glyph />
+              </button>
+            ),
+        )
       )}
     </nav>
   );
@@ -301,7 +321,7 @@ const panels = [
   ["Explorer", "Thread Files", Folder],
   ["Search", "Search in Files", Search],
   ["Source Control", "Git Changes", GitBranch],
-  ["Devices", "Devices", Smartphone],
+  ["Devices", "Devices", Smartphone2],
   ["Settings", "Settings", Settings],
 ] as const;
 export function ActivityRail({
@@ -328,7 +348,7 @@ export function ActivityRail({
     return (
       <button
         key={name}
-        // Threads is the name of the page on the left.
+        // Threads is the name of the list on the left.
         data-tip={name === "Threads" ? label : name}
         aria-label={label}
         aria-expanded={panel === name}

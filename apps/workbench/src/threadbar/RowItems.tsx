@@ -2,9 +2,9 @@
 import type { ComponentType, MouseEvent, ReactNode } from "react";
 import {
   Bot,
+  Bug,
   CalendarClock,
   CircleAlert,
-  CircleDot,
   Clock,
   FolderGit2,
   GitBranch,
@@ -119,9 +119,7 @@ export function rowItems(
         open={openPull}
       />
     ),
-    issues: issues.length > 0 && (
-      <Badge links={issues} name={issueName} icon={CircleDot} open={openIssue} />
-    ),
+    issues: issues.length > 0 && <Badge links={issues} name={issueName} icon={Bug} open={openIssue} />,
     agent: <img alt={provider} draggable={false} src={"/" + thread.provider + ".svg"} />,
   };
 }
@@ -170,7 +168,7 @@ export function ThreadCard({
           </span>
         );
       })}
-      {issues.map((link) => line(CircleDot, issueName(link) + " " + link.title, link.url))}
+      {issues.map((link) => line(Bug, issueName(link) + " " + link.title, link.url))}
       {failed && line(CircleAlert, thread.messages.at(-1)?.text.slice(0, 300))}
       {line(Clock, dateTime(thread.updated, timeFormat))}
     </span>

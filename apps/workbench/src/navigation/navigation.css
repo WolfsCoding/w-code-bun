@@ -23,10 +23,10 @@
   height: 32px;
   border-radius: 4px;
 }
-.wc-titlebar .wc-hamburger {
+.wc-titlebar :is(.wc-hamburger, .wc-fold) {
   width: 38px;
 }
-.workbench .wc-hamburger svg.lunicon {
+.workbench :is(.wc-hamburger, .wc-fold) svg.lunicon {
   width: 18px;
   height: 18px;
 }
@@ -302,17 +302,35 @@ html.wc-maximized .workbench [data-window-action="maximize"] {
   color: var(--fg);
   background: color-mix(in srgb, currentColor 9%, transparent);
 }
-.workbench .wc-thread-tools button:is([aria-expanded="true"], [aria-current="page"]) {
+.workbench .wc-thread-tools button[aria-expanded="true"] {
   color: var(--fg);
   background: color-mix(in srgb, currentColor 18%, transparent);
 }
-.workbench[data-theme="midnight"]
-  .wc-thread-tools
-  button:is([aria-expanded="true"], [aria-current="page"]) {
+.workbench[data-theme="midnight"] .wc-thread-tools button[aria-expanded="true"] {
   background: #47494d;
 }
-.wc-thread-tools.wc-pages {
-  margin: 0 var(--pane-gap) 0 0;
+.wc-pages {
+  flex: none;
+  gap: 2px;
+  padding-block: 6px;
+}
+.wc-pages:empty {
+  display: none;
+}
+.threadbar .wc-pages button {
+  min-width: 32px;
+  height: 32px;
+  padding: 0 7px;
+}
+.threadbar .wc-pages button:not(:disabled):hover {
+  background: var(--tb-hover);
+}
+.wc-pages button.fill {
+  justify-content: flex-start;
+}
+.workbench .wc-pages svg.lunicon {
+  width: 17px;
+  height: 17px;
 }
 .workbench .wc-thread-tools svg.lunicon {
   width: 19px;

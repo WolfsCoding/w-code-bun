@@ -62,7 +62,7 @@ With no thread selected, the chat is ready for a new one, which joins the sideba
 
 **Activity** below the threads shades each day of the past year by how many messages were sent in the listed threads. Scroll it sideways for earlier months. Its heading counts the threads with messages in that year and the weeks since the first of them.
 
-The bar on the left holds **Threads**, **Pull Requests** and **Issues** of that project. **Threads** goes back to the workbench, and folds the sidebar when you are already there.
+The buttons at the bottom of the sidebar open **Pull Requests** and **Issues** of that project. While one is open, **Back** takes their place and returns to the workbench. **Threads** in the title bar folds the sidebar.
 
 The **Projects** button beside the sidebar search opens the same list and sets the same filter, but keeps the selected thread open. The filter is kept across restarts. **File → Remove Project…** takes a project off the list.
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, MessageSquare, PanelRight, RefreshCw, X } from "@w-code/icons";
+import { ArrowLeft, MessageSquare, RefreshCw, X } from "@w-code/icons";
 import {
   defaultFilters,
   issueKey,
@@ -10,7 +10,7 @@ import {
   type IssuePreferences,
   type IssueRef,
 } from "@w-code/issues/types";
-import { ariaKey, commandOf } from "@w-code/preferences/keys";
+import { commandOf } from "@w-code/preferences/keys";
 import type { Project, State } from "@w-code/protocol";
 import { useWorkspace, WorkspaceContext, workspaceIn } from "../app/workspace";
 import { usePreferences } from "../settings/context";
@@ -31,9 +31,8 @@ type Props = {
   select: (id: string) => void;
   issue?: IssueRef;
   selectIssue: (issue: IssueRef | undefined) => void;
-  close: () => void;
 };
-export function IssuesPage({ projects, state, change, select, issue, selectIssue, close }: Props) {
+export function IssuesPage({ projects, state, change, select, issue, selectIssue }: Props) {
   const ws = useWorkspace();
   const { timeFormat } = usePreferences();
   const prefs = state.issuePreferences ?? { filters: defaultFilters, views: [] };
@@ -93,20 +92,7 @@ export function IssuesPage({ projects, state, change, select, issue, selectIssue
     <div ref={frame} className={"issues-page fill" + (open ? " is-split" : "")}>
       <div className="is-list pane fill">
         <div className="is-header row">
-          <button aria-label="Back to workspace" data-tip onClick={close}>
-            <ArrowLeft />
-          </button>
-          <strong className="fill">Issues</strong>
-          <button
-            aria-label="Toggle right panel"
-            data-tip={issue ? "Toggle right panel" : "Select an issue first"}
-            aria-keyshortcuts={ariaKey("panel")}
-            disabled={!issue}
-            aria-pressed={open}
-            onClick={toggle}
-          >
-            <PanelRight />
-          </button>
+          <h1>Issues</h1>
         </div>
         <div className="scroll fill">
           <div className="is-content">

@@ -167,7 +167,7 @@ try {
   const pulls = page.locator(".pulls");
   const search = pulls.getByRole("searchbox", { name: "Search pull requests" });
   const detailTitle = pulls.locator(".pr-detail h2");
-  const closePulls = () => pulls.getByLabel("Close pull requests").filter({ visible: true }).click();
+  const closePulls = () => sidebar.getByRole("button", { name: "Back", exact: true }).click();
   async function openLinkedPull(thread: string) {
     await sidebar.getByRole("button", { name: thread, exact: true }).click({ button: "right" });
     await sidebar.getByText("Open Pull Request #284", { exact: true }).click();
@@ -311,11 +311,10 @@ try {
   await click("Saved views");
   await text("Recent merges").waitFor();
   await page.keyboard.press("Escape");
-  await click("Linked pull requests");
-  await click("Unlink #284");
-  await click("Linked pull requests");
-  await page.getByText("No linked pull requests. Browse the project to link one.").waitFor();
-  await page.keyboard.press("Escape");
+  await click("Manage in Thread");
+  const linked = page.locator(".pr-choices button[aria-pressed=true]");
+  await linked.click();
+  await linked.waitFor({ state: "detached" });
   await click("Manage in Thread");
   await text("Review this PR").click();
   assert((await draftOf(page.getByLabel("Message agent"))).includes(rows[0].url));

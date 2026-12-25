@@ -225,7 +225,7 @@ try {
   await button("Copied").waitFor();
   assert.equal(await page.locator("body").getAttribute("data-copied"), rows[0].url);
   await page.keyboard.press("Control+Alt+b");
-  assert.equal(await button("Toggle right panel").getAttribute("aria-pressed"), "false");
+  await page.locator(".is-detail").waitFor({ state: "hidden" });
   await page.keyboard.press("Control+Alt+b");
   await button("Edit title").click();
   await page.getByLabel("Issue title").fill("Return focus to search");
