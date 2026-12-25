@@ -87,10 +87,13 @@ const groups = page.getByRole("region", { name: "Editor group" });
 const left = groups.first();
 const right = groups.nth(1);
 const input = (path: string) => page.getByRole("textbox", { name: "Code editor, " + path, exact: true });
-/** Waits for the notification of a failed action, which leaves no dialog open. */
-async function failed(message: string | RegExp) {
-  await page.locator(".notice").getByText(message, { exact: true }).waitFor();
+/** Waits for the notification of a failed action, which leaves no dialog open, and closes it. */
+async function failed(message: string | RegExp, shot?: string) {
+  const notice = page.locator(".notice").filter({ has: page.getByText(message, { exact: true }) });
+  await notice.waitFor();
   assert.equal(await page.locator("dialog[open]").count(), 0);
+  if (shot) await capture(shot);
+  await notice.getByRole("button", { name: "Dismiss" }).click();
 }
 async function capture(name: string) {
   if (!shots) return;
@@ -362,8 +365,8 @@ try {
       await page.getByRole("button", { name: "Delete", exact: true }).click();
       await failed(
         "Could not completely delete public. It is in use by a terminal or another program. Close that and try again.",
+        "delete-failed",
       );
-      await capture("delete-failed");
     } finally {
       holder.kill();
       await holder.exited;
@@ -404,8 +407,7 @@ try {
   await page.getByRole("menuitem", { name: /Rename/ }).click();
   await field.fill("LICENSE");
   await field.press("Enter");
-  await failed("Could not rename README.md. LICENSE already exists.");
-  await capture("rename-failed");
+  await failed("Could not rename README.md. LICENSE already exists.", "rename-failed");
   await row("README.md").click({ button: "right" });
   await menu("Add to chat").click();
   await page.getByLabel("Message agent").waitFor();

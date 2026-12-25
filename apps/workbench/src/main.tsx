@@ -976,16 +976,16 @@ export function Workbench({ info }: { info: Info }) {
     rootOf,
     (root, id) => void refresh(root, id),
     report,
-    (id, message, news) => {
+    (id, title, outcome, news) => {
       const { preferences, shown } = activeThread.current;
       const watched = popouts.focused(id);
       const front = watched || document.hasFocus();
       void playAlert(preferences, news, front);
       if (watched) return;
       if (front) {
-        if (preferences.notifications && !shown.includes(id)) notices.tell(id, message, news);
+        if (preferences.notifications && !shown.includes(id)) notices.tell(id, title, outcome, news);
       } else {
-        threadAlert(preferences, { id, message, news }, () => {
+        threadAlert(preferences, { id, message: title + outcome, news }, () => {
           const { open, own } = activeThread.current;
           open(id);
           if (info.popouts && !own(id)) void call("showMainWindow").catch(report);

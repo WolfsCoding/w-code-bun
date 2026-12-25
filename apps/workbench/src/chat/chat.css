@@ -529,6 +529,9 @@
   flex: none;
   padding: 10px 0 12px;
 }
+.agent-chat:not(.draft) .chat-compose {
+  anchor-name: --chat-compose;
+}
 .agent-chat.draft .chat-compose {
   margin-block: auto;
   padding-bottom: clamp(24px, 9vh, 105px);

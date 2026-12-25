@@ -6,6 +6,8 @@ import { Disconnected } from "../app/connection";
 export type ThreadNews = "done" | "failed" | "asks";
 type Notice = {
   id: string;
+  /** The thread's title. The text goes on where it ends. */
+  title?: string;
   text: string;
   /** Goes away by itself. */
   brief: boolean;
@@ -36,8 +38,8 @@ export function useNotices() {
         add({ text, error: true, brief: error instanceof Disconnected });
       },
       /** News of a thread the user is not looking at. */
-      tell(thread: string, text: string, news: ThreadNews) {
-        add({ thread, text, news, error: news === "failed", brief: news === "done" });
+      tell(thread: string, title: string, text: string, news: ThreadNews) {
+        add({ thread, title, text, news, error: news === "failed", brief: news === "done" });
       },
       close(done: (notice: Notice) => boolean) {
         set((old) => (old.some(done) ? old.filter((item) => !done(item)) : old));
@@ -48,7 +50,7 @@ export function useNotices() {
 }
 
 function NoticeCard({
-  notice: { text, brief, error, news },
+  notice: { title, text, brief, error, news },
   open,
   close,
 }: {
@@ -72,9 +74,12 @@ function NoticeCard({
       onPointerLeave={() => hold(false)}
     >
       {(error || news) && <Icon />}
-      <span>{text}</span>
+      <div>
+        {title && <strong>{title}</strong>}
+        <p>{text}</p>
+      </div>
       {open && <button onClick={open}>Open thread</button>}
-      <button aria-label="Dismiss" data-tip onClick={close}>
+      <button className="notice-close" aria-label="Dismiss" data-tip onClick={close}>
         <X />
       </button>
     </div>

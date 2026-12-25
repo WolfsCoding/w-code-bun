@@ -92,8 +92,16 @@ try {
   await shot("threads");
   await inLight(page, host.url, () => shot("threads-narrow"));
 
+  // The buttons show while the pointer is on the notice.
+  const opacity = () =>
+    notice(shortcuts)
+      .getByRole("button")
+      .evaluateAll((buttons) => buttons.map((button) => getComputedStyle(button).opacity));
+  assert.deepEqual(await opacity(), ["0", "0"]);
   // Good news leaves by itself, unless the pointer is on it. What needs the user stays.
   await notice(shortcuts).hover();
+  assert.deepEqual(await opacity(), ["1", "1"]);
+  await shot("hover");
   await page.clock.runFor(10_000);
   assert.equal(await notices.count(), 3);
   await input.hover();

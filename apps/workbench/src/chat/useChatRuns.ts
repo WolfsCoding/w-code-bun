@@ -56,7 +56,8 @@ export function useChatRuns(
   /** Called with a thread whose turn ended, to read what it changed in its workspace. */
   refresh: (root: string, id: string) => void,
   report: (error: unknown) => void,
-  alert: (id: string, message: string, news: ThreadNews) => void,
+  /** The outcome goes on where the title ends. */
+  alert: (id: string, title: string, outcome: string, news: ThreadNews) => void,
   /** Called with a thread that got its first title from the message that started it. */
   started: (thread: Thread, message: string) => void,
   /** Whether a usage limit that stops a thread snoozes it, and whether it goes on by itself then. */
@@ -300,7 +301,7 @@ export function useChatRuns(
             setTimeout(() => {
               if (!asking.has(request) || told.has(request)) return;
               told.add(request);
-              alert(id, thread.title + wants, "asks");
+              alert(id, thread.title, wants, "asks");
             }, 250);
           }
           if (event.type === "resolved") {
@@ -410,7 +411,7 @@ export function useChatRuns(
           threads: s.threads.map((t) => (t.id === id ? { ...t, unread: s.current !== id } : t)),
         }));
         const outcome = !failure ? " finished" : limit ? " reached its usage limit" : " failed";
-        if (!timing?.stoppedByUser) alert(id, thread.title + outcome, failure ? "failed" : "done");
+        if (!timing?.stoppedByUser) alert(id, thread.title, outcome, failure ? "failed" : "done");
       }
       working("");
       refresh(workspace, id);
