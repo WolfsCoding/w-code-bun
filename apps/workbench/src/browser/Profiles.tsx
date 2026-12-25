@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Trash2 } from "@w-code/icons";
 import { profileName } from "@w-code/browser/types";
 import { Modal } from "../ui/dialogs";
+import { TextField } from "../ui/TextField";
 import { browser, useBrowserState } from "./client";
 
 /** Adds, renames and removes the profiles that pages can open in. */
@@ -48,8 +49,8 @@ export function Profiles({ close }: { close: () => void }) {
               </div>
             ) : (
               <div className="row" key={profile.id}>
-                <input
-                  className="fill"
+                <TextField
+                  size="sm"
                   aria-label={"Name of " + profile.name}
                   key={profile.name}
                   defaultValue={profile.name}
@@ -82,8 +83,8 @@ export function Profiles({ close }: { close: () => void }) {
             type("");
           }}
         >
-          <input
-            className="fill"
+          <TextField
+            size="sm"
             autoFocus
             aria-label="New profile"
             placeholder="New profile"

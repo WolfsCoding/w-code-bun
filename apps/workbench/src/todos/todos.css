@@ -414,21 +414,6 @@
   color: var(--muted);
   font-size: 12px;
 }
-.workbench .todo-field > :is(input, textarea) {
-  box-sizing: border-box;
-  padding: 7px 10px;
-  border: 1px solid var(--input-edge);
-  border-radius: 7px;
-  color: var(--fg);
-  font-size: 13px;
-  user-select: text;
-}
-.todo-field > textarea {
-  resize: vertical;
-}
-.workbench .todo-field > :is(input, textarea):focus {
-  border-color: var(--blue);
-}
 .todo-field :is(li, form) {
   display: flex;
   align-items: center;

@@ -19,9 +19,12 @@ import {
   type RoleField,
 } from "@w-code/themes";
 import type { ImportedTheme } from "@w-code/themes/files";
+import { Checkbox } from "../ui/Checkbox";
 import { Modal } from "../ui/dialogs";
 import { t } from "../i18n";
 import { ColorPicker } from "../ui/ColorPicker";
+import { Segments } from "../ui/Segments";
+import { TextArea, TextField } from "../ui/TextField";
 
 export type Draft = { name: string; mode: Appearance; css?: string } & Partial<
   Record<Appearance, Palette>
@@ -56,7 +59,9 @@ function ColorField({
         onChange={(hex) => change(hex + value.slice(7))}
         onOpen={open}
       />
-      <input
+      <TextField
+        size="sm"
+        code
         aria-label={label}
         aria-invalid={text !== undefined && !parseColor(text)}
         spellCheck={false}
@@ -160,7 +165,7 @@ export function ThemeEditor({
         </header>
         <div className="theme-fields scroll">
           <label htmlFor={nameId}>{t("Name")}</label>
-          <input
+          <TextField
             id={nameId}
             data-initial-focus
             required
@@ -171,24 +176,22 @@ export function ThemeEditor({
             value={name}
             onChange={(e) => setDraft({ ...draft, name: e.target.value })}
           />
-          <div className="theme-halves" role="group" aria-label={t("Theme version")}>
-            {appearances.map((value) => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={mode === value}
-                onClick={() => switchTo(value)}
-              >
-                {value === "light"
-                  ? draft.light
-                    ? t("Light")
-                    : t("Add Light")
-                  : draft.dark
-                    ? t("Dark")
-                    : t("Add Dark")}
-              </button>
-            ))}
-          </div>
+          <Segments
+            fill
+            label={t("Theme version")}
+            value={mode}
+            options={appearances.map((value) => [
+              value,
+              value === "light"
+                ? draft.light
+                  ? t("Light")
+                  : t("Add Light")
+                : draft.dark
+                  ? t("Dark")
+                  : t("Add Dark"),
+            ])}
+            onChange={switchTo}
+          />
           {groups.map(({ title, fields }) => (
             <fieldset key={title} aria-label={title ? t(title) : t("Colors")}>
               {title && <h3>{t(title)}</h3>}
@@ -208,11 +211,12 @@ export function ThemeEditor({
           {!advanced && <p>{t("Every other color follows from these two.")}</p>}
           <label className="theme-advanced">
             {t("Set each color")}
-            <input type="checkbox" checked={advanced} onChange={(e) => setAdvanced(e.target.checked)} />
+            <Checkbox checked={advanced} onChange={(e) => setAdvanced(e.target.checked)} />
           </label>
           <details className="theme-css" open={!!initial.css}>
             <summary>{t("Custom CSS")}</summary>
-            <textarea
+            <TextArea
+              code
               aria-label={t("Custom CSS")}
               rows={8}
               spellCheck={false}

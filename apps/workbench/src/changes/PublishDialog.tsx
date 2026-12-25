@@ -5,6 +5,7 @@ import { call } from "../app/api";
 import { useWorkspace } from "../app/workspace";
 import { Modal } from "../ui/dialogs";
 import { Select } from "../ui/Select";
+import { TextField } from "../ui/TextField";
 
 const visibilities = [
   ["private", "Private, for people you invite"],
@@ -95,8 +96,7 @@ export function PublishDialog({
         <div className="pj-picker-body">
           <label className="st-field">
             <span className="pj-picker-label">Repository</span>
-            <input
-              type="text"
+            <TextField
               autoFocus
               spellCheck={false}
               placeholder="owner/name"

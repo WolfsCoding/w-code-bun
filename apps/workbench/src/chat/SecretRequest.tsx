@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Eye, EyeOff, KeyRound } from "@w-code/icons";
 import type { AgentRequest } from "@w-code/agents";
+import { TextField } from "../ui/TextField";
 import type { RequestAnswer } from "./useChatRuns";
 
 /** The private card of T3 Code's SecretRequestCard. What is typed here goes to the host only. */
@@ -61,7 +62,7 @@ export function SecretRequest({
       {names.map((name, i) => (
         <label key={name}>
           <span>{name}</span>
-          <input
+          <TextField
             type={shown ? "text" : "password"}
             // Browsers offer saved logins for "off", but not for a new password.
             autoComplete="new-password"

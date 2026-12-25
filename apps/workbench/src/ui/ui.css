@@ -29,17 +29,25 @@
 /* W Code desktop's threadGit.css checkbox: the tick is drawn, so it stays centered. */
 .wc-check {
   appearance: none;
-  display: grid;
+  display: inline-grid;
   place-items: center;
   flex: none;
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   margin: 0;
   color: var(--on-button, white);
   background: color-mix(in srgb, var(--fg) 6%, transparent);
   border: 1px solid color-mix(in srgb, var(--fg) 34%, transparent);
-  border-radius: 5px;
+  border-radius: 4px;
   cursor: pointer;
+}
+.wc-check[data-size="sm"] {
+  width: 13px;
+  height: 13px;
+  border-radius: 3px;
+}
+.wc-check:is([type="radio"], [data-round="true"]) {
+  border-radius: 50%;
 }
 .wc-check::before {
   content: "";
@@ -51,6 +59,11 @@
   opacity: 0;
   transform: translateY(-1px) rotate(45deg) scale(0.65);
 }
+.wc-check[data-size="sm"]::before {
+  width: 5px;
+  height: 8px;
+  border-width: 0 1.5px 1.5px 0;
+}
 label:hover > .wc-check:enabled,
 .wc-check:focus-visible {
   border-color: var(--blue);
@@ -59,24 +72,177 @@ label:hover > .wc-check:enabled,
   outline: 1px solid var(--blue);
   outline-offset: 1px;
 }
-.wc-check:is(:checked, :indeterminate) {
+/* A radio group with nothing picked is indeterminate too. */
+.wc-check:is(:checked, [data-checked="true"], [type="checkbox"]:indeterminate) {
   background: var(--button);
   border-color: var(--button);
 }
-.wc-check:checked::before {
+.wc-check:is(:checked, [data-checked="true"])::before {
   opacity: 1;
   transform: translateY(-1px) rotate(45deg);
 }
-.wc-check:indeterminate::before {
+.wc-check[type="checkbox"]:indeterminate::before {
   width: 8px;
   height: 2px;
   border-width: 0 0 2px;
   opacity: 1;
   transform: none;
 }
+.wc-check:is([type="radio"], [data-round="true"])::before {
+  width: 6px;
+  height: 6px;
+  border: none;
+  border-radius: 50%;
+  background: currentColor;
+  transform: none;
+}
 .wc-check:disabled {
   opacity: 0.42;
   cursor: default;
+}
+.workbench .wc-switch[role] {
+  flex: none;
+  justify-content: start;
+  width: 30px;
+  height: 18px;
+  min-height: 18px;
+  padding: 2px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--fg) 26%, var(--bg));
+}
+.workbench .wc-switch[role][aria-checked="true"] {
+  background: var(--button);
+}
+.workbench .wc-switch[aria-checked="true"]:enabled:hover {
+  background: var(--button-hover);
+}
+.wc-switch > span {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px #0003;
+  transition: translate 0.15s;
+}
+.wc-switch[aria-checked="true"] > span {
+  translate: 12px;
+}
+.workbench .wc-switch[data-size="sm"] {
+  width: 26px;
+  height: 16px;
+  min-height: 16px;
+}
+.wc-switch[data-size="sm"] > span {
+  width: 12px;
+  height: 12px;
+}
+.wc-switch[data-size="sm"][aria-checked="true"] > span {
+  translate: 10px;
+}
+.wc-slider {
+  width: 148px;
+  height: 5px;
+  accent-color: var(--button);
+  cursor: pointer;
+}
+.wc-slider:focus-visible {
+  outline: 1px solid var(--blue);
+  outline-offset: 4px;
+}
+.workbench .wc-segments {
+  display: flex;
+  flex: none;
+  gap: 0;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--hover);
+}
+.workbench .wc-segments > button[aria-pressed] {
+  min-height: 24px;
+  padding: 0 10px;
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.workbench .wc-segments[data-fill="true"] > button {
+  flex: 1;
+}
+.workbench .wc-segments > button[aria-pressed]:enabled:hover {
+  color: var(--fg);
+}
+.workbench .wc-segments > button[aria-pressed="true"]:not(:disabled) {
+  background: var(--bg);
+  color: var(--fg);
+  box-shadow: 0 1px 2px var(--shadow);
+}
+.wc-field {
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--input-edge);
+  border-radius: 7px;
+  background: var(--control, var(--raised));
+  color: var(--fg);
+  font-size: 13px;
+  line-height: 20px;
+}
+.wc-field[data-size="sm"] {
+  height: 28px;
+  padding-block: 2px;
+}
+.wc-field[data-code="true"] {
+  font-family: var(--font-mono, "Cascadia Mono"), Consolas, monospace;
+  font-size: 12px;
+}
+textarea.wc-field {
+  display: block;
+  height: auto;
+  padding-block: 7px;
+  resize: vertical;
+}
+.workbench .wc-field:is(:focus, :focus-within) {
+  outline: none;
+  border-color: var(--blue);
+}
+.workbench .wc-field:is([aria-invalid="true"], :has([aria-invalid="true"])) {
+  border-color: var(--negative);
+}
+.wc-field:disabled {
+  opacity: 0.6;
+}
+.wc-field::-webkit-calendar-picker-indicator {
+  display: none;
+}
+/* It is a label, so it has to win from the rules a page has for its own labels. */
+.workbench .wc-search-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  color: var(--muted);
+  cursor: text;
+}
+.workbench .wc-search-field > button {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  min-height: 20px;
+  margin-right: -4px;
+  padding: 2px;
+}
+.workbench .wc-search-field > svg.lunicon {
+  width: 14px;
+  height: 14px;
+}
+.workbench .wc-search-field > input {
+  flex: 1;
+  height: 100%;
+  padding: 0;
+  outline: none;
+  color: var(--fg);
 }
 .workbench .wc-switch[role] {
   flex: none;
@@ -141,11 +307,14 @@ label:hover > .wc-check:enabled,
   }
 }
 @media (forced-colors: active) {
-  .wc-check {
+  input.wc-check {
     appearance: auto;
   }
-  .wc-check::before {
+  input.wc-check::before {
     content: none;
+  }
+  .wc-switch > span {
+    background: ButtonText;
   }
   .wc-switch > span {
     background: ButtonText;
@@ -157,11 +326,11 @@ label:hover > .wc-check:enabled,
   min-width: 0;
   max-width: 100%;
   height: 28px;
-  padding: 2px 8px;
+  padding: 2px 10px;
   text-align: left;
-  background: var(--raised);
+  background: var(--control, var(--raised));
   border: 1px solid var(--input-edge);
-  border-radius: 6px;
+  border-radius: 7px;
 }
 .workbench .wc-select svg {
   width: 14px;
@@ -195,70 +364,31 @@ label:hover > .wc-check:enabled,
   flex: none;
   width: 16px;
 }
-.wc-color-button {
-  width: 30px;
-  height: 30px;
-  padding: 0;
-  border: 1px solid var(--input-edge);
-  border-radius: 7px;
-}
-.wc-color:popover-open {
-  display: grid;
-  gap: 12px;
-  width: 232px;
-  padding: 12px;
-}
-.wc-color-square {
-  position: relative;
-  height: 132px;
-  border-radius: 6px;
-  background-image:
-    linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, transparent);
-  cursor: crosshair;
-  touch-action: none;
-}
-.wc-color :is(.wc-color-square, .wc-color-hue):focus-visible {
-  outline: 2px solid var(--blue);
-  outline-offset: 2px;
-}
-/* The thumbs sit on any color, so they carry a light and a dark ring of their own. */
-.wc-color-square > span {
-  position: absolute;
-  width: 14px;
-  height: 14px;
-  translate: -50% -50%;
-  border: 2px solid #fff;
-  border-radius: 50%;
-  box-shadow: 0 0 0 1px #0006;
-  pointer-events: none;
-}
-.workbench .wc-color-hue {
-  appearance: none;
-  width: 100%;
-  height: 10px;
-  margin: 3px 0;
-  border-radius: 5px;
-  background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
-  cursor: pointer;
-}
-.wc-color-hue::-webkit-slider-thumb {
-  appearance: none;
+.wc-color-dot {
   width: 16px;
   height: 16px;
-  border: 2px solid #fff;
   border-radius: 50%;
-  background: currentColor;
-  box-shadow: 0 0 0 1px #0006;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 15%, transparent);
 }
-.wc-color-hex {
-  height: 28px;
-  padding: 2px 8px;
-  border: 1px solid var(--input-edge);
-  border-radius: 6px;
-  background: var(--raised);
+.wc-popover.wc-color {
+  width: 226px;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 8px;
 }
-.wc-color-hex[aria-invalid="true"] {
-  border-color: var(--negative);
+.wc-color-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding: 12px;
+}
+.wc-color-clear {
+  padding: 4px;
+  border-top: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
+}
+.workbench .wc-color-clear > .wc-button {
+  justify-content: flex-start;
+  width: 100%;
 }
 .wc-color-swatches {
   display: flex;

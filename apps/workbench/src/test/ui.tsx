@@ -14,6 +14,7 @@ function App() {
   const [model, setModel] = useState("");
   const [color, setColor] = useState("#336699");
   const [saved, save] = useState(false);
+  const [marks, setMarks] = useState<(string | undefined)[]>([]);
   return (
     <div className="workbench" data-theme="midnight">
       <div className="row">
@@ -53,6 +54,17 @@ function App() {
         />
         <output>{color + (saved ? " saved" : "")}</output>
       </form>
+      <div className="row">
+        <ColorPicker
+          label="Marker"
+          value={marks.at(-1)}
+          onChange={(hex, settled) => settled && setMarks([...marks, hex])}
+          onClear={() => setMarks([...marks, undefined])}
+        />
+        <span role="status" aria-label="Marker">
+          {marks.map((hex) => hex ?? "none").join(" ")}
+        </span>
+      </div>
       <Tooltip />
     </div>
   );

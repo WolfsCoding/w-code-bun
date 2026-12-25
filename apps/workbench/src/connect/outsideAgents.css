@@ -21,9 +21,6 @@
   & label {
     margin-top: 8px;
   }
-  & input[type="radio"] {
-    margin: 3px 0 0;
-  }
   & .wc-primary:disabled {
     opacity: 0.6;
   }

@@ -17,6 +17,7 @@ import { useRemarks, useStale } from "./Remarks";
 import { reason, Refused } from "./Review";
 import { usePreferences } from "../settings/context";
 import { useWorkspace } from "../app/workspace";
+import { Checkbox } from "../ui/Checkbox";
 import { Select } from "../ui/Select";
 
 /** The marks live on the service, so they are read again with every refresh. */
@@ -241,8 +242,7 @@ export function Files({ item, act, target, save }: Props) {
                           : undefined
                       }
                     >
-                      <input
-                        type="checkbox"
+                      <Checkbox
                         aria-label={"Viewed " + entry.path}
                         checked={viewed[entry.path] === "viewed"}
                         onChange={(e) => view(entry.path, e.target.checked)}

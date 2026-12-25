@@ -3,6 +3,7 @@ import { useId, useState } from "react";
 import { ListTree } from "@w-code/icons";
 import type { ThreadGroup } from "@w-code/protocol";
 import { Modal } from "../ui/dialogs";
+import { TextField } from "../ui/TextField";
 import { IconFields } from "../projects/IconPicker";
 import { draftIcon, iconDraft } from "../projects/model";
 import { ProjectIcon } from "../projects/ProjectIcon";
@@ -45,9 +46,8 @@ export function AddToGroup({
           <h2>{title}</h2>
         </div>
         <div className="th-group-body">
-          <input
+          <TextField
             data-initial-focus
-            type="text"
             aria-label="Group name"
             placeholder="Group name"
             autoComplete="off"
@@ -123,9 +123,8 @@ export function EditGroup({
         <div className="pj-picker-body">
           <label>
             <span className="pj-picker-label">Name</span>
-            <input
+            <TextField
               data-initial-focus
-              type="text"
               autoComplete="off"
               maxLength={nameLimit}
               aria-invalid={!name.trim()}

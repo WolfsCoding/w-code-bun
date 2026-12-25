@@ -1,6 +1,7 @@
 import { maxTaskPrompt, type AskStep } from "@w-code/tasks";
 import { t } from "../i18n";
 import { Select } from "../ui/Select";
+import { TextArea, TextField } from "../ui/TextField";
 import { choicesOf, choicesText } from "./model";
 
 const tries = () =>
@@ -45,7 +46,7 @@ export function AskFields({ value, change }: AskProps) {
       <div className="st-field">
         <label className="st-field">
           <span className="pj-picker-label">{t("Question")}</span>
-          <textarea
+          <TextArea
             rows={3}
             maxLength={maxTaskPrompt}
             value={value.ask}
@@ -58,8 +59,7 @@ export function AskFields({ value, change }: AskProps) {
       </div>
       <label className="st-field">
         <span className="pj-picker-label">{t("Answers to choose from (optional)")}</span>
-        <input
-          type="text"
+        <TextField
           autoComplete="off"
           placeholder={t("Yes, No")}
           value={choicesText(value.choices)}

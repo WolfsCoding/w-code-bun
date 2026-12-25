@@ -16,6 +16,7 @@ import {
 import type { AddedProject, FolderListing, Info, SourceControlStatus } from "@w-code/protocol";
 import { projectFolderName } from "@w-code/protocol/project";
 import { call } from "../app/api";
+import { CheckMark } from "../ui/Checkbox";
 import { Modal } from "../ui/dialogs";
 import {
   asFolder,
@@ -310,7 +311,7 @@ export function AddProject(props: Props) {
         icon: sourceIcons.github,
         title: "Create private repository on GitHub",
         note: name ? account + "/" + projectFolderName(name) : account,
-        end: <input type="checkbox" className="wc-check" checked={publish} readOnly tabIndex={-1} />,
+        end: <CheckMark checked={publish} />,
         checked: publish,
         run: () => setPublish(!publish),
       });

@@ -142,6 +142,59 @@
   background: color-mix(in srgb, var(--negative) 22%, transparent);
 }
 
+.wc-plane {
+  position: relative;
+  height: 144px;
+  overflow: hidden;
+  background-image:
+    linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, transparent);
+  cursor: crosshair;
+  touch-action: none;
+}
+:is(.wc-plane, .wc-hue):focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+/* The thumb sits on any color, so it carries a light and a dark ring of its own. */
+.wc-thumb {
+  --size: 12px;
+  position: absolute;
+  top: calc(var(--y, 0.5) * (100% - var(--size)) + var(--size) / 2);
+  left: calc(var(--x) * (100% - var(--size)) + var(--size) / 2);
+  width: var(--size);
+  height: var(--size);
+  translate: -50% -50%;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px #0006;
+}
+.wc-thumb[data-dragging="false"] {
+  transition:
+    left 80ms linear,
+    top 80ms linear,
+    background-color 80ms linear;
+}
+.wc-hue {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 24px;
+  border-radius: 12px;
+  cursor: pointer;
+  touch-action: none;
+}
+.wc-hue::before {
+  content: "";
+  width: 100%;
+  height: 10px;
+  border-radius: 5px;
+  background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 12%);
+}
+.wc-hue > .wc-thumb {
+  --size: 16px;
+}
+
 .wc-wizard[open] {
   --ring: color-mix(in srgb, var(--fg) 6%, transparent);
   display: flex;

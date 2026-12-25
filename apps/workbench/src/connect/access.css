@@ -7,9 +7,6 @@
   & .wc-stack .wc-segments {
     align-self: start;
   }
-  & .wc-stack .wc-segments button {
-    font-size: 13px;
-  }
   & :is(.wc-stack, .wc-pair) code {
     display: block;
     margin-top: 6px;

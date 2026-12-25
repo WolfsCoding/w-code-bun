@@ -1,6 +1,6 @@
 // The search follows T3 Code apps/web/src/components/settings/ThemeSearchSection.tsx.
 import { useEffect, useState, type ReactNode } from "react";
-import { ExternalLink, Palette, Search } from "@w-code/icons";
+import { ExternalLink, Palette } from "@w-code/icons";
 import { modesOf, paletteLook, type Look, type ThemeEntry } from "@w-code/themes";
 import type { ImportedTheme } from "@w-code/themes/files";
 import type { ThemeExtension, ThemeSort } from "@w-code/themes/openVsx";
@@ -8,6 +8,7 @@ import { call } from "../app/api";
 import { counted, formatLocale, t } from "../i18n";
 import { Modal } from "../ui/dialogs";
 import { Select } from "../ui/Select";
+import { SearchField } from "../ui/TextField";
 import { Circle } from "./Preview";
 
 const suggested = ["Dracula", "Catppuccin", "Nord", "Tokyo Night"];
@@ -87,23 +88,19 @@ export function ThemeSearch({
   }
   return (
     <>
-      <label className="theme-search">
-        <Search />
-        <input
-          aria-label={t("Search themes on Open VSX")}
-          placeholder={t("Search themes on Open VSX")}
-          spellCheck={false}
-          maxLength={200}
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key !== "Escape" || !query || e.nativeEvent.isComposing) return;
-            e.preventDefault();
-            e.stopPropagation();
-            setQuery("");
-          }}
-        />
-      </label>
+      <SearchField
+        aria-label={t("Search themes on Open VSX")}
+        placeholder={t("Search themes on Open VSX")}
+        maxLength={200}
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key !== "Escape" || !query || e.nativeEvent.isComposing) return;
+          e.preventDefault();
+          e.stopPropagation();
+          setQuery("");
+        }}
+      />
       <div className="theme-search-bar">
         {suggested.map((name) => (
           <button key={name} type="button" onClick={() => setQuery(name)}>

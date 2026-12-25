@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "re
 import type { CliRun } from "@w-code/agents/clis";
 import { call } from "../app/api";
 import { t } from "../i18n";
+import { TextField } from "../ui/TextField";
 import "../settings/providers.css";
 
 const LINK = /(https:\/\/[^\s"'<>]+)/;
@@ -39,8 +40,8 @@ export function CliOutput({ run, reply }: { run: CliRun; reply: (line: string) =
       </pre>
       {run.status === "running" && run.input && (
         <form onSubmit={send}>
-          <input
-            type="text"
+          <TextField
+            size="sm"
             autoComplete="off"
             spellCheck={false}
             aria-label={t("Reply to the command")}

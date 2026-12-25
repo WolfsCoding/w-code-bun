@@ -4,6 +4,8 @@ import { FileCode, Paperclip, X } from "@w-code/icons";
 import type { AgentReply, AgentRequest } from "@w-code/agents";
 import type { Attachment } from "@w-code/protocol";
 import { usePreferences } from "../settings/context";
+import { CheckMark } from "../ui/Checkbox";
+import { TextArea } from "../ui/TextField";
 import { attachmentPrompt } from "./attachments";
 import { attachFiles, checkAttachments, useCopying } from "./files";
 import { ReplyMarkdown, type ReplyActions } from "./reply/ReplyMarkdown";
@@ -210,7 +212,7 @@ export function Questions({
               disabled={pending}
               onClick={() => choose(label)}
             >
-              <i aria-hidden />
+              <CheckMark checked={choices.includes(label)} round={!question.multiSelect} />
               <span className="fill">
                 {label}
                 {description && description !== label && <small>{description}</small>}
@@ -223,7 +225,7 @@ export function Questions({
           </div>
         ))}
         {!question.closed && (
-          <textarea
+          <TextArea
             ref={box}
             rows={1}
             aria-label={question.question}

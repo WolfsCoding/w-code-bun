@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { maxGate, type TaskSettings } from "@w-code/tasks";
 import { t } from "../i18n";
 import { Select, SuggestInput } from "../ui/Select";
+import { TextField } from "../ui/TextField";
 
 /** The local branches of a project. Rejects when it has no Git. */
 export type ReadBranches = (project: string) => Promise<string[]>;
@@ -77,9 +78,8 @@ export function GateField({ value, change }: GateProps) {
     <div className="st-field">
       <label className="st-field">
         <span className="pj-picker-label">{t("Gate script (optional)")}</span>
-        <input
-          type="text"
-          className="st-code"
+        <TextField
+          code
           placeholder="npm run has-new-work"
           autoComplete="off"
           spellCheck={false}

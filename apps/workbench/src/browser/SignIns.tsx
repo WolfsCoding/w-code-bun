@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import type { SignInProfile, SignInSite } from "@w-code/browser/types";
+import { Checkbox } from "../ui/Checkbox";
 import { Modal } from "../ui/dialogs";
+import { SearchField } from "../ui/TextField";
 import { browser } from "./client";
 
 /** Copies the sign-ins of chosen sites from another browser into a profile of this one. */
@@ -52,7 +54,7 @@ export function SignIns({ into, close }: { into?: string; close: () => void }) {
           </div>
         ) : (
           <>
-            <input
+            <SearchField
               autoFocus
               aria-label="Find a site"
               placeholder="Find a site"
@@ -62,8 +64,7 @@ export function SignIns({ into, close }: { into?: string; close: () => void }) {
             <div className="wb-choices" role="group" aria-label="Sites">
               {found!.map(({ site, cookies }) => (
                 <label key={site}>
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     checked={chosen.includes(site)}
                     onChange={(e) =>
                       choose(

@@ -6,7 +6,8 @@ import type { Skill } from "@w-code/protocol";
 import { t } from "../i18n";
 import { call } from "../app/api";
 import type { ProjectActions } from "../app/workspace";
-import { Group, Row, Switch, TextInput } from "./Controls";
+import { Switch } from "../ui/Switch";
+import { Group, Row, TextInput } from "./Controls";
 import type { SettingsController } from "./preferences";
 
 export function Skills({
@@ -93,9 +94,9 @@ export function Skills({
               }
             >
               <Switch
-                title={t("Use {name}", { name })}
-                value={!names.some((item) => hidden.includes(item))}
-                update={(on) =>
+                label={t("Use {name}", { name })}
+                checked={!names.some((item) => hidden.includes(item))}
+                onChange={(on) =>
                   save(
                     on
                       ? hidden.filter((item) => !names.includes(item))

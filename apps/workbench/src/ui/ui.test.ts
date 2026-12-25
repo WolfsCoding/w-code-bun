@@ -161,7 +161,7 @@ test("a color picker moves with the arrow keys, keeps on Enter and restores on E
   expect(await square().getAttribute("aria-valuetext")).toBe("Saturation 57%, brightness 70%");
   await hue().focus();
   await press("ArrowRight");
-  expect(await hue().inputValue()).toBe("211");
+  expect(await hue().getAttribute("aria-valuenow")).toBe("211");
   const kept = await picked();
   expect(kept).toBe(await hex().inputValue());
   expect(kept).not.toBe("#336699");
@@ -186,11 +186,11 @@ test("a color picker applies a typed hex and its swatches, and keeps the hue of 
   expect(await picked()).toBe("#336699");
   await hex().fill("00ff00");
   expect(await picked()).toBe("#00ff00");
-  expect(await hue().inputValue()).toBe("120");
+  expect(await hue().getAttribute("aria-valuenow")).toBe("120");
   await square().focus();
   for (let i = 0; i < 10; i++) await press("Shift+ArrowLeft");
   expect(await picked()).toBe("#ffffff");
-  expect(await hue().inputValue()).toBe("120");
+  expect(await hue().getAttribute("aria-valuenow")).toBe("120");
   const swatches = picker().getByRole("button");
   expect(await swatches.count()).toBe(2);
   await button("#ff0000").focus();
@@ -225,26 +225,93 @@ test("a color picker follows the mouse past its edge and a finger", async () => 
   expect(await picked()).toBe("#000000");
 });
 
-function nativeControls(path: string, text: string) {
+test("a color picker settles a drag or a typed color once, and can add and clear a color", async () => {
+  const settled = () => page.getByRole("status", { name: "Marker" }).innerText();
+  const opener = button("Marker color");
+  const popup = page.getByRole("dialog", { name: "Marker color" });
+  await opener.click();
+  await popup.getByRole("button", { name: "Add color" }).click();
+  expect(await popup.count()).toBe(0);
+  expect(await settled()).toBe("#2563eb");
+  await opener.click();
+  const box = (await popup.getByRole("slider", { name: /brightness/ }).boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 4, box.y + box.height / 4);
+  await page.mouse.move(box.x - 20, box.y - 20);
+  expect(await settled()).toBe("#2563eb");
+  await page.mouse.up();
+  expect(await settled()).toBe("#2563eb #ffffff");
+  await popup.getByRole("textbox").fill("");
+  await popup.getByRole("textbox").pressSequentially("#ec4899");
+  expect(await settled()).toBe("#2563eb #ffffff");
+  await press("Escape");
+  expect(await popup.count()).toBe(0);
+  expect(await settled()).toBe("#2563eb #ffffff #ec4899");
+  await opener.click();
+  await popup.getByRole("button", { name: "Clear color" }).click();
+  expect(await popup.count()).toBe(0);
+  expect(await settled()).toBe("#2563eb #ffffff #ec4899 none");
+});
+
+function elementsWhere(
+  path: string,
+  text: string,
+  banned: (tag: string, attributes: readonly ts.JsxAttributeLike[]) => boolean,
+) {
   const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const found: string[] = [];
   (function visit(node: ts.Node) {
-    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
-      const tag = node.tagName.getText();
-      const attributes = node.attributes.properties;
-      const titled = attributes.some((item) => item.name?.getText() === "title");
-      const color = attributes.some((item) => /^type=\{?["'`]color["'`]\}?$/.test(item.getText()));
-      if (
-        /^(select|datalist)$/.test(tag) ||
-        (/^[a-z]/.test(tag) && titled) ||
-        (tag === "input" && color)
-      )
-        found.push(path + ":" + (source.getLineAndCharacterOfPosition(node.getStart()).line + 1));
-    }
+    if (
+      (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) &&
+      banned(node.tagName.getText(), node.attributes.properties)
+    )
+      found.push(path + ":" + (source.getLineAndCharacterOfPosition(node.getStart()).line + 1));
     ts.forEachChild(node, visit);
   })(source);
   return found;
 }
+const nativeControls = (path: string, text: string) =>
+  elementsWhere(path, text, (tag, attributes) => {
+    const titled = attributes.some((item) => item.name?.getText() === "title");
+    const color = attributes.some((item) => /^type=\{?["'`]color["'`]\}?$/.test(item.getText()));
+    return (
+      /^(select|datalist)$/.test(tag) || (/^[a-z]/.test(tag) && titled) || (tag === "input" && color)
+    );
+  });
+
+/** Checkboxes, radios, sliders and switches that a page draws itself instead of taking from `ui`. */
+const ownControls = (path: string, text: string) =>
+  elementsWhere(
+    path,
+    text,
+    (tag, attributes) =>
+      /^[a-z]/.test(tag) &&
+      attributes.some((item) =>
+        /^(type=\{?["'`](checkbox|radio|range)|role=\{?["'`]switch)["'`]\}?$/.test(item.getText()),
+      ),
+  );
+
+test("every checkbox, radio, slider and switch comes from the shared components", async () => {
+  const banned = `<>
+    <input type="checkbox" />
+    <input type={"radio"} />
+    <input type="range" />
+    <button role="switch" />
+    <input type="text" />
+    <Checkbox />
+  </>`;
+  expect(ownControls("a.tsx", banned)).toEqual(["a.tsx:2", "a.tsx:3", "a.tsx:4", "a.tsx:5"]);
+  const root = join(import.meta.dir, "..");
+  const own: string[] = [];
+  for await (const file of new Bun.Glob("**/*.tsx").scan(root)) {
+    const path = file.replaceAll("\\", "/");
+    // The pen colors of a drawing are radios that look like the color they pick.
+    if (/^ui\/|(^|\/)test\/|^chat\/ImageDrawing\.tsx$/.test(path)) continue;
+    own.push(...ownControls(path, await Bun.file(join(root, path)).text()));
+  }
+  expect(own).toEqual([]);
+});
 
 test("no element in the app uses a native tooltip, select or color picker", async () => {
   const banned = `<>

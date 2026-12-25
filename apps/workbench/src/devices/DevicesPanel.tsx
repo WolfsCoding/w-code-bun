@@ -18,6 +18,7 @@ import {
 import type { Device, DevicePlatform } from "@w-code/devices";
 import { call } from "../app/api";
 import { usePreferences } from "../settings/context";
+import { Checkbox } from "../ui/Checkbox";
 import { DeviceScreen, screenshot, useDeviceInput } from "./DeviceScreen";
 import { DeviceTools } from "./DeviceTools";
 import type { DeviceControls } from "./useDevices";
@@ -36,7 +37,7 @@ function Setup({ enable }: Pick<DeviceControls, "enable">) {
         this computer and installs nothing here. While you watch a device, a small helper runs on it.
       </p>
       <label className="row">
-        <input type="checkbox" checked={agents} onChange={(e) => setAgents(e.target.checked)} />
+        <Checkbox checked={agents} onChange={(e) => setAgents(e.target.checked)} />
         Agents can use devices
       </label>
       <p>

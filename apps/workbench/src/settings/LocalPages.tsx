@@ -1,13 +1,5 @@
 import { useEffect, useState } from "react";
-import {
-  Archive,
-  ArchiveRestore,
-  ChevronRight,
-  PanelTop,
-  RefreshCw,
-  Search,
-  Trash2,
-} from "@w-code/icons";
+import { Archive, ArchiveRestore, ChevronRight, PanelTop, RefreshCw, Trash2 } from "@w-code/icons";
 import { t } from "../i18n";
 import { version } from "../../../../package.json";
 import { resolvePreferences } from "@w-code/preferences";
@@ -25,7 +17,9 @@ import { ConfirmDialog } from "../ui/dialogs";
 import { dateTime } from "../app/time";
 import type { ProjectActions } from "../app/workspace";
 import { checkAccounts } from "../agents/accounts";
-import { Advanced, FieldControl, Group, Row, Switch, type ControlProps } from "./Controls";
+import { Switch } from "../ui/Switch";
+import { SearchField } from "../ui/TextField";
+import { Advanced, FieldControl, Group, Row, type ControlProps } from "./Controls";
 import { AppHealth } from "./Diagnostics";
 import { Forges } from "./Forges";
 import { EnterpriseHosts, GithubAccount } from "./GithubAccounts";
@@ -205,15 +199,13 @@ function ArchivedThreads({ state, projects, format, ask, restore, remove, report
         </div>
       ) : (
         <>
-          <div className="pref-search pref-filter">
-            <Search />
-            <input
-              placeholder={t("Search archived threads")}
-              aria-label={t("Search archived threads")}
-              value={query}
-              onChange={(e) => search(e.target.value)}
-            />
-          </div>
+          <SearchField
+            className="pref-filter"
+            placeholder={t("Search archived threads")}
+            aria-label={t("Search archived threads")}
+            value={query}
+            onChange={(e) => search(e.target.value)}
+          />
           {matches.length ? (
             <div className="pref-group">
               {matches.map((thread) => (
@@ -422,7 +414,7 @@ export function LocalPages(props: Props) {
             )}
             reset={folders ? () => props.setFolders(false) : undefined}
           >
-            <Switch title={t("Boring sidebar")} value={folders} update={props.setFolders} />
+            <Switch label={t("Boring sidebar")} checked={folders} onChange={props.setFolders} />
           </Row>
           {folders && <FieldControl field={folderRows} controller={controller} scope={scope} />}
         </Group>

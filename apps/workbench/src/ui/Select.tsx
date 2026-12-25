@@ -9,6 +9,7 @@ import {
 } from "react";
 import { Check, ChevronDown } from "@w-code/icons";
 import { Popover } from "./popover";
+import { TextField } from "./TextField";
 import "./ui.css";
 
 const TYPING_WINDOW = 500;
@@ -191,7 +192,7 @@ export function SuggestInput({
   onKeyDown,
   onBlur,
   ...input
-}: Omit<ComponentProps<"input">, "value" | "onChange" | "list"> & {
+}: Omit<ComponentProps<typeof TextField>, "value" | "onChange" | "list"> & {
   label: string;
   value: string;
   suggestions: readonly string[];
@@ -217,7 +218,7 @@ export function SuggestInput({
   }
   return (
     <>
-      <input
+      <TextField
         {...input}
         role="combobox"
         aria-label={label}

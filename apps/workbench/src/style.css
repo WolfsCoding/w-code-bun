@@ -801,18 +801,9 @@ main {
   width: 14px;
   flex: none;
 }
-.field {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  padding: 6px 8px;
-  border: 1px solid var(--input-edge);
-  border-radius: 6px;
-  background: var(--raised);
+.workbench .store-search {
+  width: auto;
   margin: 4px;
-}
-.field:focus-within {
-  border-color: var(--blue);
 }
 .workbench .result {
   display: grid;

@@ -29,8 +29,8 @@
     display: block;
     font-weight: 500;
   }
-  & input[type="checkbox"] {
-    margin: 3px 0 0;
+  & label > .wc-check {
+    margin-top: 2px;
   }
   & output {
     display: block;

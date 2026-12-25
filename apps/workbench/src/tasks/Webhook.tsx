@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import type { TaskWebhook } from "@w-code/tasks";
 import { ConfirmDialog } from "../ui/dialogs";
+import { TextField } from "../ui/TextField";
 
 export type ReadWebhook = (replace?: boolean) => Promise<TaskWebhook>;
 
@@ -32,8 +33,7 @@ export function WebhookAddress({ read }: { read: ReadWebhook }) {
   return (
     <>
       <div className="st-address">
-        <input
-          type="text"
+        <TextField
           readOnly
           aria-label="Webhook URL"
           value={webhook?.url ?? ""}

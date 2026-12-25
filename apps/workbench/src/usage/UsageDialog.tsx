@@ -22,7 +22,7 @@ import { periodLabel } from "./Chart";
 import { Limits, Mark } from "./LimitsTab";
 import { ModelFilter } from "./ModelFilter";
 import { PriceDialog } from "./PriceDialog";
-import { Segments } from "./Segments";
+import { Segments } from "../ui/Segments";
 import { TokensTab } from "./TokensTab";
 import {
   mapped,
@@ -60,7 +60,12 @@ function saved(): Saved {
 }
 
 /** Segments, or a list in a header too narrow for them. */
-const Choice = <Value extends string>(props: Parameters<typeof Segments<Value>>[0]) => (
+const Choice = <Value extends string>(props: {
+  label: string;
+  value: Value;
+  options: readonly (readonly [Value, string])[];
+  onChange: (value: Value) => void;
+}) => (
   <>
     <Segments {...props} />
     <Select {...props} className="us-narrow" />

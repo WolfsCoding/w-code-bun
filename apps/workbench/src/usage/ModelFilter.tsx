@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ChevronDown } from "@w-code/icons";
+import { Checkbox } from "../ui/Checkbox";
 import { Popover } from "../ui/popover";
 import { plural } from "./model";
 
@@ -42,13 +43,8 @@ export function ModelFilter({
           onClose={() => open(null)}
         >
           <label className="row">
-            <input
-              type="checkbox"
-              className="wc-check"
-              checked={all}
-              ref={(el) => {
-                if (el) el.indeterminate = !all && shown.length > 0;
-              }}
+            <Checkbox
+              checked={all || (shown.length > 0 && "mixed")}
               onChange={() => change(all ? [...others, ...models] : others)}
             />
             All models
@@ -56,9 +52,7 @@ export function ModelFilter({
           <hr />
           {models.map((model) => (
             <label key={model} className="row">
-              <input
-                type="checkbox"
-                className="wc-check"
+              <Checkbox
                 checked={!hidden.includes(model)}
                 onChange={(e) =>
                   change(

@@ -1,7 +1,9 @@
 // Follows T3 Code's ThreadWorkspaceDialog.
 import { useId, useState } from "react";
 import type { Project, Thread } from "@w-code/protocol";
+import { Radio } from "../ui/Checkbox";
 import { Modal } from "../ui/dialogs";
+import { SearchField } from "../ui/TextField";
 
 export function MoveDialog({
   thread,
@@ -59,13 +61,11 @@ export function MoveDialog({
           </p>
         </div>
         <div className="th-group-body">
-          <input
+          <SearchField
             data-initial-focus
-            type="text"
             role="searchbox"
             aria-label="Search projects"
             placeholder="Search projects"
-            autoComplete="off"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -76,8 +76,7 @@ export function MoveDialog({
           <div className="th-move-list scroll" role="radiogroup" aria-label="Destination project">
             {choices.map((project) => (
               <label key={project.id}>
-                <input
-                  type="radio"
+                <Radio
                   name="destination"
                   checked={project.id === picked}
                   onChange={() => pick(project.id)}

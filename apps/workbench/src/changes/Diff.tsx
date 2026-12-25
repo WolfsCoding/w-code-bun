@@ -31,6 +31,7 @@ import type { Attachment, GitEntry, GitScope, Repo, Repository } from "@w-code/p
 import { detectEol, detectIndentation } from "@w-code/editor/model";
 import { hunkId, textHunks } from "@w-code/workspace/git-hunks";
 import { useWorkspace } from "../app/workspace";
+import { Checkbox } from "../ui/Checkbox";
 import { patchCode, withContext, type Run } from "./code";
 import { activeGuide, guideLevels } from "./guides";
 import {
@@ -242,8 +243,8 @@ const Cell = memo(function Cell({
       {!side && <span className="patch-gutter">{action}</span>}
       <span className="patch-select">
         {control && change && (
-          <input
-            type="checkbox"
+          <Checkbox
+            size="sm"
             aria-label={label}
             data-tip={label + " · Shift+click to select a range in this file"}
             checked={!!selected}

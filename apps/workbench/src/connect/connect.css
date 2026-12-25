@@ -39,33 +39,9 @@
     background: var(--hover);
   }
   & button[aria-current],
-  & button[aria-pressed="true"]:not(.wc-node) {
+  & button[aria-pressed="true"]:not(.wc-node, .wc-segments *) {
     color: var(--fg);
     background: var(--active);
-  }
-  & button[role="switch"] {
-    background: var(--input-edge);
-    min-height: 18px;
-    height: 18px;
-    width: 30px;
-    flex-shrink: 0;
-    padding: 2px;
-    border-radius: 12px;
-    justify-content: start;
-  }
-  & button[role="switch"]::after {
-    content: "";
-    width: 14px;
-    height: 14px;
-    border-radius: 50%;
-    background: var(--fg);
-  }
-  & button[aria-checked="true"] {
-    justify-content: end;
-    background: var(--button);
-  }
-  & button[aria-checked="true"]:enabled:hover {
-    background: var(--button-hover);
   }
   & :is(.wc-action, .wc-primary) {
     background: var(--raised);
@@ -98,10 +74,8 @@
       .wc-row,
       .wc-actions,
       .wc-machine,
-      .wc-search,
       .wc-tools,
       .wc-legend,
-      .wc-segments,
       .wc-card,
       .wc-node,
       .wc-canvas,
@@ -263,43 +237,13 @@
   & form {
     margin: 0 0 10px;
   }
-  & :is(form input, .wc-search) {
-    padding: 0 8px;
-    min-width: 0;
-    height: 28px;
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    background: var(--raised);
-  }
-  & :is(form input:focus, .wc-search:focus-within) {
-    outline: 1px solid var(--blue);
-  }
-  & .wc-segments {
-    background: var(--hover);
-    padding: 2px;
-    gap: 0;
-    border-radius: 8px;
-  }
-  & .wc-segments button {
-    padding: 0 12px;
-    min-height: 24px;
-    font-size: 14px;
-    line-height: 20px;
-    font-weight: 500;
-    color: var(--muted);
-  }
   & :is(.wc-tools, .wc-legend) {
     padding: 6px 12px;
     border-bottom: 1px solid var(--divider);
     color: var(--muted);
   }
-  & .wc-search {
+  & .wc-search-field {
     width: 192px;
-  }
-  & .wc-search input {
-    min-width: 0;
-    width: 100%;
-    font-size: 13px;
   }
   & .wc-map {
     cursor: grab;

@@ -3,6 +3,7 @@ import { Circle, CircleCheck, CirclePause, SquarePen } from "@w-code/icons";
 import type { Todo } from "@w-code/protocol";
 import { age } from "../app/state";
 import { dateTime, type TimeFormat } from "../app/time";
+import { Checkbox } from "../ui/Checkbox";
 import { agentIcons } from "./icons";
 import { needsYou, priorities, since, statuses, titleOf, type Agent, type Status } from "./model";
 
@@ -96,9 +97,7 @@ export function TodoCard({
           </div>
           {step && (
             <label key={step.id}>
-              <input
-                type="checkbox"
-                className="wc-check"
+              <Checkbox
                 checked={false}
                 onChange={() =>
                   edit({

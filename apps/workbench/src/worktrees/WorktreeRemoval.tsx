@@ -3,6 +3,7 @@ import { GitBranch, RotateCcw } from "@w-code/icons";
 import type { WorktreeCatalog } from "@w-code/protocol";
 import { lossSummary, type RemovedWorktree, type WorktreeLoss } from "@w-code/protocol/worktree";
 import { call, callIn } from "../app/api";
+import { Checkbox } from "../ui/Checkbox";
 
 export type RemovalHost = {
   /** The project's own folder. The worktree itself may be the open one. */
@@ -128,8 +129,7 @@ export function RemoveWorktree({
             </div>
             {loss.branch && (
               <label className="wt-check">
-                <input
-                  type="checkbox"
+                <Checkbox
                   checked={deleteBranch}
                   disabled={!!busy}
                   onChange={(event) => setDeleteBranch(event.target.checked)}
@@ -213,8 +213,7 @@ export function CleanUpWorktrees({
       </p>
       {safe.length > 1 && (
         <label className="wt-check">
-          <input
-            type="checkbox"
+          <Checkbox
             checked={chosen.size === safe.length}
             disabled={!!busy}
             onChange={(event) =>
@@ -231,8 +230,7 @@ export function CleanUpWorktrees({
           return (
             <li key={path} data-tip={path}>
               <label className="wt-check">
-                <input
-                  type="checkbox"
+                <Checkbox
                   aria-label={"Remove " + label(loss)}
                   checked={chosen.has(path)}
                   disabled={!!busy || !safe.includes(loss)}

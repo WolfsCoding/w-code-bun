@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Copy, ExternalLink, X } from "@w-code/icons";
 import type { LocalServer } from "@w-code/browser/types";
 import type { Forward, Machine, MachineAction } from "@w-code/remote/types";
+import { TextField } from "../ui/TextField";
 import { Row } from "./Connections";
 import "./ports.css";
 
@@ -91,8 +92,8 @@ export function MachinePorts({
             if (await act({ type: "forward", id, port })) type("");
           }}
         >
-          <input
-            className="fill"
+          <TextField
+            size="sm"
             inputMode="numeric"
             aria-label={"Port on " + label}
             placeholder={others?.length ? "Another port" : "Port, such as 3000"}

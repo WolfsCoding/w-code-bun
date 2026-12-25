@@ -9,11 +9,12 @@ import { checkAccounts, useAccounts, type ShownAccount } from "../agents/account
 import { call } from "../app/api";
 import { forgetModels } from "../chat/useModels";
 import { ConfirmDialog } from "../ui/dialogs";
+import { Switch } from "../ui/Switch";
 import { counted, t } from "../i18n";
 import { Held, ManagedBy, notAllowed, usePolicy } from "../policy/Managed";
 import { AccountDialog } from "./AccountDialog";
 import { CliDialog } from "./CliDialog";
-import { ModelInput, Row, Switch, type ControlProps } from "./Controls";
+import { ModelInput, Row, type ControlProps } from "./Controls";
 import { ModelsDialog } from "./ModelsDialog";
 import { RegistryDialog } from "./RegistryDialog";
 import "./providers.css";
@@ -208,9 +209,9 @@ export function Providers({ controller, scope, brief }: Props) {
                     </button>
                   )}
                   <Switch
-                    title={t("Use {name}", { name })}
-                    value={enabled}
-                    update={(enabled) => toggle(account, enabled)}
+                    label={t("Use {name}", { name })}
+                    checked={enabled}
+                    onChange={(enabled) => toggle(account, enabled)}
                   />
                 </span>
               )}

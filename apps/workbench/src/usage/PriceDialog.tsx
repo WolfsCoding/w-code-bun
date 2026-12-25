@@ -4,6 +4,7 @@ import { modelPattern } from "@w-code/preferences";
 import { countedAs, maxOwnPrices, parsePrice, type OwnPrices } from "@w-code/preferences/prices";
 import { Modal } from "../ui/dialogs";
 import { SuggestInput } from "../ui/Select";
+import { TextField } from "../ui/TextField";
 
 const fields = [
   { part: "input", label: "Input", optional: false },
@@ -149,9 +150,8 @@ export function PriceDialog({
                   <span className="us-counted-as clip">Counted as {draft.as.trim()}</span>
                 ) : (
                   fields.map(({ part, label, optional }) => (
-                    <input
+                    <TextField
                       key={part}
-                      type="text"
                       inputMode="decimal"
                       autoComplete="off"
                       maxLength={20}

@@ -38,11 +38,6 @@
   padding: 2px 3px;
   border-radius: 4px;
 }
-.changes-row .wc-check {
-  width: 16px;
-  height: 16px;
-  border-radius: 4px;
-}
 .changes-row button.fill {
   justify-content: flex-start;
   height: 100%;
@@ -173,27 +168,17 @@
 .changes-init button {
   margin: 0 12px;
 }
-/* The message and the buttons under it share one fill and one border. */
-.changes-commit textarea,
+/* The buttons share the fill and the border of the message above them. */
 .changes-init button,
 .changes-run button,
-.changes-buttons button,
-.changes-author input {
-  --fill: color-mix(in srgb, var(--fg) 5%, transparent);
-  background-color: var(--fill);
-  border: 1px solid color-mix(in srgb, var(--fg) 15%, transparent);
+.changes-buttons button {
+  background-color: var(--control, var(--raised));
+  border: 1px solid var(--input-edge);
 }
-.changes-commit textarea {
-  border-radius: 8px;
+.changes-commit textarea.wc-field {
   resize: none;
   min-height: 78px;
   max-height: 156px;
-  padding: 8px 10px;
-  line-height: 20px;
-}
-.changes-commit textarea:focus,
-.changes-author input:focus {
-  border-color: var(--blue);
 }
 .workbench .changes-commit > .muted {
   margin: 0;
@@ -276,13 +261,8 @@
   color: var(--muted);
   font-size: 12px;
 }
-.changes-author input {
-  height: 30px;
+.changes-author .wc-field {
   margin: 4px 0 6px;
-  padding: 4px 10px;
-  border-radius: 6px;
-  color: var(--fg);
-  font-size: 13px;
 }
 .changes-option {
   clear: both;
@@ -309,7 +289,7 @@
 .changes-generate {
   margin-right: auto;
 }
-.changes-pull-dialog input[readonly] {
+.changes-pull-dialog .wc-field[readonly] {
   color: var(--muted);
   background: transparent;
 }
@@ -482,19 +462,8 @@
   padding-left: 1px;
   user-select: none;
 }
-.patch-select input[type="checkbox"] {
-  margin: 4px 0 0;
-  width: 13px;
-  height: 13px;
-  accent-color: var(--blue);
-  cursor: pointer;
-}
-.patch-select input:disabled {
-  cursor: default;
-}
-.patch-select input:focus-visible {
-  outline: 1px solid var(--blue);
-  outline-offset: 2px;
+.patch-select .wc-check {
+  margin-top: 4px;
 }
 .patch-line[data-selected="true"] {
   box-shadow:
@@ -895,8 +864,8 @@
 .patch-gutter button span {
   display: none;
 }
-.patch-code .patch-select input[type="checkbox"] {
-  margin: 2px 0 0;
+.patch-code .patch-select .wc-check {
+  margin-top: 2px;
 }
 @media (hover: hover) {
   .patch-code:not(.split, [data-selection]) .patch-line:not(:hover, :focus-within) input {
@@ -996,9 +965,6 @@
 .patch-comment small {
   margin-left: 8px;
   color: var(--muted);
-}
-.patch-comment textarea {
-  resize: vertical;
 }
 .patch-comment > .row {
   justify-content: flex-end;

@@ -3,6 +3,7 @@ import { Pencil, Plus, RefreshCw, Trash2 } from "@w-code/icons";
 import type { LimitSource, LimitSourceInput, SourceLimits } from "@w-code/protocol";
 import { call } from "../app/api";
 import { ConfirmDialog, Modal } from "../ui/dialogs";
+import { TextField } from "../ui/TextField";
 import { counted, t } from "../i18n";
 import { Group, Row } from "./Controls";
 
@@ -49,7 +50,7 @@ function SourceDialog({
   const field = (key: keyof typeof draft, label: string, placeholder = "", type = "text") => (
     <label className="pj-picker-field">
       <span className="pj-picker-label">{label}</span>
-      <input
+      <TextField
         type={type}
         data-initial-focus={key === "url" ? true : undefined}
         autoComplete="off"

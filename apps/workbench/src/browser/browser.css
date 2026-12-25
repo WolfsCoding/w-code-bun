@@ -290,24 +290,9 @@
   flex: none;
   width: 88px;
 }
-.workbench .wb-styles :is(input, .wc-select) {
+.workbench .wb-styles :is(.wc-field, .wc-slider, .wc-select) {
   flex: 1;
   min-width: 70px;
-}
-.workbench .wb-styles input:not([type="range"]) {
-  height: 28px;
-  padding: 0 8px;
-  border: 1px solid var(--input-edge);
-  border-radius: 6px;
-  background: var(--raised);
-  color: var(--fg);
-  user-select: text;
-}
-.workbench .wb-styles input:focus {
-  border-color: var(--blue);
-}
-.workbench .wb-styles .wc-color-button {
-  height: 24px;
 }
 .wb-agent-pointer {
   position: absolute;
@@ -382,12 +367,8 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.workbench .wb-dialog input {
-  height: 28px;
+.wb-dialog .wc-field {
   margin-bottom: 12px;
-  padding: 0 8px;
-  border: 1px solid var(--input-edge);
-  border-radius: 6px;
 }
 .wb-dialog .row {
   justify-content: flex-end;
@@ -593,11 +574,8 @@
   margin-top: 16px;
   color: var(--muted);
 }
-.workbench .wb-signins .wc-confirm-copy > input {
-  width: 100%;
-  height: 30px;
+.wb-signins .wc-search-field {
   margin-top: 14px;
-  padding: 0 10px;
 }
 .wb-choices {
   display: grid;
@@ -624,15 +602,6 @@
 .wb-profiles form {
   gap: 6px;
   min-height: 32px;
-}
-.workbench .wb-profiles input {
-  height: 28px;
-  padding: 0 10px;
-  border: 1px solid transparent;
-  border-radius: 6px;
-}
-.workbench .wb-profiles :is(form input, input:is(:hover, :focus)) {
-  border-color: var(--input-edge);
 }
 .wb-profiles form {
   margin-top: 6px;

@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { TimeFormat } from "../app/time";
 import { chartTitle, periodLabel, UsageChart } from "./Chart";
 import { Mark } from "./LimitsTab";
-import { Segments } from "./Segments";
+import { Segments } from "../ui/Segments";
 import {
   costTypes,
   formatPercent,

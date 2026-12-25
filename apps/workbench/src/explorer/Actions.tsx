@@ -35,6 +35,7 @@ import {
 import { shownKey } from "@w-code/preferences/keys";
 import { usePreferences } from "../settings/context";
 import { shortcutText } from "../ui/shortcut";
+import { TextField } from "../ui/TextField";
 import type { Info } from "@w-code/protocol";
 import { absolute, bare, parent } from "./paths";
 import { openIcon, OpenInContext } from "../app/openIn";
@@ -356,7 +357,7 @@ export function Actions({
             ) : (
               <label>
                 {naming ? "Group name, shown in every project" : "Path relative to " + ws.name}
-                <input
+                <TextField
                   ref={input}
                   aria-label={naming ? "Group name" : "Workspace path"}
                   defaultValue={initial}

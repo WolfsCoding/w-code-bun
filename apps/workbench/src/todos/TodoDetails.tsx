@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { MessageSquare, Plus, SquarePen, Trash2, X } from "@w-code/icons";
 import type { Todo } from "@w-code/protocol";
 import { dateTime, type TimeFormat } from "../app/time";
+import { Checkbox } from "../ui/Checkbox";
 import { Select } from "../ui/Select";
+import { TextArea, TextField } from "../ui/TextField";
 import { statusIcons } from "./icons";
 import { priorities, since, statuses, type Agent, type Status } from "./model";
 
@@ -76,8 +78,7 @@ export function TodoDetails({
       {todo.status === "blocked" && (
         <label className="todo-field">
           Waiting for
-          <input
-            type="text"
+          <TextField
             autoFocus={!todo.blockedBy}
             placeholder="A person, an answer, another task"
             value={todo.blockedBy ?? ""}
@@ -94,9 +95,7 @@ export function TodoDetails({
                 edit({ steps: steps.map((other) => (other === item ? { ...item, ...patch } : other)) });
               return (
                 <li key={item.id} data-done={item.done || undefined}>
-                  <input
-                    type="checkbox"
-                    className="wc-check"
+                  <Checkbox
                     aria-label={"Done: " + item.text}
                     checked={item.done}
                     onChange={(e) => change({ done: e.target.checked })}
@@ -140,7 +139,7 @@ export function TodoDetails({
       </div>
       <label className="todo-field">
         Notes
-        <textarea
+        <TextArea
           rows={6}
           placeholder="Links, ideas, what done looks like"
           value={todo.notes ?? ""}

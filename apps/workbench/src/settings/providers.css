@@ -87,14 +87,6 @@
   display: flex;
   gap: 8px;
 }
-.cli-run > form > input {
-  flex: 1;
-  min-width: 0;
-  height: 28px;
-  padding: 4px 10px;
-  border: 1px solid var(--input-edge);
-  border-radius: 7px;
-}
 
 /* The models of an account: which ones the picker shows, and the ones the user added. */
 .model-rows {
@@ -131,9 +123,6 @@
   gap: 12px;
   min-width: 0;
   padding: 12px 0;
-}
-.model-form input {
-  width: 100%;
 }
 .model-form > p {
   margin: 0;

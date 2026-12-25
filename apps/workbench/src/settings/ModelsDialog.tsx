@@ -8,7 +8,9 @@ import { modelPattern, type Preferences } from "@w-code/preferences";
 import type { ShownAccount } from "../agents/accounts";
 import { loadModels, useLiveModels } from "../chat/useModels";
 import { Modal } from "../ui/dialogs";
-import { Choice, Switch } from "./Controls";
+import { Switch } from "../ui/Switch";
+import { TextField } from "../ui/TextField";
+import { Choice } from "./Controls";
 
 type Entry = { id: string; name: string; like?: string };
 type FormProps = {
@@ -57,10 +59,10 @@ function ModelForm({ entry, reported, taken, save, cancel }: FormProps) {
       {!entry && (
         <label className="pj-picker-field">
           <span className="pj-picker-label">Model ID</span>
-          <input
+          <TextField
             {...text}
             autoFocus
-            className="pj-command"
+            code
             maxLength={200}
             aria-invalid={!!problem}
             value={id}
@@ -73,7 +75,7 @@ function ModelForm({ entry, reported, taken, save, cancel }: FormProps) {
       )}
       <label className="pj-picker-field">
         <span className="pj-picker-label">Name</span>
-        <input
+        <TextField
           {...text}
           autoFocus={!!entry}
           placeholder={id.trim() || "Same as the ID"}
@@ -148,9 +150,9 @@ export function ModelsDialog({ account, prefs, write, close }: Props) {
                 </div>
                 <span className="pref-control">
                   <Switch
-                    title={`Show ${name} in the model picker`}
-                    value={!hidden}
-                    update={(show) =>
+                    label={`Show ${name} in the model picker`}
+                    checked={!hidden}
+                    onChange={(show) =>
                       write({
                         hiddenModels: show
                           ? hiddenModels.filter((other) => other !== key)

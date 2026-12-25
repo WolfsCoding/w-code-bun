@@ -5,6 +5,7 @@ import { freeId, maxThemeName, slug, type CustomThemes, type Look } from "@w-cod
 import { maxThemeFile, parseTheme, type ImportedTheme } from "@w-code/themes/files";
 import type { ThemeExtension } from "@w-code/themes/openVsx";
 import { Modal } from "../ui/dialogs";
+import { TextArea } from "../ui/TextField";
 import { ThemeSearch, ThemeTry, useThemeSearch } from "./ThemeSearch";
 
 export function ThemeImport({
@@ -160,7 +161,8 @@ export function ThemeImport({
               }}
             />
           </div>
-          <textarea
+          <TextArea
+            code
             aria-label={t("Theme JSON")}
             className="scroll"
             spellCheck={false}

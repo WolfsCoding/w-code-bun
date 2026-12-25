@@ -1,6 +1,8 @@
 import { ColorPicker } from "../ui/ColorPicker";
 import { readHex } from "../ui/color";
 import { Select } from "../ui/Select";
+import { Slider } from "../ui/Slider";
+import { TextField } from "../ui/TextField";
 
 type Field = { property: string; label: string } & (
   { kind: "list"; values: string[] } | { kind: "pixels" | "text" | "color" | "part" }
@@ -70,8 +72,7 @@ export function StylePanel({
         );
       case "part":
         return (
-          <input
-            type="range"
+          <Slider
             aria-label={label}
             min={0}
             max={1}
@@ -84,7 +85,8 @@ export function StylePanel({
         const pixels = kind === "pixels";
         const number = parseFloat(value);
         return (
-          <input
+          <TextField
+            size="sm"
             type={pixels ? "number" : "text"}
             aria-label={label}
             min={0}

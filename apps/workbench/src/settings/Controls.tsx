@@ -23,7 +23,11 @@ import type { TextApi } from "@w-code/protocol";
 import { call } from "../app/api";
 import { t } from "../i18n";
 import { Held, ManagedBy, usePolicy } from "../policy/Managed";
+import { Checkbox } from "../ui/Checkbox";
 import { Select, SuggestInput } from "../ui/Select";
+import { Slider } from "../ui/Slider";
+import { Switch } from "../ui/Switch";
+import { TextArea, TextField } from "../ui/TextField";
 import type { Field, TextKey } from "./catalog";
 import type { SettingsController } from "./preferences";
 import { enableAlerts } from "./notifications";
@@ -142,21 +146,6 @@ export function Choice({
     </div>
   );
 }
-export function Switch({
-  title,
-  value,
-  update,
-}: {
-  title: string;
-  value: boolean;
-  update: (value: boolean) => void;
-}) {
-  return (
-    <button role="switch" aria-label={title} aria-checked={value} onClick={() => update(!value)}>
-      <span />
-    </button>
-  );
-}
 function textProblem(id: TextKey, text: string) {
   if (!text) return;
   if (id === "onePasswordAccount")
@@ -229,10 +218,18 @@ export function TextInput({
   return (
     <div className="pref-model">
       {options ? (
-        <SuggestInput {...input} label={label} value={draft} suggestions={options} onValue={edit} />
-      ) : (
-        <input
+        <SuggestInput
           {...input}
+          size="sm"
+          label={label}
+          value={draft}
+          suggestions={options}
+          onValue={edit}
+        />
+      ) : (
+        <TextField
+          {...input}
+          size="sm"
           aria-label={label}
           value={draft}
           spellCheck={false}
@@ -263,8 +260,7 @@ function ProseInput({
   }
   return (
     <div>
-      <textarea
-        className="pref-prose"
+      <TextArea
         aria-label={label}
         rows={3}
         maxLength={4000}
@@ -347,8 +343,7 @@ function Entries({ hidden, update }: { hidden: string[]; update: (hidden: string
           {Object.entries(links).map(([id, title]) => (
             <label key={id}>
               {title}
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={!hidden.includes(id)}
                 onChange={(e) =>
                   update(e.target.checked ? hidden.filter((x) => x !== id) : [...hidden, id])
@@ -608,7 +603,7 @@ export function FieldControl({ field, controller, scope }: ControlProps & { fiel
   function control() {
     switch (field.kind) {
       case "switch":
-        return <Switch title={title} value={prefs[field.id]} update={set} />;
+        return <Switch label={title} checked={prefs[field.id]} onChange={set} />;
       case "choice":
         return (
           <Choice
@@ -629,8 +624,7 @@ export function FieldControl({ field, controller, scope }: ControlProps & { fiel
         return (
           <>
             <output>{value || !field.zero ? value + field.unit : t(field.zero)}</output>
-            <input
-              type="range"
+            <Slider
               {...{ min, max, value }}
               step={field.step}
               aria-label={title}

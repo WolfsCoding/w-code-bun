@@ -1,14 +1,19 @@
 // Follows T3 Code's ProjectIconPickerDialog: an icon, an emoji or a monogram, with a preview.
 import { createElement, useId, useState, type KeyboardEvent } from "react";
-import { Search } from "@w-code/icons";
 import type { Project, ProjectIcon as Icon } from "@w-code/protocol";
 import { projectColors } from "@w-code/protocol/project";
 import { Modal } from "../ui/dialogs";
+import { Segments } from "../ui/Segments";
+import { SearchField, TextField } from "../ui/TextField";
 import { emojiGroups, glyph, glyphGroups } from "./glyphs";
 import { draftIcon, glyphLabel, iconDraft, matchGlyphs, type IconDraft } from "./model";
 import { ProjectIcon } from "./ProjectIcon";
 
-const kinds = { glyph: "Icons", emoji: "Emoji", monogram: "Monogram" } as const;
+const kinds: [IconDraft["kind"], string][] = [
+  ["glyph", "Icons"],
+  ["emoji", "Emoji"],
+  ["monogram", "Monogram"],
+];
 const glyphNames = glyphGroups.flatMap((group) => Object.keys(group.icons));
 const listedEmojis = emojiGroups.flatMap((group) => Object.keys(group.emojis));
 
@@ -45,7 +50,11 @@ export function IconPicker({
           <ProjectIcon project={{ ...project, icon }} className="pj-preview" />
           <div>
             <span className="clip">{project.name}</span>
-            <small>{draft.kind === "glyph" ? glyphLabel(draft.glyph) : kinds[draft.kind]}</small>
+            <small>
+              {draft.kind === "glyph"
+                ? glyphLabel(draft.glyph)
+                : kinds.find(([kind]) => kind === draft.kind)?.[1]}
+            </small>
           </div>
         </div>
         <IconFields {...{ draft, setDraft, submit }} />
@@ -103,18 +112,13 @@ export function IconFields({
   const matches = matchGlyphs(glyphNames, query);
   return (
     <>
-      <div className="pj-picker-kinds" role="group" aria-label="Icon type">
-        {(Object.keys(kinds) as IconDraft["kind"][]).map((kind) => (
-          <button
-            key={kind}
-            type="button"
-            aria-pressed={draft.kind === kind}
-            onClick={() => edit({ kind })}
-          >
-            {kinds[kind]}
-          </button>
-        ))}
-      </div>
+      <Segments
+        fill
+        label="Icon type"
+        value={draft.kind}
+        options={kinds}
+        onChange={(kind) => edit({ kind })}
+      />
       {draft.kind !== "emoji" && (
         <div>
           <p className="pj-picker-label">Color</p>
@@ -136,19 +140,13 @@ export function IconFields({
       )}
       {draft.kind === "glyph" ? (
         <>
-          <label className="pj-picker-search">
-            <Search />
-            <input
-              type="text"
-              role="searchbox"
-              aria-label="Search icons"
-              placeholder="Search icons"
-              autoComplete="off"
-              spellCheck={false}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-          </label>
+          <SearchField
+            role="searchbox"
+            aria-label="Search icons"
+            placeholder="Search icons"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
           <div className="pj-picker-options scroll">
             {!query.trim() ? (
               glyphGroups.map((group) => (
@@ -193,8 +191,7 @@ export function IconFields({
           </div>
           <label className="pj-picker-field">
             <span className="pj-picker-label">Or paste any emoji</span>
-            <input
-              type="text"
+            <TextField
               aria-label="Custom emoji"
               placeholder="Paste an emoji"
               autoComplete="off"
@@ -211,8 +208,7 @@ export function IconFields({
       ) : (
         <label className="pj-picker-field">
           <span className="pj-picker-label">Letters</span>
-          <input
-            type="text"
+          <TextField
             aria-label="Monogram letters"
             autoComplete="off"
             spellCheck={false}

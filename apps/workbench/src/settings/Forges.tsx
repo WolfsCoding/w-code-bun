@@ -12,6 +12,7 @@ import {
 import { t } from "../i18n";
 import { call } from "../app/api";
 import { ConfirmDialog, Modal } from "../ui/dialogs";
+import { TextField } from "../ui/TextField";
 import { Row } from "./Controls";
 import "./forges.css";
 
@@ -70,7 +71,7 @@ function SignInDialog({
           {field && (
             <label className="pj-picker-field">
               <span className="pj-picker-label">{field.label}</span>
-              <input
+              <TextField
                 {...text}
                 data-initial-focus
                 inputMode="url"
@@ -83,7 +84,7 @@ function SignInDialog({
           {hostLabels && address.trim().replace(/\/+$/, "") !== site && (
             <label className="pj-picker-field">
               <span className="pj-picker-label">SSH host, if it differs</span>
-              <input
+              <TextField
                 {...text}
                 placeholder="ssh.example.com"
                 value={sshHost}
@@ -94,7 +95,7 @@ function SignInDialog({
           {needsEmail && (
             <label className="pj-picker-field">
               <span className="pj-picker-label">Email</span>
-              <input
+              <TextField
                 {...text}
                 data-initial-focus={field ? undefined : true}
                 inputMode="email"
@@ -105,7 +106,7 @@ function SignInDialog({
           )}
           <label className="pj-picker-field">
             <span className="pj-picker-label">{secret.label}</span>
-            <input
+            <TextField
               {...text}
               type="password"
               // Browsers offer saved logins for "off", but not for a new password.

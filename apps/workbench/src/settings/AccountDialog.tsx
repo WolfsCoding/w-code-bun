@@ -9,7 +9,9 @@ import {
 } from "@w-code/agents/accounts";
 import { providerIds, providerInfo, type Provider } from "@w-code/agents/providers";
 import { draftValues, inputValues, newValue, type McpValueDraft } from "@w-code/mcp";
+import { Checkbox } from "../ui/Checkbox";
 import { Modal } from "../ui/dialogs";
+import { TextArea, TextField } from "../ui/TextField";
 import { Choice } from "./Controls";
 import "./mcp.css";
 
@@ -106,7 +108,7 @@ export function AccountDialog({ account, others, save, close }: Props) {
             </div>
           )}
           <Field label="Name" problem={problemIn("name")}>
-            <input
+            <TextField
               {...text}
               data-initial-focus
               placeholder={first ? providerName : custom ? "OpenCode" : providerName + " work"}
@@ -128,9 +130,9 @@ export function AccountDialog({ account, others, save, close }: Props) {
                     `W Code Bun can't check this program. Permission modes only hold if it is a real ${providerName} CLI.`
             }
           >
-            <input
+            <TextField
               {...text}
-              className="pj-command"
+              code
               placeholder={
                 account?.registry
                   ? "The installed one"
@@ -153,9 +155,9 @@ export function AccountDialog({ account, others, save, close }: Props) {
                   : "Leave it empty and W Code Bun keeps this account in a folder of its own."
               }
             >
-              <input
+              <TextField
                 {...text}
-                className="pj-command"
+                code
                 placeholder={first ? "Default folder" : "Own folder"}
                 aria-invalid={problem?.field === "home"}
                 value={draft.home}
@@ -175,8 +177,8 @@ export function AccountDialog({ account, others, save, close }: Props) {
                     : "Added to every thread of this account. Arguments that could loosen a permission mode are refused."
               }
             >
-              <textarea
-                className="pref-prose pj-command"
+              <TextArea
+                code
                 rows={2}
                 spellCheck={false}
                 placeholder={custom && !account?.registry ? "acp" : undefined}
@@ -203,7 +205,7 @@ export function AccountDialog({ account, others, save, close }: Props) {
               const wrong = problem?.field === "value" && problem.index === index;
               return (
                 <div key={value.key} className="mcp-value">
-                  <input
+                  <TextField
                     {...text}
                     aria-label={`Name of variable ${index + 1}`}
                     placeholder="API_KEY"
@@ -211,7 +213,7 @@ export function AccountDialog({ account, others, save, close }: Props) {
                     value={value.name}
                     onChange={(e) => editValue(value.key, { name: e.target.value })}
                   />
-                  <input
+                  <TextField
                     {...text}
                     type={value.sensitive ? "password" : "text"}
                     // Browsers offer saved logins for "off", but not for a new password.
@@ -223,8 +225,7 @@ export function AccountDialog({ account, others, save, close }: Props) {
                     onChange={(e) => editValue(value.key, { value: e.target.value })}
                   />
                   <label data-tip="Kept in the credential store and never shown again">
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       checked={value.sensitive}
                       // A saved secret becomes plain text only once its value is typed again.
                       disabled={kept}

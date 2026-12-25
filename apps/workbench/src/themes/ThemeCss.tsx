@@ -2,7 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { commandOf, shownKey } from "@w-code/preferences/keys";
 import { Modal } from "../ui/dialogs";
 import { rich, t } from "../i18n";
-import { Row, Switch } from "../settings/Controls";
+import { Row } from "../settings/Controls";
+import { Switch } from "../ui/Switch";
 import type { SettingsController } from "../settings/preferences";
 import { shortcutText } from "../ui/shortcut";
 
@@ -112,7 +113,7 @@ export function CssRow({ controller }: { controller: SettingsController }) {
           </>
         }
       >
-        <Switch title={t("Custom CSS")} value={on} update={(value) => (value ? start() : stop())} />
+        <Switch label={t("Custom CSS")} checked={on} onChange={(value) => (value ? start() : stop())} />
       </Row>
     </div>
   );

@@ -4,6 +4,7 @@ import { maxFilters } from "@w-code/tasks/template";
 import type { WebhookSignature } from "@w-code/tasks/schedule";
 import { t } from "../i18n";
 import { Select } from "../ui/Select";
+import { TextField } from "../ui/TextField";
 import type { Draft, FilterDraft } from "./model";
 
 const tests = () =>
@@ -40,7 +41,7 @@ export function FilterFields({ filters, hint, change }: FilterProps) {
         const n = i + 1;
         return (
           <div key={i} className="st-filter">
-            <input
+            <TextField
               {...text}
               aria-label={t("Filter {n} path", { n })}
               placeholder={hint.path}
@@ -55,7 +56,7 @@ export function FilterFields({ filters, hint, change }: FilterProps) {
               onChange={(op) => editFilter(i, { op })}
             />
             {filter.op !== "exists" && (
-              <input
+              <TextField
                 {...text}
                 aria-label={t("Filter {n} value", { n })}
                 placeholder={filter.op === "in" ? hint.value : hint.value.split(",")[0]}
@@ -113,9 +114,9 @@ export function WebhookFields({ draft, signed, change }: Props) {
       <div className="st-field">
         <label className="st-field">
           <span className="pj-picker-label">{t("Duplicate key (optional)")}</span>
-          <input
+          <TextField
             {...text}
-            className="st-code"
+            code
             placeholder="{{headers.x-github-delivery}}"
             maxLength={500}
             value={duplicateKey}
@@ -141,7 +142,7 @@ export function WebhookFields({ draft, signed, change }: Props) {
             <div className="st-pair">
               <label className="st-field">
                 <span className="st-note">{t("Header")}</span>
-                <input
+                <TextField
                   {...text}
                   maxLength={100}
                   value={signature.header}
@@ -150,7 +151,7 @@ export function WebhookFields({ draft, signed, change }: Props) {
               </label>
               <label className="st-field">
                 <span className="st-note">{t("Prefix")}</span>
-                <input
+                <TextField
                   {...text}
                   placeholder={t("None")}
                   maxLength={50}
@@ -161,7 +162,7 @@ export function WebhookFields({ draft, signed, change }: Props) {
             </div>
             <label className="st-field">
               <span className="st-note">{t("Signing secret")}</span>
-              <input
+              <TextField
                 type="password"
                 autoComplete="new-password"
                 maxLength={1000}

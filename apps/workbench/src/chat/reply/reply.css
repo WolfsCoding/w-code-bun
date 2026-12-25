@@ -50,10 +50,9 @@
 .chat-log .chat-markdown .task-list-item .contains-task-list {
   padding-left: 22px;
 }
-.task-list-item input {
-  margin: 0 8px 0 0;
+.task-list-item .wc-check {
+  margin-right: 8px;
   vertical-align: -2px;
-  accent-color: var(--button);
 }
 .chat-markdown del {
   color: var(--muted);

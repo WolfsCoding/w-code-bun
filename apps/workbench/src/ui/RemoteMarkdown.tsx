@@ -9,6 +9,7 @@ import {
   type Gallery,
 } from "../chat/reply/images";
 import { components as reply, plugins, SourceContext } from "../chat/reply/ReplyMarkdown";
+import { Checkbox } from "./Checkbox";
 import { remarkRemote, remarkTasks, setTask } from "./remoteText";
 import "./remote.css";
 
@@ -39,8 +40,8 @@ const components: Components = {
   input: function TaskBox({ checked = false }) {
     const tick = use(TickContext);
     return (
-      <input
-        type="checkbox"
+      <Checkbox
+        size="sm"
         aria-label="Task"
         checked={checked}
         disabled={!tick || tick.busy}
