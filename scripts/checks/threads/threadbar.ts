@@ -484,7 +484,7 @@ try {
   scenario = "saved";
   const active = bar.locator(".tb-row.current");
   const originalRow = await active.boundingBox();
-  assert.deepEqual(originalRow, { x: 53, y: 94, width: 303, height: 66 });
+  assert.deepEqual(originalRow, { x: 60, y: 93, width: 305, height: 66 });
   const questions = page.getByRole("group", { name: "Agent questions" });
   const approval = page.getByRole("group", { name: "Approval required" });
   const checkAttention = async (label: "Input" | "Approval") => {

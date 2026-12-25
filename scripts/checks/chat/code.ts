@@ -141,7 +141,7 @@ try {
     search,
   );
   assert.equal(await block(0).locator(".row small").innerText(), "src/search.ts");
-  assert.equal(await block(0).locator(".row small svg").count(), 1);
+  assert.equal(await block(0).locator(".row small img").count(), 1);
   const change = await colors(1);
   assert.notEqual(change["-const term = query;\n"], change["+const term = query.trim();\n"]);
   assert.equal(await block(2).locator(".row small").innerText(), "python");

@@ -3,7 +3,7 @@ import { mkdir, rm, unlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
 import { fixture } from "../../fixtures/fixture";
-import { tip } from "../../fixtures/ui";
+import { dismiss, tip } from "../../fixtures/ui";
 import { startHost } from "../../../packages/host";
 import { generateTextWith } from "../../../packages/agents/textGeneration";
 
@@ -211,7 +211,7 @@ try {
   await file("src/search.ts").waitFor();
   await write("src/search.ts", source + "// external edit after refresh\n");
   await box("src/search.ts").click();
-  await page.getByText("Git status changed.", { exact: false }).click();
+  await dismiss(page, "Git status changed.");
   await idle();
   assert.equal(await state("src/search.ts"), false);
   assert.equal(git("diff", "--cached"), "");
@@ -220,7 +220,7 @@ try {
   await page.keyboard.type("// unsaved");
   await page.locator(".dot").waitFor();
   await box("src/search.ts").click();
-  await page.getByText("Save unsaved edits", { exact: false }).waitFor();
+  await dismiss(page, "Save unsaved edits");
   assert.equal(await state("src/search.ts"), false);
   assert.equal(git("diff", "--cached"), "");
   await file("src/search.ts").click();

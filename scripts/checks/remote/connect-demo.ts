@@ -99,6 +99,13 @@ async function windowDemo(name: string, via: "palette" | "menu") {
         takePromptLinks: [],
         cliInfo: { version: "1.0.0", actions: [], signedIn: true },
         usageLimits: [],
+        checkedOut: {},
+        projectRemotes: {},
+        folderMissing: false,
+        openTargets: [],
+        lowResources: {},
+        tasks: { paused: false, zone: "UTC", tasks: [] },
+        outsideAgents: { agents: [], requests: [] },
         access: {
           label: name,
           network: "off",

@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { chromium } from "playwright";
 import { startHost } from "../../../packages/host";
 import { fixture } from "../../fixtures/fixture";
-import { tip } from "../../fixtures/ui";
+import { dismiss, tip } from "../../fixtures/ui";
 
 // Run after build:web. The optional argument receives screenshots of the disposable checkout.
 const project = await fixture();
@@ -687,7 +687,7 @@ try {
   await stage.nth(1).waitFor();
   await Bun.write(disk, both + "// external edit\n");
   await stage.first().click();
-  await page.getByText("Git status changed.", { exact: false }).click();
+  await dismiss(page, "Git status changed.");
   await preview.getByText("// external edit", { exact: false }).waitFor();
   assert.equal(index(), original);
   assert.equal(await disk.text(), both + "// external edit\n");
@@ -745,7 +745,7 @@ try {
   await line("added", 13).check();
   await Bun.write(disk, adjacent + "// another external edit\n");
   await stageLines.click();
-  await page.getByText("Git status changed.", { exact: false }).click();
+  await dismiss(page, "Git status changed.");
   await preview.getByText("// another external edit", { exact: false }).waitFor();
   assert.equal(index(), first);
   assert.equal(await disk.text(), adjacent + "// another external edit\n");
@@ -863,7 +863,7 @@ try {
   const external = multi + "// changed after selecting two hunks\n";
   await Bun.write(disk, external);
   await stageLines.click();
-  await page.getByText("Git status changed.", { exact: false }).click();
+  await dismiss(page, "Git status changed.");
   await preview.getByText("// changed after selecting", { exact: false }).waitFor();
   assert.equal(index(), first);
   assert.equal(await disk.text(), external);
@@ -877,7 +877,7 @@ try {
   assert(await stage.first().isDisabled());
   assert(await line("added", 13).isDisabled());
   await page.keyboard.press("Control+s");
-  await page.getByText("Git previews are read-only. Close the preview to save the source.").click();
+  await dismiss(page, "Git previews are read-only.");
   assert.equal(await disk.text(), external);
   await choose("Staged Changes");
   await line("removed", 12).waitFor();

@@ -121,7 +121,7 @@ try {
   await owner.getByRole("button", { name: "Put in composer" }).click();
   await owner.getByText("The guest asks").waitFor({ state: "detached" });
   for (const name of ["sketch.png", "tags.csv"])
-    await owner.locator(".composer").getByText(name).first().waitFor();
+    await owner.locator(".composer").getByRole("button", { name, exact: true }).waitFor();
   await shot(owner, "taken");
   await owner.locator(".composer textarea, .composer [contenteditable]").first().press("Enter");
   await guest.getByText("Reading").waitFor();

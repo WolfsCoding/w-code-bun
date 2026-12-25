@@ -63,3 +63,10 @@ export async function inLight(page: Page, hostUrl: string, look: () => Promise<u
   await page.setViewportSize(size);
   await mode("dark");
 }
+
+/** Waits for a notice and closes it, as it covers what is below it. */
+export async function dismiss(page: Page, text: string) {
+  const notice = page.locator(".notice", { hasText: text });
+  await notice.getByRole("button", { name: "Dismiss" }).click();
+  await notice.waitFor({ state: "detached" });
+}

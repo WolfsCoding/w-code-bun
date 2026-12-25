@@ -109,7 +109,7 @@ await pullPage(
     const merge = call("merge_pull_request", { number: 284, sha: mine.sha });
     await composer.fill(merge + "\nSAY It is merged.");
     await tip(page, "Send message").click();
-    await card.getByText("merge_pull_request").waitFor();
+    await card.getByText("merge_pull_request").first().waitFor();
     assert.equal(mine.state, "OPEN");
     await shot("approval");
     await card.getByRole("button", { name: "Approve" }).click();

@@ -67,11 +67,11 @@ try {
   await question.fill("And where is it used?");
   await question.press("Enter");
   await side.getByText("And where is it used?").waitFor();
-  await page.waitForFunction(() => document.querySelectorAll(".side-chat .chat-log p").length >= 2);
+  await side.locator("p", { hasText: "A tag is a short label" }).nth(1).waitFor();
   assert.deepEqual([runs[3].sessionId, runs[3].prompt], ["copy-3", "And where is it used?"]);
 
   await side.getByRole("button", { name: "Add to chat" }).click();
-  await page.getByRole("button", { name: /Side chat · What is a tag/ }).waitFor();
+  await page.getByRole("button", { name: /^Side chat · What is a tag/ }).waitFor();
   await side.getByRole("button", { name: "Close side chat" }).click();
   await side.waitFor({ state: "detached" });
 

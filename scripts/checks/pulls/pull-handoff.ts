@@ -71,7 +71,7 @@ const check = async (view: Parameters<Parameters<typeof pullPage>[1]>[0]) => {
   await detail.getByRole("textbox", { name: "Comment on line 11" }).waitFor({ state: "detached" });
   await pages.getByRole("button", { name: "Threads", exact: true }).click();
   await chips.getByText("src/search.ts:11").waitFor();
-  assert.equal(await chips.getByRole("button").count(), 3);
+  assert.equal(await chips.locator(".chat-file").count(), 3);
   await shot("handoff-chat");
 
   // Everything at once, and the conflicts.

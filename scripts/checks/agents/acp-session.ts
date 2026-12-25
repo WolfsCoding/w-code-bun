@@ -95,12 +95,15 @@ try {
   await send("Please ask me first");
   const card = page.getByRole("group", { name: "Agent questions" });
   await card.getByText("Where should the index live?").waitFor();
-  const submit = card.getByRole("button", { name: "Submit answers" });
-  assert.equal(await submit.isDisabled(), true);
-  await card.getByLabel("SQLite").check();
-  await card.getByRole("textbox", { name: "Which port?" }).fill("8080");
+  const next = card.getByRole("button", { name: "Next", exact: true });
+  await card.getByRole("radio", { name: "SQLite" }).click();
+  const port = card.getByRole("textbox", { name: "Which port?" });
+  await port.waitFor();
+  assert.equal(await next.isDisabled(), true);
+  await port.fill("8080");
   await shot("01-questions");
-  await submit.click();
+  await next.click();
+  await card.getByRole("button", { name: "Submit answers" }).click();
   await log.getByText('"content":{"store":"1","port":8080}').waitFor();
 
   // An agent it starts is one row, with its work and its answer inside.

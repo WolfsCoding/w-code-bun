@@ -87,7 +87,8 @@ try {
     const attempt = page.waitForEvent("websocket");
     await page.clock.runFor(15_000);
     const socket = await attempt;
-    if (!socket.isClosed()) await socket.waitForEvent("close");
+    // Waiting for the event would fail, as the socket reports an error before it closes.
+    if (!socket.isClosed()) await new Promise((closed) => socket.once("close", closed));
   }
   await notice.getByText("W Code is offline").waitFor();
   await shot("offline");

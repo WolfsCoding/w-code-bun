@@ -9,7 +9,7 @@ import { promptLinks } from "../../../packages/connect/promptLinks";
 import { startHost } from "../../../packages/host";
 import type { RunInput } from "../../../packages/agents";
 import { fixture } from "../../fixtures/fixture";
-import { draftOf } from "../../fixtures/ui";
+import { dismiss, draftOf } from "../../fixtures/ui";
 
 const shots = resolve(process.argv[2] ?? "artifacts/prompt-links");
 await mkdir(shots, { recursive: true });
@@ -137,7 +137,7 @@ try {
   await forward("https://example.test/new?prompt=Hi");
   assert.deepEqual(await readdir(join(project.profile, "links")), []);
   await forward(link({ prompt: "Hi", repo: "https://evil.test/a/b" }));
-  await page.getByText("This link names a repository W Code cannot read.").waitFor();
+  await dismiss(page, "This link names a repository W Code cannot read.");
   assert.equal(await draftOf(composer), "Just think");
   assert.deepEqual(runs, [], "a link must never send");
 
@@ -146,9 +146,7 @@ try {
     await page.keyboard.press("Control+Shift+p");
     await page.getByRole("combobox", { name: "Type a command" }).fill(name);
     await page.getByRole("option", { name, exact: true }).click();
-    const notice = page.getByText("Copied the prompt link.");
-    await notice.click();
-    await notice.waitFor({ state: "detached" });
+    await dismiss(page, "Copied the prompt link.");
     return page.evaluate(() => navigator.clipboard.readText());
   };
   await forward(
@@ -163,6 +161,7 @@ try {
   assert.equal(await copy("Copy prompt link with repo and model"), full);
   await composer.press("Enter");
   await chat.getByText("Done.").first().waitFor();
+  await page.waitForFunction(() => !document.querySelector(".notice"), undefined, { timeout: 10_000 });
   await chat.getByText("Fix the build", { exact: true }).last().hover();
   await chat.getByRole("button", { name: "Copy prompt link" }).click();
   await chat.getByRole("button", { name: "Copied" }).waitFor();

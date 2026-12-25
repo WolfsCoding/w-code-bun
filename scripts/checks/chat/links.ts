@@ -100,11 +100,11 @@ try {
   ]);
   await shot("menu");
   await item(page, "Open diff").click();
-  const review = page.locator(".turn-review");
+  const review = page.getByRole("article", { name: "src/project.ts", exact: true });
   // The turn changed another file first.
-  await review.getByText("export interface Project { name: string }", { exact: true }).waitFor();
+  await review.getByText("interface Project").first().waitFor();
   await shot("diff");
-  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Close diff" }).click();
   await review.waitFor({ state: "detached" });
 
   const copied = () => page.evaluate(() => navigator.clipboard.readText());

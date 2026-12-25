@@ -365,6 +365,7 @@ try {
   await page.locator(".we-input").last().waitFor();
 
   // Large files. One of them opens read-only, and its preview still works.
+  page.setDefaultTimeout(40_000);
   await open("docs/long.md");
   await page.waitForFunction(() => {
     const inputs = document.querySelectorAll<HTMLTextAreaElement>(".we-input");

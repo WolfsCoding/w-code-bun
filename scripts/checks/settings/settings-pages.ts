@@ -274,7 +274,7 @@ export async function everyPage(browser: Browser, shots?: string) {
       await files.evaluateAll((list) => list.map((el) => el.getAttribute("aria-expanded"))),
       ["false", "false"],
     );
-    await page.locator(".patch-file-title button", { hasText: "project.ts" }).click();
+    await page.locator(".patch-file-title button", { hasText: "search.ts" }).click();
     await page.locator(".patch-code.split").waitFor();
     await page.getByRole("button", { name: "Show Changes src/project.ts", exact: true }).click();
     const hint = page.getByText("Show Whitespace Differences", { exact: true });

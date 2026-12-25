@@ -181,6 +181,7 @@ try {
   );
   await chat.getByText("Linked.", { exact: true }).waitFor();
   assert.equal(JSON.parse(agent.answers.at(-2)!.text).failed[0].issue, "149");
+  await page.locator(".threadbar").getByText("#148").waitFor();
   await tip(page, "Thread actions").click();
   await page.getByText("Issue #148 · Focus gets lost").waitFor();
   assert.equal(await page.getByText("Issue #41").count(), 0);

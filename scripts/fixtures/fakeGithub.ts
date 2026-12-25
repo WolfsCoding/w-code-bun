@@ -502,7 +502,7 @@ export async function fakeGithub(profile: string, pulls: FakePull[], given: Fake
   /** The run of a pull request has its number, and a job adds the place of its check. */
   function actionsRest(method: string, path: string): Answer | undefined {
     const [, kind, id, call] = /\/actions\/(jobs|runs)\/(\d+)\/([a-z-]+)$/.exec(path) ?? [];
-    if (!kind) return;
+    if (!kind || call === "approve") return;
     const pull = find(Number(kind === "jobs" ? id.slice(0, -1) : id));
     const check = kind === "jobs" ? pull?.checks[Number(id.at(-1))] : undefined;
     if (call === "logs") return check?.log ? { text: check.log } : { refused: "Not Found", status: 404 };
@@ -516,6 +516,14 @@ export async function fakeGithub(profile: string, pulls: FakePull[], given: Fake
     if (action) return action;
     const stacked = stackRest(method, new URL(path, "https://api.github.com/"), body);
     if (stacked) return stacked;
+    const name = method + " " + path.replace(`repos/${repository}/`, "");
+    if (name.startsWith("GET actions/runs?")) {
+      const wanted = new URLSearchParams(name.split("?")[1]).get("head_sha");
+      const runs = pulls
+        .filter((pull) => pull.sha === wanted)
+        .flatMap((pull) => pull.waiting.map((id) => ({ id, head_sha: pull.sha, pull_requests: [] })));
+      return { json: { total_count: runs.length, workflow_runs: runs } };
+    }
     if (method === "GET") {
       const [, number, part, commit] =
         /\/(?:pulls\/(\d+)\/(files|commits)|commits\/(\w+))\?/.exec(path) ?? [];
@@ -528,14 +536,6 @@ export async function fakeGithub(profile: string, pulls: FakePull[], given: Fake
       return found
         ? { json: { sha: found.sha, files: found.files } }
         : { refused: "Not Found", status: 404 };
-    }
-    const name = method + " " + path.replace(`repos/${repository}/`, "");
-    if (name.startsWith("GET actions/runs?")) {
-      const wanted = new URLSearchParams(name.split("?")[1]).get("head_sha");
-      const runs = pulls
-        .filter((pull) => pull.sha === wanted)
-        .flatMap((pull) => pull.waiting.map((id) => ({ id, head_sha: pull.sha, pull_requests: [] })));
-      return { json: { total_count: runs.length, workflow_runs: runs } };
     }
     const run = Number(/^POST actions\/runs\/(\d+)\/approve$/.exec(name)?.[1]);
     if (run) {
@@ -580,6 +580,8 @@ export async function fakeGithub(profile: string, pulls: FakePull[], given: Fake
     hostname: "127.0.0.1",
     port: 0,
     async fetch(request) {
+      // The host looks at every local port for dev servers.
+      if (request.method !== "POST") return new Response(null, { status: 404 });
       const { args, input } = (await request.json()) as { args: string[]; input: string };
       if (args[0] !== "api")
         return Response.json({ stdout: "github.com account " + viewer, stderr: "", code: 0 });

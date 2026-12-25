@@ -32,9 +32,17 @@ await inBrowserPane(
       context.drawImage(picture, 0, 0);
       const [r, g, b] = context.getImageData(5, 5, 1, 1).data;
       if (Math.hypot(r - 42, g - 90, b - 60) > 14) throw Error(`It shows ${[r, g, b]}`);
+    });
+    // It is a small preview. The whole picture opens from it.
+    await chip.click();
+    const viewer = page.getByRole("dialog");
+    await viewer.locator("img").evaluate(async (picture: HTMLImageElement) => {
+      await picture.decode();
       if (picture.naturalWidth < 400) throw Error(`It is ${picture.naturalWidth} wide`);
     });
     await shot("screenshot");
+    await page.keyboard.press("Escape");
+    await viewer.waitFor({ state: "detached" });
 
     // Settings for new tabs, and a search page of one's own.
     assert.deepEqual(errors, []);

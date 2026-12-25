@@ -75,11 +75,11 @@ try {
   assert.equal(await chat.getByText("The delegated tasks are done.").count(), 0);
   await capture("restarted");
   agent.release("tests");
-  const report = chat.getByText("The delegated tasks are done.");
+  const report = chat.locator("article").filter({ hasText: "The delegated tasks are done." });
   await report.waitFor();
   assert.match(
-    (await report.textContent())!,
-    /## Read the search code\s+Tags are matched too\.\s+## Run the tests\s+All 40 tests pass\./,
+    await report.innerText(),
+    /Read the search code\s+Tags are matched too\.\s+Run the tests\s+All 40 tests pass\./,
   );
   await rows("Improve project search").locator('[data-status="Working"]').waitFor({ state: "detached" });
   await capture("reported");
@@ -131,7 +131,7 @@ try {
   await capture("asks");
   await card.getByRole("button", { name: "Approve" }).click();
   await rows("Second opinion").locator('[data-status="Done"]').waitFor();
-  const opinion = chat.getByText("The delegated task is done.");
+  const opinion = chat.locator("article").filter({ hasText: "The delegated task is done." });
   await opinion.waitFor();
   assert.match((await opinion.textContent())!, /new with model large/);
   await rows("Refine dark mode").locator('[data-status="Working"]').waitFor({ state: "detached" });

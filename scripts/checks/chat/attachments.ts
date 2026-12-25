@@ -118,7 +118,7 @@ try {
   await attach(...pictures, notes, pdf, video, log, empty, fake);
   for (const name of ["screen 6.png", "notes.md", "report.pdf", "clip.mp4", "long.log", "empty.txt"])
     await chip(name).waitFor();
-  assert.equal(await chat.locator(".chat-files img").count(), 6);
+  assert.equal(await chat.locator('.chat-files img[src^="data:"]').count(), 6);
   await chat
     .getByText("Codex gets the paths of report.pdf, clip.mp4 and 2 more and opens them with its tools.")
     .waitFor();

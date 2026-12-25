@@ -120,10 +120,10 @@ try {
   await reply.locator(".chat-changes").getByLabel("2 added, 26 removed").waitFor();
   await shot("edits-light");
   await second.click();
-  const review = page.getByRole("dialog");
+  const review = page.getByRole("article", { name: "src/project.ts", exact: true });
   await review.getByText("tags: string[]").first().waitFor();
   await shot("edit-diff-light");
-  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Close diff" }).click();
   await review.waitFor({ state: "detached" });
   await page.setViewportSize({ width: 480, height: 800 });
   await page

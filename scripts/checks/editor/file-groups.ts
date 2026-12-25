@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { createThread } from "../../../apps/workbench/app/state";
 import { groupPath } from "../../../apps/workbench/explorer/arrange";
 import { fixture } from "../../fixtures/fixture";
+import { dismiss } from "../../fixtures/ui";
 import { startHost } from "../../../packages/host";
 
 // Nested files and file groups in the Explorer, in two projects. Run after build:web. Pass a
@@ -71,6 +72,9 @@ try {
   await page.locator(".we-source").getByText("searchProjects", { exact: true }).first().waitFor();
   await page.keyboard.press("Control+Shift+E");
 
+  // The folder of the open file unfolds first, which moves the rows below it.
+  await row("src/project.ts").waitFor();
+
   // The row of a nesting file opens the file and its arrow shows what is nested.
   await row("package.json/").waitFor();
   assert.equal(await row("package.json/bun.lock").count(), 0);
@@ -108,7 +112,7 @@ try {
   await item("New group from 2 files").click();
   await field.fill("a/b");
   await field.press("Enter");
-  await page.getByText(/without a slash/).waitFor();
+  await dismiss(page, "without a slash");
   await pick("package.json/", "New group from 2 files");
   await field.fill("Config");
   await capture("new-group");
@@ -168,6 +172,9 @@ try {
   await row(".gitignore").waitFor();
 
   // Another project has the same group, with the files it has.
+  const kept = page.waitForResponse(
+    (response) => response.url().endsWith("/api/persist") && response.ok(),
+  );
   await page.getByRole("button", { name: "Draw the map", exact: true }).click();
   if (!(await tree.count())) await page.keyboard.press("Control+Shift+E");
   await row("main.rs").waitFor();
@@ -176,6 +183,7 @@ try {
   await row(setup + "package.json/yarn.lock").waitFor();
   await row(setup + "tsconfig.json").waitFor();
   await capture("other-project");
+  await kept;
 
   await page.reload();
   await page.getByRole("button", { name: "Draw the map", exact: true }).waitFor();
