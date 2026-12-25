@@ -80,7 +80,7 @@ console.log("finished");`,
   async function commandOf(thread: string) {
     const [{ id }] = left(await api("agentEvents", -1), thread);
     for (;;) {
-      const pid = Number(/pid (\d+)/.exec(await api("leftOutput",thread, id))?.[1]);
+      const pid = Number(/pid (\d+)/.exec(await api("leftOutput", thread, id))?.[1]);
       if (!pid) continue;
       assert.ok(alive(pid));
       return { id, pid };
