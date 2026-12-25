@@ -31,6 +31,7 @@ import {
   FilePlus2,
   Files,
   FileSearch,
+  SquareArrowOutUpRight,
   SquarePen,
 } from "lucide-react";
 import { EditorGroups } from "./editor/editorGroups";
@@ -74,6 +75,7 @@ import { ProjectIcon } from "./projects/ProjectIcon";
 import { useActionRuns } from "./projects/useActionRuns";
 import { useProjectConfigs } from "./projects/useProjectConfigs";
 import { AllowActions } from "./projects/SharedActions";
+import { OpenInContext, placeIn, useOpenIn } from "./app/openIn";
 import { Breadcrumbs } from "./editor/Breadcrumbs";
 import {
   initial,
@@ -277,6 +279,7 @@ export function Workbench({ info }: { info: Info }) {
   const settings = useSettings(info, state, change, report, workspace?.project);
   const { preferences } = settings;
   useLanguage(preferences.language, report);
+  const openIn = useOpenIn(info.desktop, preferences.openIn, settings.write, report);
   const terminal = useTerminal(info, preferences, workspace && selected.id, workspace?.root);
   const browser = useBrowser({
     enabled: !!info.browser,
@@ -1254,6 +1257,12 @@ export function Workbench({ info }: { info: Info }) {
       if (isPage(panels[id])) view("Threads", false, id);
       setReview({ scope: "unstaged", turn, step, file, refresh: () => refresh(root), error: report });
     };
+    /** Opens the active file at its cursor, or else the project, in another app. */
+    function openElsewhere() {
+      const path = review ? "" : active;
+      const place = path && file && !rendered ? placeIn(file.text, group.views[path]) : undefined;
+      openIn?.open({ ws, path, place });
+    }
     const reveal = () => setReveals((old) => ({ ...old, [id]: (old[id] ?? 0) + 1 }));
     const release = (path: string) => closeFile(path, root);
     function dispatch(action: GroupAction) {
@@ -1273,7 +1282,8 @@ export function Workbench({ info }: { info: Info }) {
     }
     function open(path: string, line?: number, column?: number, length?: number) {
       reveal();
-      if (line && path === active && file && !rendered && id === at) revealLine(line, column, length);
+      if (line && path === active && (file || errors[path]) && !rendered && id === at)
+        revealLine(line, column, length);
       else requestedLine.current = line ? { thread: id, path, line, column, length } : null;
       dispatch({ type: "open", path });
       // Only the source has lines.
@@ -1563,6 +1573,7 @@ export function Workbench({ info }: { info: Info }) {
       update,
       dispatch,
       open,
+      openElsewhere,
       openToSide,
       closeTab,
       closeTabs,
@@ -1683,8 +1694,8 @@ export function Workbench({ info }: { info: Info }) {
         ]
       : [],
   );
+  useEffect(() => readError({}), [at]);
   useEffect(() => {
-    readError({});
     if (!s) return;
     const { root } = s.ws;
     let alive = true;
@@ -1694,6 +1705,7 @@ export function Workbench({ info }: { info: Info }) {
         .call("read", path)
         .then((data) => {
           if (!alive) return;
+          readError((errors) => (errors[path] ? { ...errors, [path]: "" } : errors));
           confirmEditorRead(path, data.text, root);
           s.update((b) => {
             const old = Object.hasOwn(b, path) ? b[path] : undefined;
@@ -1713,13 +1725,14 @@ export function Workbench({ info }: { info: Info }) {
       alive = false;
     };
   }, [visibleFiles, s?.revision, at]);
+  const readable = !!s && (!!s.file || !!errors[s.active]);
   useEffect(() => {
     const target = requestedLine.current;
-    if (target && s?.file && !s.rendered && target.thread === at && target.path === s.active) {
+    if (target && readable && !s.rendered && target.thread === at && target.path === s.active) {
       requestedLine.current = null;
       requestAnimationFrame(() => revealLine(target.line, target.column, target.length));
     }
-  }, [s?.active, s?.thread.activeGroup, !!s?.file, s?.rendered, at]);
+  }, [s?.active, s?.thread.activeGroup, readable, s?.rendered, at]);
   function confirmAction(ask: boolean, title: string, action: () => void) {
     if (ask)
       show({
@@ -1993,6 +2006,16 @@ export function Workbench({ info }: { info: Info }) {
             <FilePen />,
           ]),
         ["Issues", () => view("Issues"), undefined, <CircleDot />],
+        ...(openIn
+          ? [
+              [
+                `Open ${s.active && !s.review ? "file" : "project"} in another app`,
+                s.openElsewhere,
+                shownKey("openIn"),
+                <SquareArrowOutUpRight />,
+              ] as Action,
+            ]
+          : []),
         ...(browser.enabled
           ? [["Toggle browser", toggleBrowser, shownKey("browser"), <Globe />] as Action]
           : []),
@@ -2098,6 +2121,7 @@ export function Workbench({ info }: { info: Info }) {
         theme: changeTheme,
         cycleAppearance: () => !e.repeat && switchAppearance(),
         addProject,
+        openIn: openIn && s?.openElsewhere,
         worktrees: hasWorktrees && !dialog ? () => showWorktrees(true) : undefined,
         switchThread,
         save: () => s?.save(),
@@ -2808,7 +2832,11 @@ export function Workbench({ info }: { info: Info }) {
       </div>
     </WorkspaceContext.Provider>
   );
-  return <PreferencesContext value={preferences}>{workbench}</PreferencesContext>;
+  return (
+    <PreferencesContext value={preferences}>
+      <OpenInContext value={openIn}>{workbench}</OpenInContext>
+    </PreferencesContext>
+  );
 }
 const container = document.getElementById("root")!;
 // A hot update runs this file again with the workbench already in place.

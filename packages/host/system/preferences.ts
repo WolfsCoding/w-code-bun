@@ -140,6 +140,8 @@ export function validPreference(key: keyof Preferences, value: unknown) {
       return text(value, 1000);
     case "onePasswordAccount":
       return typeof value === "string" && (!value || accountPattern.test(value));
+    case "openIn":
+      return typeof value === "string" && /^[a-z-]{0,40}$/.test(value);
     case "branchPrefix":
       return text(value, 100) && !/^-|\s/.test(value);
     case "branchInstructions":

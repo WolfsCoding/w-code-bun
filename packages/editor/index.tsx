@@ -145,6 +145,15 @@ export function revealLine(line: number, column = 1, length = 0) {
 export function runEditorAction(id: string) {
   mounted?.action(id);
 }
+/** Sends the calls above to a view that stands in for the editor, until the returned function runs. */
+export function showInEditor(controller: Controller) {
+  mounted = controller;
+  return () => {
+    if (mounted === controller) mounted = undefined;
+  };
+}
+/** Wrapped rows are all in the page at once, because only the browser knows their heights. */
+const maxWrapped = 5000;
 
 export function Editor(props: EditorProps) {
   const session = useMemo(
@@ -169,7 +178,7 @@ function read(input: HTMLTextAreaElement): Selection {
 }
 function EditorView(props: EditorProps & { session: FindSession }) {
   const { session } = props;
-  const { path, value, viewId = "", active = true, fontSize, theme, wordWrap } = props;
+  const { path, value, viewId = "", active = true, fontSize, theme } = props;
   const buffers = buffersOf(props.workspace);
   const [buffer] = useState(() => {
     let model = buffers.get(path);
@@ -218,6 +227,7 @@ function EditorView(props: EditorProps & { session: FindSession }) {
   const callback = useRef(props);
   const lineHeight = Math.round(fontSize * 1.35);
   const starts = useMemo(() => lineStarts(text), [text]);
+  const wordWrap = props.wordWrap && starts.length <= maxWrapped;
   const doc = useMemo(
     () => ({ workspace: props.workspace ?? "", path, buffers }),
     [props.workspace, path, buffers],
@@ -720,10 +730,7 @@ function EditorView(props: EditorProps & { session: FindSession }) {
         select(location(text, starts, line, column, length), "center");
       },
     };
-    mounted = controller;
-    return () => {
-      if (mounted === controller) mounted = undefined;
-    };
+    return showInEditor(controller);
   });
   function keyboard(e: KeyboardEvent<HTMLTextAreaElement>) {
     const run = commandOf(e);

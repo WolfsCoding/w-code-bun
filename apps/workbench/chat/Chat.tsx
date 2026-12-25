@@ -38,6 +38,7 @@ import { accountLabel, accountTrouble, useAccounts } from "../agents/accounts";
 import { call } from "../app/api";
 import { useWorkspace, type ProjectActions } from "../app/workspace";
 import { DraftHeading } from "../threadbar/ProjectMenus";
+import { OpenInButton } from "../app/openIn";
 import { ActionButtons } from "../projects/ActionButtons";
 import { ProjectIcon } from "../projects/ProjectIcon";
 import { Palette, type Action, type WorkbenchDialog } from "../ui/dialogs";
@@ -732,6 +733,7 @@ export function Chat(props: ChatProps) {
             </button>
           )}
           {props.projectActions && <ActionButtons {...props.projectActions} />}
+          <OpenInButton opened={() => ({ ws, path: "" })} />
           {menu && (
             <>
               <button

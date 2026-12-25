@@ -57,6 +57,7 @@ export const commands = {
   browser: app("Toggle browser", "Ctrl+Shift+J"),
   connect: app("W Connect"),
   devices: app("Devices"),
+  openIn: app("Open file or project in editor"),
   copyIssueLink: app("Copy issue link", "Ctrl+Shift+C"),
   // Some browsers keep F6 for their own toolbars.
   nextArea: app("Focus next area", { key: "F6" }, { key: "Ctrl+F6" }),

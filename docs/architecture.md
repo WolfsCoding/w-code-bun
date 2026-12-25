@@ -2,27 +2,28 @@
 
 The desktop and browser entry points share a web client and a Bun host. All runtime code is TypeScript, apart from the Windows helper of SnapShots. The only required native shell is Electrobun. No Code - OSS checkout or separate Node server is required.
 
-| Component           | Responsibility                                                                                                               |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| apps/desktop        | Windows controls, folder selection, trust prompts and window lifetime                                                        |
-| apps/workbench      | React layout, thread navigation, per-thread workspaces, editor buffers, chat, panels and settings                            |
-| apps/mobile         | The phone app, with its own packages and lockfile                                                                            |
-| packages/protocol   | Shared wire types and method signatures, with no browser runtime imports from Bun                                            |
-| packages/host       | Loopback HTTP, asset containment, SQLite, the project list, one checkout per workspace root and the cancellable job registry |
-| packages/remote     | Paired devices, the gateway, the command line, the service, other machines, guests and the relay                             |
-| packages/workspace  | File access, content version checks, search, Git status, diffs, staging, commits and pushes                                  |
-| packages/agents     | Argument validation, CLI processes, JSONL parsing and cancellation                                                           |
-| packages/browser    | The pages of the [built-in browser](browser.md), their picture and input, and the tools agents use on them                   |
-| packages/mcp        | The MCP server model and its validation, shared by the page and the host                                                     |
-| packages/editor     | File buffers, text input, syntax, commands, search, undo and group state                                                     |
-| packages/policy     | What an administrator decided: reading, checking and applying it                                                             |
-| packages/themes     | Theme library, color derivation, and theme file import and export                                                            |
-| packages/extensions | Bundled contributions and validation of local prompt manifests                                                               |
-| packages/snapshots  | SnapShots: shared types and prompt text, and the Windows helper that takes the pictures                                      |
-| packages/devices    | Android emulators and phones through adb, iOS simulators through simctl, and the device tools for agents                     |
-| scripts             | Build, start and release commands. `web.ts` is the local browser entry point without the desktop shell                       |
-| scripts/checks      | Runs of the built app in a real browser or window, one folder per area. Start them from the repository root                  |
-| scripts/fixtures    | Made-up projects, services and agents for the checks and tests                                                               |
+| Component | Responsibility |
+| --- | --- |
+| apps/desktop | Windows controls, folder selection, trust prompts and window lifetime |
+| apps/workbench | React layout, thread navigation, per-thread workspaces, editor buffers, chat, panels and settings |
+| apps/mobile | The phone app, with its own packages and lockfile |
+| packages/protocol | Shared wire types and method signatures, with no browser runtime imports from Bun |
+| packages/host | Loopback HTTP, asset containment, SQLite, the project list, one checkout per workspace root and the cancellable job registry |
+| packages/remote | Paired devices, the gateway, the command line, the service, other machines, guests and the relay |
+| packages/workspace | File access, content version checks, search, Git status, diffs, staging, commits and pushes |
+| packages/agents | Argument validation, CLI processes, JSONL parsing and cancellation |
+| packages/browser | The pages of the [built-in browser](browser.md), their picture and input, and the tools agents use on them |
+| packages/mcp | The MCP server model and its validation, shared by the page and the host |
+| packages/editor | File buffers, text input, syntax, commands, search, undo and group state |
+| packages/launch | Finding the editors on this computer and starting them |
+| packages/policy | What an administrator decided: reading, checking and applying it |
+| packages/themes | Theme library, color derivation, and theme file import and export |
+| packages/extensions | Bundled contributions and validation of local prompt manifests |
+| packages/snapshots | SnapShots: shared types and prompt text, and the Windows helper that takes the pictures |
+| packages/devices | Android emulators and phones through adb, iOS simulators through simctl, and the device tools for agents |
+| scripts | Build, start and release commands. `web.ts` is the local browser entry point without the desktop shell |
+| scripts/checks | Runs of the built app in a real browser or window, one folder per area. Start them from the repository root |
+| scripts/fixtures | Made-up projects, services and agents for the checks and tests |
 
 ## Projects, threads and workspaces
 
@@ -201,13 +202,13 @@ The host the desktop app starts listens on loopback, with a token only its own w
 
 ### Who can connect
 
-| Who                                                                      | How it signs in                                                                                                                               | What it may do                                                                                                                                                                                                                                                                                               |
-| ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| The app's own window                                                     | A token made at start, in the URL fragment. Loopback listener only                                                                            | Everything                                                                                                                                                                                                                                                                                                   |
-| The `w-code` command                                                     | A token in `host.json` in the profile, readable by the user only, gone when the host stops. Loopback listener only, and never from a web page | Status, codes, devices, network, opening a project, stopping the host. `window` returns the window's address, so this token is worth as much as the window's                                                                                                                                                 |
-| A paired device: a browser, the mobile app, or W Code on another machine | A device session from a one-time code                                                                                                         | Everything the workbench does, terminals included. It cannot create codes, list or revoke other devices, change network access, share threads, or use this computer's connections to other machines. Methods in `localOnly` in `packages/remote/policy.ts` are refused, and native dialogs never open for it |
-| A guest                                                                  | A guest session from a link for one thread                                                                                                    | Read that thread. With **Allow messages**, propose a message, which runs only when the owner sends it. A guest session is not a device session: it is checked by other code, and no `/api/` route accepts it                                                                                                 |
-| An agent outside the app, on this computer                               | A token from an OAuth sign-in the user allowed in W Code                                                                                      | The tools in `packages/host/agents/outsideTools.ts` over `/mcp`: read projects and threads, and beyond **Read only** start, message and stop them. No `/api/` route accepts the token                                                                                                                        |
+| Who | How it signs in | What it may do |
+| --- | --- | --- |
+| The app's own window | A token made at start, in the URL fragment. Loopback listener only | Everything |
+| The `w-code` command | A token in `host.json` in the profile, readable by the user only, gone when the host stops. Loopback listener only, and never from a web page | Status, codes, devices, network, opening a project, stopping the host. `window` returns the window's address, so this token is worth as much as the window's |
+| A paired device: a browser, the mobile app, or W Code on another machine | A device session from a one-time code | Everything the workbench does, terminals included. It cannot create codes, list or revoke other devices, change network access, share threads, or use this computer's connections to other machines. Methods in `localOnly` in `packages/remote/policy.ts` are refused, and native dialogs never open for it |
+| A guest | A guest session from a link for one thread | Read that thread. With **Allow messages**, propose a message, which runs only when the owner sends it. A guest session is not a device session: it is checked by other code, and no `/api/` route accepts it |
+| An agent outside the app, on this computer | A token from an OAuth sign-in the user allowed in W Code | The tools in `packages/host/agents/outsideTools.ts` over `/mcp`: read projects and threads, and beyond **Read only** start, message and stop them. No `/api/` route accepts the token |
 
 A new protocol method is open to devices unless it is added to `localOnly`. That is safe because a device already has a shell. It is never open to guests, whose routes are written out by hand.
 
@@ -288,8 +289,8 @@ A relay lets two machines meet when neither can reach the other. The host keeps 
 
 The two ends set up their own encryption through it: X25519 with a fresh key on each side plus the host's fixed key, HKDF-SHA256 and AES-256-GCM, with a counter as nonce and an authenticated end of stream. The host's key is in the pairing link, `<relay>/pair#<code>.<host key>`, so the relay cannot pose as the host. Inside is the same gateway with the same checks.
 
-| The relay sees                                                                       | The relay does not see                    |
-| ------------------------------------------------------------------------------------ | ----------------------------------------- |
+| The relay sees | The relay does not see |
+| --- | --- |
 | The addresses of both ends, the host's key, when they connect and how much they send | Codes, sessions, threads, files, commands |
 
 It can refuse, delay or cut connections. It cannot read, change or replay them, and a connection it cuts is reset, so it does not pass for a finished one. A host proves that it owns its key, so nobody can take its place, and it needs the relay's access key to register. Neither is sent: both answer a challenge. Whoever knows a host's key can open a connection to it, and then needs a code or a session like everyone else. A browser cannot use a relay: the page would have to come from the relay, which could then change it.
@@ -369,7 +370,7 @@ The host can call `revealLine(line, column = 1, length = 0)` with one-based coor
 
 ### Previews
 
-A tab shows images, PDFs, audio, video and fonts as what they are. Markdown, CSV, TSV, HTML, SVG and Jupyter notebooks open as source and switch to a preview, and `rendered` in the group state lists the files that show one. Markdown, tables and notebooks follow the shared text buffer, unsaved edits included. The other kinds show the saved file. Files over the editor's size limit can still be previewed.
+A tab shows images, PDFs, audio, video and fonts as what they are. Markdown, CSV, TSV, HTML, SVG and Jupyter notebooks open as source and switch to a preview, and `rendered` in the group state lists the files that show one. Markdown, tables and notebooks follow the shared text buffer, unsaved edits included. The other kinds show the saved file. Text the editor refuses, because it is over 1 MiB or not UTF-8, opens in `previews/TextFile.tsx`. It reads the file from the preview server, guesses older encodings from their bytes and is read-only, so a wrong guess never reaches the disk.
 
 Files in a workspace are untrusted, so they never share the origin that holds the session token. The host opens a second loopback port that only serves files, read-only. `previewFile(root, path)` returns an address there with a random key for the workspace, and the session token is never sent to that port. The server takes the same paths as the editor, without links that lead outside, and stops serving a workspace when it is removed. Only the workbench may frame these files or read them in a script.
 
@@ -378,8 +379,10 @@ Files in a workspace are untrusted, so they never share the origin that holds th
 - **PDF** uses the browser's viewer, which does not start in a sandbox. Its response is typed as a PDF and cannot be taken for a page.
 - **Markdown** leaves out raw HTML. Images from the web become links, so opening a file contacts no server.
 - **Notebooks** show the saved outputs as text or images. Code never runs, and an output that exists only as HTML is named but not shown.
+- **Databases and archives** are read in the page by the small readers in `previews/files`, which only turn bytes into text. No SQL of a database runs. They ask the preview server for the parts they need, so size does not matter, and limit what they unpack, because a small archive can claim to hold terabytes.
+- **Office, OpenDocument, Rich Text and EPUB files** go through small readers in the same folder instead of a layout library. They turn a file into paragraphs, lists, tables and pictures (`blocks.ts`) or cells (`sheet.ts`), and React writes those as text. EPUB chapters are HTML, so DOMPurify takes out scripts, styles, frames and forms. Pictures only come from inside the file, so opening one contacts no server.
 
-After `bun run build:web`, `bun scripts/checks/editor/previews.ts` checks this in Chromium, including a page that tries to reach the workbench and one stuck in a loop.
+After `bun run build:web`, `bun scripts/checks/editor/previews.ts` checks this in Chromium, including a page that tries to reach the workbench and one stuck in a loop. `text-files.ts` next to it opens large files and older encodings, and `documents.ts` the formats with a reader of their own.
 
 ### Checks
 

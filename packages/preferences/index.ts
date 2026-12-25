@@ -93,6 +93,8 @@ export type Preferences = {
   openPullsInApp: boolean;
   /** Where a plain click on a link goes. A modified click goes to the other place. */
   browserLinkTarget: "system" | "app";
+  /** The editor files and projects open in. Empty takes the first one found. */
+  openIn: string;
   providerCheckSeconds: number;
   addProjectFolder: string;
   defaultProvider: "last" | Thread["provider"];
@@ -227,6 +229,7 @@ export const defaults: Preferences = {
   wrapDiff: true,
   openPullsInApp: true,
   browserLinkTarget: "system",
+  openIn: "",
   providerCheckSeconds: 300,
   addProjectFolder: "",
   defaultProvider: "last",

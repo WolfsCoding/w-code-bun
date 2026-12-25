@@ -18,10 +18,13 @@ import type { Thread, State, Repo } from "../../../packages/protocol";
 import { absolute } from "../explorer/paths";
 import { FileIcon } from "../panels";
 import { FilePreview } from "../previews/FilePreview";
+import { TextFile } from "../previews/TextFile";
 import { hasSource, previewOf, showsPreview } from "../previews/kinds";
+import { OpenInButton, placeIn } from "../app/openIn";
 import { nameOf, positionLabel } from "../app/state";
 import { ActionMenu, type MenuItem } from "../ui/popover";
 import { shortcutText } from "../ui/shortcut";
+import { useWorkspace } from "../app/workspace";
 import "./editorGroups.css";
 
 type Props = {
@@ -92,6 +95,7 @@ function GroupView({
   children,
   review,
 }: GroupProps & { findSession: FindSession }) {
+  const ws = useWorkspace();
   const { id, active, tabs, pinned } = group;
   const input = useRef<HTMLDivElement>(null);
   const strip = useRef<HTMLDivElement>(null);
@@ -252,6 +256,15 @@ function GroupView({
             {preview ? <CodeXml /> : <Eye />}
           </button>
         )}
+        {active && (
+          <OpenInButton
+            opened={() => ({
+              ws,
+              path: active,
+              place: file && !preview ? placeIn(file.text, group.views[active]) : undefined,
+            })}
+          />
+        )}
         {(file || preview) && (
           <button data-tip aria-label="Split Editor Right" onClick={split}>
             <Columns2 />
@@ -363,6 +376,15 @@ function GroupView({
             theme={state.theme}
             fontSize={state.fontSize}
             wordWrap={state.wordWrap}
+          />
+        ) : failed && /^(File too large|Binary file)/.test(failed) ? (
+          <TextFile
+            key={active}
+            path={active}
+            {...{ workspace, revision }}
+            active={focused}
+            theme={state.theme}
+            fontSize={state.fontSize}
           />
         ) : active ? (
           <div className="welcome">

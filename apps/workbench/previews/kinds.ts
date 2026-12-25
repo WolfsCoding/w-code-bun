@@ -8,9 +8,15 @@ const kinds = {
   audio: ["aac", "flac", "m4a", "mp3", "oga", "ogg", "opus", "wav"],
   video: ["m4v", "mov", "mp4", "ogv", "webm"],
   font: ["otf", "ttf", "woff", "woff2"],
+  mermaid: ["mermaid", "mmd"],
+  archive: ["gz", "jar", "tar", "tgz", "zip"],
+  sqlite: ["db", "sqlite", "sqlite3"],
+  document: ["docm", "docx", "dotx", "odp", "odt", "potx", "ppsx", "pptm", "pptx", "rtf"],
+  workbook: ["ods", "xlsm", "xlsx", "xltx"],
+  book: ["epub"],
 };
 export type PreviewKind = keyof typeof kinds;
-const textKinds: PreviewKind[] = ["markdown", "table", "html", "notebook"];
+const textKinds: PreviewKind[] = ["markdown", "table", "html", "notebook", "mermaid"];
 
 const byExtension = new Map(
   Object.entries(kinds).flatMap(([kind, all]) => all.map((name) => [name, kind as PreviewKind])),

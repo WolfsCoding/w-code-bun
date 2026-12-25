@@ -1,13 +1,17 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { PreviewFile } from "../../../packages/protocol";
-import { callIn } from "../app/api";
 import { nameOf } from "../app/state";
+import { Diagram } from "../chat/reply/Diagram";
 import { hasSource, previewOf } from "./kinds";
 import { MarkdownPreview } from "./MarkdownPreview";
 import { FontPreview, MediaPreview } from "./MediaPreview";
 import { NotebookPreview } from "./NotebookPreview";
+import { sizeOf, usePreviewFile } from "./previewFile";
 import { TablePreview } from "./TablePreview";
+import { decodeText } from "./text";
 import "./previews.css";
+
+const PackedFile = lazy(() => import("./files"));
 
 /** What a preview reads of a file that the editor does not hold. */
 const maxText = 10 * 1024 * 1024;
@@ -28,12 +32,6 @@ export type PreviewProps = {
 };
 type ViewProps = Pick<PreviewProps, "path" | "text" | "open" | "activate">;
 
-export const sizeOf = (bytes: number) =>
-  bytes < 1024
-    ? bytes + " B"
-    : bytes < 1024 * 1024
-      ? Math.round(bytes / 1024) + " KB"
-      : (bytes / 1024 / 1024).toFixed(1) + " MB";
 const Message = ({ children }: { children: React.ReactNode }) => (
   <div className="welcome">{children}</div>
 );
@@ -109,9 +107,9 @@ export function useText(
     fetch(file.url, { headers: range, signal: stop.signal })
       .then(async (response) => {
         if (!response.ok) throw Error("This file could not be read.");
-        const text = await response.text();
-        if (text.slice(0, 10_000).includes("\0")) throw Error("This file is not text.");
-        set({ text });
+        const read = decodeText(new Uint8Array(await response.arrayBuffer()));
+        if (!read) throw Error("This file is not text.");
+        set({ text: read.text });
       })
       .catch((error) => {
         if (!stop.signal.aborted) set({ error: error.message });
@@ -122,7 +120,7 @@ export function useText(
 }
 
 /** Whether the preview is drawn from the text, which the editor may hold. */
-const showsText = (path: string) => /^(?:markdown|table|notebook)$/.test(previewOf(path) ?? "");
+const showsText = (path: string) => /^(?:markdown|table|notebook|mermaid)$/.test(previewOf(path) ?? "");
 
 function TextPreview({ file, ...props }: { file: PreviewFile } & ViewProps) {
   const { path, open } = props;
@@ -131,6 +129,12 @@ function TextPreview({ file, ...props }: { file: PreviewFile } & ViewProps) {
   if (read.text === undefined) return <Message>{read.error}</Message>;
   if (previewOf(path) === "markdown")
     return <MarkdownPreview text={read.text} url={file.url} {...{ path, open }} />;
+  if (previewOf(path) === "mermaid")
+    return (
+      <div className="preview-scroll preview-diagram">
+        <Diagram source={read.text} />
+      </div>
+    );
   if (previewOf(path) === "notebook")
     return props.text === undefined && file.size > maxText ? (
       <Message>Notebook previews are limited to 10 MB.</Message>
@@ -149,22 +153,7 @@ function TextPreview({ file, ...props }: { file: PreviewFile } & ViewProps) {
 /** Shows a file as what it is instead of its text. Give it the path as its key. */
 export function FilePreview(props: PreviewProps) {
   const { path, workspace, revision, dirty } = props;
-  const [file, setFile] = useState<PreviewFile>();
-  const [error, setError] = useState("");
-  useEffect(() => {
-    let alive = true;
-    callIn(workspace, "previewFile", path).then(
-      (next) => {
-        if (!alive) return;
-        setError("");
-        setFile((old) => (old?.url === next.url ? old : next));
-      },
-      (error) => alive && setError(error.message),
-    );
-    return () => {
-      alive = false;
-    };
-  }, [workspace, path, revision]);
+  const { file, error } = usePreviewFile(workspace, path, revision);
   if (error) return <Message>{error}</Message>;
   if (!file) return <Message>Opening preview…</Message>;
   return (
@@ -186,5 +175,10 @@ export function FileView({ file, ...props }: { file: PreviewFile } & ViewProps) 
   if (kind === "audio" || kind === "video")
     return <MediaPreview key={file.url} {...{ file, path, kind }} />;
   if (kind === "font") return <FontPreview key={file.url} file={file} />;
-  return <FramePreview file={file} {...props} />;
+  if (!kind || kind === "html" || kind === "pdf") return <FramePreview file={file} {...props} />;
+  return (
+    <Suspense fallback={<Message>Opening preview…</Message>}>
+      <PackedFile {...{ file, path, kind }} />
+    </Suspense>
+  );
 }

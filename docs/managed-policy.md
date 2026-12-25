@@ -26,12 +26,12 @@ An administrator can set defaults, lock settings and limit what agents may do fo
 
 ## Where it goes
 
-| System                          | Place                                                                                          |
-| ------------------------------- | ---------------------------------------------------------------------------------------------- |
+| System | Place |
+| --- | --- |
 | Windows, Group Policy or Intune | The string value (`REG_SZ`) `Policy` under `HKLM\SOFTWARE\Policies\WCodeBun`, holding the JSON |
-| Windows, file                   | `C:\Program Files\WCodeBun\policy.json`                                                        |
-| macOS                           | `/Library/Application Support/WCodeBun/policy.json`                                            |
-| Linux                           | `/etc/w-code-bun/policy.json`                                                                  |
+| Windows, file | `C:\Program Files\WCodeBun\policy.json` |
+| macOS | `/Library/Application Support/WCodeBun/policy.json` |
+| Linux | `/etc/w-code-bun/policy.json` |
 
 Use one place. Make sure that only administrators can write to it. The app reads the policy once when it starts, so restart it after a change. When the policy is gone, users get their own saved settings back.
 
