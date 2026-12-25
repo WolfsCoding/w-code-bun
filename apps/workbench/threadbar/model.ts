@@ -67,7 +67,7 @@ function activityLabel(thread: Thread, status: string) {
   if (thread.snoozedUntil) return "Woke";
   if (!thread.unread) return "";
   const last = thread.messages.at(-1);
-  if (last?.role === "error") return isUserStop(last) ? "" : "Failed";
+  if (last?.role === "error") return isUserStop(last) ? "" : last.limit ? "Limited" : "Failed";
   return "Done";
 }
 

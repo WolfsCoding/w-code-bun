@@ -187,7 +187,7 @@
 .tb-time:is([data-status="Working"], [data-status="Setting up"], [data-status="Woke"]) {
   color: var(--blue);
 }
-.tb-time[data-status="Approval"] {
+.tb-time:is([data-status="Approval"], [data-status="Limited"]) {
   color: var(--tb-warning);
 }
 .tb-time[data-status="Input"] {

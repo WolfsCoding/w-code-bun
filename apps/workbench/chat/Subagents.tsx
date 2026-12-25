@@ -162,15 +162,6 @@ export function Subagents({
   ];
   return (
     <>
-      <section className="chat-queue chat-subagents scroll" aria-label="Subagents">
-        <button className="row" aria-expanded={shown} onClick={() => choose(!shown)}>
-          <Bot aria-hidden />
-          <strong>Subagents</strong>
-          <span className="fill chat-queue-note">{subagentSummary(states)}</span>
-          <ChevronRight aria-hidden />
-        </button>
-        {shown && rows}
-      </section>
       {delegates.map(
         ({ child, asks }) =>
           asks && (
@@ -183,6 +174,15 @@ export function Subagents({
             </section>
           ),
       )}
+      <section className="chat-banner chat-queue chat-subagents scroll" aria-label="Subagents">
+        <button className="row" aria-expanded={shown} onClick={() => choose(!shown)}>
+          <Bot aria-hidden />
+          <strong>Subagents</strong>
+          <span className="fill chat-queue-note">{subagentSummary(states)}</span>
+          <ChevronRight aria-hidden />
+        </button>
+        {shown && rows}
+      </section>
     </>
   );
 }

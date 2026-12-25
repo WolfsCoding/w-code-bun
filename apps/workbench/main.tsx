@@ -836,7 +836,7 @@ export function Workbench({ info }: { info: Info }) {
     (thread, message) => {
       if (settings.preferencesOf(thread.project).generateTitles) titles.name(thread, message);
     },
-    (thread) => settings.preferencesOf(thread.project).resumeAfterLimits,
+    (thread) => settings.preferencesOf(thread.project),
     info.activeTurns,
     info.cutShort,
     projects,

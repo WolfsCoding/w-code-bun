@@ -85,7 +85,17 @@ export function joinable(threads: Thread[], ids: string[]) {
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-const urgency = ["Input", "Approval", "Failed", "Setting up", "Working", "Waiting", "Done", "Woke"];
+const urgency = [
+  "Input",
+  "Approval",
+  "Failed",
+  "Limited",
+  "Setting up",
+  "Working",
+  "Waiting",
+  "Done",
+  "Woke",
+];
 
 /** The label a collapsed group shows for its rows: the one that needs the user the most. */
 export const groupLabel = (rows: Row[]): Row["label"] =>

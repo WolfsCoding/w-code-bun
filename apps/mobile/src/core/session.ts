@@ -406,10 +406,9 @@ export function openSession(computer: Computer, net: Net, deps: { ended: () => v
     working(turn.thread, "");
   }
   function finish(turn: Turn, end: Extract<WireEvent, { type: "end" | "error" }>, seen: Seen) {
-    change(turn.thread, (thread) => {
-      const resumes = preferencesOf(thread.project).resumeAfterLimits;
-      return finishTurn(thread, turn.id, end, { ...seen, resumes });
-    });
+    change(turn.thread, (thread) =>
+      finishTurn(thread, turn.id, end, { ...seen, rules: preferencesOf(thread.project) }),
+    );
     forget(turn);
     save(turn.thread);
     const thread = find(turn.thread);

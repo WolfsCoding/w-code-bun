@@ -37,6 +37,7 @@
 }
 .workbench[data-palette][data-theme] .agent-chat {
   --chat-muted: var(--t-textMuted);
+  --chat-warning: var(--t-warningForeground);
 }
 .workbench[data-palette][data-theme] .agent-chat .composer {
   background: var(--t-surface);

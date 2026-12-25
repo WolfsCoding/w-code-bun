@@ -133,6 +133,7 @@ export type Preferences = {
   keepAwake: boolean;
   continueAfterRestart: boolean;
   resumeAfterLimits: boolean;
+  snoozeAfterLimits: boolean;
   autoUpdate: boolean;
   gitFetchSeconds: number;
   /** Count Claude Code and Codex sessions run outside the app, from the logs they keep. */
@@ -254,7 +255,8 @@ export const defaults: Preferences = {
   branchPrefix: "",
   keepAwake: true,
   continueAfterRestart: true,
-  resumeAfterLimits: false,
+  resumeAfterLimits: true,
+  snoozeAfterLimits: true,
   autoUpdate: true,
   gitFetchSeconds: 0,
   outsideUsage: true,

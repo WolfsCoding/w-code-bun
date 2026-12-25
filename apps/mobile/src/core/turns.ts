@@ -11,6 +11,7 @@ import {
   completedText,
   titleSeed,
 } from "../../../../packages/protocol/transcript";
+import { afterLimit, type LimitRules } from "../../../workbench/chat/limitStop";
 
 /*
  * What a turn does to its thread, as useChatRuns in the workbench does it. Both save the thread, so
@@ -116,12 +117,12 @@ export function activityOf(event: WireEvent) {
   }
 }
 
-/** `limit` is the usage limit that stopped the turn, and `resumes` whether the thread waits for its reset. */
+/** `limit` is the usage limit that stopped the turn, and `rules` what it does to the thread. */
 export function finishTurn(
   thread: Thread,
   turn: string,
   end: Terminal,
-  { statuses: seen, limit, resumes }: Seen & { resumes: boolean },
+  { statuses: seen, limit, rules }: Seen & { rules: LimitRules },
 ): Thread {
   const finishedAt = end.finishedAt ?? Date.now();
   const failure = end.type === "error" ? end.value || "Agent stopped" : "";
@@ -129,7 +130,7 @@ export function finishTurn(
     ...thread,
     updated: finishedAt,
     ...(end.messageRecorded ? { resumeSessionAt: undefined } : {}),
-    ...(failure && limit ? { resumeAtReset: resumes } : {}),
+    ...(failure && limit ? afterLimit(limit, rules, finishedAt) : {}),
     messages: thread.messages.flatMap<Message>((message) => {
       if (message.turnId !== turn || message.role !== "assistant") return [message];
       const steps = message.steps?.map((step) =>

@@ -19,7 +19,7 @@ import { sidePrompt, sideRun } from "../threads/sideChats";
 import { attachedFolders, attachmentLabel, attachmentPrompt } from "./attachments";
 import { expandMentions } from "./mentions";
 import { completedText } from "./work";
-import { resumeTime } from "./limitStop";
+import { afterLimit, resumeTime, type LimitRules } from "./limitStop";
 import { enqueue, nextQueued, removeQueued } from "./queue";
 import { threadEffort, threadModel } from "./models";
 import { liveModels } from "./useModels";
@@ -51,8 +51,8 @@ export function useChatRuns(
   alert: (id: string, message: string) => void,
   /** Called with a thread that got its first title from the message that started it. */
   started: (thread: Thread, message: string) => void,
-  /** Whether a thread goes on by itself once a usage limit that stopped it resets. */
-  resumesAfterLimit: (thread: Thread) => boolean,
+  /** Whether a usage limit that stops a thread snoozes it, and whether it goes on by itself then. */
+  limitRules: (thread: Thread) => LimitRules,
   running: ActiveTurn[] = [],
   /** The threads whose turn the last close of the app cut short, and which go on now. */
   cutShort: string[] = [],
@@ -315,7 +315,7 @@ export function useChatRuns(
             // rewind point once it recorded a message of its own. Until then the cursor
             // is sent again, or a plain resume could load the removed turns.
             ...(timing?.messageRecorded ? { resumeSessionAt: undefined } : {}),
-            ...(failure && limit ? { resumeAtReset: resumesAfterLimit(thread) } : {}),
+            ...(failure && limit ? afterLimit(limit, limitRules(thread), finishedAt) : {}),
             messages: t.messages.flatMap<Message>((m) => {
               if (m.turnId !== turnId || m.role !== "assistant") return [m];
               const steps = m.steps?.map((step) =>
@@ -356,7 +356,8 @@ export function useChatRuns(
           ...s,
           threads: s.threads.map((t) => (t.id === id ? { ...t, unread: s.current !== id } : t)),
         }));
-        alert(id, thread.title + (failure ? " failed" : " finished"));
+        const outcome = !failure ? " finished" : limit ? " reached its usage limit" : " failed";
+        alert(id, thread.title + outcome);
       }
       working("");
       refresh(workspace);
