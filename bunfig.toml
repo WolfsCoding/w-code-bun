@@ -1,5 +1,6 @@
+[install]
+# Expo and Electrobun look for packages in the node_modules of the repository root.
+linker = "hoisted"
 [serve.static]
-plugins = ["./scripts/devFont.ts"]
-[test]
-# The phone app has its own packages and lockfile. Run its tests in apps/mobile.
-pathIgnorePatterns = ["apps/mobile/**"]
+# For apps/workbench/scripts/dev.ts, which runs here because Bun only watches files below its folder.
+plugins = ["./apps/workbench/scripts/devFont.ts"]

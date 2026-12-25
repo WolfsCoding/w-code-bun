@@ -61,13 +61,12 @@ The session is in the phone's secure storage, only readable while the phone is u
 
 ## Build it
 
-The app has its own packages. Nothing of it is part of the desktop build.
+Run `bun install` in the repository root first. The app is not part of the desktop build.
 
 ```sh
 cd apps/mobile
-bun install
 bun run check
-bun test src
+bun run test
 bun run web
 ```
 
@@ -94,4 +93,4 @@ Never commit these files. `apps/mobile/.gitignore` leaves out the usual ones.
 
 `bun test src` in `apps/mobile` pairs with a real host that has a fake agent, over loopback and over a real relay. It covers lost connections, a restarted host, two screens on one thread, two computers at once, attached files, revoking, and what an alert holds.
 
-After `bun run build:web` in the root and `bun run web` in `apps/mobile`, `bun scripts/checks/devices/mobile.ts` uses the app in a phone-sized browser from pairing to revoking, with a fake push service. `mobile-pages.ts` next to it does the same for the pages under **Menu**, with a GitHub in memory, and `mobile-terminal.ts` for the terminal with a real shell. `mobile-browser.ts` uses the real built-in browser, which the check opens to the phone in the host's place. Everything stays on this computer.
+After `bun run build:web` in the root and `bun run web` in `apps/mobile`, `bun apps/mobile/scripts/checks/mobile.ts` uses the app in a phone-sized browser from pairing to revoking, with a fake push service. `mobile-pages.ts` next to it does the same for the pages under **Menu**, with a GitHub in memory, and `mobile-terminal.ts` for the terminal with a real shell. `mobile-browser.ts` uses the real built-in browser, which the check opens to the phone in the host's place. Everything stays on this computer.

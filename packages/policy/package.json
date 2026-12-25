@@ -1,0 +1,26 @@
+{
+  "name": "@w-code/policy",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "check": "bun --bun tsc --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@w-code/agents": "workspace:*",
+    "@w-code/host": "workspace:*",
+    "@w-code/preferences": "workspace:*",
+    "@w-code/protocol": "workspace:*",
+    "@w-code/themes": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:",
+    "@w-code/tasks": "workspace:*",
+    "@w-code/testing": "workspace:*",
+    "typescript": "catalog:"
+  }
+}

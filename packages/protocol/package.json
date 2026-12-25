@@ -1,0 +1,38 @@
+{
+  "name": "@w-code/protocol",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "check": "bun --bun tsc --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@w-code/agents": "workspace:*",
+    "@w-code/browser": "workspace:*",
+    "@w-code/connect": "workspace:*",
+    "@w-code/devices": "workspace:*",
+    "@w-code/diagnostics": "workspace:*",
+    "@w-code/editor": "workspace:*",
+    "@w-code/extensions": "workspace:*",
+    "@w-code/forges": "workspace:*",
+    "@w-code/github": "workspace:*",
+    "@w-code/host": "workspace:*",
+    "@w-code/issues": "workspace:*",
+    "@w-code/mcp": "workspace:*",
+    "@w-code/policy": "workspace:*",
+    "@w-code/preferences": "workspace:*",
+    "@w-code/pulls": "workspace:*",
+    "@w-code/remote": "workspace:*",
+    "@w-code/snapshots": "workspace:*",
+    "@w-code/tasks": "workspace:*",
+    "@w-code/themes": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:",
+    "typescript": "catalog:"
+  }
+}

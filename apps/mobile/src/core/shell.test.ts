@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
 import { realpath, rm } from "node:fs/promises";
 import { resolve } from "node:path";
-import { fixture } from "../../../../scripts/fixtures/fixture";
-import { startHost } from "../../../../packages/host";
-import { startRelay } from "../../../../packages/remote/relay";
-import type { AccessAction, AccessReply } from "../../../../packages/remote/types";
+import { fixture } from "@w-code/testing/fixture";
+import { startHost } from "@w-code/host";
+import { startRelay } from "@w-code/remote/relay";
+import type { AccessAction, AccessReply } from "@w-code/remote/types";
 import { pair } from "./computers";
 import { readLink } from "./link";
 import { reach } from "./net";

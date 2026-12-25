@@ -1,0 +1,34 @@
+{
+  "name": "@w-code/desktop",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./devServer": "./src/devServer.ts",
+    "./frontendReload": "./src/frontendReload.ts"
+  },
+  "scripts": {
+    "start": "bun scripts/start.ts",
+    "build": "bun scripts/build.ts",
+    "devkit": "bun --bun electrobun prepare",
+    "check": "bun run devkit && bun --bun tsc --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@w-code/agents": "workspace:*",
+    "@w-code/connect": "workspace:*",
+    "@w-code/host": "workspace:*",
+    "@w-code/launch": "workspace:*",
+    "@w-code/policy": "workspace:*",
+    "@w-code/remote": "workspace:*",
+    "@w-code/snapshots": "workspace:*",
+    "@w-code/update": "workspace:*",
+    "electrobun": "2.0.8"
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:",
+    "@w-code/protocol": "workspace:*",
+    "@w-code/testing": "workspace:*",
+    "playwright": "catalog:",
+    "typescript": "catalog:"
+  }
+}

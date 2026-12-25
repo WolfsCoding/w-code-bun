@@ -1,15 +1,10 @@
 import { useState } from "react";
 import { ScrollView, StyleSheet, TextInput, View as Box } from "react-native";
-import { accountId, refOf } from "../../../../packages/agents/accounts";
-import { heldAccess } from "../../../../packages/agents/providers";
-import {
-  maxTaskName,
-  maxTaskPrompt,
-  type TaskList,
-  type TaskSettings,
-} from "../../../../packages/tasks";
-import { onOpened } from "../../../../packages/tasks/schedule";
-import { modelsOf } from "../../../workbench/chat/models";
+import { accountId, refOf } from "@w-code/agents/accounts";
+import { heldAccess } from "@w-code/agents/providers";
+import { maxTaskName, maxTaskPrompt, type TaskList, type TaskSettings } from "@w-code/tasks";
+import { onOpened } from "@w-code/tasks/schedule";
+import { modelsOf } from "@w-code/workbench/chat/models";
 import {
   draftOf,
   newDraft,
@@ -17,7 +12,7 @@ import {
   taskDefaults,
   weekdays,
   type Draft,
-} from "../../../workbench/tasks/model";
+} from "@w-code/workbench/tasks/model";
 import { accessChoices, agentChoices } from "../core/modes";
 import { dayText, readDay, readTime, settingsIn, timeText } from "../core/tasks";
 import { Button, Field, Header, kit, Label, Pick, Problem, useWork, type Choice } from "../ui/kit";

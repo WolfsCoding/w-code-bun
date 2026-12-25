@@ -1,0 +1,19 @@
+{
+  "name": "@w-code/account",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun scripts/build.ts",
+    "check": "bun --bun tsc --noEmit"
+  },
+  "dependencies": {
+    "@clerk/clerk-js": "6.50.6",
+    "@clerk/shared": "4.55.0",
+    "@w-code/connect": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:",
+    "@w-code/testing": "workspace:*",
+    "typescript": "catalog:"
+  }
+}

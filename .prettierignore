@@ -1,2 +1,2 @@
 # Schemas stay as SchemaStore published them.
-packages/editor/language/web/schemas
+packages/editor/src/language/web/schemas

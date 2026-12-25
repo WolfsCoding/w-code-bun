@@ -1,92 +1,39 @@
+// Builds dist/: the workbench, the pages next to it and the `w-code` command that serves them. Each
+// app has its own build script. The desktop app, SSH and WSL copy the folder as a whole.
 import { statSync, watch } from "node:fs";
-import { cp, mkdir, rm } from "node:fs/promises";
-import { join } from "node:path";
-const outdir = "dist";
+import { mkdir, rm } from "node:fs/promises";
+import { join, resolve } from "node:path";
+
+const root = resolve(import.meta.dir, "..");
+const outdir = join(root, "dist");
 const watching = process.argv.includes("--watch");
 let started = 0;
+async function buildApp(app: string) {
+  const child = Bun.spawn([process.execPath, join(root, "apps", app, "scripts/build.ts")], {
+    stdout: "inherit",
+    stderr: "inherit",
+  });
+  if (await child.exited) throw Error(`The build of apps/${app} failed`);
+}
 async function build() {
   started = Date.now();
   // A window can be showing the folder, so a rebuild replaces files and a failed one leaves them.
   if (!watching) await rm(outdir, { recursive: true, force: true });
   await mkdir(outdir, { recursive: true });
-  await Promise.all([
-    cp("assets", outdir, { recursive: true }),
-    cp(
-      "node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2",
-      "dist/inter.woff2",
-    ),
-    cp("packages/devices/scrcpy/scrcpy-server", "dist/scrcpy-server"),
-    cp("apps/workbench/style.css", "dist/style.css"),
-    cp("apps/workbench/i18n/translations", "dist/i18n", { recursive: true }),
-    cp("apps/account/index.html", "dist/account/index.html"),
-    cp("apps/account/account.css", "dist/account/account.css"),
-    cp("apps/account/callback.js", "dist/account/callback.js"),
-    cp("apps/pair/index.html", "dist/pair/index.html"),
-    cp("apps/pair/pair.css", "dist/pair/pair.css"),
-    Bun.build({
-      entrypoints: ["apps/pair/main.ts"],
-      outdir: "dist/pair",
-      naming: "pair.js",
-      target: "browser",
-      minify: true,
-    }).then((result) => {
-      if (!result.success) throw new AggregateError(result.logs, "Pairing page build failed");
-    }),
-    cp("apps/guest/index.html", "dist/guest/index.html"),
-    cp("apps/guest/guest.css", "dist/guest/guest.css"),
-    Bun.build({
-      entrypoints: ["apps/guest/main.tsx"],
-      outdir: "dist/guest",
-      naming: "guest.js",
-      target: "browser",
-      define: { "process.env.NODE_ENV": JSON.stringify("production") },
-      minify: true,
-    }).then((result) => {
-      if (!result.success) throw new AggregateError(result.logs, "Guest page build failed");
-    }),
-    // The `w-code` command. It serves the folder it is in, so SSH and WSL can copy both at once.
-    Bun.build({
-      entrypoints: ["apps/cli/main.ts"],
-      outdir: "dist/cli",
-      target: "bun",
-      minify: true,
-    }).then((result) => {
-      if (!result.success) throw new AggregateError(result.logs, "Command build failed");
-    }),
-    Bun.build({
-      entrypoints: ["apps/account/main.ts"],
-      outdir: "dist/account",
-      naming: "account.js",
-      format: "esm",
-      target: "browser",
-      define: { "process.env.NODE_ENV": JSON.stringify("production") },
-      minify: true,
-    }).then((result) => {
-      if (!result.success) throw new AggregateError(result.logs, "Account page build failed");
-    }),
-    Bun.build({
-      entrypoints: ["apps/workbench/main.tsx"],
-      outdir,
-      format: "esm",
-      target: "browser",
-      define: { "process.env.NODE_ENV": JSON.stringify("production") },
-      minify: true,
-      // Diagrams and math load with the first reply that has one.
-      splitting: true,
-    }).then((result) => {
-      if (!result.success) throw new AggregateError(result.logs, "Workbench build failed");
-    }),
-  ]);
-  // A custom frontend window reloads on a new index.html, so it lands last. A copy would keep
-  // the source's modification time and look unchanged.
-  await Bun.write("dist/index.html", await Bun.file("apps/workbench/index.html").text());
+  await Promise.all(["account", "cli", "guest", "pair"].map(buildApp));
+  // It writes the index.html that windows watch, so everything else has to be there.
+  await buildApp("workbench");
 }
 
-if (!watching) await build();
+if (!watching)
+  await build().catch((error: Error) => {
+    console.error(error.message);
+    process.exit(1);
+  });
 else {
   const rebuild = () =>
     build().then(
-      () => console.log(`Built ${outdir} in ${Date.now() - started} ms`),
+      () => console.log(`Built dist in ${Date.now() - started} ms`),
       (error) => console.error(error),
     );
   let queue = rebuild();
@@ -99,11 +46,12 @@ else {
       return true;
     }
   };
-  for (const directory of ["apps", "packages", "assets"])
-    watch(directory, { recursive: true }, (_, name) => {
-      const path = join(directory, String(name));
-      // The build writes the packed language workers there.
-      if (/[\\/]generated([\\/]|$)/.test(path) || !changed(path)) return;
+  for (const directory of ["apps", "packages"])
+    watch(join(root, directory), { recursive: true }, (_, name) => {
+      const path = join(root, directory, String(name));
+      // Only sources and assets go into dist, and the build writes the packed language workers.
+      if (!/[\\/](src|assets)[\\/]/.test(path)) return;
+      if (/[\\/](generated|node_modules)([\\/]|$)/.test(path) || !changed(path)) return;
       clearTimeout(timer);
       timer = setTimeout(() => (queue = queue.then(rebuild)), 100);
     });

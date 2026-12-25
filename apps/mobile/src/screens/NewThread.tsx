@@ -7,11 +7,11 @@ import {
   TextInput,
   View as Box,
 } from "react-native";
-import { accountId, refOf } from "../../../../packages/agents/accounts";
-import { findModel } from "../../../../packages/agents/modelOptions";
-import { firstModel } from "../../../../packages/agents/ownModels";
-import { heldAccess } from "../../../../packages/agents/providers";
-import { effortLabel, effortsOf, modelsOf, threadEffort } from "../../../workbench/chat/models";
+import { accountId, refOf } from "@w-code/agents/accounts";
+import { findModel } from "@w-code/agents/modelOptions";
+import { firstModel } from "@w-code/agents/ownModels";
+import { heldAccess } from "@w-code/agents/providers";
+import { effortLabel, effortsOf, modelsOf, threadEffort } from "@w-code/workbench/chat/models";
 import { newDraft, type About } from "../core/about";
 import { changeDraft, dropDraft } from "../core/drafts";
 import { accessChoices, agentChoices } from "../core/modes";

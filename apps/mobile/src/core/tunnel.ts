@@ -4,7 +4,7 @@ import { hkdf } from "@noble/hashes/hkdf.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 
 /*
- * The client's end of the sealed connection in packages/remote/tunnel.ts, whose WebSocket the relay
+ * The client's end of the sealed connection in packages/remote/src/tunnel.ts, whose WebSocket the relay
  * passes on. Phones have no node:crypto, so this one uses the noble libraries. See "What crosses a
  * relay" in docs/architecture.md for the format.
  */

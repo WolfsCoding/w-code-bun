@@ -1,4 +1,4 @@
-import type { IssueAction, IssueDetail, IssueRef } from "../../../../packages/issues/types";
+import type { IssueAction, IssueDetail, IssueRef } from "@w-code/issues/types";
 import type { Session } from "./session";
 
 /*

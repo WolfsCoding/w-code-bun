@@ -1,7 +1,7 @@
 import { useState, useSyncExternalStore } from "react";
 import { Image, Pressable, ScrollView, StyleSheet, View } from "react-native";
-import type { Attachment } from "../../../../packages/protocol";
-import { attachmentLabel } from "../../../workbench/chat/attachments";
+import type { Attachment } from "@w-code/protocol";
+import { attachmentLabel } from "@w-code/workbench/chat/attachments";
 import { attachTo, changeDraft, draftOf, watchDrafts } from "../core/drafts";
 import type { Session } from "../core/session";
 import { files as picker } from "../platform/files";

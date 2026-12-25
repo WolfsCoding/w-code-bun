@@ -11,7 +11,7 @@ import {
   type GestureResponderEvent,
   type TextInputInstance,
 } from "react-native";
-import type { BrowserTab } from "../../../../packages/browser/types";
+import type { BrowserTab } from "@w-code/browser/types";
 import { browserOf, type BrowserView, type OpenBrowser, type PageKey } from "../core/browser";
 import { Cap, KeyField, showKeyboard } from "../ui/Keys";
 import { Button, Field, Header, kit, Label, Problem, Row, Sheet } from "../ui/kit";

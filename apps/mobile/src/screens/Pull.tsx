@@ -7,7 +7,7 @@ import {
   type PullRef,
   type PullThread,
   type ReviewVerdict,
-} from "../../../../packages/pulls/model";
+} from "@w-code/pulls/model";
 import { startAbout } from "../core/about";
 import type { Phone } from "../core/phone";
 import { activityOf, isBad, offersOf, statusOf, wordOf, type Offer } from "../core/pulls";

@@ -1,6 +1,6 @@
 import { Platform } from "react-native";
 
-// The workbench's W Midnight, from apps/workbench/style.css.
+// The workbench's W Midnight, from apps/workbench/src/style.css.
 export const color = {
   bg: "#191a1c",
   bar: "#26282c",
@@ -18,7 +18,7 @@ export const color = {
   added: "#1f3a2c",
   removed: "#45282b",
 };
-/** The terminal's first 16 colors, from apps/workbench/themes/palette.ts. */
+/** The terminal's first 16 colors, from apps/workbench/src/themes/palette.ts. */
 export const ansi = [
   "#111318",
   "#f47c7c",

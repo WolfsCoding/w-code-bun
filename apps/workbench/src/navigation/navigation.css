@@ -1,0 +1,434 @@
+.wc-titlebar {
+  flex: none;
+  height: 44px;
+  color: var(--fg);
+  font:
+    13px var(--font-ui, "Segoe UI"),
+    sans-serif;
+  letter-spacing: normal;
+  padding-left: var(--pane-gap);
+  /* WebView2 moves the window itself. A WM_NCLBUTTONDOWN posted from the host does not start a move. */
+  app-region: drag;
+}
+.wc-mark {
+  flex: none;
+  width: 40px;
+  height: 100%;
+  mask: url(../../assets/mark.svg) center / 22px no-repeat;
+  background: currentColor;
+}
+.wc-titlebar button {
+  app-region: no-drag;
+  flex: none;
+  height: 32px;
+  border-radius: 4px;
+}
+.wc-titlebar .wc-hamburger {
+  width: 38px;
+}
+.wc-titlebar .wc-project {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 260px;
+  margin-left: 4px;
+  padding: 0 8px;
+  gap: 8px;
+  font-weight: 500;
+}
+.wc-titlebar .wc-project[aria-expanded="true"] {
+  background: var(--hover);
+}
+.wc-project .pj-icon {
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  font-size: 10px;
+}
+.workbench .wc-project > svg.lucide:last-child {
+  width: 13px;
+  height: 13px;
+  color: var(--muted);
+}
+.wc-titlebar .wc-branch {
+  gap: 6px;
+  margin-left: 0;
+  font-weight: 400;
+}
+.workbench .wc-branch > svg.lucide:first-child {
+  width: 15px;
+  height: 15px;
+  color: var(--muted);
+}
+.wc-branch small,
+.wc-branches small {
+  flex: none;
+  color: var(--muted);
+}
+.workbench :is(.wc-ahead, .wc-behind) {
+  display: inline-flex;
+  align-items: center;
+  color: var(--positive);
+}
+.workbench .wc-behind {
+  color: var(--blue);
+}
+.workbench :is(.wc-ahead, .wc-behind) svg.lucide {
+  width: 12px;
+  height: 12px;
+  color: inherit;
+}
+.wc-popover.wc-branches {
+  width: min(380px, 100vw - 8px);
+}
+.wc-branches .tb-pick-body {
+  max-height: min(520px, 100dvh - 56px);
+}
+.wc-branch-top {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 2px;
+  padding-right: 8px;
+  border-bottom: 1px solid color-mix(in srgb, var(--fg) 7%, transparent);
+}
+.wc-branch-top .tb-pick-search {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 4px;
+}
+.wc-titlebar .wc-branch-top button {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+}
+.wc-branch-note {
+  flex: none;
+  margin: 0;
+  padding: 8px 12px 4px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.wc-branch-note[data-failed] {
+  color: var(--negative);
+}
+.wc-branch-tree {
+  padding: 4px;
+  scroll-padding-block: 4px;
+}
+.wc-branch-line {
+  height: 1px;
+  margin: 4px;
+  background: color-mix(in srgb, var(--fg) 7%, transparent);
+}
+.wc-branch-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding-right: 8px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.wc-branch-row[aria-selected="true"] {
+  background: var(--active);
+}
+.wc-branch-row[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: default;
+}
+.wc-branch-row > svg.lucide,
+.wc-branch-blank {
+  flex: none;
+  width: 16px;
+}
+.workbench .wc-branch-row > svg.lucide-chevron-right {
+  width: 14px;
+  height: 14px;
+}
+.wc-branch-row[aria-expanded="true"] > .wc-branch-fold {
+  rotate: 90deg;
+}
+.wc-branch-label {
+  flex: 0 1 auto;
+  min-width: 60px;
+}
+.wc-branches .wc-branch-upstream {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.wc-titlebar .wc-branch-mark {
+  position: relative;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  background: none !important;
+}
+.workbench [aria-current="true"] .wc-branch-mark svg.lucide-tag,
+.workbench .wc-branch-mark[aria-pressed="true"] svg.lucide-star {
+  color: var(--blue);
+  fill: color-mix(in srgb, currentColor 35%, transparent);
+}
+.wc-branch-mark > :last-child,
+.wc-branch-row:hover .wc-branch-mark > :first-child {
+  display: none;
+}
+.wc-branch-row:hover .wc-branch-mark > :last-child {
+  display: block;
+}
+.wc-branch-form {
+  padding: 10px 12px 12px;
+}
+.wc-branch-form p {
+  margin: 0 0 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.wc-branch-form .row {
+  justify-content: flex-end;
+  gap: 8px;
+}
+.wc-titlebar .wc-branch-form button {
+  height: 28px;
+  padding: 4px 12px;
+}
+.wc-titlebar .wc-branch-delete {
+  color: var(--negative);
+}
+.wc-titlebar .wc-popover {
+  app-region: no-drag;
+  font-family: var(--font-ui, Inter), "Segoe UI", sans-serif;
+}
+.wc-titlebar .wc-window-controls {
+  margin-left: 12px;
+  flex: none;
+}
+.wc-titlebar .wc-window-controls button {
+  border-radius: 0;
+  height: 44px;
+  width: 46px;
+  padding: 0;
+}
+.wc-window-controls svg {
+  width: 10px;
+  height: 10px;
+  fill: none;
+  stroke: currentColor;
+  pointer-events: none;
+}
+html.wc-maximized .wc-window-controls svg {
+  margin-bottom: 2px;
+}
+@media (resolution: 1dppx) and (forced-colors: none) {
+  .wc-window-controls [data-window-action="close"] svg {
+    --diagonal: transparent 46%, currentColor 46% 54%, transparent 54%;
+    background: linear-gradient(45deg, var(--diagonal)), linear-gradient(-45deg, var(--diagonal));
+    stroke: none;
+  }
+}
+.workbench .wc-window-controls [data-window-action="close"]:hover {
+  background-color: #c42b1c;
+  color: white;
+}
+html:not(.wc-maximized) .workbench [data-window-action="restore"],
+html.wc-maximized .workbench [data-window-action="maximize"] {
+  display: none;
+}
+.wc-headings {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.wc-headings button {
+  padding: 0 8px;
+  height: 25px;
+  cursor: default;
+}
+.wc-headings button[aria-expanded="true"] {
+  background: var(--hover);
+}
+.wc-menu {
+  position: fixed;
+  z-index: 45;
+  top: 39px;
+  padding: 4px;
+  color: var(--fg);
+  font-family: var(--font-ui, Inter), "Segoe UI", sans-serif;
+  max-height: calc(100dvh - 56px);
+  max-width: calc(100vw - 12px);
+  min-width: min(247px, calc(100vw - 12px));
+}
+.wc-menu [role="group"] + [role="group"]::before {
+  content: "";
+  display: block;
+  height: 1px;
+  margin: 4px 8px;
+  background: var(--edge);
+}
+.workbench .wc-menu button {
+  justify-content: flex-start;
+  width: 100%;
+  height: auto;
+  border-radius: 5px;
+  cursor: default;
+  gap: 8px;
+  transition: none;
+}
+.wc-menu button kbd {
+  font: inherit;
+  margin-left: auto;
+  padding-left: 22px;
+}
+.wc-thread-tools {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 1px 4px;
+  width: 40px;
+  flex: none;
+  margin-left: var(--pane-gap);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.wc-thread-tools button {
+  flex: 0 0 32px;
+  width: 100%;
+  padding: 0;
+  color: var(--muted);
+}
+.workbench .wc-thread-tools button:hover {
+  color: var(--fg);
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+.workbench .wc-thread-tools button:is([aria-expanded="true"], [aria-current="page"]) {
+  color: var(--fg);
+  background: color-mix(in srgb, currentColor 18%, transparent);
+}
+.workbench[data-theme="midnight"]
+  .wc-thread-tools
+  button:is([aria-expanded="true"], [aria-current="page"]) {
+  background: #47494d;
+}
+.wc-thread-tools.wc-pages {
+  margin: 0 var(--pane-gap) 0 0;
+}
+.workbench .wc-pages svg.lucide {
+  width: 19px;
+  height: 19px;
+  stroke-width: 1.5;
+}
+.wc-usage {
+  --track: color-mix(in srgb, currentColor 30%, transparent);
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  mask: radial-gradient(closest-side, transparent 65%, black 70%);
+}
+.wc-low svg {
+  color: #f59e0b;
+}
+.wc-low-details {
+  width: 288px;
+  padding: 12px;
+  font-size: 12px;
+  line-height: 16px;
+}
+.wc-low-details section {
+  margin-bottom: 10px;
+}
+.wc-low-details h3 {
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.wc-low-details p {
+  margin: 0;
+  color: var(--muted);
+}
+.wc-low-details > div {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--edge);
+}
+.workbench .wc-low-details button {
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 4px 8px;
+  color: var(--fg);
+}
+.workbench .wc-low-details [role="group"] button {
+  margin: 4px -8px -4px;
+  width: calc(100% + 16px);
+}
+.workbench .wc-low-details .wc-low-show {
+  width: auto;
+  border: 1px solid var(--input-edge);
+}
+@media (max-width: 630px) {
+  .wc-titlebar .wc-window-controls {
+    margin-left: 4px;
+  }
+  .wc-titlebar .wc-window-controls button {
+    width: 34px;
+  }
+}
+/* Go to File rows, measured from W Code's quick input at 1550x824. W Code centers the box
+   without counting its border. */
+.wc-files[open] {
+  translate: 1px;
+}
+.wc-files .wc-results:not(:empty) {
+  padding: 8px 2px 6px 8px;
+}
+.wc-files .wc-results [role="option"].wc-pick-row {
+  justify-content: flex-start;
+  gap: 6px;
+  height: 28px;
+  padding: 0 8px 0 12px;
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 28px;
+}
+.wc-files .wc-pick-row:not(:first-child):has(.wc-pick-section) {
+  background-image: linear-gradient(var(--edge) 1px, transparent 1px);
+}
+.wc-pick-row .clip {
+  flex: 1;
+  min-width: 0;
+}
+.wc-pick-row small {
+  margin-left: 0.5em;
+  color: inherit;
+  font-size: 0.9em;
+  opacity: 0.7;
+}
+.wc-pick-row mark {
+  background: none;
+  color: #75aaff;
+  font-weight: 600;
+}
+.workbench[data-theme="light"] .wc-pick-row mark {
+  color: #0066bf;
+}
+.workbench .wc-pick-row[aria-selected="true"] :is(mark, small) {
+  color: inherit;
+  opacity: 1;
+}
+.wc-files .wc-pick-row .wc-pick-section {
+  flex: none;
+  opacity: 1;
+  font-size: 11px;
+  color: var(--muted);
+}
+.workbench .wc-pick-row button {
+  flex: none;
+  margin-left: -2px;
+  width: 20px;
+  height: 20px;
+  padding: 2px;
+  border-radius: 4px;
+  color: var(--fg);
+}
+.workbench .wc-pick-row button svg {
+  width: 16px;
+  height: 16px;
+}

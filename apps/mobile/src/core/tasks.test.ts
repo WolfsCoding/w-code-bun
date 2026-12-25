@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { ScheduledTask, TaskList } from "../../../../packages/tasks";
+import type { ScheduledTask, TaskList } from "@w-code/tasks";
 import { nextLabel, lastLabel, readDay, readTime, settingsIn } from "./tasks";
 
 const now = Date.parse("2026-12-24T08:00:00Z");

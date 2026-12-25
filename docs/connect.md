@@ -19,7 +19,7 @@ The workbench stores the public ID, service, label, address and pin/pause prefer
 
 **Sign in to W Connect** is at the bottom of the settings sidebar and on the **Account** page of the W Connect panel. It opens Clerk's sign-in form, which also offers sign-up. Once signed in, the button becomes your avatar with a menu: **Manage account** and **Sign out**. The session survives a restart.
 
-The account is the same one W Code uses: the public Clerk instance `clerk.connect.poyixq.app` and the relay `relay.poyixq.app`. Both are fixed in `packages/connect/clerk.ts`. The app holds no secret key.
+The account is the same one W Code uses: the public Clerk instance `clerk.connect.poyixq.app` and the relay `relay.poyixq.app`. Both are fixed in `packages/connect/src/clerk.ts`. The app holds no secret key.
 
 ### How it works
 
@@ -35,7 +35,7 @@ Email sign-in works everywhere. The GitHub, Google and Discord buttons need a re
 
 On Windows the app owns `w-code:` links. Each start, and each browser sign-in, registers the scheme for the current user under `HKCU\Software\Classes\w-code` and replaces whatever another app, such as W Code, left there. The registration stays when the app closes. `reg query HKCU\Software\Classes\w-code /s` shows it, and `reg delete HKCU\Software\Classes\w-code /f` removes it until the next start.
 
-Windows starts a small forwarder (`apps/account/callback.js`) for every `w-code:` link, whether or not the app is running. It runs in its own folder, so Bun loads no `bunfig.toml`, `tsconfig.json` or `.env` from the folder a link was opened in. It accepts the sign-in's return address with Clerk's own parameters, [prompt links](prompt-links.md), and links to a thread (`w-code://thread/<id>`), which only select it. While a sign-in waits, the app keeps its account server's port in `connect-callback` in the profile directory, and the forwarder posts the link there. A return link while no sign-in waits, and any other link, is dropped.
+Windows starts a small forwarder (`apps/account/src/callback.js`) for every `w-code:` link, whether or not the app is running. It runs in its own folder, so Bun loads no `bunfig.toml`, `tsconfig.json` or `.env` from the folder a link was opened in. It accepts the sign-in's return address with Clerk's own parameters, [prompt links](prompt-links.md), and links to a thread (`w-code://thread/<id>`), which only select it. While a sign-in waits, the app keeps its account server's port in `connect-callback` in the profile directory, and the forwarder posts the link there. A return link while no sign-in waits, and any other link, is dropped.
 
 After registering, the app asks Windows which command a `w-code:` link runs. A default app chosen for the scheme in Windows (`UserChoice`) outranks the registration, and the app never edits that choice. In that case, and on macOS and Linux, the three buttons are hidden and the form says to use your email address.
 
@@ -57,10 +57,10 @@ Run `bun run check` and `bun test packages/connect`. The tests run the account s
 
 With Playwright Chromium installed, run `bun run build:web`, then:
 
-- `bun scripts/checks/remote/connect-demo.ts` drives linking and the account page with synthetic data. It serves the built workbench in memory, launches no server and touches no account.
-- `bun scripts/checks/remote/connect-signin.ts` loads the real Clerk form from the network inside the app, then checks the signed-in UI, restart and sign-out with a made-up session against a fake Clerk and relay. It types no credentials.
-- `WCB_VERIFY_BUILD=1 bun run build`, then `WCB_VERIFY_BUILD=1 bun scripts/checks/remote/connect-signin.ts --native` does the same in the WebView2 window with a temporary profile and the real credential store. It removes its entry when done. A run with `WCB_VERIFY=1` never registers `w-code:`, so it shows email only.
-- `bun scripts/checks/remote/connect-callback.ts` checks, on Windows, that a free scheme and one another app registered both become the app's, that Windows hands a waiting sign-in its link, and that every other link is dropped. It uses made-up schemes, never `w-code:`, and removes them.
+- `bun apps/workbench/scripts/checks/remote/connect-demo.ts` drives linking and the account page with synthetic data. It serves the built workbench in memory, launches no server and touches no account.
+- `bun apps/workbench/scripts/checks/remote/connect-signin.ts` loads the real Clerk form from the network inside the app, then checks the signed-in UI, restart and sign-out with a made-up session against a fake Clerk and relay. It types no credentials.
+- `WCB_VERIFY_BUILD=1 bun run build`, then `WCB_VERIFY_BUILD=1 bun apps/workbench/scripts/checks/remote/connect-signin.ts --native` does the same in the WebView2 window with a temporary profile and the real credential store. It removes its entry when done. A run with `WCB_VERIFY=1` never registers `w-code:`, so it shows email only.
+- `bun apps/account/scripts/checks/connect-callback.ts` checks, on Windows, that a free scheme and one another app registered both become the app's, that Windows hands a waiting sign-in its link, and that every other link is dropped. It uses made-up schemes, never `w-code:`, and removes them.
 
 Screenshots go to `artifacts/connect`. None of these perform a real sign-in.
 

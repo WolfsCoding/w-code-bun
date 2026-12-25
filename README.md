@@ -10,14 +10,14 @@ A local coding workbench built with Bun, Electrobun, React and a custom code edi
 
 ## Run
 
-Use Bun and Git. The first Electrobun build downloads the pinned Hutch toolchain and projects its SDK into `.hutch`. The desktop build was tested with Bun 1.4.3, Electrobun 2.0.8 and WebView2 on Windows x64.
+Use Bun and Git. The first Electrobun build downloads the pinned Hutch toolchain and projects its SDK into `apps/desktop/.hutch`. The desktop build was tested with Bun 1.4.3, Electrobun 2.0.8 and WebView2 on Windows x64.
 
 ```powershell
 bun install --frozen-lockfile
 bun run start
 ```
 
-The app opens with the projects you added before, and its window where you closed it. Pass a folder to add it and start there, for example `bun run start "C:\code\orbit"`. `bun run build` puts a Windows development build in `build/dev-win-x64/WCodeBun-dev`. Keep its `bin` and `Resources` directories together.
+The app opens with the projects you added before, and its window where you closed it. Pass a folder to add it and start there, for example `bun run start "C:\code\orbit"`. `bun run build` puts a Windows development build in `apps/desktop/build/dev-win-x64/WCodeBun-dev`. Keep its `bin` and `Resources` directories together.
 
 For browser development, `bun run web` starts the same workbench with a loopback-only host and separate storage. It takes the same optional folder. Open the private URL printed in your terminal. Anyone who obtains that URL can run commands as your user. Use one browser tab at a time. This mode is for local use.
 

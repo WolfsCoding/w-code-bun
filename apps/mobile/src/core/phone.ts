@@ -1,6 +1,6 @@
-import type { IssueRef } from "../../../../packages/issues/types";
-import type { PullRef } from "../../../../packages/pulls/model";
-import type { AlertMode } from "../../../../packages/remote/types";
+import type { IssueRef } from "@w-code/issues/types";
+import type { PullRef } from "@w-code/pulls/model";
+import type { AlertMode } from "@w-code/remote/types";
 import type { About } from "./about";
 import { computerStore, pair, signOut, type Computer, type Vault } from "./computers";
 import type { PairingLink } from "./link";

@@ -5,7 +5,7 @@ import type {
   SelectMenu,
   Size,
   ThreadBrowser,
-} from "../../../../packages/browser/types";
+} from "@w-code/browser/types";
 import type { Session } from "./session";
 import { changeOf } from "./shell";
 

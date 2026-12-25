@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { FlatList, View as Box } from "react-native";
-import type { GitEntry, GitScope } from "../../../../packages/protocol";
-import { nameOf } from "../../../workbench/app/state";
+import type { GitEntry, GitScope } from "@w-code/protocol";
+import { nameOf } from "@w-code/workbench/app/state";
 import { Button, Header, kit, Label, Problem, Row } from "../ui/kit";
 import { Patch } from "../ui/Patch";
 import type { ScreenProps } from "./Threads";

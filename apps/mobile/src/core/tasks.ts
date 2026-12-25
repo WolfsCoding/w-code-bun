@@ -1,6 +1,6 @@
-import type { ScheduledTask, TaskList, TaskRun, TaskSettings } from "../../../../packages/tasks";
-import { onClock, type TimeOfDay } from "../../../../packages/tasks/schedule";
-import { daysIn, relativeLabel, runLabel, whenLabel, type Day } from "../../../workbench/tasks/model";
+import type { ScheduledTask, TaskList, TaskRun, TaskSettings } from "@w-code/tasks";
+import { onClock, type TimeOfDay } from "@w-code/tasks/schedule";
+import { daysIn, relativeLabel, runLabel, whenLabel, type Day } from "@w-code/workbench/tasks/model";
 
 export const isGoing = ({ outcome }: TaskRun) => outcome === "running" || outcome === "waiting";
 /** A task as it is saved. What a newer computer added to it stays in. */

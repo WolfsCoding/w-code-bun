@@ -1,0 +1,23 @@
+{
+  "name": "@w-code/github",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "check": "bun --bun tsc --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@w-code/forges": "workspace:*",
+    "@w-code/protocol": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:",
+    "@w-code/issues": "workspace:*",
+    "@w-code/pulls": "workspace:*",
+    "typescript": "catalog:"
+  }
+}

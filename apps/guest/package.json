@@ -1,0 +1,22 @@
+{
+  "name": "@w-code/guest",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun scripts/build.ts",
+    "check": "bun --bun tsc --noEmit"
+  },
+  "dependencies": {
+    "@w-code/mobile": "workspace:*",
+    "@w-code/remote": "workspace:*",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "react-markdown": "catalog:"
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "typescript": "catalog:"
+  }
+}

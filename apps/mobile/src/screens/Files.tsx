@@ -8,7 +8,7 @@ import {
   TextInput,
   View as Box,
 } from "react-native";
-import { nameOf } from "../../../workbench/app/state";
+import { nameOf } from "@w-code/workbench/app/state";
 import type { Phone } from "../core/phone";
 import type { Session } from "../core/session";
 import { Button, Header, kit, Label, Problem, Row } from "../ui/kit";

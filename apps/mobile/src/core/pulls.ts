@@ -5,7 +5,7 @@ import {
   type PullAction,
   type PullDetail,
   type PullRow,
-} from "../../../../packages/pulls/model";
+} from "@w-code/pulls/model";
 
 const words: Record<string, string> = {
   open: "Open",

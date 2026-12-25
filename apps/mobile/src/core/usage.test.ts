@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { ProviderLimits, SourceLimits } from "../../../../packages/protocol";
+import type { ProviderLimits, SourceLimits } from "@w-code/protocol";
 import { creditsOf, reportsOf } from "./usage";
 
 const day = 86_400_000;

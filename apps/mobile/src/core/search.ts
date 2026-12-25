@@ -1,4 +1,4 @@
-import type { Message, Thread } from "../../../../packages/protocol";
+import type { Message, Thread } from "@w-code/protocol";
 import type { Row } from "./list";
 
 /** `message` is the one that matched, counted from the thread's first, and `text` what is around it. */

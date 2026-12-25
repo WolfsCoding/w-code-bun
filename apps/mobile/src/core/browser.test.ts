@@ -1,14 +1,9 @@
 import { expect, test } from "bun:test";
-import type {
-  BrowserEvent,
-  BrowserRequest,
-  BrowserTab,
-  ThreadBrowser,
-} from "../../../../packages/browser/types";
+import type { BrowserEvent, BrowserRequest, BrowserTab, ThreadBrowser } from "@w-code/browser/types";
 import { browserOf } from "./browser";
 import type { Events } from "./net";
 
-/* The rules of the pictures. scripts/checks/devices/mobile-browser.ts uses real pages. */
+/* The rules of the pictures. apps/mobile/scripts/checks/mobile-browser.ts uses real pages. */
 const tab = (id: string) => ({ id, url: "http://localhost:3000/", title: id }) as BrowserTab;
 const state = (active: string | null, ...tabs: string[]) =>
   ({ tabs: tabs.map(tab), active, stopped: false }) as ThreadBrowser;

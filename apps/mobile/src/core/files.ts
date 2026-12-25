@@ -1,6 +1,6 @@
-import type { Attachment, FollowUp, Message } from "../../../../packages/protocol";
-import { attachLimits } from "../../../../packages/protocol/attachments";
-import { attachmentLabel, attachmentPrompt } from "../../../workbench/chat/attachments";
+import type { Attachment, FollowUp, Message } from "@w-code/protocol";
+import { attachLimits } from "@w-code/protocol/attachments";
+import { attachmentLabel, attachmentPrompt } from "@w-code/workbench/chat/attachments";
 import type { Session } from "./session";
 
 /** A file the user picked on the phone. */
@@ -19,7 +19,7 @@ export type FilePicker = {
   files: () => Promise<Picked[]>;
 };
 
-// As in apps/workbench/chat/files.ts, which needs a browser: short text goes into the message.
+// As in apps/workbench/src/chat/files.ts, which needs a browser: short text goes into the message.
 const inlineText = 32 * 1024;
 const inlineTotal = 120_000;
 const PART = 2 * 1024 * 1024;

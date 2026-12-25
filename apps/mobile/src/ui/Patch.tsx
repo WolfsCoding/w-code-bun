@@ -1,5 +1,5 @@
 import { ScrollView, StyleSheet, Text, View } from "react-native";
-import { parsePatch, type Row } from "../../../workbench/changes/patch";
+import { parsePatch, type Row } from "@w-code/workbench/changes/patch";
 import { kit, Label } from "./kit";
 import { color, mono } from "./theme";
 

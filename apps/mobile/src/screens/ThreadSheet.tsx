@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
-import { snoozeForever, snoozeOptions } from "../../../../packages/preferences/snooze";
-import type { Thread } from "../../../../packages/protocol";
-import { placement, type Edit } from "../../../workbench/threadbar/model";
+import { snoozeForever, snoozeOptions } from "@w-code/preferences/snooze";
+import type { Thread } from "@w-code/protocol";
+import { placement, type Edit } from "@w-code/workbench/threadbar/model";
 import { needsYou } from "../core/list";
 import type { Session } from "../core/session";
 import { Button, Field, Row, Sheet } from "../ui/kit";

@@ -39,7 +39,7 @@ W Code does not start when there are two policies, or when one cannot be read, i
 
 ## Settings
 
-The names and values are those of `defaults` in [packages/preferences](../packages/preferences/index.ts). `"locked": false` only replaces the default. `"locked": true` also wins over what users and their projects chose, and Settings shows who manages it. Saved themes (`customThemes`) and shortcuts (`bindings`) belong to the user and cannot be managed. `lightTheme` and `darkTheme` take a built-in theme.
+The names and values are those of `defaults` in [packages/preferences](../packages/preferences/src/index.ts). `"locked": false` only replaces the default. `"locked": true` also wins over what users and their projects chose, and Settings shows who manages it. Saved themes (`customThemes`) and shortcuts (`bindings`) belong to the user and cannot be managed. `lightTheme` and `darkTheme` take a built-in theme.
 
 ## Limits
 

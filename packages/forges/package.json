@@ -1,0 +1,28 @@
+{
+  "name": "@w-code/forges",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./fixtures": "./src/fixtures/index.ts",
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "check": "bun --bun tsc --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@w-code/connect": "workspace:*",
+    "@w-code/github": "workspace:*",
+    "@w-code/issues": "workspace:*",
+    "@w-code/pulls": "workspace:*",
+    "@w-code/workspace": "workspace:*",
+    "diff": "catalog:",
+    "mdast-util-from-markdown": "catalog:"
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:",
+    "@types/mdast": "catalog:",
+    "typescript": "catalog:"
+  }
+}

@@ -1,8 +1,8 @@
 import { useDeferredValue, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Pressable, SectionList, StyleSheet, Text, TextInput, View as Box } from "react-native";
-import type { Thread } from "../../../../packages/protocol";
-import { age } from "../../../workbench/app/state";
-import type { Edit } from "../../../workbench/threadbar/model";
+import type { Thread } from "@w-code/protocol";
+import { age } from "@w-code/workbench/app/state";
+import type { Edit } from "@w-code/workbench/threadbar/model";
 import { groupThreads, labelOf, needsYou, rowKey, rowsOf, type Row as ThreadRow } from "../core/list";
 import { privacyOf, shown } from "../core/link";
 import type { Open, Phone } from "../core/phone";

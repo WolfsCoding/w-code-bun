@@ -1,8 +1,8 @@
-import type { ToolStep } from "../../../../packages/agents";
-import type { Message } from "../../../../packages/protocol";
-import { saidDuring, sentMessage } from "../../../../packages/protocol/sent";
-import { isPreparation } from "../../../../packages/protocol/transcript";
-import { commandText } from "../../../workbench/chat/work";
+import type { ToolStep } from "@w-code/agents";
+import type { Message } from "@w-code/protocol";
+import { saidDuring, sentMessage } from "@w-code/protocol/sent";
+import { isPreparation } from "@w-code/protocol/transcript";
+import { commandText } from "@w-code/workbench/chat/work";
 
 export type Piece = { steps: ToolStep[] } | { text: string; steer?: true };
 

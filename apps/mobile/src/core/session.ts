@@ -1,10 +1,6 @@
-import type { AgentReply, AgentRequest } from "../../../../packages/agents";
-import { optionsFor } from "../../../../packages/agents/modelOptions";
-import {
-  freshThreadDefaults,
-  resolvePreferences,
-  type Preferences,
-} from "../../../../packages/preferences";
+import type { AgentReply, AgentRequest } from "@w-code/agents";
+import { optionsFor } from "@w-code/agents/modelOptions";
+import { freshThreadDefaults, resolvePreferences, type Preferences } from "@w-code/preferences";
 import type {
   ActiveTurn,
   FollowUp,
@@ -19,19 +15,19 @@ import type {
   Thread,
   WireEvent,
   WorkspaceMethods,
-} from "../../../../packages/protocol";
-import { applyChanges, type SyncChanges } from "../../../../packages/protocol/sync";
-import type { TerminalState } from "../../../../packages/protocol/terminal";
-import { threadEffort, threadModel, type Live } from "../../../workbench/chat/models";
+} from "@w-code/protocol";
+import { applyChanges, type SyncChanges } from "@w-code/protocol/sync";
+import type { TerminalState } from "@w-code/protocol/terminal";
+import { threadEffort, threadModel, type Live } from "@w-code/workbench/chat/models";
 import {
   enqueue,
   followUpAction,
   nextQueued,
   removeQueued,
   steerBlock,
-} from "../../../workbench/chat/queue";
-import { createThread, isClosed, promptFor } from "../../../workbench/app/state";
-import type { Edit } from "../../../workbench/threadbar/model";
+} from "@w-code/workbench/chat/queue";
+import { createThread, isClosed, promptFor } from "@w-code/workbench/app/state";
+import type { Edit } from "@w-code/workbench/threadbar/model";
 import { whoIs, within, type Computer } from "./computers";
 import { imagesOf, messageOf, promptOf, withMore, type Picked } from "./files";
 import type { Answer, Events, Net } from "./net";

@@ -1,6 +1,6 @@
-import { accountId, accountName, type AccountRef } from "../../../../packages/agents/accounts";
-import { providerNames } from "../../../../packages/agents/providers";
-import { ownPriceOf } from "../../../../packages/preferences/prices";
+import { accountId, accountName, type AccountRef } from "@w-code/agents/accounts";
+import { providerNames } from "@w-code/agents/providers";
+import { ownPriceOf } from "@w-code/preferences/prices";
 import type {
   Info,
   ProviderLimits,
@@ -8,8 +8,8 @@ import type {
   ResetOutcome,
   SourceLimits,
   UsageWindow,
-} from "../../../../packages/protocol";
-import { entries, plural, wait } from "../../../workbench/usage/model";
+} from "@w-code/protocol";
+import { entries, plural, wait } from "@w-code/workbench/usage/model";
 import type { Session } from "./session";
 
 /** An account's windows, from its CLI or from a source the user added. Only a CLI's has resets. */

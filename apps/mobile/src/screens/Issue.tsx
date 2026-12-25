@@ -7,7 +7,7 @@ import {
   type CommentPage,
   type IssueDetail,
   type IssueRef,
-} from "../../../../packages/issues/types";
+} from "@w-code/issues/types";
 import { startAbout } from "../core/about";
 import { writeIssue, writesOf, type IssueMove } from "../core/issues";
 import type { Phone } from "../core/phone";

@@ -1,18 +1,7 @@
-import type {
-  FollowUp,
-  Message,
-  ProviderStatus,
-  Thread,
-  WireEvent,
-} from "../../../../packages/protocol";
-import {
-  appendReplyText,
-  appendSteer,
-  completedText,
-  titleSeed,
-} from "../../../../packages/protocol/transcript";
-import { attachedFolders } from "../../../workbench/chat/attachments";
-import { afterLimit, type LimitRules } from "../../../workbench/chat/limitStop";
+import type { FollowUp, Message, ProviderStatus, Thread, WireEvent } from "@w-code/protocol";
+import { appendReplyText, appendSteer, completedText, titleSeed } from "@w-code/protocol/transcript";
+import { attachedFolders } from "@w-code/workbench/chat/attachments";
+import { afterLimit, type LimitRules } from "@w-code/workbench/chat/limitStop";
 import { kept } from "./files";
 
 /*

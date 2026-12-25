@@ -1,4 +1,4 @@
-import type { HostDescriptor, PairReply } from "../../../../packages/remote/types";
+import type { HostDescriptor, PairReply } from "@w-code/remote/types";
 import type { Address, PairingLink } from "./link";
 import { reach, type Net, type Platform } from "./net";
 

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
-import type { AgentReply, AgentRequest } from "../../../../packages/agents";
-import type { AgentQuestion } from "../../../../packages/agents/requests";
+import type { AgentReply, AgentRequest } from "@w-code/agents";
+import type { AgentQuestion } from "@w-code/agents/requests";
 import { Markdown } from "../ui/Markdown";
 import { Button, kit, Label, press, Problem, useWork } from "../ui/kit";
 import { color, mono, TOUCH } from "../ui/theme";

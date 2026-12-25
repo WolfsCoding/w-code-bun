@@ -1,6 +1,6 @@
 import type { FilePicker, Picked } from "../core/files";
 
-// Stands in for the phone's pickers while the interface is checked, see scripts/checks/devices/mobile.ts.
+// Stands in for the phone's pickers while the interface is checked, see apps/mobile/scripts/checks/mobile.ts.
 const choose = (accept: string) =>
   new Promise<File[]>((resolve) => {
     const input = document.createElement("input");

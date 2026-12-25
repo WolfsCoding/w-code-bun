@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { FlatList, View as Box } from "react-native";
-import { defaults, pullRef, type PullFilters } from "../../../../packages/pulls/model";
+import { defaults, pullRef, type PullFilters } from "@w-code/pulls/model";
 import type { Place } from "../core/places";
 import type { Phone } from "../core/phone";
 import { isBad, statusOf } from "../core/pulls";

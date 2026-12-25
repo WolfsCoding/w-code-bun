@@ -10,7 +10,7 @@ import {
   VirtualizedList,
   type TextInputInstance,
 } from "react-native";
-import type { TerminalSize } from "../../../../packages/protocol/terminal";
+import type { TerminalSize } from "@w-code/protocol/terminal";
 import {
   control,
   newShell,

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { FlatList, View as Box } from "react-native";
-import type { PullDetail, PullFile } from "../../../../packages/pulls/model";
-import { nameOf } from "../../../workbench/app/state";
+import type { PullDetail, PullFile } from "@w-code/pulls/model";
+import { nameOf } from "@w-code/workbench/app/state";
 import { kit, Label, Row, Sheet } from "../ui/kit";
 import { Waiting } from "../ui/load";
 import { More, usePages } from "../ui/pages";

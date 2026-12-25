@@ -9,7 +9,7 @@ import {
   type IssueFilters,
   type IssueRef,
   type IssueScope,
-} from "../../../../packages/issues/types";
+} from "@w-code/issues/types";
 import { changeDraft, dropDraft } from "../core/drafts";
 import type { Place } from "../core/places";
 import type { Phone } from "../core/phone";
