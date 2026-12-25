@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { FileJson } from "lucide-react";
+import { FileJson } from "@w-code/icons";
 import { t } from "../i18n";
 import { freeId, maxThemeName, slug, type CustomThemes, type Look } from "@w-code/themes";
 import { maxThemeFile, parseTheme, type ImportedTheme } from "@w-code/themes/files";

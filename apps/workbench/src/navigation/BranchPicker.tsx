@@ -22,8 +22,9 @@ import {
   Search,
   Settings,
   Star,
+  StarOutline,
   Tag,
-} from "lucide-react";
+} from "@w-code/icons";
 import type { BranchAction, Branches, Repo } from "@w-code/protocol";
 import type { PullRef } from "@w-code/pulls/model";
 import { shownKey } from "@w-code/preferences/keys";
@@ -465,7 +466,7 @@ export function BranchPicker({
               }}
             >
               {row.current ? <Tag /> : row.favorite ? <Star /> : <GitBranch />}
-              <Star />
+              {row.favorite ? <Star /> : <StarOutline />}
             </button>
           )}
           <span className="clip wc-branch-label">{row.label}</span>

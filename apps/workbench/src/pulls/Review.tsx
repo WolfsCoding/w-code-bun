@@ -1,5 +1,13 @@
 import { useState, type FormEvent, type ReactNode } from "react";
-import { CircleCheck, CircleDashed, Ellipsis, MessageSquareDiff, Pencil, Trash2, X } from "lucide-react";
+import {
+  CircleCheck,
+  CircleDashed,
+  Ellipsis,
+  MessageSquareDiff,
+  Pencil,
+  Trash2,
+  X,
+} from "@w-code/icons";
 import type { LinePlace, PullComment, PullDetail, PullThread, ReviewVerdict } from "@w-code/pulls/model";
 import type { Act } from "./Actions";
 import { ConfirmDialog, Modal } from "../ui/dialogs";

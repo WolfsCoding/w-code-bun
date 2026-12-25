@@ -20,7 +20,7 @@ import {
   Smartphone,
   Workflow,
   Wrench,
-} from "lucide-react";
+} from "@w-code/icons";
 import { serviceIds, services } from "@w-code/forges/services";
 import { projectKeys, type NumericKey, type Preferences, type Scope } from "@w-code/preferences";
 import { commandIds, commands } from "@w-code/preferences/keymap";

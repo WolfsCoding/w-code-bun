@@ -11,7 +11,7 @@
   margin-top: 4px;
   color: var(--muted);
 }
-.workbench .policy-note svg.lucide {
+.workbench .policy-note svg.lunicon {
   width: 12px;
   height: 12px;
   flex-shrink: 0;

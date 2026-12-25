@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Plus, X } from "lucide-react";
+import { Plus, X } from "@w-code/icons";
 import { counted, formatLocale, t } from "../i18n";
 import { defaults } from "@w-code/preferences";
 import {

@@ -1,0 +1,3 @@
+The icons in packages/icons/src/paths.json are from LunIcons (https://lunicons.app) and are not
+covered by this project's license. They may be used as part of this project. To use them anywhere
+else, get a license at https://lunicons.app/license.

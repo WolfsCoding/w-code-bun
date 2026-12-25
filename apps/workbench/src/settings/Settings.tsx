@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { Monitor, Undo2, X } from "lucide-react";
+import { Monitor, Undo2, X } from "@w-code/icons";
 import {
   baseline,
   defaults,

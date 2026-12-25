@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { CircleCheck, CircleDot, CircleSlash, RotateCw } from "lucide-react";
+import { CircleCheck, CircleDot, CircleSlash, RotateCw } from "@w-code/icons";
 import {
   issueScope,
   type IssueLabel,

@@ -82,7 +82,7 @@ try {
   const tools = page.getByRole("navigation", { name: "Thread Tools" });
   const unselected = async () => {
     assert.equal(await branch.count(), 0);
-    assert.equal(await page.locator(".chat-context .lucide-git-branch").count(), 0);
+    assert.equal(await page.locator(".chat-context .lunicon-branch").count(), 0);
     for (const name of ["Thread Files", "Search in Files", "Git Changes"])
       assert(await tools.getByRole("button", { name, exact: true }).isDisabled(), name);
     // Neither can their shortcuts.

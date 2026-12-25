@@ -31,7 +31,7 @@ import {
   Pencil,
   Redo2,
   Square,
-} from "lucide-react";
+} from "@w-code/icons";
 import type { Info, Message, Thread, Attachment, Stashed, WireEvent } from "@w-code/protocol";
 import type { AgentRequest } from "@w-code/agents";
 import { accountLabel, accountTrouble, useAccounts } from "../agents/accounts";
@@ -729,7 +729,7 @@ export function Chat(props: ChatProps) {
           </strong>
           {pending && (
             <button data-tip aria-label="Stop agent" onClick={cancel}>
-              <Square fill="currentColor" />
+              <Square />
             </button>
           )}
           {props.projectActions && <ActionButtons {...props.projectActions} />}
@@ -1166,7 +1166,7 @@ export function Chat(props: ChatProps) {
                   aria-keyshortcuts={ariaKey("stopThread")}
                   onClick={cancel}
                 >
-                  <Square fill="currentColor" />
+                  <Square />
                 </button>
               )}
             </div>

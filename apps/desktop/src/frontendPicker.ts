@@ -1,3 +1,4 @@
+import paths from "@w-code/icons/paths";
 import type { runningDevServers } from "./devServer";
 
 type Servers = Awaited<ReturnType<typeof runningDevServers>>;
@@ -48,7 +49,7 @@ button:active { box-shadow: inset 0 1px 3px #0002; }
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .primary { background: var(--accent); color: white; border-color: transparent; }
 .primary:hover { background: color-mix(in srgb, var(--accent) 90%, white); }
-svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+svg { width: 16px; height: 16px; fill: currentColor; }
 button svg { color: var(--muted); }
 .error { margin-top: 6px; color: light-dark(#b91c1c, #fca5a5); }
 .servers { display: grid; gap: 6px; margin-top: 8px; }
@@ -79,7 +80,7 @@ function pickerHtml(source: string, servers: Servers, error?: string) {
 <div class="source">
 <input id="source" name="source" aria-invalid="${!!error}" ${error ? 'aria-describedby="error"' : ""} required autofocus autocomplete="off" spellcheck="false" placeholder="http://127.0.0.1:5873" value="${escape(source)}">
 <button formaction="browse" formnovalidate>
-<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 8V5a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v2M3 8v11m0 0 3-9h17l-3 9a2 2 0 0 1-2 1H5a2 2 0 0 1-2-1Z"/></svg>
+<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${paths["folder-open"]}"/></svg>
 Browse…</button>
 </div>
 ${error ? `<p class="error" id="error" role="alert">${escape(error)}</p>` : ""}
@@ -95,7 +96,7 @@ ${
 }
 </div>
 <aside>
-<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10.3 4a2 2 0 0 1 3.4 0l8 14a2 2 0 0 1-1.7 3H4a2 2 0 0 1-1.7-3Z M12 9v4 M12 17h.01"/></svg>
+<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${paths["alert-triangle"]}"/></svg>
 <div>
 <strong>Only use code you trust.</strong>
 <p>This frontend and future edits can use all your projects and threads and run commands with your permissions.</p>

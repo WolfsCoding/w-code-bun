@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { Search, X } from "lucide-react";
+import { Search, X } from "@w-code/icons";
 import { groups, searchSettings, sections, type Context, type Page, type Result } from "./catalog";
 import { numbered, t } from "../i18n";
 import { ConnectAccount } from "../connect/SignIn";

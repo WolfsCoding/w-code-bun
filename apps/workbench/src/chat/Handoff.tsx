@@ -1,4 +1,4 @@
-import { ArrowRight, ArrowRightLeft } from "lucide-react";
+import { ArrowRight, ArrowRightLeft } from "@w-code/icons";
 import { accountLabel, useAccounts } from "../agents/accounts";
 import { Logo } from "./Controls";
 import { modelName } from "./models";

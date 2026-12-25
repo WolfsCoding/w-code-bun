@@ -263,7 +263,7 @@
 .pr-tail .pr-signal > span {
   color: var(--muted);
 }
-.workbench .pr-tail svg.lucide {
+.workbench .pr-tail svg.lunicon {
   width: 12px;
   height: 12px;
 }
@@ -299,11 +299,11 @@
   color: var(--blue);
   text-decoration: underline;
 }
-.workbench .pr-detail svg.lucide {
+.workbench .pr-detail svg.lunicon {
   width: 14px;
   height: 14px;
 }
-.workbench .pr-detail a svg.lucide-external-link {
+.workbench .pr-detail a svg.lunicon-external-link {
   width: 11px;
   height: 11px;
 }

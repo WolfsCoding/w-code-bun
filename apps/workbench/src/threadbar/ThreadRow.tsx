@@ -14,15 +14,15 @@ import {
   Check,
   CircleAlert,
   CircleCheck,
+  CircleHelp,
   Clock,
-  createLucideIcon,
   GitFork,
   History,
   LoaderCircle,
   Pin,
   ShieldAlert,
   SquarePen,
-} from "lucide-react";
+} from "@w-code/icons";
 import {
   completeRowLayout,
   shownRowLines,
@@ -40,20 +40,12 @@ import type { Row } from "./model";
 import { rowItems, ThreadCard, type RowFacts, type RowLinks } from "./RowItems";
 import type { SweepAction } from "./useSweep";
 
-// W Code's question glyph from wc-threads/src/navigation.ts. See licenses/code-oss.txt.
-const InputIcon = createLucideIcon("ThreadInput", [
-  [
-    "path",
-    { d: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM9 9a3 3 0 1 1 4 3l-1 2m0 3v.1", key: "input" },
-  ],
-]);
-
 export const statuses = {
   "Setting up": LoaderCircle,
   Working: LoaderCircle,
   Waiting: Clock,
   Approval: ShieldAlert,
-  Input: InputIcon,
+  Input: CircleHelp,
   Done: CircleCheck,
   Failed: CircleAlert,
   Limited: CircleAlert,

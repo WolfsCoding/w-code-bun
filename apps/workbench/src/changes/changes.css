@@ -598,7 +598,7 @@
   border: 1px solid var(--input-edge);
   background: var(--raised);
 }
-.patch-hunk button svg.lucide {
+.patch-hunk button svg.lunicon {
   width: 14px;
   height: 14px;
 }

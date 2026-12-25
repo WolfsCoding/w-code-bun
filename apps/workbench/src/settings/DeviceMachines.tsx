@@ -1,6 +1,6 @@
 // The wording follows T3 Code's DeviceHostEditor.tsx. See NOTICE.md.
 import { useState } from "react";
-import { Plus, X } from "lucide-react";
+import { Plus, X } from "@w-code/icons";
 import {
   maxDeviceMachines,
   validMachineName,

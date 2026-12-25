@@ -1,5 +1,5 @@
 // Groups, limits and ranking follow T3 Code's command palette. See licenses/t3code.txt.
-import { CircleDot, MessageSquare, Monitor, Moon, Palette, Sun } from "lucide-react";
+import { CircleDot, MessageSquare, Monitor, Moon, Palette, Sun } from "@w-code/icons";
 import type { Info, Project, Thread } from "@w-code/protocol";
 import { isLocked } from "@w-code/policy";
 import { library, modesOf } from "@w-code/themes";

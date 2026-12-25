@@ -1,4 +1,4 @@
-import { Check, Workflow, Zap } from "lucide-react";
+import { Check, Workflow, Zap } from "@w-code/icons";
 import type { Model } from "@w-code/agents/catalog";
 import { optionsFor, speedsOf, STANDARD, threadSpeed, windowsOf } from "@w-code/agents/modelOptions";
 import type { Thread } from "@w-code/protocol";
@@ -8,8 +8,8 @@ type Props = { t: Thread; model: Model | undefined; patch: (change: Partial<Thre
 function Bolt({ speed }: { speed: string }) {
   return (
     <span className="chat-bolt" aria-hidden="true">
-      <Zap fill="currentColor" />
-      {speed === "ultrafast" && <Zap fill="currentColor" />}
+      <Zap />
+      {speed === "ultrafast" && <Zap />}
     </span>
   );
 }

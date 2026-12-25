@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState, type FormEvent } from "react";
-import { EthernetPort, Laptop, Terminal, Trash2, Unplug } from "lucide-react";
+import { EthernetPort, Laptop, Terminal, Trash2, Unplug } from "@w-code/icons";
 import type { LocalServer } from "@w-code/browser/types";
 import type { ConnectSnapshot } from "@w-code/connect/types";
 import type { Machine, MachineAction, MachineReply } from "@w-code/remote/types";

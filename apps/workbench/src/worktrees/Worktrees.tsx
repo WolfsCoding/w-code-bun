@@ -11,7 +11,7 @@ import {
   Search,
   Trash2,
   X,
-} from "lucide-react";
+} from "@w-code/icons";
 import type { Preferences } from "@w-code/preferences";
 import type { Worktree, WorktreeCatalog, WorktreeRequest } from "@w-code/protocol";
 import { useWorkspace } from "../app/workspace";

@@ -21,7 +21,7 @@ import {
   Clock,
   Cloud,
   CloudCog,
-  Code2,
+  CodeXml,
   Coffee,
   Cog,
   Compass,
@@ -91,10 +91,10 @@ import {
   Workflow,
   Wrench,
   Zap,
-  type LucideIcon,
-} from "lucide-react";
+  type Icon,
+} from "@w-code/icons";
 
-export const glyphGroups: { label: string; icons: Record<string, LucideIcon> }[] = [
+export const glyphGroups: { label: string; icons: Record<string, Icon> }[] = [
   {
     label: "Work",
     icons: {
@@ -121,7 +121,7 @@ export const glyphGroups: { label: string; icons: Record<string, LucideIcon> }[]
     label: "Code",
     icons: {
       "folder-code": FolderCode,
-      "code-2": Code2,
+      "code-2": CodeXml,
       terminal: Terminal,
       braces: Braces,
       bug: Bug,
@@ -217,7 +217,7 @@ export const glyphGroups: { label: string; icons: Record<string, LucideIcon> }[]
     },
   },
 ];
-const glyphs: Record<string, LucideIcon> = Object.assign({}, ...glyphGroups.map((group) => group.icons));
+const glyphs: Record<string, Icon> = Object.assign({}, ...glyphGroups.map((group) => group.icons));
 /** The icon saved under `name`. A name this build does not draw shows a folder. */
 export const glyph = (name: string) => (Object.hasOwn(glyphs, name) ? glyphs[name] : FolderCode);
 

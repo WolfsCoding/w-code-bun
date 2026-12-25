@@ -10,7 +10,7 @@ import {
   Play,
   Settings,
   Wrench,
-} from "lucide-react";
+} from "@w-code/icons";
 import type { ProjectAction } from "@w-code/protocol";
 import type { ActionIcon } from "@w-code/protocol/project";
 import { ActionMenu } from "../ui/dialogs";

@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "@w-code/icons";
 import { useEffect, useRef, useState } from "react";
 import { Select } from "../../ui/Select";
 import { readChapter, type Book } from "./epub";

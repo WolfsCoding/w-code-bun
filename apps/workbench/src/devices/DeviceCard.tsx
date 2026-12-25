@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Maximize2, X } from "lucide-react";
+import { Maximize2, X } from "@w-code/icons";
 import type { Device } from "@w-code/devices";
 import { DeviceScreen, useDeviceInput } from "./DeviceScreen";
 import "./devices.css";

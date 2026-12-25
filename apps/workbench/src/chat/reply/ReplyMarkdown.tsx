@@ -2,7 +2,7 @@ import { createContext, memo, use, useRef, useState, type ComponentProps } from 
 import Markdown, { type Components, type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Parents, RootContent } from "mdast";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight } from "@w-code/icons";
 import { findMentions } from "@w-code/protocol/mentions";
 import { pullReference } from "@w-code/pulls/model";
 import { ActionMenu } from "../../ui/popover";

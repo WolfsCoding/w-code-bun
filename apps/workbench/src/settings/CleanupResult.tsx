@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { RefreshCw } from "lucide-react";
+import { RefreshCw } from "@w-code/icons";
 import type { CleanupReport } from "@w-code/protocol/worktree";
 import { call } from "../app/api";
 import { Group, Row } from "./Controls";

@@ -1,6 +1,6 @@
 // Moving items between the lines follows T3 Code's SidebarRowLayoutRow. See licenses/t3code.txt.
 import { useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
-import { GripVertical, Plus } from "lucide-react";
+import { GripVertical, Plus } from "@w-code/icons";
 import {
   canAddSpacer,
   completeRowLayout,

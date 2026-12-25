@@ -283,11 +283,11 @@
 .agent-chat .chat-context .wt-place:first-child {
   margin-left: -4px;
 }
-.agent-chat .chat-context .wt-place .lucide-chevron-down {
+.agent-chat .chat-context .wt-place .lunicon-chevron-down {
   opacity: 0.7;
 }
 @container (max-width:460px) {
-  .agent-chat .chat-context .wt-place .lucide-chevron-down,
+  .agent-chat .chat-context .wt-place .lunicon-chevron-down,
   .wt-from {
     display: none;
   }
@@ -324,7 +324,7 @@
 .wt-repositories .row {
   margin-top: 6px;
 }
-.agent-chat .chat-context .wc-popover button svg.lucide {
+.agent-chat .chat-context .wc-popover button svg.lunicon {
   width: 16px;
   height: 16px;
 }

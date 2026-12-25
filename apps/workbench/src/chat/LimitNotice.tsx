@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Gauge } from "lucide-react";
+import { Gauge } from "@w-code/icons";
 import type { Thread } from "@w-code/protocol";
 import { usePreferences } from "../settings/context";
 import { upcoming } from "../usage/LimitsTab";

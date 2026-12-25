@@ -1,6 +1,6 @@
 // Follows W Code's Hotkeys page, which adapts T3 Code's KeybindingsSettings.
 import { useState, type KeyboardEvent, type ReactNode } from "react";
-import { ChevronDown, Ellipsis, Keyboard, Plus, Search, TriangleAlert, Undo2, X } from "lucide-react";
+import { ChevronDown, Ellipsis, Keyboard, Plus, Search, TriangleAlert, Undo2, X } from "@w-code/icons";
 import { numbered, t } from "../i18n";
 import { resolvePreferences, sameValue } from "@w-code/preferences";
 import {

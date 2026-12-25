@@ -1,6 +1,6 @@
 // Follows T3 Code's BranchToolbarEnvModeSelector and BranchToolbarBranchSelector.
 import { useEffect, useId, useLayoutEffect, useState } from "react";
-import { Check, ChevronDown, Folder, FolderGit2, GitBranch, Search } from "lucide-react";
+import { Check, ChevronDown, Folder, FolderGit2, GitBranch, Search } from "@w-code/icons";
 import type { Thread } from "@w-code/protocol";
 import type { WorktreeStart } from "@w-code/protocol/worktree";
 import { useWorkspace } from "../app/workspace";

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
-import { Check, ChevronRight } from "lucide-react";
+import { Check, ChevronRight } from "@w-code/icons";
 import { shortcutText } from "../ui/shortcut";
 
 export type MenuItem = {

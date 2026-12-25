@@ -18,8 +18,8 @@ import {
   Type,
   Variable,
   Wrench,
-  type LucideIcon,
-} from "lucide-react";
+  type Icon,
+} from "@w-code/icons";
 import {
   useLayoutEffect,
   useMemo,
@@ -188,7 +188,7 @@ export function Docs({ text, path }: { text: string; path: string }) {
   return <div className="we-docs">{blocks}</div>;
 }
 
-const icons: Record<CompletionKind, [LucideIcon, string]> = {
+const icons: Record<CompletionKind, [Icon, string]> = {
   method: [Box, "function"],
   function: [Box, "function"],
   constructor: [Box, "function"],

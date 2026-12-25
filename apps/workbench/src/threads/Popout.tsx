@@ -1,6 +1,6 @@
 // Follows T3 Code's ThreadPopoutHost.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AppWindow, PictureInPicture2 } from "lucide-react";
+import { AppWindow, PictureInPicture2 } from "@w-code/icons";
 import { setKeymap } from "@w-code/preferences/keys";
 import { setAccounts } from "../agents/accounts";
 import { setLeftCommands } from "../agents/leftCommands";

@@ -1,6 +1,6 @@
 // The page follows T3 Code's ScheduledTasksSettings.
 import { useEffect, useState } from "react";
-import { CalendarClock, Inbox, Pencil, Play, Plus, Square, Trash2, Workflow } from "lucide-react";
+import { CalendarClock, Inbox, Pencil, Play, Plus, Square, Trash2, Workflow } from "@w-code/icons";
 import type { Thread } from "@w-code/protocol";
 import type { ScheduledTask, TaskList, TaskRun, TaskSettings } from "@w-code/tasks";
 import { onClock, onOpened } from "@w-code/tasks/schedule";

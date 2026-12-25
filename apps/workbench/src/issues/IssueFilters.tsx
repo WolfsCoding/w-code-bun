@@ -16,7 +16,7 @@ import {
   CalendarArrowDown,
   Search,
   X,
-} from "lucide-react";
+} from "@w-code/icons";
 import {
   defaultFilters,
   type IssueFilters,

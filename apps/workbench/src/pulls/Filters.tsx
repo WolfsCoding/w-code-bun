@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { ListFilter } from "lucide-react";
+import { ListFilter } from "@w-code/icons";
 import type { PullFilters, PullOptions, PullRow } from "@w-code/pulls/model";
 import { useWorkspace } from "../app/workspace";
 import { Select } from "../ui/Select";

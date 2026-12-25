@@ -1,5 +1,5 @@
 import { Fragment, useState } from "react";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight } from "@w-code/icons";
 import type { ScheduledTask, StepRun, TaskList, TaskRun } from "@w-code/tasks";
 import { call } from "../app/api";
 import { t } from "../i18n";

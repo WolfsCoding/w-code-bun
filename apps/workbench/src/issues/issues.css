@@ -53,9 +53,9 @@
   border-color: var(--blue);
 }
 .issues-page .is-tool svg:last-child:not(:only-child),
-.is-count .lucide,
-.is-tabs .lucide,
-.is-linehead a .lucide {
+.is-count .lunicon,
+.is-tabs .lunicon,
+.is-linehead a .lunicon {
   width: 12px;
   height: 12px;
 }
@@ -104,11 +104,11 @@
 .is-new .is-tool {
   max-width: 220px;
 }
-.is-tracker .lucide,
-.is-prop > .lucide,
-.is-linehead .lucide,
-.is-pop .lucide,
-.is-detail summary .lucide {
+.is-tracker .lunicon,
+.is-prop > .lunicon,
+.is-linehead .lunicon,
+.is-pop .lunicon,
+.is-detail summary .lunicon {
   width: 14px;
   height: 14px;
 }

@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useId } from "react";
-import { Check, X, ArrowUp, ArrowDown, Paperclip, Pencil, Play, SendHorizontal } from "lucide-react";
+import { Check, X, ArrowUp, ArrowDown, Paperclip, Pencil, Play, SendHorizontal } from "@w-code/icons";
 import { attachedNames } from "@w-code/protocol/transcript";
 import { moveQueued, queueNotice, removeQueued, steerBlock } from "./queue";
 import type { AgentRequest } from "@w-code/agents";

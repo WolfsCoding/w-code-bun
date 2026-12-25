@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Blocks, ExternalLink, Search } from "lucide-react";
+import { Blocks, ExternalLink, Search } from "@w-code/icons";
 import { searchRegistry, type RegistryAgent } from "@w-code/agents/registry";
 import { call } from "../app/api";
 import { t } from "../i18n";

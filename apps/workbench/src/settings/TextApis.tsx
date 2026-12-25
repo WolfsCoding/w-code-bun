@@ -1,6 +1,6 @@
 // Follows T3 Code's TextGeneratorsSettings.tsx in apps/web/src/components/settings.
 import { useEffect, useState, type FormEvent } from "react";
-import { FlaskConical, LoaderCircle, Pencil, Plus, Trash2 } from "lucide-react";
+import { FlaskConical, LoaderCircle, Pencil, Plus, Trash2 } from "@w-code/icons";
 import type { TextApi, TextApiInput } from "@w-code/protocol";
 import { t } from "../i18n";
 import { call } from "../app/api";

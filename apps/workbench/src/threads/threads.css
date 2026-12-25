@@ -88,7 +88,7 @@
   width: min(400px, 30vw);
   margin-left: var(--pane-gap);
 }
-.side-chat .agent-chat .chat-head > svg.lucide {
+.side-chat .agent-chat .chat-head > svg.lunicon {
   flex: none;
   width: 16px;
   height: 16px;
@@ -147,8 +147,8 @@
   border-radius: 7px;
   font-size: 13px;
 }
-.th-group-list svg.lucide,
-.th-group-preview > svg.lucide {
+.th-group-list svg.lunicon,
+.th-group-preview > svg.lunicon {
   flex: none;
   width: 16px;
   height: 16px;

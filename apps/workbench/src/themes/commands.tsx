@@ -1,5 +1,5 @@
 // Follows CommandPaletteThemeItems.tsx of T3 Code.
-import { Palette } from "lucide-react";
+import { Palette } from "@w-code/icons";
 import { library, modesOf } from "@w-code/themes";
 import type { Action } from "../ui/dialogs";
 import type { SettingsController } from "../settings/preferences";

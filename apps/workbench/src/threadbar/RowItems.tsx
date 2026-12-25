@@ -11,7 +11,7 @@ import {
   GitFork,
   Server,
   SquareTerminal,
-} from "lucide-react";
+} from "@w-code/icons";
 import type { RowItem } from "@w-code/preferences/rowLayout";
 import { issueName, type IssueLink } from "@w-code/issues/types";
 import type { Project, Thread } from "@w-code/protocol";

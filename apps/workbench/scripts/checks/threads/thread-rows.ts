@@ -90,7 +90,7 @@ try {
   await badge.waitFor();
   assert.equal(await badge.textContent(), "#42+1");
   assert.equal(await badge.getAttribute("data-tip"), "#42 Improve keyboard navigation · Merged");
-  assert.equal(await row(keys).locator(".pr-merged .lucide-git-merge").count(), 1);
+  assert.equal(await row(keys).locator(".pr-merged .lunicon-branch-merge").count(), 1);
   assert.equal(await row("Refine dark mode").locator(".tb-pr.pr-bad").count(), 1);
   assert.equal(await row(keys).locator(".tb-badge").last().textContent(), "#17");
 

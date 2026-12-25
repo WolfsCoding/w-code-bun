@@ -1,6 +1,6 @@
 // Follows T3 Code's CustomSnoozeDialog.
 import { useId, useState } from "react";
-import { Settings2 } from "lucide-react";
+import { Settings2 } from "@w-code/icons";
 import { inputDate, inputTime, snoozeAt, snoozeFor } from "@w-code/preferences/snooze";
 import { Modal } from "../ui/dialogs";
 import { Select } from "../ui/Select";

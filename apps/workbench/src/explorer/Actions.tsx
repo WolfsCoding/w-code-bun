@@ -21,8 +21,8 @@ import {
   Layers,
   Ungroup,
   X,
-  type LucideIcon,
-} from "lucide-react";
+  type Icon,
+} from "@w-code/icons";
 import { useWorkspace, type Workspace } from "../app/workspace";
 import {
   group,
@@ -75,7 +75,7 @@ type Props = {
   refresh: () => void;
   error: (e: unknown) => void;
 };
-type Item = [LucideIcon, string, () => void, hint?: string, checked?: boolean];
+type Item = [Icon, string, () => void, hint?: string, checked?: boolean];
 async function download(ws: Workspace, path: string) {
   const { text } = await ws.call("read", path);
   const link = document.createElement("a");

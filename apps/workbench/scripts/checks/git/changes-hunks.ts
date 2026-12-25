@@ -1275,8 +1275,8 @@ try {
   );
   assert.deepEqual(
     [
-      await hiddenHunk.locator("svg.lucide-eye-off").count(),
-      await whitespace.locator("svg.lucide-pilcrow").count(),
+      await hiddenHunk.locator("svg.lunicon-eye-off").count(),
+      await whitespace.locator("svg.lunicon-paragraph").count(),
     ],
     [1, 1],
   );

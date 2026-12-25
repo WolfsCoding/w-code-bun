@@ -1,14 +1,14 @@
 // Adapted from W Code apps/web/src/pierre-tree-theme.ts.
 import type { CSSProperties, PointerEvent } from "react";
 import type { FileTreeIcons } from "@pierre/trees";
+import paths from "@w-code/icons/paths";
 import { ICON_CSS } from "./icons";
 
 export const PIERRE_TREE_ICONS = {
   set: "none",
-  // Lucide Loader Circle icon, ISC license.
   spriteSheet: `<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true">
     <symbol id="w-tree-icon-loading" viewBox="0 0 24 24">
-      <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M21 12a9 9 0 1 1-6.219-8.56" />
+      <path fill="currentColor" d="${paths["loader-2"]}" />
     </symbol>
   </svg>`,
 } satisfies FileTreeIcons;
@@ -73,10 +73,10 @@ export const PIERRE_TREE_UNSAFE_CSS = `
     background:var(--icon) center / contain no-repeat;
     filter:var(--icon-filter);
   }
-  /* A group. Lucide Layers icon, ISC license. */
+  /* A group. */
   [data-item-type='folder']:not([data-file-icon]) [data-item-section='icon']::after {
     background:var(--muted);
-    mask:center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z'/%3E%3Cpath d='M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12'/%3E%3Cpath d='M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17'/%3E%3C/svg%3E");
+    mask:center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='${paths.layers}'/%3E%3C/svg%3E");
   }
   [data-item-type='folder'][aria-expanded='true']:not([data-file-icon]) [data-item-section='icon']::after { background:var(--blue); }
   @media (forced-colors: none) {

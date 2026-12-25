@@ -1,4 +1,4 @@
-import { WifiOff } from "lucide-react";
+import { WifiOff } from "@w-code/icons";
 import { retryNow, useOutage } from "../app/connection";
 import { Banner } from "./Banner";
 

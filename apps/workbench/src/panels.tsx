@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { RefreshCw, Search, FlaskConical, Braces, ScanEye, Eraser } from "lucide-react";
+import { RefreshCw, Search, FlaskConical, Braces, ScanEye, Eraser } from "@w-code/icons";
 import { available, parseExtension, type Extension } from "@w-code/extensions";
 import type { FileGroups } from "@w-code/preferences/fileGroups";
 import type { Info, State, Repo, Thread } from "@w-code/protocol";

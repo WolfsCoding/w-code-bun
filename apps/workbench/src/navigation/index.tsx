@@ -1,19 +1,23 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { CircleDot, GitPullRequest, Globe, MessagesSquare } from "lucide-react";
+import {
+  CircleDot,
+  Folder,
+  GitBranch,
+  GitPullRequest,
+  Globe,
+  Menu as MenuIcon,
+  MessagesSquare,
+  Search,
+  Settings,
+  Smartphone,
+  SquareTerminal,
+} from "@w-code/icons";
 import type { Page, Panel } from "../app/state";
 import { ProjectSwitcher } from "../threadbar/ProjectMenus";
 import { shortcutText } from "../ui/shortcut";
 import type { ProjectActions } from "../app/workspace";
 import type { Menu, NavigationTools } from "./commands";
 import "./navigation.css";
-
-function Icon({ name, size = 20 }: { name: string; size?: number }) {
-  return (
-    <svg aria-hidden="true" fill="currentColor" width={size} height={size}>
-      <use href={"/navigation.svg#" + name} />
-    </svg>
-  );
-}
 
 function ApplicationMenu({ menus }: { menus: Menu[] }) {
   const [active, setActive] = useState<number | null>(null);
@@ -158,7 +162,7 @@ function ApplicationMenu({ menus }: { menus: Menu[] }) {
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => open(0)}
         >
-          <Icon name="menu" size={18} />
+          <MenuIcon />
         </button>
       ) : (
         <>
@@ -293,12 +297,12 @@ export function PageRail({
 }
 
 const panels = [
-  ["Threads", "Conversation", "comment-discussion"],
-  ["Explorer", "Thread Files", "folder"],
-  ["Search", "Search in Files", "search"],
-  ["Source Control", "Git Changes", "source-control"],
-  ["Devices", "Devices", "device"],
-  ["Settings", "Settings", "settings-gear"],
+  ["Threads", "Conversation", MessagesSquare],
+  ["Explorer", "Thread Files", Folder],
+  ["Search", "Search in Files", Search],
+  ["Source Control", "Git Changes", GitBranch],
+  ["Devices", "Devices", Smartphone],
+  ["Settings", "Settings", Settings],
 ] as const;
 export function ActivityRail({
   panel,
@@ -320,7 +324,7 @@ export function ActivityRail({
   usage?: { label: string; percent?: number };
   notice?: ReactNode;
 }) {
-  function control([name, label, icon]: (typeof panels)[number]) {
+  function control([name, label, Glyph]: (typeof panels)[number]) {
     return (
       <button
         key={name}
@@ -334,7 +338,7 @@ export function ActivityRail({
         }
         onClick={() => toggle(name)}
       >
-        <Icon name={icon} />
+        <Glyph />
       </button>
     );
   }
@@ -350,7 +354,7 @@ export function ActivityRail({
           aria-expanded={tools.terminal.active}
           onClick={tools.terminal.run}
         >
-          <Icon name="terminal" />
+          <SquareTerminal />
         </button>
       )}
       {tools.browser && (
@@ -361,7 +365,7 @@ export function ActivityRail({
           className={tools.browser.active ? "selected" : ""}
           onClick={tools.browser.run}
         >
-          <Globe size={19} strokeWidth={1.6} />
+          <Globe />
         </button>
       )}
       {panels.slice(-1).map(control)}

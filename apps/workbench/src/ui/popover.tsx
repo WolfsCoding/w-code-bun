@@ -1,6 +1,6 @@
 import { Fragment, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import { Check, ChevronRight } from "lucide-react";
+import { Check, ChevronRight } from "@w-code/icons";
 import type { Action } from "./dialogs";
 
 type Anchor = HTMLElement | { x: number; y: number };

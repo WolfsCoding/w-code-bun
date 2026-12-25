@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, ChevronUp, X } from "lucide-react";
+import { ChevronDown, ChevronUp, X } from "@w-code/icons";
 import type { Tab } from "./layout";
 import { findMatches, nextMatch, reveal, type Match } from "./find";
 

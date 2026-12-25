@@ -1,6 +1,6 @@
 // Follows the task dialog of T3 Code's ScheduledTasksSettings.
 import { useState, type FormEvent, type ReactNode } from "react";
-import { Plus, Trash2, TriangleAlert } from "lucide-react";
+import { Plus, Trash2, TriangleAlert } from "@w-code/icons";
 import { accountId, accountName, refOf } from "@w-code/agents/accounts";
 import { heldAccess } from "@w-code/agents/providers";
 import { isTextProvider } from "@w-code/preferences";

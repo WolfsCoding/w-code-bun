@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { SmilePlus } from "lucide-react";
+import { SmilePlus } from "@w-code/icons";
 import {
   pullRef,
   reactions,

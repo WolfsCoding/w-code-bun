@@ -1,5 +1,17 @@
 import { useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent } from "react";
-import { ChevronDown, EllipsisVertical, Minus, Plus, SquareTerminal, X } from "lucide-react";
+import {
+  ChevronDown,
+  Columns2,
+  EllipsisVertical,
+  Eraser,
+  Minus,
+  PanelBottom,
+  Plus,
+  Search,
+  SquareTerminal,
+  TextSelect,
+  X,
+} from "@w-code/icons";
 import { ariaKey, shownKey } from "@w-code/preferences/keys";
 import type { Look } from "@w-code/themes";
 import type { Pane, Tab } from "./layout";
@@ -88,21 +100,28 @@ function Header({
       items: profiles
         ? terminal.profiles.map((profile) => [profile, () => terminal.add(target.id, profile)])
         : [
-            ["New Terminal", () => terminal.add(target.id), shownKey("newTerminal")],
+            ["New Terminal", () => terminal.add(target.id), shownKey("newTerminal"), <Plus />],
             [
               "Split Right",
               () => terminal.add(target.id, tab.profile, "right"),
               shownKey("splitTerminalRight"),
+              <Columns2 />,
             ],
             [
               "Split Down",
               () => terminal.add(target.id, tab.profile, "below"),
               shownKey("splitTerminalDown"),
+              <PanelBottom />,
             ],
-            ["Find", () => tab.find.current(), shownKey("findTerminal")],
-            ["Clear Terminal", () => tab.clear.current()],
-            ["Select All", () => tab.terminal.current?.selectAll(), shownKey("selectAllTerminal")],
-            ["Close Terminal", () => terminal.confirmClose(tab), shownKey("closeTerminal")],
+            ["Find", () => tab.find.current(), shownKey("findTerminal"), <Search />],
+            ["Clear Terminal", () => tab.clear.current(), undefined, <Eraser />],
+            [
+              "Select All",
+              () => tab.terminal.current?.selectAll(),
+              shownKey("selectAllTerminal"),
+              <TextSelect />,
+            ],
+            ["Close Terminal", () => terminal.confirmClose(tab), shownKey("closeTerminal"), <X />],
           ],
     });
   }

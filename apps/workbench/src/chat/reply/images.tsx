@@ -1,5 +1,5 @@
 import { createContext, use, useEffect, useState, type ReactNode } from "react";
-import { ChevronLeft, ChevronRight, ExternalLink, ImageOff, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, ExternalLink, ImageOff, X } from "@w-code/icons";
 import { imageType } from "@w-code/protocol/project";
 import { Modal } from "../../ui/dialogs";
 import { useWorkspace } from "../../app/workspace";

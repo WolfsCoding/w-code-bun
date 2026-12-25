@@ -12,7 +12,7 @@ import {
   TextSelect,
   WholeWord,
   X,
-} from "lucide-react";
+} from "@w-code/icons";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { Command } from "@w-code/preferences/keymap";
 import { ariaKey } from "@w-code/preferences/keys";

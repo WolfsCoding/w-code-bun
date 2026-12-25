@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { GitPullRequest, LoaderCircle, Sparkles } from "lucide-react";
+import { GitPullRequest, LoaderCircle, Sparkles } from "@w-code/icons";
 import type { Thread } from "@w-code/protocol";
 import { pullRef, type PullDraft, type PullLink } from "@w-code/pulls/model";
 import { Modal } from "../ui/dialogs";

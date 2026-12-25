@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { Pencil, Plus, RefreshCw, Trash2 } from "@w-code/icons";
 import type { LimitSource, LimitSourceInput, SourceLimits } from "@w-code/protocol";
 import { call } from "../app/api";
 import { ConfirmDialog, Modal } from "../ui/dialogs";

@@ -493,10 +493,7 @@ try {
     assert.equal(await active.getAttribute("data-section"), "Active");
     assert.deepEqual(await active.boundingBox(), originalRow);
     assert.equal(await bar.locator('[data-section="Working"]').count(), 0);
-    if (label === "Input") {
-      assert.equal(await style(".current .tb-time", "color"), "rgb(173, 128, 215)");
-      assert.equal(await style(".current .tb-time svg", "stroke-width"), "1.7px");
-    }
+    if (label === "Input") assert.equal(await style(".current .tb-time", "color"), "rgb(173, 128, 215)");
   };
   // The reset conversation replaces the saved one once the page has saved it. Reload after that.
   const adopted = page.waitForResponse(

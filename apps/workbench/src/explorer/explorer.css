@@ -83,7 +83,7 @@
 .explorer-menu .item[aria-checked="true"] svg {
   color: var(--blue);
 }
-.explorer-menu .item:has(.lucide-trash-2) {
+.explorer-menu .item:has(.lunicon-trash-2) {
   color: var(--negative);
 }
 .explorer-form form {

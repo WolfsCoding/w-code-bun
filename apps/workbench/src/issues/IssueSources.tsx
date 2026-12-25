@@ -1,4 +1,4 @@
-import { BookMarked, ChevronDown } from "lucide-react";
+import { BookMarked, ChevronDown } from "@w-code/icons";
 import { sameScope, type IssuePage, type IssueSource } from "@w-code/issues/types";
 import { useWorkspace } from "../app/workspace";
 import { Failure, Pop, useRead } from "./common";

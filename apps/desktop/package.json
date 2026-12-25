@@ -17,6 +17,7 @@
     "@w-code/agents": "workspace:*",
     "@w-code/connect": "workspace:*",
     "@w-code/host": "workspace:*",
+    "@w-code/icons": "workspace:*",
     "@w-code/launch": "workspace:*",
     "@w-code/policy": "workspace:*",
     "@w-code/remote": "workspace:*",

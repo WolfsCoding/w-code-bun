@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { Pencil, Plus, Trash2 } from "@w-code/icons";
 import { accountId, accountName, refOf } from "@w-code/agents/accounts";
 import type { Model } from "@w-code/agents/catalog";
 import { findModel } from "@w-code/agents/modelOptions";

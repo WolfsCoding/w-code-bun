@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
-import { ChevronsDownUp, ChevronsUpDown, FlaskConicalOff, FolderTree, Pilcrow } from "lucide-react";
+import { ChevronsDownUp, ChevronsUpDown, FlaskConical, FolderTree, Pilcrow } from "@w-code/icons";
 import type { PreferencePatch, Preferences } from "@w-code/preferences";
 import { DiffTree, type TreeFile } from "./DiffTree";
 import { isTestFile } from "./testFiles";
@@ -86,7 +86,7 @@ export function useDiffFiles<File extends TreeFile>(
           aria-label="Hide test files"
           onClick={() => setHideTests(!hideTests)}
         >
-          <FlaskConicalOff />
+          <FlaskConical />
         </button>
       )}
       {files.length > 0 && (

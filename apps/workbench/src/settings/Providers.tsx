@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { Pencil, Plus, Search, Trash2 } from "@w-code/icons";
 import { accountName, type AccountInput } from "@w-code/agents/accounts";
 import type { CliInfo } from "@w-code/agents/clis";
 import { providerInfo, type Provider } from "@w-code/agents/providers";

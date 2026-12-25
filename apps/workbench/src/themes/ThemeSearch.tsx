@@ -1,6 +1,6 @@
 // The search follows T3 Code apps/web/src/components/settings/ThemeSearchSection.tsx.
 import { useEffect, useState, type ReactNode } from "react";
-import { ExternalLink, Palette, Search } from "lucide-react";
+import { ExternalLink, Palette, Search } from "@w-code/icons";
 import { modesOf, paletteLook, type Look, type ThemeEntry } from "@w-code/themes";
 import type { ImportedTheme } from "@w-code/themes/files";
 import type { ThemeExtension, ThemeSort } from "@w-code/themes/openVsx";

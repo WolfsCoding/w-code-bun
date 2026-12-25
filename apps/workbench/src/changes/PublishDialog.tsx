@@ -1,6 +1,6 @@
 // Follows the publish dialog in T3 Code's GitActionsControl.tsx.
 import { useEffect, useState, type FormEvent } from "react";
-import { CloudUpload } from "lucide-react";
+import { CloudUpload } from "@w-code/icons";
 import { call } from "../app/api";
 import { useWorkspace } from "../app/workspace";
 import { Modal } from "../ui/dialogs";

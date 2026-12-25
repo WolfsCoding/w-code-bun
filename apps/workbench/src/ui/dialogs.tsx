@@ -1,6 +1,6 @@
 import { Fragment, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import { ArrowDown, ArrowUp, Columns2, Search } from "lucide-react";
+import { ArrowDown, ArrowUp, Columns2, Search } from "@w-code/icons";
 import type { Destination } from "@w-code/editor/goto";
 import { ActionMenu } from "./popover";
 import { shortcutText } from "./shortcut";

@@ -1,4 +1,4 @@
-import { Goal } from "lucide-react";
+import { Goal } from "@w-code/icons";
 import type { Thread } from "@w-code/protocol";
 import { Banner } from "./Banner";
 import { goalOf, goalTitle } from "./goal";

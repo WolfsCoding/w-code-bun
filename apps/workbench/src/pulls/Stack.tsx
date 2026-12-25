@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Check, ChevronDown, Layers, RefreshCw } from "lucide-react";
+import { Check, ChevronDown, Layers, RefreshCw } from "@w-code/icons";
 import { pullRef, type PullDetail, type StackHead, type StackLayer } from "@w-code/pulls/model";
 import { ConfirmDialog, type Confirmation } from "../ui/dialogs";
 import type { Act } from "./Actions";

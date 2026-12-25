@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Trash2 } from "lucide-react";
+import { Trash2 } from "@w-code/icons";
 import { profileName } from "@w-code/browser/types";
 import { Modal } from "../ui/dialogs";
 import { browser, useBrowserState } from "./client";

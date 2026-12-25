@@ -199,7 +199,7 @@ try {
   await pinned(threadPicker).waitFor();
   await shot("thread-popup");
   await page.keyboard.press("Escape");
-  assert.equal(await bar.locator("[data-thread] .lucide-pin").count(), 1, "the thread's own pin");
+  assert.equal(await bar.locator("[data-thread] .lunicon-pin").count(), 1, "the thread's own pin");
 
   // The gear, a right click, the menu key and Shift+F10 open the row's project in Settings.
   const comets = rows.filter({ hasText: "comet" });

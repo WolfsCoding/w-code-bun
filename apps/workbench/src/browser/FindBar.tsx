@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, ChevronUp, X } from "lucide-react";
+import { ChevronDown, ChevronUp, X } from "@w-code/icons";
 import type { BrowserTab, Found } from "@w-code/browser/types";
 import { browser } from "./client";
 

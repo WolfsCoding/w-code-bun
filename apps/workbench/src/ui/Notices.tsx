@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { CircleAlert, CircleCheck, MessageCircleQuestion, X } from "lucide-react";
+import { CircleAlert, CircleCheck, MessageCircleQuestionMark, X } from "@w-code/icons";
 import { Disconnected } from "../app/connection";
 
 /** How a thread's turn went on: it is done, it stopped by itself, or it asks the user something. */
@@ -62,7 +62,7 @@ function NoticeCard({
     const timer = setTimeout(close, BRIEF);
     return () => clearTimeout(timer);
   }, [brief, held]);
-  const Icon = news === "asks" ? MessageCircleQuestion : news === "done" ? CircleCheck : CircleAlert;
+  const Icon = news === "asks" ? MessageCircleQuestionMark : news === "done" ? CircleCheck : CircleAlert;
   return (
     <div
       className="popup notice"

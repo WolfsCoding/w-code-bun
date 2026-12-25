@@ -12,7 +12,7 @@ import {
   X,
   ZoomIn,
   ZoomOut,
-} from "lucide-react";
+} from "@w-code/icons";
 import { shownKey } from "@w-code/preferences/keys";
 import {
   presets,

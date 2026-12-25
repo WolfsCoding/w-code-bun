@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { FileCode, Paperclip, X } from "lucide-react";
+import { FileCode, Paperclip, X } from "@w-code/icons";
 import type { AgentReply, AgentRequest } from "@w-code/agents";
 import type { Attachment } from "@w-code/protocol";
 import { usePreferences } from "../settings/context";

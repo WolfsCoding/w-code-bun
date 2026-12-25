@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { CornerUpLeft, MessageCircleQuestionMark, Trash2, X } from "lucide-react";
+import { CornerUpLeft, MessageCircleQuestionMark, Trash2, X } from "@w-code/icons";
 import type { Thread } from "@w-code/protocol";
 import { ActionMenu, type MenuItem } from "../ui/popover";
 import { age } from "../app/state";

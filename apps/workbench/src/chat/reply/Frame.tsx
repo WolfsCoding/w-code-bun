@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { CircleStop, Maximize2, X } from "lucide-react";
+import { CircleStop, Maximize2, X } from "@w-code/icons";
 import type { ToolStep } from "@w-code/agents";
 import {
   contextChanged,

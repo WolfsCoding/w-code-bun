@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { X } from "lucide-react";
+import { X } from "@w-code/icons";
 
 /** A notice on top of the message box, joined to it and to the notices around it. */
 export function Banner({

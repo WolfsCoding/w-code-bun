@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Play } from "lucide-react";
+import { Play } from "@w-code/icons";
 import { FileIcon } from "../../explorer/FileIcon";
 import { usePreferences } from "../../settings/context";
 import { Copy } from "./Copy";

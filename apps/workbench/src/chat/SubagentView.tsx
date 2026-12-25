@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ComponentProps } from "react";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft } from "@w-code/icons";
 import type { ToolStep } from "@w-code/agents";
 import type { Thread } from "@w-code/protocol";
 import { followTurn } from "../app/api";

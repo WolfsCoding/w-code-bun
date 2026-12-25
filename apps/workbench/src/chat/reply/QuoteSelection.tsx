@@ -1,5 +1,5 @@
 import { useEffect, useState, type RefObject } from "react";
-import { Quote } from "lucide-react";
+import { Quote } from "@w-code/icons";
 import { quoteLink } from "@w-code/protocol/mentions";
 
 /** The selected part of one reply, or nothing when the selection holds anything else. */

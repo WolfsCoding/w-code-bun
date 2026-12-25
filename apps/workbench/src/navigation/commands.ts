@@ -38,8 +38,8 @@ import {
   TextSelect,
   Undo2,
   X,
-  type LucideIcon,
-} from "lucide-react";
+  type Icon,
+} from "@w-code/icons";
 import type { Command as CommandId } from "@w-code/preferences/keymap";
 import { shownKey } from "@w-code/preferences/keys";
 import type { Panel } from "../app/state";
@@ -47,7 +47,7 @@ import type { Project } from "@w-code/protocol";
 import type { ProjectActions } from "../app/workspace";
 import type { useHistory } from "./history";
 
-export type Action = [icon: LucideIcon, label: string, run: () => void, hint?: string];
+export type Action = [icon: Icon, label: string, run: () => void, hint?: string];
 export type NavigationTools = {
   terminal?: { run: () => void; active: boolean };
   browser?: { run: () => void; active: boolean };
@@ -135,7 +135,7 @@ export function navigationMenus(o: Options): Menu[] {
     },
   ];
   if (editor) {
-    const action = (icon: LucideIcon, name: string, id: string, command: CommandId): Action => [
+    const action = (icon: Icon, name: string, id: string, command: CommandId): Action => [
       icon,
       name,
       () => editor.run(id),

@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { Search } from "lucide-react";
+import { Search } from "@w-code/icons";
 import type { AddedProject, SavedSession, Thread } from "@w-code/protocol";
 import type { Preferences } from "@w-code/preferences";
 import { call } from "../app/api";

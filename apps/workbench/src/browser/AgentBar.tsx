@@ -1,4 +1,4 @@
-import { Bot, Hand } from "lucide-react";
+import { Bot, Hand } from "@w-code/icons";
 import type { ThreadBrowser } from "@w-code/browser/types";
 import { browser } from "./client";
 

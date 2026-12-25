@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
-import { FoldVertical, History, RotateCcw, UnfoldVertical } from "lucide-react";
+import { FoldVertical, History, RotateCcw, UnfoldVertical } from "@w-code/icons";
 import type { StepPatches } from "@w-code/agents";
 import type { GitEntry, TurnChange, TurnEvent, TurnSummary } from "@w-code/protocol";
 import { textPatch } from "@w-code/workspace/textPatch";

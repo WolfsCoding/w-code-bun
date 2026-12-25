@@ -1,5 +1,5 @@
 import { createContext, use, type ReactNode } from "react";
-import { Lock } from "lucide-react";
+import { Lock } from "@w-code/icons";
 import type { Policy } from "@w-code/policy";
 import { t } from "../i18n";
 import "./policy.css";

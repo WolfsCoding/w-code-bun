@@ -15,7 +15,7 @@ import {
   Search,
   Trash2,
   X,
-} from "lucide-react";
+} from "@w-code/icons";
 import { commandOf } from "@w-code/preferences/keys";
 import {
   defaults,

@@ -17,7 +17,7 @@ import {
   SlidersHorizontal,
   SquareDashedMousePointer,
   X,
-} from "lucide-react";
+} from "@w-code/icons";
 import type { Attachment } from "@w-code/protocol";
 import {
   markupPrompt,

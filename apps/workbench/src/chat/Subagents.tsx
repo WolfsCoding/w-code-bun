@@ -10,7 +10,7 @@ import {
   LoaderCircle,
   ShieldAlert,
   Square,
-} from "lucide-react";
+} from "@w-code/icons";
 import type { AgentRequest, ToolStep } from "@w-code/agents";
 import type { SubagentWork as Work } from "@w-code/agents/activity";
 import type { Thread } from "@w-code/protocol";
@@ -156,7 +156,7 @@ export function Subagents({
         </button>
         {state === "running" && (
           <button data-tip aria-label={"Stop " + child.title} onClick={() => cancel(child.id)}>
-            <Square fill="currentColor" />
+            <Square />
           </button>
         )}
       </div>

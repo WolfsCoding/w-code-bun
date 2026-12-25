@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronRight, Circle, CircleCheck, ListTodo, LoaderCircle } from "lucide-react";
+import { ChevronRight, Circle, CircleCheck, ListTodo, LoaderCircle } from "@w-code/icons";
 import type { Thread } from "@w-code/protocol";
 import { taskList } from "./taskList";
 

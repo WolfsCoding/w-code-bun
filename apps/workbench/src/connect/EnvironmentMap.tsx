@@ -1,4 +1,14 @@
-import { CircleHelp, Maximize, Minus, Monitor, PanelTop, Pin, Plus, Search, Server } from "lucide-react";
+import {
+  CircleHelp,
+  Maximize,
+  Minus,
+  Monitor,
+  PanelTop,
+  Pin,
+  Plus,
+  Search,
+  Server,
+} from "@w-code/icons";
 import { useRef, useState, type ReactNode } from "react";
 import type { ConnectSnapshot, Machine, Presence } from "@w-code/connect/types";
 

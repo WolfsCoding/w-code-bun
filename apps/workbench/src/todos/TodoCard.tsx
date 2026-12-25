@@ -1,5 +1,5 @@
 import type { DragEvent, MouseEvent } from "react";
-import { Circle, CircleCheck, CirclePause, SquarePen } from "lucide-react";
+import { Circle, CircleCheck, CirclePause, SquarePen } from "@w-code/icons";
 import type { Todo } from "@w-code/protocol";
 import { age } from "../app/state";
 import { dateTime, type TimeFormat } from "../app/time";

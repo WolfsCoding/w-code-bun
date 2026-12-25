@@ -1,5 +1,5 @@
 import { createContext, use, useMemo, useState, type ReactNode } from "react";
-import { Clipboard, Copy, FileDiff, FileText } from "lucide-react";
+import { Clipboard, Copy, FileDiff, FileText } from "@w-code/icons";
 import { useWorkspace, type Workspace } from "../../app/workspace";
 import { ActionMenu, type MenuItem } from "../../ui/popover";
 import { OutsideFile } from "./OutsideFile";

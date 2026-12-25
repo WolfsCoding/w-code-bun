@@ -14,8 +14,8 @@ import {
   Trash2,
   Undo2,
   UserPen,
-  type LucideIcon,
-} from "lucide-react";
+  type Icon as IconType,
+} from "@w-code/icons";
 import {
   stackThrough,
   type MergeMethod,
@@ -156,7 +156,7 @@ export function PullActions({ item, act }: { item: PullDetail; act: Act }) {
       confirmLabel: "Approve and run",
       onConfirm: () => act({ kind: "approveRuns", sha: item.sha }),
     });
-  const button = (kind: Immediate, label: string, Icon?: LucideIcon) => (
+  const button = (kind: Immediate, label: string, Icon?: IconType) => (
     <button className="pr-button" disabled={!!busy} onClick={() => run(kind)}>
       {Icon && <Icon />}
       {label}

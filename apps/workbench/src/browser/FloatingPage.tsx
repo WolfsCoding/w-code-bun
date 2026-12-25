@@ -1,6 +1,6 @@
 // Follows T3 Code's ThreadPreviewMiniPlayer.
 import { useLayoutEffect, useRef, useState, type PointerEvent } from "react";
-import { AppWindow, Maximize2, Video, X } from "lucide-react";
+import { AppWindow, Maximize2, Video, X } from "@w-code/icons";
 import { useBrowserState } from "./client";
 import { nameOf } from "./BrowserPane";
 import { useRecording } from "./recording";

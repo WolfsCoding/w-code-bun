@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Check, Pencil, Plus } from "lucide-react";
+import { Check, Pencil, Plus } from "@w-code/icons";
 import type { PullDetail, PullOptions } from "@w-code/pulls/model";
 import type { Act } from "./Actions";
 import { Failure, Labels, Menu } from "./Controls";

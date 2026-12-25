@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronDown, GitBranch } from "lucide-react";
+import { ChevronDown, GitBranch } from "@w-code/icons";
 import { BranchPicker, Drift, type BranchTools } from "./BranchPicker";
 
 /** WebStorm's branch widget. */

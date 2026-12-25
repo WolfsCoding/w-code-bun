@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Check, Clipboard, X } from "lucide-react";
+import { Check, Clipboard, X } from "@w-code/icons";
 
 /** The label of a copy button, which says for a moment how the last copy went. */
 export function useCopy(idle: ReactNode = <Clipboard />) {

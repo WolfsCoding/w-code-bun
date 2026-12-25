@@ -11,11 +11,15 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import {
+  ArrowDown,
   Bot,
+  Brain,
   ChevronRight,
+  CircleAlert,
   Eraser,
   FileCode,
   GitFork,
+  Hammer,
   Link,
   LoaderCircle,
   PanelRightOpen,
@@ -23,7 +27,10 @@ import {
   Redo2,
   Rewind,
   RotateCcw,
-} from "lucide-react";
+  Search,
+  Terminal,
+  Wrench,
+} from "@w-code/icons";
 import type { Message, Thread } from "@w-code/protocol";
 import { CONTINUE_PROMPT } from "@w-code/protocol/transcript";
 import type { ToolStep } from "@w-code/agents";
@@ -96,26 +103,18 @@ function WorkingTimer({ started }: { started?: number }) {
 
 // wc-threads uses 16px activity icons and a smaller arrow on fold headings.
 const workIcons = {
-  mixed: "M14 4l6 6-3 3-6-6-3 1 1-4zM13 10 4 21l-2-2L12 9",
-  edit: "m15 5 4 4M4 20l5-1L21 7l-4-4L5 15z",
-  search: "M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0Zm-2 5 6 6",
-  bottom: "M12 4v16m7-7-7 7-7-7",
-  command: "m4 6 6 6-6 6m9 0h7",
-  failed: "M12 8v5m0 3v.1M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0",
-  tool: "M14 6a5 5 0 0 0-5 7l-6 6 2 2 6-6a5 5 0 0 0 7-5l-3 3-4-4z",
-  thinking:
-    "M12 5a4 4 0 0 0-7 3 5 5 0 0 0-1 8 4 4 0 0 0 8 3V5a4 4 0 0 1 7 3 5 5 0 0 1 1 8 4 4 0 0 1-8 3M5 8l2 1m12-1-2 1M9 14l3-3 3 3",
+  mixed: Hammer,
+  edit: Pencil,
+  search: Search,
+  bottom: ArrowDown,
+  command: Terminal,
+  failed: CircleAlert,
+  tool: Wrench,
+  thinking: Brain,
 };
 function WorkIcon({ name, failed }: { name: keyof typeof workIcons; failed?: boolean }) {
-  return (
-    <svg
-      className={failed ? "chat-work-icon failed" : "chat-work-icon"}
-      viewBox="0 0 24 24"
-      aria-hidden="true"
-    >
-      <path d={workIcons[name]} />
-    </svg>
-  );
+  const Icon = workIcons[name];
+  return <Icon className={failed ? "chat-work-icon failed" : "chat-work-icon"} />;
 }
 
 type StepProps = { step: ToolStep; live?: boolean; grouped?: boolean };

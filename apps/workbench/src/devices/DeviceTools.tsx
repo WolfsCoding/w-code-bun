@@ -1,6 +1,6 @@
 // Sections, labels and presets follow T3 Code's DeviceToolsPanel.tsx. See NOTICE.md.
 import { useEffect, useState, type ReactNode } from "react";
-import { X } from "lucide-react";
+import { X } from "@w-code/icons";
 import {
   orientations,
   permissions,

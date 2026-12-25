@@ -1,6 +1,6 @@
 // Follows the background work banner of T3 Code's ThreadActivityBanners.tsx.
 import { useEffect, useState } from "react";
-import { ChevronRight, Hourglass, Square, SquareTerminal, UserRound } from "lucide-react";
+import { ChevronRight, Hourglass, Square, SquareTerminal, UserRound } from "@w-code/icons";
 import type { LeftCommands } from "@w-code/protocol/background";
 import { commandsOf, useLeftCommands } from "../agents/leftCommands";
 import { call } from "../app/api";
@@ -77,7 +77,7 @@ function Row({
             });
           }}
         >
-          <Square fill="currentColor" />
+          <Square />
         </button>
       </div>
       {open && <Output thread={thread} command={command} />}

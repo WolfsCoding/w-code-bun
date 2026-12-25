@@ -1,6 +1,6 @@
 // Follows MissingWorkspaceWarning in T3 Code's ThreadWorkspaceDialog.tsx. See licenses/t3code.txt.
 import { useEffect, useRef, useState } from "react";
-import { FolderX } from "lucide-react";
+import { FolderX } from "@w-code/icons";
 import type { Project, Thread } from "@w-code/protocol";
 import { call } from "../app/api";
 import { Banner } from "../chat/Banner";

@@ -1,32 +1,31 @@
-import { Lock, PenLine, ShieldCheck, ShieldOff, type LucideIcon } from "lucide-react";
+import { Lock, PenLine, ShieldCheck, ShieldOff, type Icon } from "@w-code/icons";
 import { accessModes, type Access } from "@w-code/agents/access";
 import { providerInfo } from "@w-code/agents/providers";
 import type { Provider } from "@w-code/protocol";
 
 // Labels, descriptions and icons of T3 Code's runtimeModeConfig.ts.
-export const permissionModes: Record<Access, { label: string; description: string; icon: LucideIcon }> =
-  {
-    "approval-required": {
-      label: "Supervised",
-      description: "Ask before commands and file changes.",
-      icon: Lock,
-    },
-    "auto-accept-edits": {
-      label: "Auto-accept edits",
-      description: "Auto-approve edits, ask before other actions.",
-      icon: PenLine,
-    },
-    auto: {
-      label: "Auto",
-      description: "Supported providers approve routine actions; others still ask.",
-      icon: ShieldCheck,
-    },
-    "full-access": {
-      label: "Full access",
-      description: "Allow commands and edits without prompts.",
-      icon: ShieldOff,
-    },
-  };
+export const permissionModes: Record<Access, { label: string; description: string; icon: Icon }> = {
+  "approval-required": {
+    label: "Supervised",
+    description: "Ask before commands and file changes.",
+    icon: Lock,
+  },
+  "auto-accept-edits": {
+    label: "Auto-accept edits",
+    description: "Auto-approve edits, ask before other actions.",
+    icon: PenLine,
+  },
+  auto: {
+    label: "Auto",
+    description: "Supported providers approve routine actions; others still ask.",
+    icon: ShieldCheck,
+  },
+  "full-access": {
+    label: "Full access",
+    description: "Allow commands and edits without prompts.",
+    icon: ShieldOff,
+  },
+};
 export const permissionLabels = Object.fromEntries(
   accessModes.map((mode) => [mode, permissionModes[mode].label]),
 );

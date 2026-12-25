@@ -1,5 +1,5 @@
 import { useRef, useState, type DragEvent } from "react";
-import { Plus, SquarePen, Trash2 } from "lucide-react";
+import { Plus, SquarePen, Trash2 } from "@w-code/icons";
 import type { Thread, Todo } from "@w-code/protocol";
 import type { Confirmation } from "../ui/dialogs";
 import { ActionMenu, type MenuItem } from "../ui/popover";

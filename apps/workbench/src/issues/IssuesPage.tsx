@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, MessageSquare, PanelRight, RefreshCw, X } from "lucide-react";
+import { ArrowLeft, MessageSquare, PanelRight, RefreshCw, X } from "@w-code/icons";
 import {
   defaultFilters,
   issueKey,

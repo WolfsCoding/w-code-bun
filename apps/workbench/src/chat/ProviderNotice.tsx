@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CircleAlert } from "lucide-react";
+import { CircleAlert } from "@w-code/icons";
 import type { Thread } from "@w-code/protocol";
 import { checkAccounts, findAccount, useAccounts } from "../agents/accounts";
 import { readCli, useCliInfo } from "../agents/cliHealth";

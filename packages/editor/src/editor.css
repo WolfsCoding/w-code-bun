@@ -536,7 +536,6 @@
 .we-find button svg {
   width: 16px;
   height: 16px;
-  stroke-width: 1.6;
 }
 .we-editor .we-find button:hover {
   background: #8883;

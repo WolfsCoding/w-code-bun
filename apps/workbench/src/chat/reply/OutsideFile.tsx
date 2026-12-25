@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { X } from "lucide-react";
+import { X } from "@w-code/icons";
 import { useWorkspace } from "../../app/workspace";
 import { previewOf } from "../../previews/kinds";
 import { MediaPreview } from "../../previews/MediaPreview";

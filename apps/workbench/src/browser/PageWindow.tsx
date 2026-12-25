@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { X } from "lucide-react";
+import { X } from "@w-code/icons";
 import { setKeymap } from "@w-code/preferences/keys";
 import { call } from "../app/api";
 import { useLanguage } from "../i18n";

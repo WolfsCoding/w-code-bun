@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { ChevronDown, ChevronUp, X } from "lucide-react";
+import { ChevronDown, ChevronUp, X } from "@w-code/icons";
 import type { Message } from "@w-code/protocol";
 import { commandOf } from "@w-code/preferences/keys";
 import { countIn, matchesIn, onFindAt, pattern, rangeOf, reveal, type FindTarget } from "./find";

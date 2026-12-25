@@ -11,7 +11,7 @@ import {
   Plus,
   Settings,
   Trash2,
-} from "lucide-react";
+} from "@w-code/icons";
 import { t } from "../i18n";
 import type { Project, ProjectAction } from "@w-code/protocol";
 import { Palette, type WorkbenchDialog } from "../ui/dialogs";

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
-import { ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, FileText } from "lucide-react";
+import { ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, FileText } from "@w-code/icons";
 import type { GuideStop, ReviewGuide } from "@w-code/pulls/guide";
 import { linkOf, pullRef, type PullDetail } from "@w-code/pulls/model";
 import type { Act } from "./Actions";

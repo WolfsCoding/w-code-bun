@@ -14,7 +14,7 @@ import {
   Search,
   Settings,
   SquarePen,
-} from "lucide-react";
+} from "@w-code/icons";
 import type { Project } from "@w-code/protocol";
 import { Popover } from "../ui/popover";
 import { keepOrder } from "../projects/model";

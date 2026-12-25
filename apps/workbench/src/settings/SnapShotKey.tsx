@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { X } from "lucide-react";
+import { X } from "@w-code/icons";
 import { accelerator, keyPairs, taken } from "@w-code/snapshots";
 import { chord, type Bindings } from "@w-code/preferences/keymap";
 import { call } from "../app/api";

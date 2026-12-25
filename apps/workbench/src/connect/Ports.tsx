@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Copy, ExternalLink, X } from "lucide-react";
+import { Copy, ExternalLink, X } from "@w-code/icons";
 import type { LocalServer } from "@w-code/browser/types";
 import type { Forward, Machine, MachineAction } from "@w-code/remote/types";
 import { Row } from "./Connections";

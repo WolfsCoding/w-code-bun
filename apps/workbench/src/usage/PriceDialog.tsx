@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent } from "react";
-import { Plus, X } from "lucide-react";
+import { Plus, X } from "@w-code/icons";
 import { modelPattern } from "@w-code/preferences";
 import { countedAs, maxOwnPrices, parsePrice, type OwnPrices } from "@w-code/preferences/prices";
 import { Modal } from "../ui/dialogs";

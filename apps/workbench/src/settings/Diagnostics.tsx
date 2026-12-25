@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CircleStop, Copy, Download, RefreshCw } from "lucide-react";
+import { CircleStop, Copy, Download, RefreshCw } from "@w-code/icons";
 import {
   eventText,
   formatBytes,

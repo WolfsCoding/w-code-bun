@@ -31,7 +31,7 @@ import {
   ListX,
   AlignLeft,
   ListTree,
-} from "lucide-react";
+} from "@w-code/icons";
 import type { State, Repo, Info } from "@w-code/protocol";
 import type {
   SearchGroup,

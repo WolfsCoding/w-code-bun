@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { GitBranch, RotateCcw } from "lucide-react";
+import { GitBranch, RotateCcw } from "@w-code/icons";
 import type { WorktreeCatalog } from "@w-code/protocol";
 import { lossSummary, type RemovedWorktree, type WorktreeLoss } from "@w-code/protocol/worktree";
 import { call, callIn } from "../app/api";

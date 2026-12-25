@@ -25,7 +25,7 @@ import {
   Pilcrow,
   Plus,
   X,
-} from "lucide-react";
+} from "@w-code/icons";
 import type { PreferencePatch, Preferences } from "@w-code/preferences";
 import type { Attachment, GitEntry, GitRange, GitScope, Repo, Repository } from "@w-code/protocol";
 import { detectEol, detectIndentation } from "@w-code/editor/model";

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Check, Copy, FolderOpen, Video, X } from "lucide-react";
+import { Check, Copy, FolderOpen, Video, X } from "@w-code/icons";
 import type { Attachment } from "@w-code/protocol";
 import { recordingPrompt, type Recording } from "@w-code/browser/types";
 import { browser } from "./client";

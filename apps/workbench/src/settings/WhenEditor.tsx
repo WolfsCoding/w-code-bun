@@ -1,6 +1,6 @@
 // Follows W Code's keybindingConditions, which adapts T3 Code's when expression builder.
 import type { ReactNode } from "react";
-import { Minus, Plus } from "lucide-react";
+import { Minus, Plus } from "@w-code/icons";
 import { t } from "../i18n";
 import { conditions } from "@w-code/preferences/keymap";
 import { parseWhen, whenText, type When } from "@w-code/preferences/when";

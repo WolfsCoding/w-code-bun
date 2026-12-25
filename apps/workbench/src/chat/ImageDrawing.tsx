@@ -1,5 +1,5 @@
 import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { Eraser, MoveUpRight, Pencil, Type, Undo2 } from "lucide-react";
+import { Eraser, MoveUpRight, Pencil, Type, Undo2 } from "@w-code/icons";
 import {
   arrowPath,
   flatten,

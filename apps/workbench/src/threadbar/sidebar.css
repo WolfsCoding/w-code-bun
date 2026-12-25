@@ -33,9 +33,6 @@
   color: var(--fg);
   background: transparent;
 }
-.threadbar .tb-time svg.lucide {
-  stroke-width: 1.7;
-}
 /* As tall as the other pane headers, but without their line. */
 .workbench .threadbar .tb-header {
   gap: 2px;
@@ -45,7 +42,7 @@
 .tb-header button {
   min-height: 28px;
 }
-.threadbar .tb-header svg.lucide {
+.threadbar .tb-header svg.lunicon {
   width: 15px;
   height: 15px;
 }
@@ -201,10 +198,7 @@
 .tb-time[data-status="Failed"] {
   color: var(--negative);
 }
-.tb-spin {
-  stroke-dasharray: 3 4;
-}
-.threadbar .tb-open svg.lucide {
+.threadbar .tb-open svg.lunicon {
   width: 13px;
   height: 13px;
 }
@@ -347,7 +341,7 @@
   padding-inline: 6px;
   gap: 4px;
 }
-.threadbar .tb-tools svg.lucide {
+.threadbar .tb-tools svg.lunicon {
   height: 14px;
   width: 14px;
 }
@@ -387,11 +381,10 @@
   font-weight: 400;
   font-variant-numeric: tabular-nums;
 }
-.tb-toggle svg.lucide {
+.tb-toggle svg.lunicon {
   margin-left: -3px;
-  stroke-width: 2;
 }
-.tb-toggle[aria-expanded="true"] > .lucide-chevron-right,
+.tb-toggle[aria-expanded="true"] > .lunicon-chevron-right,
 .tb-more svg {
   transform: rotate(90deg);
 }
@@ -401,7 +394,7 @@
 .tb-group .tb-toggle {
   font-size: 12px;
 }
-.tb-group .tb-toggle svg.lucide {
+.tb-group .tb-toggle svg.lunicon {
   width: 12px;
 }
 .tb-members {
@@ -576,12 +569,12 @@
   height: 34px;
   padding: 0;
 }
-.workbench .tb-picker svg.lucide {
+.workbench .tb-picker svg.lunicon {
   width: 16px;
   height: 16px;
   color: var(--muted);
 }
-.workbench .tb-pick-search svg.lucide {
+.workbench .tb-pick-search svg.lunicon {
   opacity: 0.8;
 }
 .tb-pick-empty {
@@ -622,7 +615,7 @@
   color: var(--fg);
   background: var(--tb-hover);
 }
-.workbench .tb-pick-action svg.lucide {
+.workbench .tb-pick-action svg.lunicon {
   width: 14px;
   height: 14px;
   color: inherit;
@@ -644,18 +637,17 @@
   background: var(--button);
   box-shadow: 0 0 0 2px var(--menu);
 }
-.workbench .tb-pick-badge svg.lucide {
+.workbench .tb-pick-badge svg.lunicon {
   width: 8px;
   height: 8px;
   color: white;
-  stroke-width: 4;
 }
 /* A pin always shows on a pinned project, and turns into Unpin under the pointer. */
 .workbench .tb-picker .tb-pick-pin[data-pinned] {
   visibility: visible;
 }
-.tb-pick-pin:not(:hover) > .lucide-pin-off,
-.tb-pick-pin[data-pinned]:hover > .lucide-pin {
+.tb-pick-pin:not(:hover) > .lunicon-pin-off,
+.tb-pick-pin[data-pinned]:hover > .lunicon-pin {
   display: none;
 }
 .tb-pick-list > [role="option"] > .tb-pick-action + .tb-pick-action {
@@ -729,7 +721,7 @@
   font-size: 12px;
   font-weight: 500;
 }
-.workbench .tb-pick-footer svg.lucide {
+.workbench .tb-pick-footer svg.lunicon {
   width: 12px;
   height: 12px;
   color: inherit;

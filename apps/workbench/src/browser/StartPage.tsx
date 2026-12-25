@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Globe, HatGlasses, X } from "lucide-react";
+import { Globe, HatGlasses, X } from "@w-code/icons";
 import type { LocalServer, RecentPage } from "@w-code/browser/types";
 import { browser } from "./client";
 

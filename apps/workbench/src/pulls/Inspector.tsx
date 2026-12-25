@@ -17,7 +17,7 @@ import {
   Tag,
   Users,
   X,
-} from "lucide-react";
+} from "@w-code/icons";
 import { linkOf, pullRef, samePull, type PullDetail, type PullRef } from "@w-code/pulls/model";
 import type { PullProps } from ".";
 import { PullActions, type Act } from "./Actions";

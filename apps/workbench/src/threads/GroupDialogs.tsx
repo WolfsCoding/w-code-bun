@@ -1,6 +1,6 @@
 // Follows T3 Code's ThreadGroupDialog and ThreadGroupIconEditor.
 import { useId, useState } from "react";
-import { ListTree } from "lucide-react";
+import { ListTree } from "@w-code/icons";
 import type { ThreadGroup } from "@w-code/protocol";
 import { Modal } from "../ui/dialogs";
 import { IconFields } from "../projects/IconPicker";

@@ -1,8 +1,12 @@
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { shortcutText } from "../ui/shortcut";
 
 /** An item without an action is shown but cannot be used now. */
-export type Menu = { x: number; y: number; items: [string, (() => void) | undefined, string?][] };
+export type Menu = {
+  x: number;
+  y: number;
+  items: [name: string, run: (() => void) | undefined, key?: string, icon?: ReactNode][];
+};
 export function Popup({ menu, dismiss }: { menu: Menu; dismiss: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -35,7 +39,7 @@ export function Popup({ menu, dismiss }: { menu: Menu; dismiss: () => void }) {
         }
       }}
     >
-      {menu.items.map(([name, run, key]) => (
+      {menu.items.map(([name, run, key, icon]) => (
         <button
           key={name}
           role="menuitem"
@@ -45,6 +49,7 @@ export function Popup({ menu, dismiss }: { menu: Menu; dismiss: () => void }) {
             run?.();
           }}
         >
+          {icon}
           {name}
           <kbd>{key && shortcutText(key)}</kbd>
         </button>

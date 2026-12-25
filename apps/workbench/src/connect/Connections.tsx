@@ -12,7 +12,7 @@ import {
   Server,
   Trash2,
   Unplug,
-} from "lucide-react";
+} from "@w-code/icons";
 import type { ConnectAction, ConnectSnapshot, Machine } from "@w-code/connect/types";
 import { RemoteAccess } from "./Access";
 import { GuestLinks } from "./Guests";

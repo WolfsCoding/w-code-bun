@@ -9,7 +9,7 @@ import {
   Eye,
   LoaderCircle,
   ShieldAlert,
-} from "lucide-react";
+} from "@w-code/icons";
 
 export const statusIcons = {
   doing: CircleDot,

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Copy, Laptop, LogOut, Monitor, Server, Smartphone } from "lucide-react";
+import { Copy, Laptop, LogOut, Monitor, Server, Smartphone } from "@w-code/icons";
 import type { ConnectSnapshot } from "@w-code/connect/types";
 import type { Info } from "@w-code/protocol";
 import type {

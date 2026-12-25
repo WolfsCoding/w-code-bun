@@ -1,6 +1,6 @@
 import { alignChanges, lineChanges } from "./lineChanges";
 import { useMemo, useLayoutEffect, useRef, useState } from "react";
-import { ChevronDown, ChevronUp, X } from "lucide-react";
+import { ChevronDown, ChevronUp, X } from "@w-code/icons";
 import { Modal, ConfirmDialog, type Confirmation } from "../ui/dialogs";
 import { useWorkspace } from "../app/workspace";
 import "./review.css";

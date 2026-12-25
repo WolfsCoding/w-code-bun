@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { FileDown, FileUp, X } from "lucide-react";
+import { FileDown, FileUp, X } from "@w-code/icons";
 import { formatBytes } from "@w-code/diagnostics";
 import type { BrowserTab, Download, FileRequest } from "@w-code/browser/types";
 import { browserDownload, copyToHost } from "../app/api";

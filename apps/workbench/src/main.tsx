@@ -34,7 +34,7 @@ import {
   FileSearch,
   SquareArrowOutUpRight,
   SquarePen,
-} from "lucide-react";
+} from "@w-code/icons";
 import { EditorGroups } from "./editor/editorGroups";
 import { BrowserPane } from "./browser/BrowserPane";
 import { FloatingPage } from "./browser/FloatingPage";

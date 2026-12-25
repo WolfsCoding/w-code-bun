@@ -1,4 +1,4 @@
-import { Eye } from "lucide-react";
+import { Eye } from "@w-code/icons";
 import type { Thread } from "@w-code/protocol";
 import { samePull } from "@w-code/pulls/model";
 import { Banner } from "./Banner";

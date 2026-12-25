@@ -416,7 +416,7 @@ try {
   await option("orbit").click({ modifiers: ["Shift"] });
   await page.locator('[role="option"][aria-selected="true"]').nth(1).waitFor();
   assert.equal(await option("All projects").getAttribute("aria-selected"), "false");
-  assert.equal(await scopeMenu.locator(".tb-pick-mark .lucide-check").count(), 2);
+  assert.equal(await scopeMenu.locator(".tb-pick-mark .lunicon-check").count(), 2);
   assert.deepEqual(await listed(), ["comet", "orbit"]);
   assert.equal(await filter.getAttribute("aria-label"), "Projects: orbit, comet");
   await option("comet").hover();

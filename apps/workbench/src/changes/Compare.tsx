@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ComponentType } from "react";
-import { ChevronDown, ChevronRight, GitCompare } from "lucide-react";
+import { ChevronDown, ChevronRight, GitCompare } from "@w-code/icons";
 import type { BranchComparison, Commit, GitEntry, GitRange, Repo } from "@w-code/protocol";
 import type { Review } from "./Diff";
 import { age } from "../app/state";

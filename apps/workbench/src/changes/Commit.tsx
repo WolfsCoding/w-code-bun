@@ -13,7 +13,7 @@ import {
   LoaderCircle,
   Settings,
   Sparkles,
-} from "lucide-react";
+} from "@w-code/icons";
 import type { CommitOptions, Repo, Thread } from "@w-code/protocol";
 import type { PublishState } from "@w-code/protocol/publish";
 import type { PullLink } from "@w-code/pulls/model";

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Folder, KeyRound, MessageSquare, Play, X } from "lucide-react";
+import { Folder, KeyRound, MessageSquare, Play, X } from "@w-code/icons";
 import type { Attachment } from "@w-code/protocol";
 import { FileIcon } from "../explorer/FileIcon";
 import { nameOf } from "../app/state";

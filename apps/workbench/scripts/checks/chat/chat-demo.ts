@@ -13,6 +13,7 @@ import { fixture } from "@w-code/testing/fixture";
 import { draftOf, tip } from "@w-code/testing/ui";
 import type { Job, State, Message } from "@w-code/protocol";
 import { repoPath } from "@w-code/testing/repo";
+import paths from "@w-code/icons/paths";
 
 const project = await fixture();
 await mkdir(join(project.root, ".agents/skills/search"), { recursive: true });
@@ -964,7 +965,7 @@ try {
   await thinking.waitFor();
   await timer.filter({ hasText: /^Working for [1-9]\d*s$/ }).waitFor();
   await chat.locator(".chat-step").getByText("Preparing workspace").waitFor();
-  assert.equal(await chat.locator(".chat-agent details, .chat-agent .lucide-chevron-right").count(), 0);
+  assert.equal(await chat.locator(".chat-agent details, .chat-agent .lunicon-chevron-right").count(), 0);
   await checkTranscript();
   await capture("live-thinking");
   const activeCalls = calls.length;
@@ -996,7 +997,7 @@ try {
   await checkTranscript();
   const preparation = thought.locator(".chat-step");
   await preparation.getByText("Preparing workspace").waitFor();
-  assert.equal(await preparation.locator("summary, .lucide-chevron-right").count(), 0);
+  assert.equal(await preparation.locator("summary, .lunicon-chevron-right").count(), 0);
   const box = (await preparation.boundingBox())!;
   const header = (await summary.boundingBox())!;
   assert.equal(box.x, header.x);
@@ -1017,7 +1018,7 @@ try {
   await thinking.waitFor();
   await timer.filter({ hasText: /^Working for [1-9]\d*s$/ }).waitFor();
   assert.equal(calls.at(-1)?.provider, "claude");
-  assert.equal(await running.locator("details, .lucide-chevron-right").count(), 0);
+  assert.equal(await running.locator("details, .lunicon-chevron-right").count(), 0);
   await capture("waiting");
   finish();
   const reply = chat.locator(".chat-agent").filter({ hasText: textOnly });
@@ -1616,8 +1617,7 @@ try {
   await chat.locator(".chat-agent .chat-meta").waitFor();
   const fold = running.locator(".chat-work > summary");
   const singleShot = (name: string) => capture("single-" + name);
-  const wrench = "M14 6a5 5 0 0 0-5 7l-6 6 2 2 6-6a5 5 0 0 0 7-5l-3 3-4-4z";
-  const pencil = "m15 5 4 4M4 20l5-1L21 7l-4-4L5 15z";
+  const { wrench, pencil } = paths;
   for (const edit of [false, true]) {
     const name = edit ? "edit" : "read";
     await input.fill(edit ? editPath : inspectPath);

@@ -1,6 +1,6 @@
 // The access levels and their wording follow T3 Code's ConnectAgentSurface.tsx. See NOTICE.md.
 import { useEffect, useState } from "react";
-import { Bot, Copy } from "lucide-react";
+import { Bot, Copy } from "@w-code/icons";
 import { accessModes } from "@w-code/agents/access";
 import type { OutsideAction, OutsideAgent, OutsideReply } from "@w-code/remote/types";
 import { call, hostChanges } from "../app/api";

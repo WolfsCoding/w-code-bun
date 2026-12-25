@@ -26,6 +26,10 @@
 .wc-titlebar .wc-hamburger {
   width: 38px;
 }
+.workbench .wc-hamburger svg.lunicon {
+  width: 18px;
+  height: 18px;
+}
 .wc-titlebar .wc-project {
   flex: 0 1 auto;
   min-width: 0;
@@ -44,7 +48,7 @@
   border-radius: 5px;
   font-size: 10px;
 }
-.workbench .wc-project > svg.lucide:last-child {
+.workbench .wc-project > svg.lunicon:last-child {
   width: 13px;
   height: 13px;
   color: var(--muted);
@@ -54,7 +58,7 @@
   margin-left: 0;
   font-weight: 400;
 }
-.workbench .wc-branch > svg.lucide:first-child {
+.workbench .wc-branch > svg.lunicon:first-child {
   width: 15px;
   height: 15px;
   color: var(--muted);
@@ -72,7 +76,7 @@
 .workbench .wc-behind {
   color: var(--blue);
 }
-.workbench :is(.wc-ahead, .wc-behind) svg.lucide {
+.workbench :is(.wc-ahead, .wc-behind) svg.lunicon {
   width: 12px;
   height: 12px;
   color: inherit;
@@ -136,12 +140,12 @@
   opacity: 0.45;
   cursor: default;
 }
-.wc-branch-row > svg.lucide,
+.wc-branch-row > svg.lunicon,
 .wc-branch-blank {
   flex: none;
   width: 16px;
 }
-.workbench .wc-branch-row > svg.lucide-chevron-right {
+.workbench .wc-branch-row > svg.lunicon-chevron-right {
   width: 14px;
   height: 14px;
 }
@@ -163,10 +167,9 @@
   padding: 0;
   background: none !important;
 }
-.workbench [aria-current="true"] .wc-branch-mark svg.lucide-tag,
-.workbench .wc-branch-mark[aria-pressed="true"] svg.lucide-star {
+.workbench [aria-current="true"] .wc-branch-mark svg.lunicon-tag,
+.workbench .wc-branch-mark[aria-pressed="true"] svg.lunicon-star {
   color: var(--blue);
-  fill: color-mix(in srgb, currentColor 35%, transparent);
 }
 .wc-branch-mark > :last-child,
 .wc-branch-row:hover .wc-branch-mark > :first-child {
@@ -311,10 +314,9 @@ html.wc-maximized .workbench [data-window-action="maximize"] {
 .wc-thread-tools.wc-pages {
   margin: 0 var(--pane-gap) 0 0;
 }
-.workbench .wc-pages svg.lucide {
+.workbench .wc-thread-tools svg.lunicon {
   width: 19px;
   height: 19px;
-  stroke-width: 1.5;
 }
 .wc-usage {
   --track: color-mix(in srgb, currentColor 30%, transparent);

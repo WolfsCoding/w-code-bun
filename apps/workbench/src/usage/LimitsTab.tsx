@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Gauge, Ticket, TrendingDown, TrendingUp, TriangleAlert } from "lucide-react";
+import { Gauge, Ticket, TrendingDown, TrendingUp, TriangleAlert } from "@w-code/icons";
 import type {
   ProviderLimits,
   ResetOutcome,

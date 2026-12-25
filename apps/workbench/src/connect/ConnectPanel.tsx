@@ -9,7 +9,7 @@ import {
   Server,
   Shield,
   X,
-} from "lucide-react";
+} from "@w-code/icons";
 import { call } from "../app/api";
 import type { ConnectAction, ConnectSnapshot } from "@w-code/connect/types";
 import { Account, AddEnvironment, Environments, Sharing, type Page } from "./Connections";

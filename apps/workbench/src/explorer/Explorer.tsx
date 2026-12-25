@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
-import { Files, CopyMinus, FilePlus2, FolderPlus, RotateCw, Maximize, Minimize, X } from "lucide-react";
+import { Files, CopyMinus, FilePlus2, FolderPlus, RotateCw, Maximize, Minimize, X } from "@w-code/icons";
 import { FileTree } from "@pierre/trees/react";
 import { ariaKey, commandOf } from "@w-code/preferences/keys";
 import type { FileGroups } from "@w-code/preferences/fileGroups";

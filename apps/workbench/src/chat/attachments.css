@@ -31,7 +31,7 @@
 .chat-file > button:last-child:hover {
   color: var(--fg);
 }
-.chat-file svg.lucide {
+.chat-file svg.lunicon {
   flex: none;
   width: 14px;
   height: 14px;

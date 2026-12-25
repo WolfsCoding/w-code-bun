@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { MessageSquare, Plus, SquarePen, Trash2, X } from "lucide-react";
+import { MessageSquare, Plus, SquarePen, Trash2, X } from "@w-code/icons";
 import type { Todo } from "@w-code/protocol";
 import { dateTime, type TimeFormat } from "../app/time";
 import { Select } from "../ui/Select";

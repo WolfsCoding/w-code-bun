@@ -1,5 +1,5 @@
 import { createContext, useContext, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
-import { Hammer, MessageSquarePlus } from "lucide-react";
+import { Hammer, MessageSquarePlus } from "@w-code/icons";
 import type { Attachment } from "@w-code/protocol";
 import { linkOf, samePull, type PullDetail } from "@w-code/pulls/model";
 import { isClosed } from "../app/state";

@@ -1,5 +1,5 @@
 import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
-import { ArrowDown } from "lucide-react";
+import { ArrowDown } from "@w-code/icons";
 import { ariaKey, shownKey } from "@w-code/preferences/keys";
 import type { Attachment } from "@w-code/protocol";
 import { copyToHost } from "../app/api";

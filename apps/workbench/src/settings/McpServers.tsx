@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { Pencil, Plus, RefreshCw, Trash2 } from "@w-code/icons";
 import { providerNames } from "@w-code/agents/providers";
 import {
   canSignIn,

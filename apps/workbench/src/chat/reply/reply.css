@@ -34,7 +34,7 @@
   padding: 0;
   background: var(--surface);
 }
-.chat-table > button svg.lucide {
+.chat-table > button svg.lunicon {
   width: 12px;
   height: 12px;
 }

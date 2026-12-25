@@ -1,16 +1,22 @@
 import { Fragment, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
+  ArrowRightToLine,
+  Clipboard,
   CodeXml,
   Columns2,
   Combine,
+  Copy,
   Ellipsis,
   Eye,
+  FileCheck,
+  ListX,
   PanelRight,
   Pin,
   PinOff,
   Save,
+  SquareX,
   X,
-} from "lucide-react";
+} from "@w-code/icons";
 import { Editor, FindSession, type EditorProps, type FindOptions } from "@w-code/editor";
 import { groupsOf, type GroupAction, type EditorGroup } from "@w-code/editor/groups";
 import { commandOf, shownKey } from "@w-code/preferences/keys";
@@ -150,29 +156,32 @@ function GroupView({
   function tabItems(path: string): MenuItem[] {
     const copy = (text: string) => void navigator.clipboard.writeText(text).catch(report);
     // Pinned tabs only close one by one.
-    const closing = (label: string, among: string[]): MenuItem => {
+    const closing = (label: string, icon: ReactNode, among: string[]): MenuItem => {
       const paths = among.filter((tab) => !pinned.includes(tab));
-      return { label, action: () => close(paths, id), disabled: !paths.length };
+      return { label, icon, action: () => close(paths, id), disabled: !paths.length };
     };
     const others = tabs.filter((tab) => tab !== path);
     const saved = tabs.filter((tab) => !dirty(tab));
     return [
       {
         label: "Close",
+        icon: <X />,
         action: () => close([path], id),
         hint: shortcutText(shownKey("closeEditor")),
       },
-      closing("Close others", others),
-      closing("Close to the right", tabs.slice(tabs.indexOf(path) + 1)),
-      closing("Close saved", saved),
-      closing("Close all", tabs),
+      closing("Close others", <ListX />, others),
+      closing("Close to the right", <ArrowRightToLine />, tabs.slice(tabs.indexOf(path) + 1)),
+      closing("Close saved", <FileCheck />, saved),
+      closing("Close all", <SquareX />, tabs),
       {
         label: pinned.includes(path) ? "Unpin tab" : "Pin tab",
+        icon: pinned.includes(path) ? <PinOff /> : <Pin />,
         action: () => dispatch({ type: "pin", id, path }),
         separatorBefore: true,
       },
       {
         label: "Split right",
+        icon: <Columns2 />,
         action: () => {
           dispatch({ type: "open", id, path });
           split();
@@ -180,10 +189,11 @@ function GroupView({
       },
       {
         label: "Copy path",
+        icon: <Copy />,
         action: () => copy(absolute(workspace, path)),
         separatorBefore: true,
       },
-      { label: "Copy relative path", action: () => copy(path) },
+      { label: "Copy relative path", icon: <Clipboard />, action: () => copy(path) },
     ];
   }
   return (

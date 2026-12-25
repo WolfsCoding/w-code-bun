@@ -230,7 +230,7 @@
 .wc-results [role="option"] > .clip {
   flex-grow: 1;
 }
-.workbench .wc-results [role="option"] > svg.lucide {
+.workbench .wc-results [role="option"] > svg.lunicon {
   color: var(--muted);
 }
 .wc-results .pj-icon {

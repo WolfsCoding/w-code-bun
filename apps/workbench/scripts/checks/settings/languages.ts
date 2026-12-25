@@ -64,7 +64,7 @@ const untranslated = [
   /^(\d+ px|[\d.]+ [KMGT]?B|Inter|Consolas, .*|OT)$/,
   // What the fields of a dialog suggest, and an hour.
   /^(\{ "version": 1|\.composer \{|notes$|npx$|npm run |\*\.ts: |threadRunning && |\d\d Uhr$)/,
-  /^(Code - OSS|Codicons|Icons - Maintained|xterm\.js( fit addon)?)$/,
+  /^(Code - OSS|Icons - Maintained|LunIcons|xterm\.js( fit addon)?)$/,
 ];
 
 const browser = await chromium.launch();

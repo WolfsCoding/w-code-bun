@@ -1,4 +1,4 @@
-import { FileCode, MessageCircleQuestionMark } from "lucide-react";
+import { FileCode, MessageCircleQuestionMark } from "@w-code/icons";
 import type { Asked } from "@w-code/agents";
 import { ReplyMarkdown, type ReplyActions } from "./reply/ReplyMarkdown";
 

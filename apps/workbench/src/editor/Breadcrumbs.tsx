@@ -1,5 +1,5 @@
 import { Fragment } from "react";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight } from "@w-code/icons";
 import { FileIcon } from "../panels";
 import { ProjectIcon } from "../projects/ProjectIcon";
 import type { Workspace } from "../app/workspace";

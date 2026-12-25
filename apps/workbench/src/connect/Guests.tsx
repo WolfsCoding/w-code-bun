@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Eye, File as FileIcon } from "lucide-react";
+import { Eye, File as FileIcon } from "@w-code/icons";
 import type { Thread } from "@w-code/protocol";
 import type { GuestAction, GuestFile, GuestLink, GuestReply } from "@w-code/remote/types";
 import { call, guestFile, hostChanges } from "../app/api";

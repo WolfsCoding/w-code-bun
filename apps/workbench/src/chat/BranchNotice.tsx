@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { GitBranch } from "lucide-react";
+import { GitBranch } from "@w-code/icons";
 import type { Thread } from "@w-code/protocol";
 import { useWorkspace } from "../app/workspace";
 import { Banner } from "./Banner";

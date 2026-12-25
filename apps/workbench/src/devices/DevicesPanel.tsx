@@ -14,7 +14,7 @@ import {
   Smartphone,
   Square,
   X,
-} from "lucide-react";
+} from "@w-code/icons";
 import type { Device, DevicePlatform } from "@w-code/devices";
 import { call } from "../app/api";
 import { usePreferences } from "../settings/context";

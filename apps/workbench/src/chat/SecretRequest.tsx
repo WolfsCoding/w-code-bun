@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Eye, EyeOff, KeyRound } from "lucide-react";
+import { Eye, EyeOff, KeyRound } from "@w-code/icons";
 import type { AgentRequest } from "@w-code/agents";
 import type { RequestAnswer } from "./useChatRuns";
 

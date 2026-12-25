@@ -1,6 +1,6 @@
 // Follows T3 Code's ProjectIconPickerDialog: an icon, an emoji or a monogram, with a preview.
 import { createElement, useId, useState, type KeyboardEvent } from "react";
-import { Search } from "lucide-react";
+import { Search } from "@w-code/icons";
 import type { Project, ProjectIcon as Icon } from "@w-code/protocol";
 import { projectColors } from "@w-code/protocol/project";
 import { Modal } from "../ui/dialogs";

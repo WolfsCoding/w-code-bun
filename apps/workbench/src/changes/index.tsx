@@ -10,7 +10,7 @@ import {
   Maximize,
   Minimize,
   RefreshCw,
-} from "lucide-react";
+} from "@w-code/icons";
 import type { GitAction, GitScope, Info, Repo, Thread } from "@w-code/protocol";
 import type { PublishState } from "@w-code/protocol/publish";
 import type { PullLink } from "@w-code/pulls/model";

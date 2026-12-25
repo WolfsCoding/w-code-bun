@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { Bookmark, ChevronDown, ChevronUp, File, X } from "lucide-react";
+import { Bookmark, ChevronDown, ChevronUp, File, X } from "@w-code/icons";
 import type { Stashed } from "@w-code/protocol";
 import { plainMentions } from "@w-code/protocol/mentions";
 import { shownKey } from "@w-code/preferences/keys";

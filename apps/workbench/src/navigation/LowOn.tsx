@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CalendarClock, CircleCheck, Clock, TriangleAlert } from "lucide-react";
+import { CalendarClock, CircleCheck, Clock, TriangleAlert } from "@w-code/icons";
 import { formatBytes, type LowResources } from "@w-code/diagnostics";
 import { resolveSnooze } from "@w-code/preferences/snooze";
 import { call } from "../app/api";
@@ -73,7 +73,7 @@ export function LowOn({ show }: { show: (row: "processes" | "storage") => void }
         aria-expanded={!!anchor}
         onClick={({ currentTarget }) => open(anchor ? undefined : currentTarget)}
       >
-        <TriangleAlert size={19} strokeWidth={1.6} />
+        <TriangleAlert />
       </button>
       {anchor && (
         <Popover

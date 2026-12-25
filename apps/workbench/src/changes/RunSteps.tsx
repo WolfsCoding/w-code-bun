@@ -1,4 +1,4 @@
-import { Check, Circle, LoaderCircle, X } from "lucide-react";
+import { Check, Circle, LoaderCircle, X } from "@w-code/icons";
 import type { Run } from "./publishRun";
 
 const icons = {

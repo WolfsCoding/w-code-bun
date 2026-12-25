@@ -1,6 +1,6 @@
 // Follows T3 Code's WorktreeRepositoriesControl.
 import { useState } from "react";
-import { ChevronDown, FolderGit2 } from "lucide-react";
+import { ChevronDown, FolderGit2 } from "@w-code/icons";
 import { Popover } from "../ui/popover";
 
 function labelOf(paths: string[], picked: string[], chosen: boolean) {

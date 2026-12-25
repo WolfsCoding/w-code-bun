@@ -7,7 +7,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
-import { Check, ChevronDown } from "lucide-react";
+import { Check, ChevronDown } from "@w-code/icons";
 import { Popover } from "./popover";
 import "./ui.css";
 

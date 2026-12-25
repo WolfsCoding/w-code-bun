@@ -1,6 +1,6 @@
 // Follows the Welcome page of T3 Code: agents first, then a project. One ready agent is enough.
 import { useEffect, useRef, useState } from "react";
-import { Check, Copy, FolderPlus, RefreshCw } from "lucide-react";
+import { Check, Copy, FolderPlus, RefreshCw } from "@w-code/icons";
 import type { CliAction, CliInfo, CliRun } from "@w-code/agents/clis";
 import { providerInfo } from "@w-code/agents/providers";
 import type { AgentStatus, Project } from "@w-code/protocol";

@@ -28,7 +28,7 @@
   color: var(--muted);
   font-size: 12px;
 }
-.workbench .recent-threads .tb-time svg.lucide {
+.workbench .recent-threads .tb-time svg.lunicon {
   width: 13px;
   height: 13px;
 }

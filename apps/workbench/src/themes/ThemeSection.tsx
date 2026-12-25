@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { flushSync } from "react-dom";
-import { Copy, Moon, Paintbrush, PenLine, Plus, Sun, Trash2, Upload } from "lucide-react";
+import { Copy, Moon, Paintbrush, PenLine, Plus, Sun, Trash2, Upload } from "@w-code/icons";
 import {
   appearances,
   defaultTheme,

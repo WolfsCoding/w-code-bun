@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { TriangleAlert } from "lucide-react";
+import { TriangleAlert } from "@w-code/icons";
 import { useWorkspace } from "../../app/workspace";
 import { previewOf } from "../../previews/kinds";
 import { endDownload } from "../../previews/MediaPreview";

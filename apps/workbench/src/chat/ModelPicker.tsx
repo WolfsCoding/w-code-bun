@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
-import { Check, ChevronUp, Search, Star } from "lucide-react";
+import { Check, ChevronUp, Search, Star, StarOutline } from "@w-code/icons";
 import { accountId, accountName, refOf } from "@w-code/agents/accounts";
 import { findModel, optionsFor } from "@w-code/agents/modelOptions";
 import { heldAccess } from "@w-code/agents/providers";
@@ -275,7 +275,7 @@ export function ModelPicker(props: {
               tabIndex={tab === FAVORITES ? 0 : -1}
               onClick={() => selectTab(FAVORITES)}
             >
-              <Star fill="currentColor" aria-hidden="true" />
+              <Star />
             </button>
             <hr />
             {accounts.map((account) => {
@@ -370,7 +370,7 @@ export function ModelPicker(props: {
                     }}
                     onKeyDown={(e) => e.key !== "Escape" && e.stopPropagation()}
                   >
-                    <Star fill={favorite ? "currentColor" : "none"} aria-hidden="true" />
+                    {favorite ? <Star /> : <StarOutline />}
                   </button>
                 </div>
               );

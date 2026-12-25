@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { Minimize2 } from "lucide-react";
+import { Minimize2 } from "@w-code/icons";
 import { escaped, minHeight, type AppLink } from "@w-code/protocol/frame";
 import { call } from "../../app/api";
 import { ConfirmDialog, type Confirmation } from "../../ui/dialogs";

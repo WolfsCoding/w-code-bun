@@ -29,7 +29,7 @@
   padding-block: 48px;
   color: var(--muted);
 }
-.registry-list > li > :is(img, svg.lucide) {
+.registry-list > li > :is(img, svg.lunicon) {
   flex: none;
   width: 20px;
   height: 20px;
@@ -61,7 +61,7 @@
   background: var(--hover);
   color: var(--fg);
 }
-.registry-list > li > a svg.lucide {
+.registry-list > li > a svg.lunicon {
   width: 14px;
   height: 14px;
 }

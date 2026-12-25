@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from "react";
-import { Plus, TriangleAlert, X } from "lucide-react";
+import { Plus, TriangleAlert, X } from "@w-code/icons";
 import {
   accountProblem,
   firstAccount,

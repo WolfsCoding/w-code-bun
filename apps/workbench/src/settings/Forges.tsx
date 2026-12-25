@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { LogOut } from "lucide-react";
+import { LogOut } from "@w-code/icons";
 import {
   hostOf,
   serviceIds,

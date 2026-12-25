@@ -1,6 +1,6 @@
 // Follows T3 Code's McpServerDialog.
 import { useState, type FormEvent, type ReactNode } from "react";
-import { Plus, X } from "lucide-react";
+import { Plus, X } from "@w-code/icons";
 import {
   draftOf,
   inputOf,

@@ -1,4 +1,4 @@
-import { ArrowRightLeft } from "lucide-react";
+import { ArrowRightLeft } from "@w-code/icons";
 import type { Thread } from "@w-code/protocol";
 import { call } from "../app/api";
 import type { Action, WorkbenchDialog } from "../ui/dialogs";

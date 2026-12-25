@@ -49,7 +49,7 @@
   width: 26px;
   height: 30px;
 }
-.agent-chat .chat-head > button > svg.lucide {
+.agent-chat .chat-head > button > svg.lunicon {
   width: 18px;
   height: 18px;
 }
@@ -117,7 +117,7 @@
   height: 1px;
   background: var(--edge);
 }
-.chat-divider svg.lucide {
+.chat-divider svg.lunicon {
   width: 13px;
   height: 13px;
 }
@@ -276,7 +276,7 @@
   padding: 0;
   width: 24px;
 }
-.chat-log .chat-meta svg.lucide {
+.chat-log .chat-meta svg.lunicon {
   width: 12px;
   height: 12px;
 }
@@ -308,23 +308,14 @@
   border-radius: 0;
   padding: 4px 4px 8px;
 }
-.chat-log summary svg.lucide,
-.chat-log .chat-status svg.lucide {
+.chat-log summary svg.lunicon,
+.chat-log .chat-status svg.lunicon {
   width: 14px;
   height: 14px;
 }
-.chat-log .chat-work > summary svg.lucide {
-  stroke-width: 1.8;
-}
-.chat-work-icon {
+.chat-log svg.lunicon.chat-work-icon {
   width: 16px;
   height: 16px;
-  flex: none;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 .chat-log details[open] > summary > svg:last-child {
   transform: rotate(90deg);
@@ -354,7 +345,7 @@
   padding-inline: 4px;
   gap: 9px;
 }
-.chat-log .chat-activity svg.lucide {
+.chat-log .chat-activity svg.lunicon {
   flex: none;
   width: 16px;
   height: 16px;
@@ -366,11 +357,10 @@
 .chat-log .chat-tool-group > summary:not(:hover, :focus-visible) > svg:last-child {
   opacity: 0;
 }
-.chat-log .chat-tool-group > summary > svg.lucide,
+.chat-log .chat-tool-group > summary > svg.lunicon:not(.chat-work-icon),
 .chat-log .chat-tool-group > summary[data-live="false"] > .chat-work-icon {
   width: 14px;
   height: 14px;
-  stroke-width: 1.8;
 }
 .chat-tool-group > summary .clip {
   flex: 0 1 auto;
@@ -635,7 +625,7 @@
   align-items: flex-start;
   gap: 0 8px;
 }
-.chat-notice > svg.lucide {
+.chat-notice > svg.lunicon {
   flex: none;
   width: 13px;
   height: 13px;
@@ -682,7 +672,7 @@
 .chat-notice-actions button {
   min-height: 24px;
 }
-.chat-notice-actions svg.lucide {
+.chat-notice-actions svg.lunicon {
   width: 13px;
   height: 13px;
 }
@@ -838,7 +828,7 @@ a.chat-mention:hover {
   padding: 5px;
   border-radius: 8px;
 }
-.agent-chat .compose-tools svg.lucide {
+.agent-chat .compose-tools svg.lunicon {
   width: 15px;
   height: 15px;
 }
@@ -882,7 +872,7 @@ a.chat-mention:hover {
 .chat-bolt {
   display: inline-flex;
 }
-.agent-chat :is(.chat-bolt svg.lucide, svg.chat-ultracode) {
+.agent-chat :is(.chat-bolt svg.lunicon, svg.chat-ultracode) {
   width: 12px;
   height: 12px;
 }
@@ -936,7 +926,7 @@ a.chat-mention:hover {
   white-space: nowrap;
   font-size: 12px;
 }
-.agent-chat .chat-context svg.lucide {
+.agent-chat .chat-context svg.lunicon {
   width: 13px;
   height: 13px;
 }
@@ -947,7 +937,7 @@ a.chat-mention:hover {
   padding-inline: 7px;
   gap: 6px;
 }
-.agent-chat .chat-context button svg.lucide {
+.agent-chat .chat-context button svg.lunicon {
   width: 12px;
   height: 12px;
 }
@@ -1300,7 +1290,7 @@ a.chat-mention:hover {
 .chat-secret-request > [role="alert"] {
   color: var(--negative);
 }
-.chat-secret-request svg.lucide {
+.chat-secret-request svg.lunicon {
   width: 15px;
   height: 15px;
 }
@@ -1334,7 +1324,7 @@ a.chat-mention:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.agent-chat .chat-queue svg.lucide {
+.agent-chat .chat-queue svg.lunicon {
   width: 13px;
   height: 13px;
 }
@@ -1352,7 +1342,7 @@ a.chat-mention:hover {
 .chat-subagents summary.row {
   padding-inline: 6px;
 }
-.chat-subagents svg.lucide {
+.chat-subagents svg.lunicon {
   flex: none;
   color: var(--muted);
 }
@@ -1381,7 +1371,7 @@ a.chat-mention:hover {
   padding-block: 2px;
   overflow-wrap: anywhere;
 }
-.chat-tasks li > svg.lucide {
+.chat-tasks li > svg.lunicon {
   margin-top: 4px;
 }
 .chat-tasks li[data-status="completed"] {
@@ -1400,7 +1390,7 @@ a.chat-mention:hover {
   padding-inline: 8px;
   color: var(--fg);
 }
-.chat-subagent-open svg.lucide {
+.chat-subagent-open svg.lunicon {
   width: 13px;
   height: 13px;
 }
@@ -1417,7 +1407,7 @@ a.chat-mention:hover {
   padding: 4px 10px 4px 6px;
   border-bottom: 1px solid var(--chat-rule);
 }
-.chat-subagent-view > .row svg.lucide {
+.chat-subagent-view > .row svg.lunicon {
   flex: none;
   color: var(--muted);
 }
@@ -1537,7 +1527,7 @@ a.chat-mention:hover {
   background: color-mix(in srgb, var(--fg) 13%, transparent);
   color: var(--fg);
 }
-.chat-permission-modes svg.lucide {
+.chat-permission-modes svg.lunicon {
   width: 14px;
   height: 14px;
 }
@@ -1613,7 +1603,7 @@ a.chat-mention:hover {
   opacity: 0.5;
   cursor: not-allowed;
 }
-.chat-models .chat-model-rail :is(img.provider, svg.lucide) {
+.chat-models .chat-model-rail :is(img.provider, svg.lunicon) {
   width: 20px;
   height: 20px;
 }
@@ -1674,7 +1664,7 @@ a.chat-mention:hover {
 .chat-model-search > div:focus-within {
   border-color: var(--blue);
 }
-.chat-models .chat-model-search svg.lucide {
+.chat-models .chat-model-search svg.lunicon {
   position: absolute;
   top: 5px;
   left: 0;
@@ -1726,7 +1716,7 @@ a.chat-mention:hover {
   gap: 8px;
   min-width: 0;
 }
-.chat-models :is(.chat-model-name, .chat-model-levels, .chat-model-footer) svg.lucide {
+.chat-models :is(.chat-model-name, .chat-model-levels, .chat-model-footer) svg.lunicon {
   width: 14px;
   height: 14px;
 }
@@ -1741,7 +1731,7 @@ a.chat-mention:hover {
   padding: 0;
   color: var(--muted);
 }
-.chat-models .chat-model-star svg.lucide {
+.chat-models .chat-model-star svg.lunicon {
   width: 12px;
   height: 12px;
 }
@@ -1891,7 +1881,7 @@ a.chat-mention:hover {
   background: var(--model-row);
   color: var(--fg);
 }
-.chat-models .chat-model-footer > button svg.lucide:last-child {
+.chat-models .chat-model-footer > button svg.lunicon:last-child {
   width: 12px;
   height: 12px;
 }

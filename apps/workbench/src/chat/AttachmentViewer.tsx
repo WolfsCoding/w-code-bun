@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronLeft, ChevronRight, Download, FolderOpen, Pencil } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, FolderOpen, Pencil } from "@w-code/icons";
 import type { Attachment, PreviewFile } from "@w-code/protocol";
 import { call } from "../app/api";
 import { FileView, useText } from "../previews/FilePreview";

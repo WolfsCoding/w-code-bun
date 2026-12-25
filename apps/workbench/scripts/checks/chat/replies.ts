@@ -303,7 +303,7 @@ notes.md,"Say ""hello""",3`,
   await send("Draw the search");
   // A diagram that is still being written stays code, and nothing loads for it.
   await answer.locator("code", { hasText: "First ten" }).waitFor();
-  assert.equal(await answer.locator("svg:not(.lucide)").count(), 0);
+  assert.equal(await answer.locator("svg:not(.lunicon)").count(), 0);
   assert.equal(await chunks(), loaded);
   release();
   await idle();

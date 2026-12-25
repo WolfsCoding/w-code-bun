@@ -1,5 +1,5 @@
 // Follows the webhook fields of T3 Code's ScheduledTasksSettings.
-import { Plus, X } from "lucide-react";
+import { Plus, X } from "@w-code/icons";
 import { maxFilters } from "@w-code/tasks/template";
 import type { WebhookSignature } from "@w-code/tasks/schedule";
 import { t } from "../i18n";

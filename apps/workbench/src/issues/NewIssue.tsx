@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Plus, Tag } from "lucide-react";
+import { Plus, Tag } from "@w-code/icons";
 import { issueScope, type IssueLink, type IssueScope } from "@w-code/issues/types";
 import { useWorkspace } from "../app/workspace";
 import { Candidates, Failure, Pop } from "./common";

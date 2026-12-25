@@ -9,8 +9,8 @@ import {
   GitPullRequestClosed,
   GitPullRequestDraft,
   TriangleAlert,
-  type LucideIcon,
-} from "lucide-react";
+  type Icon,
+} from "@w-code/icons";
 import { usePreferences } from "../settings/context";
 import { age } from "../app/state";
 import { dateTime } from "../app/time";
@@ -72,7 +72,7 @@ export function Menu({
   );
 }
 
-export const signals: Record<string, [string, LucideIcon, string]> = {
+export const signals: Record<string, [string, Icon, string]> = {
   open: ["Open", GitPullRequest, "good"],
   closed: ["Closed", GitPullRequestClosed, "bad"],
   merged: ["Merged", GitMerge, "merged"],

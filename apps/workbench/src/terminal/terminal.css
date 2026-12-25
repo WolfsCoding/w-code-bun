@@ -296,9 +296,13 @@ main.term-layout {
   width: 100%;
   min-height: 28px;
   color: var(--fg);
-  justify-content: space-between;
+  justify-content: flex-start;
   border-radius: 5px;
   font-size: 13px;
-  gap: 24px;
+  gap: 8px;
   padding: 4px 8px;
+}
+.term-popup kbd {
+  margin-left: auto;
+  padding-left: 16px;
 }

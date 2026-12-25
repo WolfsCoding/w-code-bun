@@ -1,6 +1,6 @@
 // Follows T3 Code's OpenInPicker.tsx and fileContextMenu.ts.
 import { createContext, use, useEffect, useMemo, useState } from "react";
-import { AppWindow, CodeXml, FolderOpen, SquareArrowOutUpRight } from "lucide-react";
+import { AppWindow, CodeXml, FolderOpen, SquareArrowOutUpRight } from "@w-code/icons";
 import { runsWhenOpened, type OpenTarget, type Place } from "@w-code/protocol/open";
 import { head, normalize, type ViewState } from "@w-code/editor/model";
 import type { Preferences } from "@w-code/preferences";

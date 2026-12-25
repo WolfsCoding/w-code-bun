@@ -46,7 +46,7 @@ import {
   TimerOff,
   Trash2,
   Ungroup,
-} from "lucide-react";
+} from "@w-code/icons";
 import type { IssueLink } from "@w-code/issues/types";
 import { defaults } from "@w-code/preferences";
 import { commandOf, shownKey } from "@w-code/preferences/keys";

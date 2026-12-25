@@ -203,7 +203,7 @@
 .search-group button.fill b:not(.filetype) {
   margin-left: auto;
 }
-.project-search .search-results svg.lucide {
+.project-search .search-results svg.lunicon {
   width: 14px;
   height: 14px;
 }

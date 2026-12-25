@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { X } from "lucide-react";
+import { X } from "@w-code/icons";
 import { providerNames } from "@w-code/agents/providers";
 import { resolvePreferences, type Scope } from "@w-code/preferences";
 import type { Skill } from "@w-code/protocol";

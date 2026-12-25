@@ -7,14 +7,14 @@ import {
   RefreshCw,
   Search,
   Trash2,
-} from "lucide-react";
+} from "@w-code/icons";
 import { t } from "../i18n";
 import { version } from "../../../../package.json";
 import { resolvePreferences } from "@w-code/preferences";
 import type { GitHubHost } from "@w-code/github/accounts";
 import type { Info, Project, SourceControlStatus, State, Thread } from "@w-code/protocol";
 import codeOss from "../../../../licenses/code-oss.txt" with { type: "text" };
-import codicons from "../../../../licenses/codicons.txt" with { type: "text" };
+import lunicons from "../../../../licenses/lunicons.txt" with { type: "text" };
 import inter from "../../../../licenses/inter.txt" with { type: "text" };
 import t3code from "../../../../licenses/t3code.txt" with { type: "text" };
 import vscicons from "../../../../licenses/vscicons.txt" with { type: "text" };
@@ -47,9 +47,9 @@ import { CleanupResult } from "./CleanupResult";
 
 const licenses = {
   "Code - OSS": codeOss,
-  Codicons: codicons,
   "Icons - Maintained": vscicons,
   Inter: inter,
+  LunIcons: lunicons,
   "T3 Code": t3code,
   "xterm.js": xterm,
   "xterm.js fit addon": xtermFit,

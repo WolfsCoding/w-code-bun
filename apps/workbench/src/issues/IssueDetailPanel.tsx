@@ -15,7 +15,7 @@ import {
   Search,
   Tag,
   Users,
-} from "lucide-react";
+} from "@w-code/icons";
 import { ariaKey, commandOf } from "@w-code/preferences/keys";
 import type { State, Thread } from "@w-code/protocol";
 import {

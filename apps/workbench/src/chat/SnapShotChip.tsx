@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { X } from "lucide-react";
+import { X } from "@w-code/icons";
 import type { Attachment } from "@w-code/protocol";
 import { snapShotName, type SnapShotNode, type SnapShotSource } from "@w-code/snapshots";
 import { Modal } from "../ui/dialogs";

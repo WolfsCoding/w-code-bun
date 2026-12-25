@@ -1,6 +1,6 @@
 // Follows T3 Code's TimelineMinimap.tsx.
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { ChevronDown, ChevronUp } from "lucide-react";
+import { ChevronDown, ChevronUp } from "@w-code/icons";
 import type { Message } from "@w-code/protocol";
 import { commandOf } from "@w-code/preferences/keys";
 import { plain } from "./reply/find";

@@ -1,4 +1,4 @@
-import { Download, FolderSearch } from "lucide-react";
+import { Download, FolderSearch } from "@w-code/icons";
 import { nameOf } from "../../app/state";
 import type { Workspace } from "../../app/workspace";
 

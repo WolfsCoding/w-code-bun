@@ -1,5 +1,5 @@
 import { useLayoutEffect, useState, type RefObject } from "react";
-import { Columns2, Rows2, WrapText } from "lucide-react";
+import { Columns2, Rows2, WrapText } from "@w-code/icons";
 import type { PreferencePatch, Preferences } from "@w-code/preferences";
 import { automaticLayout, observeDiffWidth, type AutomaticLayout } from "./layout";
 
