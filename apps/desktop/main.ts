@@ -1,7 +1,7 @@
 import { on as onMenu, setApplicationMenu } from "electrobun/main/app-menu";
 import { BrowserWindow } from "electrobun/main/browser-window";
 import { openExternal, openFileDialog, showMessageBox, showItemInFolder } from "electrobun/main/utils";
-import { GlobalShortcut } from "electrobun/main/native";
+import { GlobalShortcut, Screen } from "electrobun/main/native";
 import { join, dirname, resolve } from "node:path";
 import { homedir } from "node:os";
 import { existsSync, mkdirSync, realpathSync } from "node:fs";
@@ -18,6 +18,7 @@ import { promptLinks } from "../../packages/connect/promptLinks";
 import { sweepServerFolders } from "../../packages/agents/mcp";
 import { windowsSnapShots } from "../../packages/snapshots/windows";
 import { control } from "../../packages/remote/control";
+import { defaultSize, windowPlacement } from "./placement";
 import { bridgePreload, openRemoteWindow } from "./remoteWindow";
 import { desktopUpdates } from "./updates";
 import { desktopPolicy } from "./policy";
@@ -34,6 +35,7 @@ const verifySecrets = new Map<string, SecretStore>();
 /** Windows on other machines. */
 const machines = new Set<BrowserWindow>();
 const directory = new WindowDirectory();
+const placement = windowPlacement(profile, () => Screen.getAllDisplays().map(({ bounds }) => bounds));
 const database = join(profile, "state.sqlite");
 let policy: Awaited<ReturnType<typeof desktopPolicy>>;
 let account: ReturnType<typeof desktopAccount>;
@@ -313,19 +315,19 @@ function openWindow(folder?: string, assets = bundled) {
     const previous = views.get(key);
     // They mirror the page that goes away, and another frontend need not know them.
     for (const popout of popouts.values()) popout.close();
-    const maximized = previous?.isMaximized();
-    const win = new BrowserWindow({
-      title: "W Code Bun",
-      titleBarStyle: chrome ? "hiddenInset" : "default",
-      hidden: process.env.WCB_VERIFY === "1",
-      renderer: "native",
-      frame: (!maximized && previous?.getFrame()) || { width: 1500, height: 900 },
-      sandbox: true,
-      preload: bridgePreload,
-      navigationRules: JSON.stringify(["^*", host.origin + "/*"]),
-      url: host.url,
-    });
-    if (maximized) win.maximize();
+    const create = (frame: typeof defaultSize) =>
+      new BrowserWindow({
+        title: "W Code Bun",
+        titleBarStyle: chrome ? "hiddenInset" : "default",
+        hidden: process.env.WCB_VERIFY === "1",
+        renderer: "native",
+        frame,
+        sandbox: true,
+        preload: bridgePreload,
+        navigationRules: JSON.stringify(["^*", host.origin + "/*"]),
+        url: host.url,
+      });
+    const win = builtin ? placement.open(create) : create(defaultSize);
     views.set(key, win);
     const reload = () => {
       // The new build may draw the controls the last one lacked.
@@ -374,7 +376,8 @@ const bundledFirst = !frontend.current;
 const folder = process.env.WCB_FOLDER ? resolve(process.env.WCB_FOLDER) : undefined;
 if (service) {
   if (folder) await control(profile, "project", folder);
-  openRemoteWindow(service.url, "W Code Bun", bundled);
+  const { url } = service;
+  placement.open((frame) => openRemoteWindow(url, "W Code Bun", bundled, frame));
 } else openWindow(folder);
 void started.then(() => {
   if (bundledFirst && frontend.current) reopenMain();
