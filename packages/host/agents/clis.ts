@@ -6,6 +6,7 @@ import { redactor, startOfSecret } from "../../agents/mcp";
 import { commandFor, stopProcess, withEnv } from "../../agents/process";
 import { providerInfo, type Provider } from "../../agents/providers";
 import type { accountStore } from "./accounts";
+import type { AgentRegistry } from "./registry";
 
 // Every host of this process starts the same CLIs, so they share what is in use.
 const turns = new Set<{ provider: Provider; id: string }>();
@@ -35,7 +36,10 @@ export const plainOutput = (raw: string) =>
     .replace(/[^\n]*\r(?=[^\n])/g, "")
     .replaceAll("\r", "");
 
-type Step = CliAction & { argv: string[]; launch: Launch };
+type Work = (signal: AbortSignal, print: (text: string) => void) => Promise<void>;
+/** A command, or what the host does itself for an agent that has no commands Settings knows. */
+type Step = CliAction & { launch: Launch } & ({ argv: string[] } | { work: Work });
+const typed = (argv: string[]) => argv.map((part) => (/\s/.test(part) ? `"${part}"` : part)).join(" ");
 
 /**
  * Installs, updates and signs in to the CLIs with their own commands. Each one runs only when the
@@ -43,10 +47,13 @@ type Step = CliAction & { argv: string[]; launch: Launch };
  */
 export function cliTools({
   accounts,
+  registry,
   source = (url) => url,
   changed,
 }: {
   accounts: ReturnType<typeof accountStore>;
+  /** Installs the agents that are from the ACP Registry. */
+  registry?: Pick<AgentRegistry, "find" | "install" | "installed">;
   /** Where installers and version numbers come from. The vendor's address unless a test has its own. */
   source?: (url: string) => string;
   /** Called after a command that may have changed what the provider offers. */
@@ -99,6 +106,46 @@ export function cliTools({
     return version;
   }
 
+  /** The newest version for an agent of the ACP Registry, unless it is installed. */
+  async function agentStep({ registry: id, name, binary }: Account): Promise<Step[]> {
+    if (!id || binary || !registry) return [];
+    const agent = await registry.find(id).catch(() => undefined);
+    const current = registry.installed(id);
+    if (!agent || agent.version === current?.version) return [];
+    const { download } = agent;
+    return [
+      {
+        kind: current ? "update" : "install",
+        label: `${current ? "Update" : "Install"} ${name}`,
+        command:
+          download.type === "npm"
+            ? `bun add ${download.name}@${download.version}`
+            : `Download ${download.url}`,
+        source: "the ACP Registry",
+        launch: { command: [] },
+        work: (signal, print) => registry.install(id, signal, print),
+      },
+    ];
+  }
+  /** The sign-ins an added agent names when it is asked. */
+  async function ownSignIns({ provider }: Account, launch: Launch): Promise<Step[]> {
+    const { signIns, signIn } = agents[provider];
+    if (!signIns || !signIn) return [];
+    const signal = AbortSignal.any([closed.signal, AbortSignal.timeout(15000)]);
+    const offered = await signIns(launch, signal).catch(() => []);
+    return offered.map(({ id, name }) => ({
+      kind: "signIn",
+      label: name,
+      command: `${typed([...launch.command, ...(launch.args ?? [])])} → authenticate ${id}`,
+      source: "the agent",
+      launch,
+      async work(signal, print) {
+        print("The agent opens its sign-in, most often in your browser.\n");
+        await signIn(launch, id, signal, print);
+      },
+    }));
+  }
+
   async function steps(account: Account): Promise<Step[]> {
     const { provider, binary } = account;
     const { cli } = agents[provider];
@@ -107,6 +154,8 @@ export function cliTools({
       // Only a missing CLI can be installed. Any other trouble is the user's to know.
       if (binary || findCli(provider)) throw error;
     });
+    if (providerInfo[provider].custom)
+      return [...(await agentStep(account)), ...(launch ? await ownSignIns(account, launch) : [])];
     if (!launch) {
       if (!cli.install) return [];
       const url = source(cli.install.url);
@@ -120,6 +169,7 @@ export function cliTools({
           kind: "install",
           label: `Install ${providerInfo[provider].name}`,
           command: [...shell, `"${line}"`].join(" "),
+          line,
           source: url,
           argv: [...shell, line],
           launch: { command: shell },
@@ -135,7 +185,7 @@ export function cliTools({
       return {
         kind,
         label,
-        command: argv.map((part) => (/\s/.test(part) ? `"${part}"` : part)).join(" "),
+        command: typed(argv),
         source,
         ...(folder && { folder: `${homeVariable}=${folder}` }),
         argv,
@@ -149,15 +199,21 @@ export function cliTools({
       ...(cli.signOut ? [step("signOut", "Sign out", cli.signOut, `the ${name} CLI`)] : []),
     ];
   }
-  function inUse({ provider, id }: Account, kind: CliAction["kind"]) {
-    const all = kind === "install" || kind === "update";
+  /** Whether it replaces a program that other accounts and running turns use. */
+  const replaces = ({ registry }: Account, kind: CliAction["kind"]) =>
+    !registry && (kind === "install" || kind === "update");
+  function inUse(account: Account, kind: CliAction["kind"]) {
+    const { provider, id, registry } = account;
+    // Each version of an agent of the ACP Registry has its own folder.
+    if (registry && kind !== "signIn") return false;
+    const all = replaces(account, kind);
     return [...turns].some((turn) => turn.provider === provider && (all || turn.id === id));
   }
   function requireIdle(account: Account, kind: CliAction["kind"]) {
     if (run?.status === "running") throw Error(`Wait for "${run.label}" to finish, or stop it.`);
     if (inUse(account, kind))
       throw Error(
-        kind === "install" || kind === "update"
+        replaces(account, kind)
           ? `Stop the running threads of ${providerInfo[account.provider].name} first.`
           : `Stop the running threads of ${accountName(account)} first.`,
       );
@@ -179,8 +235,18 @@ export function cliTools({
       const account = accounts.byId(id);
       if (!account.enabled) return { actions: [] };
       const found = await steps(account);
-      const actions = found.map(({ argv: _, launch: __, ...action }) => action);
-      const program = found.find((step) => step.kind !== "install")?.launch;
+      const actions = found.map(({ kind, label, command, line, source, folder }): CliAction => ({
+        ...{ kind, label, command, source },
+        ...(line && { line }),
+        ...(folder && { folder }),
+      }));
+      const agent = account.registry && !account.binary && registry?.installed(account.registry);
+      if (agent) {
+        const update = actions.some(({ kind }) => kind === "update");
+        const latest = update ? (await registry!.find(account.registry!)).version : undefined;
+        return { version: agent.version, ...(latest && { latest }), actions };
+      }
+      const program = found.find((step) => "argv" in step && step.kind !== "install")?.launch;
       if (!program) return { actions };
       const [current, newest, signIn] = await Promise.all([
         ask(program, ["--version"]).then(
@@ -202,13 +268,13 @@ export function cliTools({
       const account = accounts.byId(id);
       const step = (await steps(account)).find((item) => item.command === command);
       if (!step) throw Error("This command changed. Close the dialog and look at it again.");
-      const { kind, argv, launch, label } = step;
+      const { kind, launch, label } = step;
       closed.signal.throwIfAborted();
       requireIdle(account, kind);
       const { provider } = account;
       const { name } = providerInfo[provider];
-      const replaces = kind === "install" || kind === "update";
-      if (replaces) changing.add(provider);
+      const shared = replaces(account, kind);
+      if (shared) changing.add(provider);
       const hidden = { secrets: [...(launch.secrets ?? [])] };
       const stop = new AbortController();
       const signal = AbortSignal.any([closed.signal, stop.signal, AbortSignal.timeout(TIME_LIMIT)]);
@@ -217,7 +283,7 @@ export function cliTools({
         account: id,
         label,
         status: "running",
-        input: !replaces,
+        input: "argv" in step && !shared,
         output: "",
         stop: () => stop.abort(),
         answer: () => {},
@@ -228,12 +294,16 @@ export function cliTools({
         current.output = last ? text : text.slice(0, startOfSecret(text, hidden));
         tell();
       };
-      async function work() {
+      const print = (text: string) => {
+        raw = (raw + text).slice(-MAX_OUTPUT);
+        show(false);
+      };
+      async function spawned(argv: string[]) {
         const child = Bun.spawn(argv, {
           cwd: homedir(),
           env: withEnv(launch.env),
           // An installer or updater that asks something would wait forever.
-          stdin: replaces ? "ignore" : "pipe",
+          stdin: shared ? "ignore" : "pipe",
           stdout: "pipe",
           stderr: "pipe",
         });
@@ -247,26 +317,30 @@ export function cliTools({
         };
         const follow = async (stream: ReadableStream<Uint8Array>) => {
           const decoder = new TextDecoder();
-          for await (const chunk of stream) {
-            raw = (raw + decoder.decode(chunk, { stream: true })).slice(-MAX_OUTPUT);
-            show(false);
-          }
+          for await (const chunk of stream) print(decoder.decode(chunk, { stream: true }));
         };
         try {
           await Promise.all([follow(child.stdout), follow(child.stderr)]);
           const code = await child.exited;
-          if (stop.signal.aborted) throw Error("Stopped.");
-          if (signal.aborted) throw Error("It took longer than 15 minutes and was stopped.");
-          if (code) throw Error(`It ended with code ${code}.`);
+          if (code && !signal.aborted) throw Error(`It ended with code ${code}.`);
         } finally {
           signal.removeEventListener("abort", end);
         }
-        if (kind === "install" && !findCli(provider))
+      }
+      async function work(step: Step) {
+        try {
+          await ("work" in step ? step.work(signal, print) : spawned(step.argv));
+        } catch (error) {
+          if (!signal.aborted) throw error;
+        }
+        if (stop.signal.aborted) throw Error("Stopped.");
+        if (signal.aborted) throw Error("It took longer than 15 minutes and was stopped.");
+        if (shared && kind === "install" && !findCli(provider))
           throw Error(`It ended, but ${name} was not found afterwards.`);
         if (kind === "signIn" && (await status(account)).signedIn === false)
           throw Error(`It ended, but ${name} is still not signed in.`);
       }
-      void work()
+      void work(step)
         .then(
           () => {
             current.status = "done";
@@ -278,7 +352,7 @@ export function cliTools({
         )
         .finally(() => {
           current.answer = () => {};
-          if (replaces) changing.delete(provider);
+          if (shared) changing.delete(provider);
           if (closed.signal.aborted) return;
           changed(provider);
           show(true);

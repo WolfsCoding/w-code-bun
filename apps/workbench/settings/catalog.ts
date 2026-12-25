@@ -1120,11 +1120,13 @@ export const searchItems: Result[] = [
     id: "account-add",
     title: "Accounts",
     terms:
-      "add second account sign in binary path program environment variables launch arguments acp agent opencode",
+      "add second account sign in binary path program environment variables launch arguments acp agent opencode registry find install",
   },
   { page: "Providers", id: "account-antigravity", title: "Antigravity", terms: "google gemini agy cli" },
   { page: "Providers", id: "account-kiro", title: "Kiro", terms: "aws kiro-cli" },
   { page: "Providers", id: "account-fx", title: "fx", terms: "agent cli" },
+  { page: "Providers", id: "account-opencode", title: "OpenCode", terms: "agent cli zen" },
+  { page: "Providers", id: "account-grok", title: "Grok Build", terms: "xai agent cli" },
   {
     page: "Providers",
     id: "quota-add",

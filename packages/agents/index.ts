@@ -1,5 +1,6 @@
 import { delimiter } from "node:path";
-import { acp, antigravity, fx, kiro } from "./acpAgents";
+import { acp, antigravity, fx, grok, kiro, opencode } from "./acpAgents";
+import { endKept, stopKept } from "./acp";
 import { claude } from "./claude";
 import { codex } from "./codex";
 import { toLaunch, type Launch } from "./launch";
@@ -27,6 +28,7 @@ export type {
   Subagent,
 } from "./provider";
 export type { Provider };
+export { endKept, stopKept };
 
 /** Every agent the host can run. A new one adds its ID to `providerIds` and its adapter here. */
 export const agents: Record<Provider, AgentProvider> = {
@@ -35,6 +37,8 @@ export const agents: Record<Provider, AgentProvider> = {
   antigravity,
   kiro,
   fx,
+  opencode,
+  grok,
   acp,
 };
 

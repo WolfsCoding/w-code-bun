@@ -61,7 +61,8 @@ export function Questions({
   const question = questions[at];
   const { choices, text, files } = answers[at];
   const last = at === questions.length - 1;
-  const ready = last ? answers.every(isAnswered) : isAnswered(answers[at]);
+  const done = (i: number) => !!questions[i].optional || isAnswered(answers[i]);
+  const ready = last ? questions.every((_, i) => done(i)) : done(at);
 
   function change(update: (now: Draft) => Draft) {
     const now = update(drafts.get(id) ?? draft);
@@ -221,32 +222,37 @@ export function Questions({
             )}
           </div>
         ))}
-        <textarea
-          ref={box}
-          rows={1}
-          aria-label={question.question}
-          placeholder="Write an answer…"
-          disabled={pending}
-          value={text}
-          onFocus={() => setTyping(true)}
-          onBlur={() => setTyping(false)}
-          onChange={(event) => {
-            const { value } = event.target;
-            clearTimeout(advance.current);
-            answer(at, ({ choices }) => ({ text: value, choices: question.multiSelect ? choices : [] }));
-          }}
-          onKeyDown={(event) => {
-            if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
-            event.preventDefault();
-            submit();
-          }}
-          onPaste={(event) => {
-            const pasted = [...event.clipboardData.files];
-            if (!pasted.length) return;
-            event.preventDefault();
-            void attach(pasted);
-          }}
-        />
+        {!question.closed && (
+          <textarea
+            ref={box}
+            rows={1}
+            aria-label={question.question}
+            placeholder={question.optional ? "Write an answer, or leave it empty…" : "Write an answer…"}
+            disabled={pending}
+            value={text}
+            onFocus={() => setTyping(true)}
+            onBlur={() => setTyping(false)}
+            onChange={(event) => {
+              const { value } = event.target;
+              clearTimeout(advance.current);
+              answer(at, ({ choices }) => ({
+                text: value,
+                choices: question.multiSelect ? choices : [],
+              }));
+            }}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+              event.preventDefault();
+              submit();
+            }}
+            onPaste={(event) => {
+              const pasted = [...event.clipboardData.files];
+              if (!pasted.length) return;
+              event.preventDefault();
+              void attach(pasted);
+            }}
+          />
+        )}
         {(files.length > 0 || copying) && (
           <div className="chat-files">
             {files.map((file, i) => (
@@ -275,14 +281,16 @@ export function Questions({
             Back
           </button>
         )}
-        <button
-          data-tip
-          aria-label="Attach files"
-          disabled={pending || !!copying}
-          onClick={() => picker.current?.click()}
-        >
-          <Paperclip />
-        </button>
+        {!question.closed && (
+          <button
+            data-tip
+            aria-label="Attach files"
+            disabled={pending || !!copying}
+            onClick={() => picker.current?.click()}
+          >
+            <Paperclip />
+          </button>
+        )}
         <input
           ref={picker}
           hidden

@@ -27,6 +27,10 @@ export type AgentQuestion = {
   /** `preview` is Markdown that shows what the option means, such as a layout or some code. */
   options?: { label: string; description?: string; preview?: string }[];
   multiSelect?: boolean;
+  /** Can be left without an answer. */
+  optional?: boolean;
+  /** Takes no answer besides its options. */
+  closed?: boolean;
 };
 export type AgentRequest = Grant & {
   id: string;

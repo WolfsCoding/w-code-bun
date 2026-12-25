@@ -47,12 +47,15 @@ const limitsOf: Partial<Record<Provider, typeof codexLimits>> = {
 };
 // Codex and Claude Code run programs of their own, which no mode but Full access could hold back.
 const ownRules = "Hooks and allow rules in the agent's own settings still apply in this mode.";
+// The popup keeps two lines for each of these.
 const off: Record<Provider, string> = {
   codex: "Hooks, plugins, apps and notify commands of your Codex setup are off in this mode.",
   claude: "Hooks, /goal and this project's own MCP servers are off in this mode.",
   antigravity: ownRules,
   kiro: ownRules,
   fx: ownRules,
+  opencode: "Starts no subagents. OpenCode's plugins and what you always allowed in it still apply.",
+  grok: ownRules,
   acp: "The agent decides what it asks about. W Code Bun can't hold it to this mode.",
 };
 export function permissionOptions(provider: Provider) {

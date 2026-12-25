@@ -25,7 +25,9 @@ import type {
   TokenUsage,
   ToolStep,
 } from "../agents";
+import type { AgentOptions } from "../agents/agentOptions";
 import type { AccountEntry, AccountInput } from "../agents/accounts";
+import type { RegistryAgent } from "../agents/registry";
 import type { CliInfo, CliRun } from "../agents/clis";
 import type { Found } from "../agents/providers";
 import type { ProviderLimits, ResetCredits, ResetOutcome, UsageWindow } from "../agents/limits";
@@ -159,6 +161,8 @@ export type Thread = {
   model: string;
   /** One of the reasoning levels the model's CLI reports. */
   effort?: string;
+  /** What the user set of the options an ACP agent lists. */
+  agentOptions?: AgentOptions;
   access: Access;
   sessionId?: string;
   /** The session belongs to another conversation. The next request copies it into one of its own. */
@@ -487,6 +491,7 @@ export type Job = Pick<
   | "account"
   | "model"
   | "effort"
+  | "agentOptions"
   | "sessionId"
   | "forkSession"
   | "resumeSessionAt"
@@ -783,6 +788,10 @@ export type Methods = {
   saveAccount: (account: AccountInput) => AccountEntry[];
   /** Removes an added account with its saved sign-in. */
   removeAccount: (id: string) => AccountEntry[];
+  /** The agents of the ACP Registry that run on this computer. */
+  registryAgents: () => RegistryAgent[];
+  /** Installs an agent of the ACP Registry and adds an account for it. Answers when it is done. */
+  addRegistryAgent: (id: string) => AccountEntry[];
   /** Asks the account's CLI for its version and sign-in, and lists what can be run for it. */
   cliInfo: (account: string) => CliInfo;
   /** Starts a command that `cliInfo` listed. It must be the exact text the user saw. */

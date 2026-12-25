@@ -69,6 +69,16 @@ test("installs a missing CLI with the command it showed, and finds it without a 
   expect(changed).toEqual(["claude", "codex"]);
 });
 
+test("installs an agent whose only installer is a Bash script", async () => {
+  await accounts.save({ ...firstAccount("opencode"), enabled: true });
+  await clis.start("opencode", await commandOf("opencode", "install"));
+  expect(await finished()).toMatchObject({ status: "done", output: "Installing opencode\n" });
+  const { version, actions } = await clis.info("opencode");
+  expect(version).toBe("1.0.0");
+  // Its sign-in is a menu, which only a terminal can show.
+  expect(actions.map(({ kind }) => kind)).toEqual(["update"]);
+});
+
 test("a failed installer says so and leaves the provider missing", async () => {
   clis.close();
   clis = cliTools({ accounts, source: (url) => source.redirect(url) + ".gone", changed: () => {} });

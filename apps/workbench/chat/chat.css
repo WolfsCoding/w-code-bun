@@ -1116,6 +1116,7 @@ a.chat-mention:hover {
 }
 .chat-request p {
   margin: 6px 0;
+  white-space: pre-line;
 }
 .chat-request input {
   accent-color: var(--button);
@@ -1782,6 +1783,37 @@ a.chat-mention:hover {
   margin: 0;
   padding: 0 8px;
   color: var(--muted);
+}
+.chat-agent-options {
+  display: grid;
+  gap: 8px;
+  max-height: 60%;
+  margin-top: auto;
+  padding: 8px 12px 10px;
+  border-top: 1px solid var(--edge);
+}
+.chat-agent-options > div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.agent-chat .chat-agent-options > label {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.chat-agent-options input {
+  accent-color: var(--button);
+}
+.chat-agent-options small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.chat-agent-options .wc-select {
+  width: 100%;
+  border: 1px solid var(--input-edge);
 }
 .chat-model-footer {
   position: relative;

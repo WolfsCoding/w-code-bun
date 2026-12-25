@@ -45,7 +45,18 @@ export function stopProcess(child: { pid: number; exitCode: number | null; kill:
 /** Starts a CLI that speaks JSON lines, and stops it with the signal. */
 export function startCli(
   command: string[],
-  { cwd, env, signal }: { cwd: string; env?: Env; signal: AbortSignal },
+  {
+    cwd,
+    env,
+    signal,
+    heard = () => {},
+  }: {
+    cwd: string;
+    env?: Env;
+    signal: AbortSignal;
+    /** Gets what it writes to stderr, as it comes. */
+    heard?: (text: string) => void;
+  },
 ) {
   signal.throwIfAborted();
   const child = Bun.spawn(command, {
@@ -57,7 +68,17 @@ export function startCli(
   });
   const stop = () => stopProcess(child);
   signal.addEventListener("abort", stop, { once: true });
-  const stderr = new Response(child.stderr).text();
+  async function listen() {
+    const decoder = new TextDecoder();
+    let all = "";
+    for await (const chunk of child.stderr) {
+      const text = decoder.decode(chunk, { stream: true });
+      all += text;
+      heard(text);
+    }
+    return all;
+  }
+  const stderr = listen();
   return {
     child,
     stop,

@@ -42,8 +42,10 @@ import {
   agentCommands,
   agents as adapters,
   availableProviders,
+  endKept,
   runAgent,
   type AgentEvent,
+  stopKept,
   type Steer,
   type ToolStep,
 } from "../agents";
@@ -52,6 +54,7 @@ import { accountId, type AccountRef } from "../agents/accounts";
 import { cachedLimits, isLimitProvider, type ProviderLimits } from "../agents/limits";
 import { accountLimits, accountReset, accountStore } from "./agents/accounts";
 import { cliTools, requireCli, useCli } from "./agents/clis";
+import { agentRegistry, installedAgent } from "./agents/registry";
 import { modelPrices } from "./usage/prices";
 import { generateText, TextError } from "../agents/textGeneration";
 import {
@@ -99,6 +102,7 @@ import { isPutAway, leftCommands, waitTool, type Kept } from "./agents/backgroun
 import type { Outcome } from "./agents/delegatedTasks";
 import { within, worktreeCleanup } from "./projects/worktreeCleanup";
 import { isRunAccess } from "../agents/access";
+import { isAgentOptions } from "../agents/agentOptions";
 import { createDevices, type Devices } from "../devices/host";
 import { deviceTools } from "../devices/tools";
 import type {
@@ -340,12 +344,14 @@ export function startHost(options: HostOptions) {
     typeof value === "string" ? vault.reveal(value, true) : value;
   const attachments = attachmentFiles(join(dirname(options.database), "attachments"), store.texts);
   const limitsStop = new AbortController();
+  const agentsFolder = join(resolve(dirname(options.database)), "agents");
   const accounts = accountStore(
     db,
     options.mcpSecrets ?? noSecrets,
     join(resolve(dirname(options.database)), "accounts"),
     (account) => inUse().some((job) => accountId(job.account) === accountId(account)),
     allows,
+    (agent) => installedAgent(agentsFolder, agent),
   );
   // Each read starts the CLIs. A minute covers the app start, the dialog and its tabs.
   const limits = cachedLimits(
@@ -407,10 +413,24 @@ export function startHost(options: HostOptions) {
     return accounts.ready(onPath);
   }
   // These start programs on this computer, so a custom frontend cannot ask for them.
+  const registry =
+    builtin && !options.run
+      ? agentRegistry({
+          accounts,
+          root: agentsFolder,
+          allowed: () => allows("acp"),
+          source: options.cliSource,
+        })
+      : undefined;
+  function registryAgents() {
+    if (!registry) throw Error("This requires the built-in workbench.");
+    return registry;
+  }
   const clis =
     builtin && !options.run
       ? cliTools({
           accounts,
+          registry,
           source: options.cliSource,
           changed: (provider) => {
             for (const account of accounts.entries())
@@ -1338,7 +1358,14 @@ export function startHost(options: HostOptions) {
     async removeAccount(id) {
       requireBuiltin();
       await accounts.remove(id);
+      for (const thread of store.read().threads) if (accountId(thread) === id) endKept(thread.id);
+      void registry?.prune();
       catalog.delete(id);
+      return shownAccounts();
+    },
+    registryAgents: async () => registryAgents().list(),
+    async addRegistryAgent(id) {
+      await registryAgents().add(id);
       return shownAccounts();
     },
     cliInfo: async (account) => cliRuns().info(account),
@@ -1693,8 +1720,10 @@ export function startHost(options: HostOptions) {
           : (store.write(state, loaded), state);
         delivered(threads);
       })();
-      for (const thread of state.threads)
-        if (isPutAway(thread) && !jobs.has(thread.id)) left.close(thread.id);
+      for (const thread of state.threads.filter(isPutAway)) {
+        if (!jobs.has(thread.id)) left.close(thread.id);
+        endKept(thread.id);
+      }
       edits.persisted();
       tasks.resume(state.threads.flatMap((thread) => (thread.queue?.length ? [] : [thread.id])));
       return true;
@@ -1715,6 +1744,7 @@ export function startHost(options: HostOptions) {
       remembered.forget(id);
       browser?.forget(id);
       void devices.closeDevice(id);
+      endKept(id);
       return true;
     },
     async openLink(url) {
@@ -1784,7 +1814,7 @@ export function startHost(options: HostOptions) {
   // `claim` records what started the turn. It saves with the turn or stops it from starting. A
   // `wake` is a turn the agent began itself, which takes no message.
   async function run(body: Job, claim?: () => void, wake = false) {
-    const { id, provider, prompt, access, model, sessionId, effort, folders } = body;
+    const { id, provider, prompt, access, model, sessionId, effort, folders, agentOptions } = body;
     if (
       !id ||
       typeof prompt !== "string" ||
@@ -1792,6 +1822,7 @@ export function startHost(options: HostOptions) {
       !isProvider(provider) ||
       (body.account !== undefined && typeof body.account !== "string") ||
       !isRunAccess(access) ||
+      (agentOptions && !isAgentOptions(agentOptions)) ||
       (folders && !(Array.isArray(folders) && folders.every((folder) => isAbsolute(folder))))
     )
       throw Error("Invalid job");
@@ -2053,11 +2084,13 @@ export function startHost(options: HostOptions) {
                   provider,
                   access,
                   effort,
+                  agentOptions,
                   model: model || undefined,
                   sessionId,
                   forkSession: body.forkSession === true,
                   resumeSessionAt: body.resumeSessionAt,
                   background: fresh!.background,
+                  thread: id,
                 },
                 send,
                 launch,
@@ -2399,6 +2432,7 @@ export function startHost(options: HostOptions) {
       void previews.close();
       limitsStop.abort();
       clis?.close();
+      registry?.close();
       clearInterval(logTimer);
       logs?.close();
       health?.log.close();
@@ -2419,6 +2453,7 @@ export function startHost(options: HostOptions) {
       // An agent can tell this from the user's Stop, and keep a goal it works towards.
       for (const job of jobs.values()) job.stop.abort("closing");
       left.closeAll();
+      stopKept();
       const browserClosed = browser?.close();
       db.close();
       unlock();

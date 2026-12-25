@@ -1,5 +1,6 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
+import type { AgentOption } from "./agentOptions";
 import { commandLine, envOf, type Launch } from "./launch";
 import type { Provider } from "./providers";
 
@@ -13,6 +14,8 @@ export type Model = {
   effort?: string;
   /** An older model, listed after the current ones. */
   legacy?: boolean;
+  /** What else an ACP agent lets the user set. */
+  options?: AgentOption[];
 };
 
 export const EFFORT = /^[a-z]{1,16}$/;

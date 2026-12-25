@@ -47,7 +47,7 @@ if (args.includes("app-server")) {
   await fakeCodex(mode, args, lines);
   process.exit(0);
 }
-if (args.includes("acp")) {
+if (args.includes("acp") || (provider === "grok" && args.includes("stdio"))) {
   await fakeAcp(provider, mode, lines);
   process.exit(0);
 }

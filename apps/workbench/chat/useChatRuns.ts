@@ -216,6 +216,7 @@ export function useChatRuns(
           account,
           model,
           effort,
+          agentOptions: thread.agentOptions,
           access,
           fresh: thread.fresh,
           sessionId,

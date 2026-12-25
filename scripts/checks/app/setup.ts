@@ -1,13 +1,15 @@
 // Run after build:web. A new profile opens on the setup page, which follows the agents as they
-// are installed and signed in, adds a first project and never comes back by itself.
+// are installed and signed in, adds a first project and never comes back by itself. Installers and
+// CLIs are fakes in an empty home folder, and the PATH has no CLI of this computer.
 // WCB_SETUP_SHOTS=<folder> also saves screenshots.
 import { strict as assert } from "node:assert";
 import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright";
+import { fakeProgram } from "../../../packages/agents/fixtures/program";
+import { fakeSource, withoutClis } from "../../../packages/agents/fixtures/source";
 import { startHost } from "../../../packages/host";
-import type { AgentStatus } from "../../../packages/protocol";
 import { fixture } from "../../fixtures/fixture";
 import { choose } from "../../fixtures/ui";
 
@@ -15,20 +17,18 @@ const profile = await realpath(await mkdtemp(join(tmpdir(), "wcb-setup-demo-")))
 const root = join(profile, "orbit");
 await mkdir(root);
 await Bun.write(join(root, "README.md"), "# Orbit\n");
-let status: Record<"codex" | "claude", AgentStatus> = {
-  codex: { installed: false },
-  claude: { installed: true, signedIn: false },
-};
+const home = join(profile, "home");
+await mkdir(home);
+const browser = await chromium.launch();
+withoutClis(home);
+const source = fakeSource();
 const options = {
   database: join(profile, "state.sqlite"),
   assets: resolve("dist"),
   terminal: true,
-  // With its own runner the host never starts a real CLI.
-  run: async () => {},
-  agentStatus: async () => status,
+  cliSource: source.redirect,
 };
 let host = startHost(options);
-const browser = await chromium.launch();
 const shots = process.env.WCB_SETUP_SHOTS;
 if (shots) await mkdir(shots, { recursive: true });
 try {
@@ -51,20 +51,64 @@ try {
 
   await page.goto(host.url);
   await agent("Codex").getByText("Not installed").waitFor();
-  await agent("Claude Code").getByText("Installed, not signed in").waitFor();
+  await agent("Claude Code").getByText("Not installed").waitFor();
+  await agent("Antigravity").getByText("Turned off").waitFor();
+  await setup.getByRole("button", { name: "Start without an agent" }).waitFor();
+  // The page shows what a button runs, for a terminal too.
   await agent("Claude Code")
     .getByRole("button", { name: /^Copy command/ })
     .click();
   await agent("Claude Code").getByText("Copied").waitFor();
-  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "claude auth login");
-  await setup.getByRole("button", { name: "Start without an agent" }).waitFor();
+  assert.match(await page.evaluate(() => navigator.clipboard.readText()), /claude\.ai\/install/);
   await shot("setup-needs-agents");
 
-  // The page checks again when the user comes back from a terminal.
-  status = { ...status, claude: { installed: true, signedIn: true } };
-  await page.evaluate(() => dispatchEvent(new Event("focus")));
+  // One click installs an agent and goes on to its sign-in, which asks for a code.
+  await agent("Claude Code").getByRole("button", { name: "Set up" }).click();
+  const code = agent("Claude Code").getByRole("textbox", { name: "Reply to the command" });
+  await code.waitFor();
+  await agent("Claude Code")
+    .getByRole("link", { name: "https://claude.ai/oauth/authorize?code=true" })
+    .waitFor();
+  assert.ok(await agent("Codex").getByRole("button", { name: "Set up" }).isDisabled());
+  await shot("setup-sign-in");
+  await code.fill("bad code");
+  await code.press("Enter");
+  await agent("Claude Code").getByText("It ended with code 1.").waitFor();
+  await agent("Claude Code").getByText("Installed, not signed in").waitFor();
+  // The other ways to sign in are there too.
+  await agent("Claude Code").getByRole("button", { name: "Sign in with SSO" }).waitFor();
+  await shot("setup-failed");
+  await page.setViewportSize({ width: 420, height: 900 });
+  await page.evaluate(() => document.querySelector(".workbench")!.setAttribute("data-theme", "light"));
+  await shot("setup-narrow-light");
+  await page.setViewportSize({ width: 1450, height: 900 });
+  await agent("Claude Code").getByRole("button", { name: "Sign in", exact: true }).click();
+  await code.fill("good code");
+  await code.press("Enter");
   await agent("Claude Code").getByText("Installed and signed in").waitFor();
   await setup.getByText("1 agent ready.").waitFor();
+
+  // An agent that is off is turned on first. Its CLI cannot be asked about the sign-in.
+  await agent("Antigravity").getByRole("button", { name: "Turn on" }).click();
+  await agent("Antigravity").getByRole("button", { name: "Set up" }).click();
+  const google = agent("Antigravity").getByRole("textbox", { name: "Reply to the command" });
+  await google.waitFor();
+  await agent("Antigravity").getByRole("button", { name: "Stop" }).click();
+  await agent("Antigravity").getByText("Stopped.").waitFor();
+  await agent("Antigravity").getByText("Its sign-in could not be checked").waitFor();
+  await agent("Antigravity").getByRole("button", { name: "Sign in", exact: true }).click();
+  await google.fill("good code");
+  await google.press("Enter");
+  await agent("Antigravity").getByText("Installed and signed in").waitFor();
+  await setup.getByText("2 agents ready.").waitFor();
+
+  // The page checks again when the user comes back from a terminal.
+  await fakeProgram(join(home, ".local", "bin"), "codex", "codex", "account");
+  await fakeProgram(join(home, "Programs", "OpenAI", "Codex", "bin"), "codex", "codex", "account");
+  await page.evaluate(() => dispatchEvent(new Event("focus")));
+  await agent("Codex")
+    .getByText(/^Installed/)
+    .waitFor();
 
   // Shortcuts of the workbench behind the page do nothing.
   await page.keyboard.press("Control+,");
@@ -103,7 +147,7 @@ try {
 
   // A profile from before the setup page opens on its projects.
   const used = await fixture();
-  const before = startHost({ ...used, assets: resolve("dist"), run: options.run });
+  const before = startHost({ ...used, assets: resolve("dist"), run: async () => {} });
   try {
     await page.goto(before.url);
     await page.locator(".we-input").first().waitFor();
@@ -114,8 +158,16 @@ try {
   }
   assert.deepEqual(errors, []);
   console.log("Setup page works.");
+} catch (error) {
+  if (shots)
+    await browser
+      .contexts()[0]
+      ?.pages()[0]
+      ?.screenshot({ path: join(shots, "failure.png") });
+  throw error;
 } finally {
   await browser.close();
   await host.close();
+  source.stop();
   await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }

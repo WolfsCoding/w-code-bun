@@ -268,7 +268,7 @@ function claudeReport({ name = "", status, error, tools = [] }: ClaudeServer): M
 const STATUS_REQUEST = "wcb-mcp-status";
 
 /** A folder only this user can open. The system's temporary folder can be shared. */
-async function privateFolder() {
+export async function privateFolder() {
   const dir = await mkdtemp(join(tmpdir(), `wcb-mcp-${process.pid}-`));
   if (process.platform === "win32") {
     // Drops what the folder inherits and lets in its owner (S-1-3-4) alone.
@@ -302,7 +302,7 @@ export function sweepServerFolders(root = tmpdir()) {
     if (pid && !running(pid)) removeNow(join(root, name));
   }
 }
-function removeNow(dir: string) {
+export function removeNow(dir: string) {
   try {
     rmSync(dir, { recursive: true, force: true });
   } catch {

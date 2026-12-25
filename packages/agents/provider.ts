@@ -1,4 +1,5 @@
 import type { RunAccess } from "./access";
+import type { AgentOptions } from "./agentOptions";
 import type { AgentTask, ToolStep } from "./activity";
 import type { Model } from "./catalog";
 import type { CliSetup } from "./clis";
@@ -114,6 +115,8 @@ export type RunInput = {
   prompt: string;
   model?: string;
   effort?: string;
+  /** What the thread chose of the options its model lists. Only for ACP agents. */
+  agentOptions?: AgentOptions;
   sessionId?: string;
   /** Continue `sessionId` in a new session with its history. The session itself stays as it is. */
   forkSession?: boolean;
@@ -132,6 +135,11 @@ export type RunInput = {
   access: RunAccess;
   mcp?: ServersForTurn;
   background?: Background;
+  /**
+   * The thread this turn belongs to. An agent that cannot open a session again then waits for its
+   * next turn, until `endKept`.
+   */
+  thread?: string;
 };
 
 /** Something the agent runs for a message that starts with "/" and this name. */
@@ -152,7 +160,8 @@ export type CommandScope = Pick<RunInput, "cwd" | "access" | "signal">;
  * `run` works through one turn. It holds the agent to `input.access`, puts what the mode leaves
  * open to `input.ask`, and emits a `session` to resume the thread by. It resolves after a
  * `status` of "done", and rejects when the turn failed or `input.signal` stopped it. No process
- * it started may outlive it, but for the commands it reported to `input.background`.
+ * it started may outlive it, but for the commands it reported to `input.background` and the
+ * process kept for `input.thread`.
  *
  * A provider can have several accounts. Each call gets the `launch` of one: its program, and the
  * arguments and environment that belong to it. Whatever the CLI keeps on disk is read from the
@@ -168,6 +177,10 @@ export type AgentProvider = {
   models(launch: Launch): Promise<Model[]>;
   /** The agent's own commands and skills in a folder. Starts no turn, hook or MCP server. */
   commands?(scope: CommandScope, launch: Launch): Promise<AgentCommand[]>;
+  /** The sign-ins the agent itself names, for one whose commands are not known. */
+  signIns?(launch: Launch, signal: AbortSignal): Promise<{ id: string; name: string }[]>;
+  /** Goes through one of them. The agent opens the browser, and `heard` gets what it says. */
+  signIn?(launch: Launch, id: string, signal: AbortSignal, heard: (text: string) => void): Promise<void>;
   /** Set when `usage` holds what the whole session used so far, not what the turn used. */
   sessionUsage?: true;
 };

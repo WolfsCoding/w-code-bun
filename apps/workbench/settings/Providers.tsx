@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { accountName, type AccountInput } from "../../../packages/agents/accounts";
 import type { CliInfo } from "../../../packages/agents/clis";
 import { providerInfo, type Provider } from "../../../packages/agents/providers";
@@ -14,6 +14,7 @@ import { Held, ManagedBy, notAllowed, usePolicy } from "../policy/Managed";
 import { AccountDialog } from "./AccountDialog";
 import { CliDialog } from "./CliDialog";
 import { ModelInput, Row, Switch, type ControlProps } from "./Controls";
+import { RegistryDialog } from "./RegistryDialog";
 import "./providers.css";
 
 const modelKeys: Partial<Record<Provider, "codexModel" | "claudeModel">> = {
@@ -104,6 +105,7 @@ export function Providers({ controller, scope, brief }: Props) {
   const manage = !brief && scope === "device";
   const { infos, load } = useCliInfo(accounts, manage);
   const [opened, openCli] = useState<ShownAccount>();
+  const [finding, find] = useState(false);
   async function save(input: AccountInput) {
     await call("saveAccount", input);
     if (input.id !== undefined) forgetModels(input.id);
@@ -213,11 +215,23 @@ export function Providers({ controller, scope, brief }: Props) {
             "Use Codex or Claude Code with a second sign-in, such as one for work, with its own usage limits and entry in the model picker. Or add any other agent that speaks the Agent Client Protocol (ACP).",
           )}
         >
+          {allowsProvider(policy, "acp") && (
+            <button className="pref-action" onClick={() => find(true)}>
+              <Search />
+              {t("Find agents…")}
+            </button>
+          )}
           <button className="pref-action" onClick={() => edit({})}>
             <Plus />
             {t("Add account…")}
           </button>
         </Row>
+      )}
+      {finding && (
+        <RegistryDialog
+          added={() => checkAccounts().catch((error: Error) => setFailure(error.message))}
+          close={() => find(false)}
+        />
       )}
       {editing && (
         <AccountDialog
@@ -240,11 +254,13 @@ export function Providers({ controller, scope, brief }: Props) {
           dialog={{
             title: t("Remove {name}?", { name: accountName(removing) }),
             description:
-              (providerInfo[removing.provider].custom
-                ? "Its saved secrets are deleted. The program and what it saved itself stay."
-                : removing.home
-                  ? `Its saved secrets are deleted. The folder ${removing.home} stays.`
-                  : "Its sign-in, saved secrets and the agent's own copies of its sessions are deleted.") +
+              (removing.registry
+                ? "Its saved secrets and the downloaded program are deleted. What it saved itself stays."
+                : providerInfo[removing.provider].custom
+                  ? "Its saved secrets are deleted. The program and what it saved itself stay."
+                  : removing.home
+                    ? `Its saved secrets are deleted. The folder ${removing.home} stays.`
+                    : "Its sign-in, saved secrets and the agent's own copies of its sessions are deleted.") +
               " Its threads stay and need another account to go on.",
             confirmLabel: providerInfo[removing.provider].custom ? "Remove agent" : "Remove account",
             destructive: true,
