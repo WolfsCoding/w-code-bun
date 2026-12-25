@@ -4,6 +4,7 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   View,
@@ -42,6 +43,7 @@ export function Header(props: {
   detail?: ReactNode;
   back?: () => void;
   onTitle?: () => void;
+  titleLabel?: string;
   children?: ReactNode;
 }) {
   const title = (
@@ -65,7 +67,7 @@ export function Header(props: {
       {props.onTitle ? (
         <Pressable
           role="button"
-          aria-label={props.title + ", switch computer"}
+          aria-label={props.titleLabel}
           onPress={props.onTitle}
           style={press(kit.titlePress)}
         >
@@ -135,6 +137,29 @@ export function Field({ label, ...input }: TextInputProps & { label: string }) {
     </View>
   );
 }
+export function Toggle(props: {
+  title: string;
+  detail?: string;
+  value: boolean;
+  disabled?: boolean;
+  onChange: (on: boolean) => void;
+}) {
+  return (
+    <View style={kit.row}>
+      <View style={kit.titles}>
+        <Label>{props.title}</Label>
+        {!!props.detail && <Label style={kit.small}>{props.detail}</Label>}
+      </View>
+      <Switch
+        aria-label={props.title}
+        value={props.value}
+        disabled={props.disabled}
+        trackColor={{ true: color.button, false: color.edge }}
+        onValueChange={props.onChange}
+      />
+    </View>
+  );
+}
 export function Problem({ children }: { children: string }) {
   if (!children) return null;
   return (
@@ -150,6 +175,7 @@ export function Row(props: {
   value?: string;
   selected?: boolean;
   onPress: () => void;
+  onLongPress?: () => void;
   children?: ReactNode;
 }) {
   return (
@@ -157,6 +183,7 @@ export function Row(props: {
       role="button"
       aria-selected={props.selected}
       onPress={props.onPress}
+      onLongPress={props.onLongPress}
       style={press([kit.row, props.selected && kit.selected])}
     >
       <View style={kit.titles}>
@@ -230,6 +257,11 @@ export const kit = StyleSheet.create({
   page: { padding: 16, gap: 14, maxWidth: 640, width: "100%", alignSelf: "center" },
   text: { color: color.fg, fontSize: 16, lineHeight: 22 },
   small: { color: color.muted, fontSize: 13, lineHeight: 18 },
+  empty: { color: color.muted, padding: 24, textAlign: "center" },
+  caption: { paddingHorizontal: 16, paddingVertical: 6 },
+  /** What is filled in on a sheet. */
+  form: { gap: 12, paddingHorizontal: 16, paddingBottom: 12 },
+  quiet: { backgroundColor: "transparent", paddingHorizontal: 10 },
   header: {
     minHeight: 56,
     flexDirection: "row",

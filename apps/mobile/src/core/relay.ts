@@ -3,10 +3,11 @@ import { join, openTunnel, type Stream } from "./tunnel";
 
 /*
  * HTTP/1.1 and WebSocket inside the sealed connection, where the phone's own network code cannot
- * go. Only what the gateway answers with: one request a connection, and a socket that listens.
+ * go. Only what the gateway answers with: one request a connection, or a socket.
  */
 const utf8 = new TextEncoder();
 const HEAD_LIMIT = 64 * 1024;
+const MESSAGE_LIMIT = 16 * 1024 * 1024;
 // The gateway takes any address written as numbers for its own.
 const HOST = "127.0.0.1";
 
@@ -95,9 +96,14 @@ async function* bodyOf(from: Reader, headers: Map<string, string>) {
 /** A frame from the phone to the computer. Only a client's frames are masked. */
 function frame(opcode: number, content: Uint8Array) {
   const mask = crypto.getRandomValues(new Uint8Array(4));
-  // Control frames only, so the length always fits one byte.
-  const body = content.slice(0, 125).map((byte, i) => byte ^ mask[i & 3]);
-  return join(Uint8Array.of(0x80 | opcode, 0x80 | body.length), mask, body);
+  const body = content.map((byte, i) => byte ^ mask[i & 3]);
+  const { length } = body;
+  const head = new DataView(new ArrayBuffer(length < 126 ? 2 : length < 65536 ? 4 : 10));
+  head.setUint8(0, 0x80 | opcode);
+  head.setUint8(1, 0x80 | (length < 126 ? length : length < 65536 ? 126 : 127));
+  if (head.byteLength === 4) head.setUint16(2, length);
+  if (head.byteLength === 10) head.setUint32(6, length);
+  return join(new Uint8Array(head.buffer), mask, body);
 }
 
 export function overRelay(relay: string, key: string, Socket: typeof WebSocket): Net {
@@ -138,11 +144,11 @@ export function overRelay(relay: string, key: string, Socket: typeof WebSocket):
     listen(path, protocols, events) {
       let stream: Stream | undefined;
       let over = false;
-      function finish(code: number) {
+      function finish(code: number, reason = "") {
         stream?.close();
         if (over) return;
         over = true;
-        events.close(code);
+        events.close(code, reason);
       }
       async function open() {
         stream = await openTunnel(relay, key, Socket);
@@ -159,22 +165,44 @@ export function overRelay(relay: string, key: string, Socket: typeof WebSocket):
         );
         const from = reader(stream);
         if ((await from.head()).status !== 101) return finish(1006);
+        if (over) return;
         events.open();
+        const numberOf = async (count: number) =>
+          (await from.exactly(count)).reduce((value, byte) => value * 256 + byte, 0);
+        let kind = 0;
+        let parts: Uint8Array[] = [];
         for (;;) {
           const [first, second] = await from.exactly(2);
           let length = second & 127;
-          if (length === 126) length = new DataView((await from.exactly(2)).slice().buffer).getUint16(0);
-          else if (length === 127) throw Error("Too large");
+          if (length > 125) length = await numberOf(length === 126 ? 2 : 8);
+          if (length > MESSAGE_LIMIT) throw Error("Too large");
           const content = await from.exactly(length);
           const opcode = first & 15;
           if (over) return;
-          if (opcode === 1) events.message();
-          else if (opcode === 9) stream.write(frame(10, content));
-          else if (opcode === 8) return finish(length >= 2 ? (content[0] << 8) | content[1] : 1005);
+          if (opcode === 9) stream.write(frame(10, content));
+          else if (opcode === 8)
+            return length < 2
+              ? finish(1005)
+              : finish((content[0] << 8) | content[1], new TextDecoder().decode(content.subarray(2)));
+          else if (opcode < 3) {
+            if (opcode) [kind, parts] = [opcode, []];
+            parts.push(content);
+            if (!(first & 0x80)) continue;
+            const whole = parts.length === 1 ? content : join(...parts);
+            parts = [];
+            events.message(kind === 1 ? new TextDecoder().decode(whole) : whole);
+          }
         }
       }
       open().catch(() => finish(1006));
       return {
+        send(text) {
+          try {
+            if (!over) stream?.write(frame(1, utf8.encode(text)));
+          } catch {
+            finish(1006);
+          }
+        },
         close() {
           over = true;
           stream?.close();

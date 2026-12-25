@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import {
   KeyboardAvoidingView,
   Platform,
@@ -12,20 +12,65 @@ import { findModel } from "../../../../packages/agents/modelOptions";
 import { firstModel } from "../../../../packages/agents/ownModels";
 import { heldAccess } from "../../../../packages/agents/providers";
 import { effortLabel, effortsOf, modelsOf, threadEffort } from "../../../workbench/chat/models";
+import { newDraft, type About } from "../core/about";
+import { changeDraft, dropDraft } from "../core/drafts";
 import { accessChoices, agentChoices } from "../core/modes";
+import type { Phone } from "../core/phone";
 import type { Draft } from "../core/session";
-import { Button, Header, kit, Pick, Problem, useWork } from "../ui/kit";
+import { Button, Header, kit, Label, Pick, Problem, useWork } from "../ui/kit";
 import { color } from "../ui/theme";
+import { AttachButton, DraftFiles, useDraft } from "./Attach";
 import type { ScreenProps } from "./Threads";
 
-export function NewThread({ phone, session, view }: ScreenProps) {
-  const newest = [...view.threads].sort((a, b) => b.updated - a.updated)[0];
-  const [choice, setChoice] = useState<Omit<Draft, "text">>(() =>
-    session.fresh(
-      view.projects.some(({ id }) => id === newest?.project) ? newest.project : view.projects[0].id,
-    ),
+/** Starts on `host`, on the computer the list shows, or on the one that was used last. */
+export function NewThread(props: { phone: Phone; host?: string; about?: About }) {
+  const { phone, host, about } = props;
+  const { only } = useSyncExternalStore(phone.watch, phone.get);
+  const open = useSyncExternalStore(phone.all.watch, phone.all.get);
+  const usable = open.filter(({ view }) => view.info && view.projects.length);
+  const latest = ({ view }: (typeof open)[number]) =>
+    Math.max(0, ...view.threads.map(({ updated }) => updated));
+  const [picked, setPicked] = useState(
+    () => host ?? only ?? [...usable].sort((a, b) => latest(b) - latest(a))[0]?.session.computer.id,
   );
-  const [text, setText] = useState("");
+  const now = usable.find(({ session }) => session.computer.id === picked) ?? usable[0];
+  if (!now)
+    return (
+      <Box style={kit.body}>
+        <Header title="New thread" back={phone.back} />
+        <Label style={kit.empty}>No computer with a project is connected.</Label>
+      </Box>
+    );
+  // What it is about is only known to be on this computer.
+  const computers = (about ? [now] : usable).map(({ session: { computer } }) => ({
+    value: computer.id,
+    title: computer.label,
+  }));
+  return (
+    <Compose
+      key={now.session.computer.id}
+      phone={phone}
+      {...now}
+      about={about}
+      computers={computers}
+      pick={setPicked}
+    />
+  );
+}
+type ComposeProps = ScreenProps & {
+  about?: About;
+  computers: { value: string; title: string }[];
+  pick: (computer: string) => void;
+};
+function Compose({ phone, session, view, about, computers, pick }: ComposeProps) {
+  const newest = [...view.threads].sort((a, b) => b.updated - a.updated)[0];
+  const first = about?.project ?? newest?.project;
+  const [choice, setChoice] = useState<Omit<Draft, "text">>(() =>
+    session.fresh(view.projects.some(({ id }) => id === first) ? first! : view.projects[0].id),
+  );
+  // The files are on this computer, so another one gets a draft of its own.
+  const draft = newDraft(session.computer.id, about);
+  const { text, files, copying } = useDraft(draft);
   const { busy, problem, run } = useWork();
   const { provider, access } = choice;
   const all = modelsOf(view.models, choice);
@@ -43,12 +88,31 @@ export function NewThread({ phone, session, view }: ScreenProps) {
           placeholder="What should the agent do?"
           placeholderTextColor={color.muted}
           value={text}
-          onChangeText={setText}
+          onChangeText={(text) => changeDraft(draft, { text })}
           multiline
           autoFocus
           style={[kit.input, styles.input]}
         />
+        <DraftFiles draft={draft} />
+        <AttachButton
+          draft={draft}
+          session={session}
+          project={choice.project}
+          disabled={view.phase !== "ready"}
+        />
         <Box style={styles.picks}>
+          {computers.length > 1 && (
+            <Pick
+              title="Computer"
+              value={session.computer.id}
+              choices={computers}
+              onPick={(id) => {
+                // What was typed goes along.
+                if (text) changeDraft(newDraft(id), { text });
+                pick(id);
+              }}
+            />
+          )}
           <Pick
             title="Project"
             value={choice.project}
@@ -96,12 +160,18 @@ export function NewThread({ phone, session, view }: ScreenProps) {
         <Problem>{problem || view.problem}</Problem>
         <Button
           kind="main"
-          disabled={busy || !text.trim() || view.phase !== "ready"}
+          disabled={
+            busy || copying !== undefined || (!text.trim() && !files.length) || view.phase !== "ready"
+          }
           onPress={() =>
             run(async () => {
               const picked = chosen ? choice.model : model.id;
-              const id = await session.start({ ...choice, model: picked, effort, text: text.trim() });
-              phone.swap({ name: "thread", id });
+              const { pullRequests, issues } = about ?? {};
+              const links = { ...(pullRequests && { pullRequests }), ...(issues && { issues }) };
+              const what = { ...choice, model: picked, effort, ...links };
+              const id = await session.start({ ...what, text, files });
+              for (const { value } of computers) dropDraft(newDraft(value, about));
+              phone.swap({ name: "thread", host: session.computer.id, id });
             })
           }
         >

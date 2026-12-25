@@ -3,8 +3,8 @@ import { memo, type ReactNode } from "react";
 import { Linking, ScrollView, StyleSheet, Text, View } from "react-native";
 import { color, mono } from "./theme";
 
-/** An agent writes this text, so only links to web pages open. */
-function openLink(href: string) {
+/** Others write these addresses, so only links to web pages open. */
+export function openLink(href: string) {
   if (/^https?:\/\//i.test(href)) void Linking.openURL(href).catch(() => {});
 }
 const decode = (text: string) =>

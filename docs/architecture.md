@@ -262,7 +262,7 @@ An answer to `sync` counts as delivered when the host sends it. A client that di
 
 ### The phone app
 
-`apps/mobile` is a paired device like any other, with its own packages and lockfile. `src/core` holds everything but the screens and runs without a phone. It shares `packages/protocol` and the workbench's thread logic, so both save the same messages.
+`apps/mobile` is a paired device like any other, with its own packages and lockfile. `src/core` holds everything but the screens and runs without a phone. It shares `packages/protocol` and the workbench's thread logic, so both save the same messages. Each paired computer has a session of its own, all connected at once, and only the lists put them together.
 
 - It asks the descriptor for the computer's id before it sends a code or a session, on every connection, and follows no redirect. Behind a relay the key in the pairing link proves the computer.
 - The session is in the phone's secure storage, bound to the device and readable only while it is unlocked. Once the computer refuses it, the app clears the screen and deletes it.

@@ -11,7 +11,9 @@ import {
   completedText,
   titleSeed,
 } from "../../../../packages/protocol/transcript";
+import { attachedFolders } from "../../../workbench/chat/attachments";
 import { afterLimit, type LimitRules } from "../../../workbench/chat/limitStop";
+import { kept } from "./files";
 
 /*
  * What a turn does to its thread, as useChatRuns in the workbench does it. Both save the thread, so
@@ -28,12 +30,14 @@ const replyOf = (thread: Thread, turn: string, update: (message: Message) => Mes
   ),
 });
 
+/** The folders a turn may read: those attached so far, and the ones of this message. */
+export function foldersOf(thread: Pick<Thread, "folders">, message: FollowUp) {
+  const all = [...new Set([...(thread.folders ?? []), ...attachedFolders(message)])];
+  return all.length ? all : undefined;
+}
 /** The thread with the user's message and an empty reply. */
-export function beginTurn(
-  thread: Thread,
-  { id, text }: Pick<FollowUp, "id" | "text">,
-  now: number,
-): Thread {
+export function beginTurn(thread: Thread, message: FollowUp, now: number): Thread {
+  const { id, text, attachments } = message;
   const both = { turnId: id, createdAt: now };
   const sessionId = thread.fresh ? undefined : thread.sessionId;
   const { provider, account, model } = thread;
@@ -41,6 +45,7 @@ export function beginTurn(
   return {
     ...thread,
     fresh: undefined,
+    folders: foldersOf(thread, message),
     sessionId,
     resumeAtReset: undefined,
     title: thread.title === "New thread" ? titleSeed(text) : thread.title,
@@ -51,7 +56,14 @@ export function beginTurn(
     resumeSessionAt: sessionId ? thread.resumeSessionAt : undefined,
     messages: [
       ...thread.messages.filter((message) => message.turnId !== id),
-      { role: "user", text, ran, ...(thread.fresh ? { fresh: true } : {}), ...both },
+      {
+        role: "user",
+        text,
+        ran,
+        ...kept(attachments),
+        ...(thread.fresh ? { fresh: true } : {}),
+        ...both,
+      },
       { role: "assistant", text: "", ...both },
     ],
   };

@@ -12,16 +12,8 @@ const ways = {
   relay: "Through a relay, encrypted",
   open: "Not encrypted",
 };
-function OneComputer({
-  phone,
-  computer,
-  isOpen,
-}: {
-  phone: Phone;
-  computer: Computer;
-  isOpen: boolean;
-}) {
-  const { alertMode } = useSyncExternalStore(phone.watch, phone.get);
+function OneComputer({ phone, computer }: { phone: Phone; computer: Computer }) {
+  const alertMode = useSyncExternalStore(phone.watch, phone.get).alertModes[computer.id];
   const [asks, setAsks] = useState(false);
   const { busy, problem, run } = useWork();
   const privacy = privacyOf(computer);
@@ -32,27 +24,23 @@ function OneComputer({
       <Label style={[kit.small, { color: privacy === "open" ? color.warning : color.positive }]}>
         {ways[privacy]}
       </Label>
-      {isOpen ? (
-        <View style={styles.line}>
-          <View style={styles.words}>
-            <Label>Alerts</Label>
-            <Label style={kit.small}>
-              {alertMode === "off"
-                ? "This phone is ready. Turn on Phone alerts on the computer too, under Sharing & access."
-                : "When an agent finishes, fails or needs an answer."}
-            </Label>
-          </View>
-          <Switch
-            aria-label={"Alerts from " + computer.label}
-            value={!!computer.alerts}
-            disabled={busy}
-            trackColor={{ true: color.button, false: color.edge }}
-            onValueChange={(on) => run(() => phone.setAlerts(on))}
-          />
+      <View style={styles.line}>
+        <View style={styles.words}>
+          <Label>Alerts</Label>
+          <Label style={kit.small}>
+            {alertMode === "off"
+              ? "This phone is ready. Turn on Phone alerts on the computer too, under Sharing & access."
+              : "When an agent finishes, fails or needs an answer."}
+          </Label>
         </View>
-      ) : (
-        <Button onPress={() => phone.select(computer.id)}>Open</Button>
-      )}
+        <Switch
+          aria-label={"Alerts from " + computer.label}
+          value={!!computer.alerts}
+          disabled={busy}
+          trackColor={{ true: color.button, false: color.edge }}
+          onValueChange={(on) => run(() => phone.setAlerts(computer.id, on))}
+        />
+      </View>
       <Problem>{problem}</Problem>
       {asks ? (
         <View style={styles.line}>
@@ -77,19 +65,14 @@ function OneComputer({
   );
 }
 export function Settings({ phone }: { phone: Phone }) {
-  const { computers, session, notice } = useSyncExternalStore(phone.watch, phone.get);
+  const { computers, notice } = useSyncExternalStore(phone.watch, phone.get);
   return (
     <View style={kit.body}>
       <Header title="Settings" back={phone.back} />
       <ScrollView contentContainerStyle={kit.page}>
         <Problem>{notice}</Problem>
         {computers.map((computer) => (
-          <OneComputer
-            key={computer.id}
-            phone={phone}
-            computer={computer}
-            isOpen={session?.computer.id === computer.id}
-          />
+          <OneComputer key={computer.id} phone={phone} computer={computer} />
         ))}
         <Button kind="main" onPress={() => phone.go({ name: "pair" })}>
           Add a computer
