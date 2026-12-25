@@ -408,6 +408,89 @@
 .tb-members .tb-title {
   color: var(--fg);
 }
+.tb-activity {
+  flex: none;
+  /* Whole weeks only. */
+  width: calc(round(down, 100% - 15px, 13px) - 3px);
+  margin: 0 9px;
+  padding: 11px 0 6px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.tb-activity header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 8px;
+  margin-bottom: 6px;
+  font-weight: 500;
+}
+.tb-activity header small {
+  color: var(--tb-secondary);
+  font-size: 10px;
+  font-weight: 400;
+}
+.tb-scale {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+  margin-top: 6px;
+  color: var(--tb-secondary);
+  font-size: 10px;
+}
+.tb-scale i {
+  width: 8px;
+  height: 8px;
+}
+.tb-scale i:first-of-type {
+  margin-left: 1px;
+}
+.tb-scale i:last-of-type {
+  margin-right: 1px;
+}
+/* The newest week comes first, so the row starts at its right end and scrolls back in time. */
+.tb-weeks {
+  display: flex;
+  flex-direction: row-reverse;
+  gap: 3px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.tb-weeks > div {
+  display: grid;
+  flex: none;
+  grid-template: 14px / 10px;
+  grid-auto-rows: 10px;
+  gap: 3px;
+  align-content: start;
+}
+.tb-weeks small {
+  color: var(--tb-secondary);
+  font-size: 10px;
+  line-height: 14px;
+  white-space: nowrap;
+}
+.tb-activity [data-level] {
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--positive) var(--share), transparent);
+}
+.tb-activity [data-level="0"] {
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+}
+.tb-activity [data-level="1"] {
+  --share: 30%;
+}
+.tb-activity [data-level="2"] {
+  --share: 52%;
+}
+.tb-activity [data-level="3"] {
+  --share: 76%;
+}
+.tb-activity [data-level="4"] {
+  --share: 100%;
+}
 .tb-notice {
   position: sticky;
   bottom: 0;

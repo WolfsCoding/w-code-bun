@@ -60,6 +60,7 @@ import type { ProjectActions } from "../app/workspace";
 import { firstMessage } from "../chat/titles";
 import type { Titles } from "../chat/useTitles";
 import { isListed } from "../app/state";
+import { ActivityGraph } from "./ActivityGraph";
 import { Menu, type MenuItem, type MenuState } from "./Menu";
 import {
   finishRun,
@@ -1135,6 +1136,7 @@ export function Sidebar({
         )}
         {sections.slice(2).map(renderSection)}
       </div>
+      <ActivityGraph {...{ threads, now }} />
       {menu && <Menu menu={menu} close={() => show(null)} />}
     </aside>
   );

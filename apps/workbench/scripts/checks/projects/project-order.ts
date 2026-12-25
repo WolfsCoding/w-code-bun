@@ -72,7 +72,7 @@ try {
     folders.filter({ has: page.locator(".tb-toggle > .clip", { hasText: new RegExp(`^${name}$`) }) });
   const shot = (name: string) =>
     page.screenshot({ path: join(shots, name + ".png"), animations: "disabled" });
-  await bar.locator(".tb-list").click({ button: "right", position: { x: 100, y: 500 } });
+  await bar.locator(".tb-list").click({ button: "right", position: { x: 100, y: 450 } });
   await page.getByText("Project Folders", { exact: true }).click();
   await folder("orbit").getByText("Try it in the clone").waitFor();
   // The clone's message from three hours ago counts for the group, before nova and after comet.

@@ -181,13 +181,13 @@ try {
   await page.keyboard.press("Escape");
   // The sidebar's folders follow. The selected thread's project still leads New thread in.
   await bar.getByRole("button", { name: "Improve project search", exact: true }).click();
-  await bar.locator(".tb-list").click({ button: "right", position: { x: 100, y: 500 } });
+  await bar.locator(".tb-list").click({ button: "right", position: { x: 100, y: 450 } });
   await page.getByText("Project Folders").click();
   assert.deepEqual(await bar.locator(".tb-group .tb-toggle > .clip").allTextContents(), [
     "comet",
     "Orbit Search",
   ]);
-  await bar.locator(".tb-list").click({ button: "right", position: { x: 100, y: 500 } });
+  await bar.locator(".tb-list").click({ button: "right", position: { x: 100, y: 450 } });
   await page.getByText("Project Folders").click();
   await create.click();
   assert.match((await names())[0], /^Orbit Search/);

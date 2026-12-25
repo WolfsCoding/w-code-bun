@@ -271,6 +271,11 @@ try {
   await shot("working");
   finish.resolve();
   await bar.locator('[data-status="Done"]').nth(1).waitFor();
+  const year = bar.getByRole("img", { name: "1 message in the past year" });
+  const today = year.locator("div").first().locator("span").last();
+  assert.equal(await today.getAttribute("data-level"), "4");
+  assert.match((await today.getAttribute("data-tip"))!, /^1 message on /);
+  await bar.getByText("1 Thread · 1 week", { exact: true }).waitFor();
   await row(second).hover();
   await bar.locator(".tb-row:hover").getByLabel("Snooze Thread").click();
   await option("In 1 hour").click();
@@ -285,7 +290,7 @@ try {
   await rename.press("Enter");
   const renamed = "Keyboard navigation";
   await row(renamed).waitFor();
-  await bar.locator(".tb-list").click({ button: "right", position: { x: 100, y: 500 } });
+  await bar.locator(".tb-list").click({ button: "right", position: { x: 100, y: 450 } });
   await option("Sort by Creation Date").click();
   // The drop targets for Pinned and Active appear when dragging starts.
   await row(third).hover();
@@ -308,7 +313,7 @@ try {
   assert((await persisted).ok());
   await restart();
   assert.equal(await bar.locator('[data-section="Active"] .tb-title').first().innerText(), third);
-  await bar.locator(".tb-list").click({ button: "right", position: { x: 100, y: 500 } });
+  await bar.locator(".tb-list").click({ button: "right", position: { x: 100, y: 450 } });
   await option("Project Folders").click();
   await bar.locator(".tb-members").waitFor();
   await shot("folders");
