@@ -1110,9 +1110,9 @@ export type Methods = {
   windowTitle: (title: string, thread?: string) => boolean;
   /** Puts a count on the app's taskbar button. `picture` is the badge as a PNG in Base64. */
   windowBadge: (count: number, picture?: string) => boolean;
-  /** Shows a thread in a window of its own, or raises the one it has. */
-  popOut: (thread: string) => boolean;
-  /** Closes the window of a thread and raises the main window. */
+  /** Shows a thread, or only its browser, in a window of its own, or raises the one it has. */
+  popOut: (thread: string, part?: "browser") => boolean;
+  /** Closes the window of a thread, or of "browser:" and a thread, and raises the main window. */
   popIn: (thread: string) => boolean;
   showMainWindow: () => boolean;
   respond: (id: string, requestId: string, reply: AgentReply) => boolean;

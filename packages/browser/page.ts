@@ -1,10 +1,15 @@
 import type { Chromium } from "./chromium";
 import {
   webAddress,
+  type Box,
+  type FileRequest,
   type LogEntry,
+  type MarkedBox,
+  type MarkedElement,
+  type MarkStep,
+  type Markup,
   type PageDialog,
   type PageInput,
-  type Pick,
   type Scheme,
   type SelectMenu,
   type Size,
@@ -18,6 +23,8 @@ import {
   sourceOf,
   watchTitle,
 } from "./scripts";
+import { findText } from "./find";
+import { markedElement, markPage } from "./markup";
 import { outline, type AxNode } from "./outline";
 
 export type PageState = {
@@ -29,13 +36,12 @@ export type PageState = {
   error?: string;
   notice?: string;
   dialog?: PageDialog;
-  picking: boolean;
+  files?: FileRequest;
 };
 export type PageEvents = {
   change: (patch: Partial<PageState>) => void;
   frame: (image: Buffer, ack: () => void) => void;
   log: (entry: LogEntry) => void;
-  picked: (pick: Pick) => void;
   pointer: (x: number, y: number, press: boolean) => void;
   options: (menu: SelectMenu | null) => void;
   cursor: (cursor: string) => void;
@@ -52,14 +58,18 @@ const failure = (text: string) => {
   return failures[code] ?? (code.startsWith("ERR_CERT") ? "The site's certificate is not valid." : code);
 };
 /** A page can be stuck in its own script or a dialog, and nothing here may wait on it forever. */
-async function within<T>(work: Promise<T>, ms = 5000): Promise<T> {
+export async function within<T>(
+  work: Promise<T>,
+  ms = 5000,
+  late = "The page did not answer in time.",
+): Promise<T> {
   let timer: Timer | undefined;
   work.catch(() => {});
   try {
     return await Promise.race([
       work,
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(Error("The page did not answer in time.")), ms);
+        timer = setTimeout(() => reject(Error(late)), ms);
       }),
     ]);
   } finally {
@@ -100,15 +110,31 @@ export function createPage(chromium: Chromium, session: string, target: string, 
     chromium.send(method, params, session);
   const quiet = (method: string, params?: Record<string, unknown>) =>
     void send(method, params).catch(() => {});
+  /** The room the page is shown in, and the pixels it lays itself out in, which are fewer zoomed in. */
+  let room = defaultSize;
+  let zoom = 1;
   let size = defaultSize;
   const { scale } = chromium;
   let casting = false;
-  let frames = 0;
-  let settling: Timer | undefined;
+  /** Until when, and for how many pictures, the page is kept drawing. */
+  let drawUntil = 0;
+  let captures = 0;
+  let drawing: Promise<void> | undefined;
+  let overlayAt = 0;
+  let unanswered = 0;
+  let behind = false;
+  /**
+   * Pictures and size changes take turns. Chromium changes the size for a picture and then puts
+   * back the one before, so two at once leave a wrong one. The pointer of a zoomed page waits too.
+   */
+  let turns: Promise<unknown> = Promise.resolve();
   /** Counts documents, so a reference read from one page never points into the next. */
   let documents = 0;
   let dialog: PageDialog | undefined;
-  let picking = false;
+  /** The file field that waits for an answer. */
+  let field: number | undefined;
+  /** Frames inside the page, whose downloads are the page's. */
+  const inner = new Set<string>();
   let queue: Promise<unknown> = Promise.resolve();
   let cursorTimer: Timer | undefined;
   let hover = { x: 0, y: 0 };
@@ -165,114 +191,183 @@ export function createPage(chromium: Chromium, session: string, target: string, 
       ...(title ? { title: clip(title, 300) } : {}),
     });
   }
-  const metrics = () =>
-    send("Emulation.setDeviceMetricsOverride", { ...size, deviceScaleFactor: scale, mobile: false });
+  async function metrics() {
+    await send("Emulation.setDeviceMetricsOverride", {
+      ...size,
+      scale: zoom,
+      deviceScaleFactor: scale * zoom,
+      mobile: false,
+      dontSetVisibleSize: true,
+    });
+    // Frames have the size of the view, which would otherwise shrink with the layout.
+    await send("Emulation.setVisibleSize", room);
+  }
+  async function shape(nextRoom: Size, nextZoom: number) {
+    if (nextRoom.width === room.width && nextRoom.height === room.height && nextZoom === zoom) return;
+    room = nextRoom;
+    zoom = nextZoom;
+    size = { width: Math.round(room.width / zoom), height: Math.round(room.height / zoom) };
+    await resized();
+  }
   function startCast() {
     quiet("Page.startScreencast", { format: "jpeg", quality: 85, everyNthFrame: 1 });
   }
-  function frame(image: Buffer, ack = () => {}) {
+  function frame(image: Buffer, ack: () => void) {
     // Right after a resize Chromium still sends the old surface, scaled. The next frame may be long.
     const drawn = jpegSize(image);
-    const fits = (edge: number, wanted: number) => Math.abs(edge - wanted * scale) <= 2;
-    if (!casting || !drawn || !fits(drawn.width, size.width) || !fits(drawn.height, size.height))
+    // A zoomed page is laid out in whole pixels, each of which is several of a frame.
+    const fits = (edge: number, wanted: number) =>
+      Math.abs(edge - wanted * scale) <= 2 + (zoom === 1 ? 0 : zoom * scale);
+    if (!casting || !drawn || !fits(drawn.width, room.width) || !fits(drawn.height, room.height))
       return ack();
-    frames++;
     on.frame(image, ack);
   }
+  function turn<T>(work: () => Promise<T>): Promise<T> {
+    const done = turns.then(work);
+    turns = done.catch(() => {});
+    return done;
+  }
+  /**
+   * Chromium draws a page at rest once a second, which holds up its frames and pictures. A clear
+   * overlay that keeps moving makes it draw right away, and the page cannot tell.
+   */
+  function draw(ms = 0) {
+    drawUntil = Math.max(drawUntil, performance.now() + ms);
+    drawing ??= keepDrawing()
+      .catch(() => {})
+      .finally(() => (drawing = undefined));
+  }
+  async function keepDrawing() {
+    while (captures || performance.now() < drawUntil) {
+      await nudge();
+      await Bun.sleep(16);
+    }
+    await send("Overlay.hideHighlight");
+  }
+  function nudge() {
+    overlayAt = 1 - overlayAt;
+    const color = { r: 0, g: 0, b: 0, a: 0 };
+    return send("Overlay.highlightRect", { x: overlayAt, y: 0, width: 1, height: 1, color });
+  }
+  /**
+   * Chromium drops frames while earlier ones wait for their answer, also the last one of a change.
+   * One more after that shows how the page ended up.
+   */
+  function answered() {
+    if (--unanswered || !behind) return;
+    behind = false;
+    void nudge().catch(() => {});
+  }
   async function capture(params: Record<string, unknown>): Promise<string> {
-    const before = size;
+    captures++;
+    draw();
     try {
       return (await within(send("Page.captureScreenshot", params), 10_000)).data;
     } finally {
-      // Chromium ends a capture by restoring the page size it began with.
-      if (size !== before) await resized();
+      captures--;
     }
   }
-  /** Applies the size. A page at rest sends no frame for seconds, so a picture fills in. */
   async function resized() {
-    await metrics();
-    if (!casting) return;
-    clearTimeout(settling);
-    settling = setTimeout(() => void fillIn().catch(() => {}), 150);
+    await turn(metrics);
+    if (casting) draw(200);
   }
-  async function fillIn() {
-    const seen = frames;
-    const data = await capture({ format: "jpeg", quality: 85, optimizeForSpeed: true });
-    if (frames === seen) frame(Buffer.from(data, "base64"));
-  }
-  async function setPicking(next: boolean) {
-    await send("Overlay.setInspectMode", {
-      mode: next ? "searchForNode" : "none",
-      highlightConfig: {
-        showInfo: true,
-        contentColor: { r: 53, g: 116, b: 204, a: 0.25 },
-        borderColor: { r: 117, g: 170, b: 255, a: 1 },
-      },
-    });
-    // Only now does a click pick and no longer reach the page.
-    picking = next;
-    on.change({ picking });
-  }
-  async function screenshot(format: "png" | "jpeg", area?: { x: number; y: number } & Size) {
+  const screenshot = (format: "png" | "jpeg", area?: Box) => turn(() => picture(format, area));
+  async function picture(format: "png" | "jpeg", area?: Box) {
     if (!casting) await within(send("Page.bringToFront"));
     const options = { format, ...(format === "jpeg" ? { quality: 80 } : {}) };
     // What an agent gets is at most 1280 pixels wide, however large the page is shown.
-    const shrink = Math.min(1, 1280 / (size.width * scale));
-    const picture = async (params: object) =>
+    const shrink = Math.min(1, 1280 / (room.width * scale));
+    const take = async (params: object) =>
       `data:image/${format};base64,${await capture({ ...options, ...params })}`;
-    if (!area && shrink === 1) return picture({});
+    if (!area && shrink === 1) return take({});
     const { cssVisualViewport: view } = await within(send("Page.getLayoutMetrics"));
     const { x, y, ...box } = area ?? { x: 0, y: 0, width: view.clientWidth, height: view.clientHeight };
     // A clipped picture changes what the page paints, and the stream would show that.
     if (casting) await send("Page.stopScreencast");
     try {
-      return await picture({
+      return await take({
         clip: { ...box, x: x + view.pageX, y: y + view.pageY, scale: area ? 1 : shrink },
       });
     } finally {
       if (casting) startCast();
     }
   }
-  async function pickNode(backendNodeId: number) {
-    const url = (await history().then(({ currentIndex, entries }) => entries[currentIndex])).url;
-    const node = await resolveNode(backendNodeId, await world());
-    const found = await callOn<ReturnType<typeof describeElement>>(node, describeElement);
+  async function askForFiles(node: number | undefined, multiple: boolean) {
+    const wants =
+      node !== undefined &&
+      (await callOn<{ accept: string; folder: boolean }>(
+        await resolveNode(node, await world()),
+        function (this: HTMLInputElement) {
+          return { accept: this.accept, folder: this.webkitdirectory };
+        },
+      ));
+    if (!wants || wants.folder)
+      return on.change({
+        notice: `The page asked for ${wants ? "a folder" : "a file"} in a way that does not work here.`,
+      });
+    field = node;
+    on.change({ files: { multiple, accept: clip(wants.accept, 1000) }, notice: undefined });
+  }
+  async function describe({ id, changes }: MarkedBox, limit: number): Promise<MarkedElement> {
+    const { result } = await within(
+      send("Runtime.callFunctionOn", {
+        functionDeclaration: markedElement.toString(),
+        executionContextId: await within(world()),
+        arguments: [{ value: id }],
+      }),
+    );
+    if (!result.objectId) throw Error("A marked element is no longer on the page.");
+    const found = await callOn<ReturnType<typeof describeElement>>(result.objectId, describeElement);
     // Frameworks keep their source hints in the page's own world, so the page can forge them.
-    const hint = await resolveNode(backendNodeId)
+    const hint = await within(send("DOM.describeNode", { objectId: result.objectId }))
+      .then(({ node }) => resolveNode(node.backendNodeId))
       .then((object) => callOn<ReturnType<typeof sourceOf>>(object, sourceOf))
       .catch(() => undefined);
-    const { x, y, width, height } = found.box;
-    const left = Math.max(0, x - 8);
-    const top = Math.max(0, y - 8);
+    return {
+      selector: clip(found.selector, 500),
+      tag: clip(found.tag, 60),
+      text: clip(found.text, 500),
+      html: clip(found.html, limit),
+      box: found.box,
+      components: Array.isArray(hint?.components)
+        ? hint.components.slice(0, 6).map((name) => clip(name, 80))
+        : [],
+      source: hint?.source ? clip(hint.source, 300) : undefined,
+      changes: changes.map((change) => clip(change, 300)),
+    };
+  }
+  async function markup(areas: Box[]): Promise<Markup> {
+    const { currentIndex, entries } = await history();
+    const { marks } = (await run(markPage, { do: "look" })) ?? { marks: [] };
+    const elements: MarkedElement[] = [];
+    // One element may take more room in the message than each of many.
+    for (const mark of marks) elements.push(await describe(mark, marks.length > 1 ? 500 : 2000));
+    const boxes = [...elements.map(({ box }) => box), ...areas];
+    const left = Math.max(0, Math.min(...boxes.map(({ x }) => x)) - 8);
+    const top = Math.max(0, Math.min(...boxes.map(({ y }) => y)) - 8);
+    const right = Math.max(...boxes.map(({ x, width }) => x + width)) + 8;
+    const bottom = Math.max(...boxes.map(({ y, height }) => y + height)) + 8;
     const area = {
       x: left,
       y: top,
-      width: Math.min(size.width, x + width + 8) - left,
-      height: Math.min(size.height, y + height + 8) - top,
+      width: Math.min(size.width, right) - left,
+      height: Math.min(size.height, bottom) - top,
     };
     const image =
       area.width > 0 && area.height > 0
         ? await screenshot("png", area).catch(() => undefined)
         : undefined;
-    on.picked({
-      url: clip(url, 2000),
-      selector: clip(found.selector, 500),
-      tag: clip(found.tag, 60),
-      text: clip(found.text, 500),
-      html: clip(found.html, 2000),
-      size: { width: Math.round(width), height: Math.round(height) },
-      components: Array.isArray(hint?.components)
-        ? hint.components.slice(0, 6).map((name) => clip(name, 80))
-        : [],
-      source: hint?.source ? clip(hint.source, 300) : undefined,
-      image,
-    });
+    return { url: clip(entries[currentIndex]?.url, 2000), view: size, elements, area, image };
   }
 
   function handle(method: string, params: any) {
     switch (method) {
       case "Page.screencastFrame": {
-        const ack = () => quiet("Page.screencastFrameAck", { sessionId: params.sessionId });
+        if (++unanswered > 1) behind = true;
+        const ack = () => {
+          quiet("Page.screencastFrameAck", { sessionId: params.sessionId });
+          answered();
+        };
         frame(Buffer.from(params.data, "base64"), ack);
         break;
       }
@@ -290,7 +385,7 @@ export function createPage(chromium: Chromium, session: string, target: string, 
         if (frame.parentId) break;
         documents++;
         on.options(null);
-        if (picking) void setPicking(false).catch(() => {});
+        if (field !== undefined) on.change({ files: (field = undefined) });
         if (frame.unreachableUrl) on.change({ url: frame.unreachableUrl, title: "" });
         else if (frame.url !== "about:blank")
           on.change({ url: frame.url + (frame.urlFragment ?? ""), title: "", error: undefined });
@@ -317,13 +412,14 @@ export function createPage(chromium: Chromium, session: string, target: string, 
         on.change({ dialog });
         break;
       case "Page.fileChooserOpened":
-        on.change({ notice: "The page asked for a file. Choosing files is not available here." });
+        void askForFiles(params.backendNodeId, params.mode === "selectMultiple").catch(() => {});
         break;
-      case "Overlay.inspectNodeRequested":
-        void setPicking(false).catch(() => {});
-        void pickNode(params.backendNodeId).catch((error) =>
-          on.change({ notice: String(error.message) }),
-        );
+      case "Page.frameAttached":
+        inner.add(params.frameId);
+        break;
+      case "Page.frameDetached":
+        // A frame that only moved to another process keeps its id.
+        if (params.reason !== "swap") inner.delete(params.frameId);
         break;
       case "Inspector.targetCrashed":
         on.change({ error: "This page crashed. Reload it to try again.", loading: false });
@@ -372,7 +468,8 @@ export function createPage(chromium: Chromium, session: string, target: string, 
   }
 
   function mouse(type: string, x: number, y: number, extra: Record<string, unknown> = {}) {
-    return send("Input.dispatchMouseEvent", { type, x, y, ...extra });
+    // Places are in the page's pixels everywhere but here, where Chromium wants the view's.
+    return send("Input.dispatchMouseEvent", { type, x: x * zoom, y: y * zoom, ...extra });
   }
   // The popup of a select is drawn outside the page, where no frame shows it. The workbench
   // draws the list instead and the press never reaches the page.
@@ -383,10 +480,11 @@ export function createPage(chromium: Chromium, session: string, target: string, 
     return guarded;
   }
   async function input(event: PageInput) {
+    if (zoom !== 1) await turns;
     switch (event.type) {
       case "mouse": {
         const { x, y, modifiers, button, buttons, clicks } = event;
-        if (event.action === "down" && button === "left" && !picking && !dialog) {
+        if (event.action === "down" && button === "left" && !dialog) {
           if (await guardSelect(x, y)) return;
         }
         if (event.action === "up" && guarded) return void (guarded = false);
@@ -423,6 +521,11 @@ export function createPage(chromium: Chromium, session: string, target: string, 
       }
       case "text":
         return quiet("Input.insertText", { text: event.text });
+      case "compose": {
+        const { text } = event;
+        const end = text.length;
+        return quiet("Input.imeSetComposition", { text, selectionStart: end, selectionEnd: end });
+      }
       case "option":
         on.options(null);
         if (event.index !== null) await run(chooseOption, event.index).catch(() => {});
@@ -460,6 +563,7 @@ export function createPage(chromium: Chromium, session: string, target: string, 
     }
   }
   async function pressAt(x: number, y: number) {
+    if (zoom !== 1) await turns;
     on.pointer(x, y, false);
     await within(mouse("mouseMoved", x, y));
     on.pointer(x, y, true);
@@ -476,6 +580,7 @@ export function createPage(chromium: Chromium, session: string, target: string, 
 
   return {
     handle,
+    holds: (frame: string) => inner.has(frame),
     async setup(userAgent: string) {
       await Promise.all([
         send("Page.enable"),
@@ -511,12 +616,13 @@ export function createPage(chromium: Chromium, session: string, target: string, 
           .slice(0, 80);
       });
     },
-    async resize(next: Size) {
-      if (next.width === size.width && next.height === size.height) return;
-      size = next;
-      await resized();
+    /** How a panel draws the page: its layout, the zoom, and the pixels of a frame for one of it. */
+    get drawn() {
+      return { ...size, zoom, scale: scale * zoom };
     },
-    scale,
+    resize: (next: Size) => shape(next, zoom),
+    zoom: (next: number) => shape(room, next),
+    find: (query: string, step: -1 | 0 | 1) => run(findText, query, step),
     scheme: (scheme: Scheme) =>
       send("Emulation.setEmulatedMedia", {
         features: [{ name: "prefers-color-scheme", value: scheme === "system" ? "" : scheme }],
@@ -525,7 +631,13 @@ export function createPage(chromium: Chromium, session: string, target: string, 
       const address = webAddress(url);
       if (!address) throw Error("Only http and https pages open in the built-in browser.");
       on.change({ url: address, error: undefined, notice: undefined, loading: true });
-      const { errorText } = await within(send("Page.navigate", { url: address }), 30_000);
+      const { errorText, isDownload } = await within(send("Page.navigate", { url: address }), 30_000);
+      if (isDownload) {
+        // The page before is still there. A new tab has none and goes back to its start.
+        const { currentIndex, entries } = await history();
+        on.change({ url: entries[currentIndex]?.url ?? "", loading: false });
+        return;
+      }
       // Aborted means a download or a newer navigation took its place.
       if (errorText && errorText !== "net::ERR_ABORTED")
         on.change({ error: failure(errorText), loading: false });
@@ -536,7 +648,7 @@ export function createPage(chromium: Chromium, session: string, target: string, 
       const entry = entries[currentIndex + delta];
       if (entry) await send("Page.navigateToHistoryEntry", { entryId: entry.id });
     },
-    reload: () => send("Page.reload"),
+    reload: (ignoreCache = false) => send("Page.reload", { ignoreCache }),
     stop: () => send("Page.stopLoading"),
     /** Starts over for a new viewer, since the first frame is only sent on a start. */
     async cast(show: boolean) {
@@ -545,13 +657,22 @@ export function createPage(chromium: Chromium, session: string, target: string, 
       if (!show) return;
       await send("Page.bringToFront");
       startCast();
-      void fillIn().catch(() => {});
+      draw(200);
     },
     input(event: PageInput) {
       queue = queue.then(() => input(event)).catch(() => {});
     },
-    pick: setPicking,
+    /** What the panel shows, in full size. */
+    picture: () => screenshot("png", { x: 0, y: 0, ...size }),
+    mark: (step: MarkStep) => run(markPage, step),
+    markup,
     copy: () => run(selectedText),
+    async files(paths: string[]) {
+      const backendNodeId = field;
+      if (backendNodeId === undefined) throw Error("The page no longer asks for a file.");
+      on.change({ files: (field = undefined) });
+      if (paths.length) await send("DOM.setFileInputFiles", { files: paths, backendNodeId });
+    },
     answer: (accept: boolean, promptText?: string) =>
       send("Page.handleJavaScriptDialog", { accept, promptText }),
 

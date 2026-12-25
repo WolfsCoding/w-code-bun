@@ -1,5 +1,6 @@
+import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { rm } from "node:fs/promises";
+import { readdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { firefoxFixture } from "../../scripts/fixtures/firefox";
 import { fixture } from "../../scripts/fixtures/fixture";
@@ -7,8 +8,9 @@ import { startHost } from "../host";
 import type { AgentContext } from "./index";
 import { findChromium } from "./chromium";
 import { jpegSize } from "./page";
+import { removeFolder } from "./removeFolder";
 import { browserTools } from "./tools";
-import type { BrowserEvent, BrowserRequest, BrowserTab, ThreadBrowser } from "./types";
+import type { BrowserEvent, BrowserRequest, BrowserTab, Marks, MarkStep, ThreadBrowser } from "./types";
 
 const pages: Record<string, string> = {
   "/form": `<title>Form</title>
@@ -30,7 +32,7 @@ const pages: Record<string, string> = {
     <select style="top:100px" onchange="document.title='Size '+value"><option>Small<option>Large</select>
     <button style="top:150px" onclick="document.title='Answer '+confirm('Really?')">Ask</button>
     <script>const name1=document.getElementById('name')</script>`,
-  "/picked": `<title>Untouched</title><style>*{margin:0}</style>
+  "/marked": `<title>Untouched</title><style>*{margin:0}</style>
     <form data-testid="login" onclick="document.title='Clicked'" style="position:absolute;top:50px;left:20px;width:200px;height:100px">
       <input value="hunter2"></form>
     <script>const App=()=>{},LoginForm=()=>{};document.forms[0]['__reactFiber$x']={type:'form',
@@ -38,6 +40,27 @@ const pages: Record<string, string> = {
   "/scheme": `<script>const dark=matchMedia('(prefers-color-scheme: dark)');
     const tell=()=>document.title=innerWidth+(dark.matches?' dark':' light');
     onresize=dark.onchange=tell;tell()</script>`,
+  "/zoom": `<!doctype html><style>html{overflow:hidden}button{position:fixed;right:0;bottom:60px}</style>
+    <textarea autofocus></textarea><button onclick="document.title='Corner'">Corner</button><script>
+    const tell=()=>document.title=innerWidth+' x '+innerHeight+' at '+Math.round(devicePixelRatio*100)/100;
+    onresize=tell;tell();onmousedown=(e)=>document.title='Clicked '+e.clientX+', '+e.clientY</script>`,
+  "/shades": `<title>Shades</title><body><script>onmousemove=({clientX:x})=>{
+    document.body.style.background='hsl('+x*30+' 90% 50%)';
+    requestAnimationFrame(()=>requestAnimationFrame(()=>document.title=x))}</script>`,
+  "/words": `<!doctype html><title>Words</title><p>Orb<b>it
+      maps</b> (a+b)*</p><div id="host"></div><p hidden>secret</p><script>/* secret */</script>
+    <p id="state">nothing selected</p><p>two</p><p>boxes</p>
+    <div style="height:100px;overflow:auto"><p style="margin-top:3000px" id="far">ORBIT&nbsp;MAPS</p></div>
+    <p>${"eeeeeeeeee ".repeat(120)}</p>
+    <script>document.getElementById('host').attachShadow({mode:'open'}).innerHTML='<i>orbit maps</i>';
+    onselectionchange=()=>state.textContent='selected';
+    new IntersectionObserver(([x])=>x.isIntersecting&&(document.title='Seen')).observe(far)</script>`,
+  "/upload": `<title>Upload</title><button onclick="ask(true)">One</button><button onclick="ask(false)">Hidden</button>
+    <input type="file" id="one" accept=".txt" hidden><script>
+    async function show({target:{files}}){document.title=files.length>1?files.length+' files':files[0].name+' '+await files[0].text()}
+    one.onchange=show
+    function ask(shown){if(shown)return one.click();const field=document.createElement('input');
+      Object.assign(field,{type:'file',multiple:true,onchange:show}).click()}</script>`,
   "/second": "<title>Second</title><h1>The second page</h1>",
   "/hang": "<title>Hang</title><button onclick='for(;;);'>Hang</button>",
 };
@@ -60,6 +83,7 @@ describe.skipIf(!findChromium())("the built-in browser", () => {
     const events: BrowserEvent[] = [];
     let frames = 0;
     let picture: Buffer | undefined;
+    let held: BrowserRequest[] | undefined;
     let check = () => {};
     const closed = new Promise<number>((resolve) => (ws.onclose = (event) => resolve(event.code)));
     const send = (message: BrowserRequest) => ws.send(JSON.stringify(message));
@@ -67,7 +91,8 @@ describe.skipIf(!findChromium())("the built-in browser", () => {
       if (typeof data !== "string") {
         frames++;
         picture = Buffer.from(data as ArrayBuffer);
-        send({ type: "ack" });
+        if (held) held.push({ type: "ack" });
+        else send({ type: "ack" });
       } else {
         const event = JSON.parse(data) as BrowserEvent;
         events.push(event);
@@ -116,6 +141,14 @@ describe.skipIf(!findChromium())("the built-in browser", () => {
       active,
       frames: () => frames,
       picture: () => picture,
+      /** Leaves pictures without an answer until the returned function is called. */
+      hold() {
+        const waiting: BrowserRequest[] = (held = []);
+        return () => {
+          held = undefined;
+          waiting.forEach(send);
+        };
+      },
     };
   }
   const context = (thread: string, access: AgentContext["access"] = "full-access") => ({
@@ -159,6 +192,14 @@ describe.skipIf(!findChromium())("the built-in browser", () => {
           return new Response("x", { headers: { "content-disposition": "attachment; filename=a.exe" } });
         if (pathname === "/cookies")
           return html("<title>Cookies " + req.headers.get("cookie") + "</title>");
+        if (pathname === "/visits") {
+          const visits = 1 + Number(/visits=(\d+)/.exec(req.headers.get("cookie") ?? "")?.[1] ?? 0);
+          const response = html(
+            `<title>Visit ${visits}</title><a href="/visits?by=link" target="_blank">Again</a>`,
+          );
+          response.headers.append("set-cookie", `visits=${visits}; Max-Age=86400`);
+          return response;
+        }
         if (pathname === "/hostile") return html(hostile(host.origin, other.url.href));
         return pages[pathname] ? html(pages[pathname]) : new Response("no", { status: 404 });
       },
@@ -173,7 +214,7 @@ describe.skipIf(!findChromium())("the built-in browser", () => {
   afterAll(async () => {
     await host.close();
     await Promise.all([site.stop(true), other.stop(true)]);
-    await rm(project.profile, { recursive: true, force: true, maxRetries: 8, retryDelay: 200 });
+    await removeFolder(project.profile);
   });
   async function open(thread: string, path: string) {
     client.send({ type: "new", thread, url: site.url.origin + path });
@@ -246,6 +287,81 @@ describe.skipIf(!findChromium())("the built-in browser", () => {
     await client.until(() => client.active("sizes")?.title === "800 light");
   });
 
+  test("a zoomed page lays itself out anew and is drawn as sharp as before", async () => {
+    const { id: tab } = await open("zoom", "/zoom");
+    const zoomed = async (title: string, zoom: number) => {
+      await client.until(() => client.active("zoom")?.title === title);
+      await client.until(() => {
+        const event = client.events.findLast((event) => event.type === "viewing");
+        return event?.type === "viewing" && event.tab === tab && event.zoom === zoom;
+      });
+      const before = client.frames();
+      // A capture must not leave the page at another size.
+      await use("browser_screenshot", {}, context("zoom"));
+      client.send({ type: "input", tab, input: { type: "text", text: "x" } });
+      await client.until(() => client.frames() > before + 1);
+      const { width, height } = jpegSize(client.picture()!)!;
+      expect(Math.abs(width - 800)).toBeLessThanOrEqual(2);
+      expect(Math.abs(height - 600)).toBeLessThanOrEqual(2);
+      expect(client.active("zoom")).toMatchObject({ title, zoom });
+    };
+    for (let times = 0; times < 3; times++) client.send({ type: "zoom", tab, step: 1 });
+    await zoomed("533 x 400 at 1.5", 1.5);
+    // Places are given in the page's own pixels, whatever the zoom.
+    const at = context("zoom");
+    await use("browser_click", { x: 500, y: 390 }, at);
+    await client.until(() => client.active("zoom")?.title === "Clicked 500, 390");
+    expect((await use("browser_click", { x: 600, y: 10 }, at)).text).toContain("533 × 400");
+    expect((await use("browser_click", { ref: await refOf("Corner", at) }, at)).isError).toBeFalse();
+    await client.until(() => client.active("zoom")?.title === "Corner");
+    client.send({ type: "zoom", tab, step: 0 });
+    await zoomed("800 x 600 at 1", 1);
+    for (let times = 0; times < 5; times++) client.send({ type: "zoom", tab, step: -1 });
+    await zoomed("1600 x 1200 at 0.5", 0.5);
+  });
+
+  test("a viewer that answers late still sees how a page ends up", async () => {
+    const { id: tab } = await open("late", "/shades");
+    const title = (wanted: string) => client.until(() => client.active("late")?.title === wanted);
+    await title("Shades");
+    const first = client.frames();
+    const answer = client.hold();
+    const still = { y: 9, modifiers: 0, button: "none", buttons: 0, clicks: 0 } as const;
+    for (let x = 1; x <= 8; x++) {
+      client.send({ type: "input", tab, input: { type: "mouse", action: "move", x, ...still } });
+      await title(String(x));
+    }
+    const before = client.frames();
+    expect(before).toBeGreaterThan(first + 1);
+    answer();
+    await client.until(() => client.frames() > before);
+  });
+
+  test("find marks text across elements and leaves the page alone", async () => {
+    const { id: tab } = await open("find", "/words");
+    const find = async (query: string, step: -1 | 0 | 1 = 0) => {
+      const before = client.events.length;
+      client.send({ type: "find", tab, query, step });
+      const event = await client.until(() =>
+        client.events.slice(before).find((event) => event.type === "found"),
+      );
+      return event.type === "found" && [event.active, event.total];
+    };
+    // Split by a tag and a line break, in a shadow root and in a scroller, but not where hidden.
+    expect(await find("orbit maps")).toEqual([1, 3]);
+    expect(await find("orbit maps", 1)).toEqual([2, 3]);
+    expect(await find("orbit maps", 1)).toEqual([3, 3]);
+    await client.until(() => client.active("find")?.title === "Seen");
+    expect(await find("orbit maps", 1)).toEqual([1, 3]);
+    expect(await find("orbit maps", -1)).toEqual([3, 3]);
+    expect(await find("(a+b)*")).toEqual([1, 1]);
+    expect(await find("secret")).toEqual([0, 0]);
+    expect(await find("two boxes")).toEqual([0, 0]);
+    expect(await find("e")).toEqual([1, 1000]);
+    expect(await find("")).toEqual([0, 0]);
+    expect((await use("browser_read", {}, context("find"))).text).toContain("nothing selected");
+  });
+
   test("a recording is written as it arrives and kept when the window goes", async () => {
     const window = await connect();
     await window.until(() => window.events.some((event) => event.type === "ready"));
@@ -282,9 +398,19 @@ describe.skipIf(!findChromium())("the built-in browser", () => {
     const take = (site: string, from = profile) =>
       status({ type: "importSignIns", profile: from, sites: [site] });
     const { id: tab } = await open("signIns", "/cookies");
-    const shows = (title: string) => {
+    const shows = async (title: string) => {
+      const before = client.events.length;
       client.send({ type: "reload", tab });
-      return client.until(() => client.active("signIns")?.title === title);
+      // Chromium refuses a reload while the one before is under way.
+      await client.until(() =>
+        client.events
+          .slice(before)
+          .some((event) => event.type === "thread" && event.state.tabs[0]?.loading),
+      );
+      return client.until(() => {
+        const now = client.active("signIns");
+        return !now?.loading && now?.title === title;
+      });
     };
     await shows("Cookies null");
     expect(await take("bank.example")).toStartWith("1 cookie imported");
@@ -297,15 +423,90 @@ describe.skipIf(!findChromium())("the built-in browser", () => {
     delete process.env.WCB_FIREFOX_PROFILES;
   });
 
-  test("a window opens as a tab and a download is refused", async () => {
+  test("a window opens as a tab", async () => {
     await open("popup", "/form");
     const at = context("popup");
-    await use("browser_click", { ref: await refOf("File", at) }, at);
-    const refused = await client.until(() => client.active("popup")?.notice);
-    expect(refused).toContain("a.exe");
     await use("browser_click", { ref: await refOf("New window", at) }, at);
     await client.until(() => client.active("popup")?.title === "Second");
     expect(client.threads.popup.tabs).toHaveLength(2);
+  });
+
+  test("a download waits under a name of ours until the user takes or drops it", async () => {
+    const folder = join(project.profile, "browser-downloads");
+    const token = new URL(host.url).hash.slice(1);
+    const fetchFile = (id: string, bearer = token) =>
+      fetch(host.origin + "/api/browserDownload", {
+        method: "POST",
+        headers: { authorization: "Bearer " + bearer, origin: host.origin },
+        body: JSON.stringify([id]),
+      });
+    const { id: tab, url } = await open("downloads", "/form");
+    const at = context("downloads");
+    const done = (count: number) =>
+      client.until(() => {
+        const list = client.threads.downloads.downloads;
+        return list.length === count && list.every((item) => item.state === "done") && list;
+      });
+    const clicked = await use("browser_click", { ref: await refOf("File", at) }, at);
+    expect(clicked.text).toContain('Download "a.exe" waits for the user');
+    const [first] = await done(1);
+    expect(first).toMatchObject({ name: "a.exe", site: site.url.origin, received: 1 });
+    // The name of the page is on no file, so nothing there can be run by a click.
+    expect(await readdir(folder)).toEqual([first.id]);
+
+    // An address that turns out to be a file leaves the page where it was.
+    client.send({ type: "go", tab, url: site.url.origin + "/file" });
+    const [, second] = await done(2);
+    await client.until(
+      () => client.active("downloads")?.url === url && !client.active("downloads")!.loading,
+    );
+    client.send({ type: "new", thread: "downloads", url: site.url.origin + "/file" });
+    const blank = await client.until(
+      () => client.active("downloads")?.url === site.url.origin + "/file" && client.active("downloads"),
+    );
+    client.send({ type: "view", tab: blank.id, width: 800, height: 600 });
+    await done(3);
+    await client.until(() => client.active("downloads")?.url === "");
+
+    expect((await fetchFile(first.id, "wrong")).status).toBe(403);
+    expect(await (await fetchFile(first.id)).text()).toBe("x");
+    client.send({ type: "dropDownload", id: first.id });
+    await done(2);
+    expect((await fetchFile(first.id)).status).toBe(400);
+    expect((await fetchFile("../browser/Local State")).status).toBe(400);
+    host.browser!.forget("downloads");
+    expect((await fetchFile(second.id)).status).toBe(400);
+  });
+
+  test("a file the user chose reaches the page that asked", async () => {
+    const chosen = join(project.profile, "my notes.txt");
+    await Bun.write(chosen, "hello");
+    const { id: tab } = await open("upload", "/upload");
+    const at = context("upload");
+    const asked = async (name: string) => {
+      const { text } = await use("browser_click", { ref: await refOf(name, at) }, at);
+      expect(text).toContain("The page waits for a file");
+      return client.active("upload")!.files;
+    };
+    expect(await asked("One")).toEqual({ multiple: false, accept: ".txt" });
+    client.send({ type: "files", tab, paths: [chosen] });
+    await client.until(() => client.active("upload")?.title === "my notes.txt hello");
+    expect(client.active("upload")!.files).toBeUndefined();
+    // Upload buttons often use a field that is not on the page.
+    expect(await asked("Hidden")).toEqual({ multiple: true, accept: "" });
+    client.send({ type: "files", tab, paths: [] });
+    await client.until(() => !client.active("upload")!.files);
+    await asked("Hidden");
+    client.send({ type: "files", tab, paths: [chosen, join(project.root, "src/search.ts")] });
+    await client.until(() => client.active("upload")?.title.startsWith("2 files"));
+    await asked("One");
+    client.send({ type: "go", tab, url: site.url.origin + "/second" });
+    await client.until(() => client.active("upload")?.title === "Second");
+    expect(client.active("upload")!.files).toBeUndefined();
+    client.send({ type: "files", tab, paths: [chosen] });
+    await client.until(() =>
+      client.events.some((event) => event.type === "error" && event.message.includes("no longer asks")),
+    );
   });
 
   test("a person's clicks, keys and lists reach the page", async () => {
@@ -345,32 +546,110 @@ describe.skipIf(!findChromium())("the built-in browser", () => {
     await client.until(() => client.active("input")?.title === "Answer true");
   });
 
-  test("a picked element comes with its selector, source and picture", async () => {
-    const { id: tab } = await open("pick", "/picked");
-    client.send({ type: "pick", tab, on: true });
-    await client.until(() => client.active("pick")?.picking);
-    const at = { x: 60, y: 120, buttons: 0, modifiers: 0 };
-    for (const action of ["move", "down", "up"] as const)
-      client.send({
-        type: "input",
-        tab,
-        input: { type: "mouse", action, ...at, button: action === "move" ? "none" : "left", clicks: 1 },
-      });
-    const { pick } = (await client.until(() =>
-      client.events.find((event) => event.type === "picked" && event.thread === "pick"),
-    )) as Extract<BrowserEvent, { type: "picked" }>;
-    expect(pick).toMatchObject({
+  test("pages that opened are remembered until they are forgotten, and failed ones are not", async () => {
+    async function recent(message: BrowserRequest = { type: "recent" }) {
+      const seen = client.events.length;
+      client.send(message);
+      const event = await client.until(() =>
+        client.events.slice(seen).find((event) => event.type === "recent"),
+      );
+      return (event as Extract<BrowserEvent, { type: "recent" }>).pages.map(
+        ({ url, title }) => title + " " + url,
+      );
+    }
+    const form = `Form ${site.url.origin}/form`;
+    const second = `Second ${site.url.origin}/second`;
+    const { id: tab } = await open("recent", "/form");
+    client.send({ type: "go", tab, url: site.url.origin + "/second" });
+    await client.until(() => client.active("recent")?.title === "Second");
+    await client.until(() => !client.active("recent")?.loading);
+    expect((await recent()).slice(0, 2)).toEqual([second, form]);
+    client.send({ type: "go", tab, url: "http://127.0.0.1:9/" });
+    await client.until(() => client.active("recent")?.error);
+    client.send({ type: "go", tab, url: site.url.origin + "/form" });
+    await client.until(() => {
+      const now = client.active("recent");
+      return now?.title === "Form" && !now.loading;
+    });
+    expect((await recent()).slice(0, 2)).toEqual([form, second]);
+    const left = await recent({ type: "forgetRecent", url: site.url.origin + "/form" });
+    expect(left).not.toContain(form);
+    expect(left[0]).toBe(second);
+  });
+
+  test("a marked element comes with its selector, source, tried styles and picture", async () => {
+    const { id: tab } = await open("mark", "/marked");
+    async function mark(step: MarkStep) {
+      const seen = client.events.length;
+      client.send({ type: "mark", tab, step });
+      const event = await client.until(() =>
+        client.events.slice(seen).find((event) => event.type === "marks"),
+      );
+      return (event as Extract<BrowserEvent, { type: "marks" }>).marks;
+    }
+    expect(await mark({ do: "look" })).toBeNull();
+    await mark({ do: "start" });
+    const looked = await mark({ do: "look", at: { x: 60, y: 120 } });
+    expect(looked).toMatchObject({ marks: [], hover: { label: "form", x: 20, y: 50 } });
+    const empty = { x: 300, y: 300, width: 40, height: 40 };
+    expect((await mark({ do: "area", area: empty }))!.region).toEqual(empty);
+    await mark({ do: "toggle", x: 60, y: 120, more: false });
+    await mark({ do: "style", property: "width", value: "nonsense" });
+    await mark({ do: "style", property: "width", value: "250px" });
+    const styled = await mark({ do: "style", property: "width", value: "300px" });
+    expect(styled).toMatchObject({ marks: [{ width: 300 }], styles: { width: "300px" } });
+
+    client.send({ type: "markup", tab, areas: [empty] });
+    const { markup } = (await client.until(() =>
+      client.events.find((event) => event.type === "markup"),
+    )) as Extract<BrowserEvent, { type: "markup" }>;
+    expect(markup.area).toEqual({ x: 12, y: 42, width: 336, height: 306 });
+    expect(markup.elements).toHaveLength(1);
+    const [element] = markup.elements;
+    expect(element).toMatchObject({
       tag: "form",
       selector: 'form[data-testid="login"]',
       components: ["LoginForm", "App"],
       source: "src/LoginForm.tsx:12",
-      size: { width: 200, height: 100 },
+      box: { width: 300, height: 100 },
+      changes: ["width: 200px → 300px"],
     });
     // What was typed into the page is not sent along.
-    expect(pick.html).toContain("<input");
-    expect(pick.html).not.toContain("hunter2");
-    expect(pick.image).toStartWith("data:image/png;base64,");
-    expect(client.active("pick")).toMatchObject({ picking: false, title: "Untouched" });
+    expect(element.html).toContain("<input");
+    expect(element.html).not.toContain("hunter2");
+    expect(markup.image).toStartWith("data:image/png;base64,");
+
+    // The page gets its own style back, and never saw a click.
+    client.send({ type: "mark", tab, step: { do: "end" } });
+    await mark({ do: "start" });
+    const after = await mark({ do: "look", at: { x: 60, y: 120 } });
+    expect(after).toMatchObject({ marks: [], hover: { width: 200 } });
+    expect(client.active("mark")).toMatchObject({ title: "Untouched" });
+  });
+
+  test("a window that closes takes the styles it tried out with it", async () => {
+    const { id: tab } = await open("left", "/marked");
+    const second = await connect();
+    await second.until(() => second.threads.left);
+    second.send({ type: "view", tab, width: 800, height: 600 });
+    client.send({ type: "view", tab: null, width: 0, height: 0 });
+    second.send({ type: "mark", tab, step: { do: "start" } });
+    second.send({ type: "mark", tab, step: { do: "toggle", x: 60, y: 120, more: false } });
+    second.send({ type: "mark", tab, step: { do: "style", property: "width", value: "300px" } });
+    await second.until(() =>
+      second.events.some((event) => event.type === "marks" && event.marks?.marks[0]?.width === 300),
+    );
+    second.ws.close();
+    await second.closed;
+    // The host can hear of the closed window after the first question.
+    for (let marks: Marks | null | undefined; marks !== null;) {
+      const seen = client.events.length;
+      client.send({ type: "mark", tab, step: { do: "look" } });
+      const event = await client.until(() =>
+        client.events.slice(seen).find((event) => event.type === "marks"),
+      );
+      marks = (event as Extract<BrowserEvent, { type: "marks" }>).marks;
+    }
   });
 
   test("an agent reads, types, waits and is told what it cannot do", async () => {
@@ -482,6 +761,82 @@ describe.skipIf(!findChromium())("the built-in browser", () => {
     client.send({ type: "close", tab: id });
     await client.until(() => client.threads.hang.tabs.length === 0);
   }, 40_000);
+
+  test("profiles and private tabs keep their cookies apart, and drop them when they go", async () => {
+    const thread = "profiles";
+    const visit = async (title: string, profile?: string) => {
+      const url = `${site.url.origin}/visits?by=${profile === "private" ? profile : "anyone"}`;
+      const before = client.threads[thread]?.active;
+      client.send({ type: "new", thread, url, profile });
+      const { id } = await client.until(() => {
+        const now = client.active(thread);
+        return now?.id !== before && now;
+      });
+      client.send({ type: "view", tab: id, width: 800, height: 600 });
+      return client.until(() => {
+        const now = client.active(thread);
+        return now?.title === title && !now.loading && now;
+      });
+    };
+    const named = (names: string[]) =>
+      client.until(() => {
+        const event = client.events.findLast((event) => event.type === "profiles");
+        const profiles = event?.type === "profiles" ? event.profiles : [];
+        return profiles.map(({ name }) => name).join() === names.join() && profiles;
+      });
+    client.send({ type: "addProfile", name: "  Work " });
+    const [{ id: work }] = await named(["Work"]);
+    client.send({ type: "renameProfile", profile: work, name: "Client" });
+    await named(["Client"]);
+
+    await visit("Visit 1");
+    await visit("Visit 2");
+    expect(await visit("Visit 1", work)).toMatchObject({ profile: work });
+    await visit("Visit 1", "private");
+    // What a private page opens is private too.
+    const at = context(thread);
+    await use("browser_click", { ref: await refOf("Again", at) }, at);
+    const opened = await client.until(() => {
+      const now = client.active(thread);
+      return now?.title === "Visit 2" && now;
+    });
+    expect(opened.profile).toBe("private");
+    await visit("Visit 3");
+    for (const tab of client.threads[thread].tabs)
+      if (tab.profile === "private") client.send({ type: "close", tab: tab.id });
+    await visit("Visit 1", "private");
+
+    const seen = client.events.length;
+    client.send({ type: "recent" });
+    const recent = await client.until(() =>
+      client.events.slice(seen).find((event) => event.type === "recent"),
+    );
+    expect(JSON.stringify(recent)).toContain("by=anyone");
+    expect(JSON.stringify(recent)).not.toContain("by=private");
+    expect(JSON.stringify(recent)).not.toContain("by=link");
+
+    // Dropping a thread writes what waits to be saved.
+    await open("other", "/second");
+    host.browser!.forget("other");
+    const db = new Database(project.database, { readonly: true });
+    const { data } = db.query("SELECT data FROM browserTabs WHERE thread=?").get(thread) as {
+      data: string;
+    };
+    db.close();
+    expect(data).toContain(work);
+    expect(data).not.toContain("private");
+
+    const folder = join(project.profile, "browser-profiles");
+    expect(await readdir(folder)).toEqual([work]);
+    client.send({ type: "new", thread, profile: "../browser" });
+    await client.until(() =>
+      client.events.some((event) => event.type === "error" && /removed/.test(event.message)),
+    );
+    client.send({ type: "removeProfile", profile: work });
+    await named([]);
+    expect(client.threads[thread].tabs.some((tab) => tab.profile === work)).toBeFalse();
+    expect(await readdir(folder)).toEqual([]);
+  }, 15_000);
 
   test("tabs of a thread come back and go with it", async () => {
     await open("kept", "/second");

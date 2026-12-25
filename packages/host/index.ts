@@ -31,7 +31,7 @@ import { terminalServer } from "./terminal/terminal";
 import { previewServer } from "./pages/previews";
 import { socketRouter } from "./system/sockets";
 import { browserService } from "../browser";
-import { webAddress } from "../browser/types";
+import { presetSize, webAddress } from "../browser/types";
 import { keepAwake } from "./system/awake";
 import { previewReady } from "./pages/preview";
 import { projectConfigs } from "./projects/projectConfig";
@@ -792,6 +792,11 @@ export function startHost(options: HostOptions) {
         folder: options.browser,
         token,
         ports: (): number[] => [server.port!],
+        defaults() {
+          const settings = resolvePreferences(preferences.read(), "device");
+          const { browserSize, browserZoom, browserScheme: scheme } = settings;
+          return { viewport: presetSize(browserSize), zoom: browserZoom / 100, scheme };
+        },
         reveal: options.revealEntry,
       })
     : undefined;
@@ -1713,9 +1718,10 @@ export function startHost(options: HostOptions) {
       options.snapShots?.pause(on === true);
       return !!options.snapShots;
     },
-    async popOut(thread) {
+    async popOut(thread, part) {
       if (typeof thread !== "string" || !thread) throw Error("Unknown thread");
-      windows().open(thread, "/?thread=" + encodeURIComponent(thread) + "#" + token);
+      const [name, query] = part === "browser" ? ["browser:" + thread, "browser"] : [thread, "thread"];
+      windows().open(name, `/?${query}=${encodeURIComponent(thread)}#${token}`);
       return true;
     },
     async popIn(thread) {
@@ -2472,6 +2478,7 @@ export function startHost(options: HostOptions) {
       return new Response(new Uint8Array(await devices.frame(args[0])), {
         headers: { "Content-Type": "image/png", "Cache-Control": "no-store" },
       });
+    if (method === "browserDownload" && browser && !device) return browser.download(args[0]);
     if (Object.hasOwn(scoped, method)) {
       const [root, ...rest] = args;
       const at = await checkout(root);

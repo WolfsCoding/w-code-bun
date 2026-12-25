@@ -31,6 +31,7 @@ import {
 import { commandIds, commands } from "../../../packages/preferences/keymap";
 import { snapShotSounds } from "../../../packages/snapshots";
 import { languages } from "../../../packages/preferences/languages";
+import { browserSettings } from "../browser/settings";
 import { permissionLabels } from "../chat/permissions";
 import { numbered } from "../i18n";
 
@@ -98,7 +99,8 @@ type Base = {
 };
 type Of<T> = { [K in keyof Preferences]: Preferences[K] extends T ? K : never }[keyof Preferences];
 export type FontKey = "interfaceFont" | "promptFont" | "codeFont" | "terminalFont";
-export type TextKey = "addProjectFolder" | "worktreeFolder" | "branchPrefix" | "onePasswordAccount";
+export type TextKey =
+  "addProjectFolder" | "worktreeFolder" | "branchPrefix" | "onePasswordAccount" | "browserSearchUrl";
 export type ProseKey =
   | "titleInstructions"
   | "commitInstructions"
@@ -305,6 +307,7 @@ export const pages: Partial<Record<Page, Section[]>> = {
         },
       ],
     },
+    browserSettings,
     {
       title: "Explorer",
       fields: [

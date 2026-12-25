@@ -1,6 +1,7 @@
 import type { CustomModel } from "../agents/ownModels";
 import { heldAccess } from "../agents/providers";
 import type { BranchNaming } from "../agents/textPrompts";
+import type { Scheme, SearchEngine } from "../browser/types";
 import type { Thread } from "../protocol";
 import type { ThreadStart } from "../protocol/worktree";
 import { managedValues, withinLimits, type Policy } from "../policy";
@@ -95,6 +96,13 @@ export type Preferences = {
   browserLinkTarget: "system" | "app";
   /** The editor files and projects open in. Empty takes the first one found. */
   openIn: string;
+  browserSearch: SearchEngine | "custom";
+  /** An address with %s in place of the words. */
+  browserSearchUrl: string;
+  /** What a new tab starts with. The size is "fill" or a preset, and the zoom is in percent. */
+  browserSize: string;
+  browserZoom: number;
+  browserScheme: Scheme;
   providerCheckSeconds: number;
   addProjectFolder: string;
   defaultProvider: "last" | Thread["provider"];
@@ -230,6 +238,11 @@ export const defaults: Preferences = {
   openPullsInApp: true,
   browserLinkTarget: "system",
   openIn: "",
+  browserSearch: "duckduckgo",
+  browserSearchUrl: "",
+  browserSize: "fill",
+  browserZoom: 100,
+  browserScheme: "system",
   providerCheckSeconds: 300,
   addProjectFolder: "",
   defaultProvider: "last",
@@ -307,6 +320,7 @@ export const ranges = {
   promptFontSize: [11, 24],
   fontSize: [11, 24],
   terminalFontSize: [8, 24],
+  browserZoom: [30, 300],
   providerCheckSeconds: [0, 86400],
   autoSettleDays: [1, 90],
   worktreeCleanupDays: [0, 365],

@@ -7,13 +7,18 @@ import {
   type PointerEvent,
 } from "react";
 import type { BrowserTab, PageInput, SelectMenu, Size } from "../../../packages/browser/types";
+import type { Attachment } from "../../../packages/protocol";
 import { ActionMenu } from "../ui/popover";
 import { browser } from "./client";
+import { Markup } from "./Markup";
 import { record } from "./recording";
 
 const held = (e: { altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }) =>
   (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.metaKey ? 4 : 0) | (e.shiftKey ? 8 : 0);
 const buttons = ["left", "middle", "right"] as const;
+/** The room of the last panel. A floating page is laid out for it, so it does not change. */
+let lastRoom: Size = { width: 1280, height: 800 };
+export const pageRoom = () => lastRoom;
 
 /** The picture of a page that runs in the host, and the pointer and keys sent back to it. */
 export function Surface({
@@ -22,6 +27,8 @@ export function Surface({
   focusRequest,
   recording,
   recorded,
+  markup,
+  floating = false,
 }: {
   tab: BrowserTab;
   /** An agent uses the browser, so its pointer shows. */
@@ -30,6 +37,10 @@ export function Surface({
   recording: boolean;
   /** A recording ends with its page: when it is stopped, and when another tab is shown. */
   recorded: () => void;
+  /** The page is being marked up, and this takes what comes of it. */
+  markup?: { attach: (attachment: Attachment) => void; close: () => void };
+  /** Draws the page as large as it fits and leaves its size alone. */
+  floating?: boolean;
 }) {
   const { id } = tab;
   const space = useRef<HTMLDivElement>(null);
@@ -37,15 +48,18 @@ export function Surface({
   const keys = useRef<HTMLTextAreaElement>(null);
   const move = useRef<PageInput>(null);
   const cut = useRef<PageInput>(null);
+  const painted = useRef<() => void>(null);
   const press = useRef({ at: 0, x: 0, y: 0, count: 0 });
   const [room, measure] = useState<Size>();
-  const [page, setPage] = useState<Size & { scale: number }>();
+  const turned = useRef(0);
+  const [page, setPage] = useState<Size & { scale: number; zoom: number }>();
   const [frame, setFrame] = useState<Size>();
   const [cursor, setCursor] = useState("default");
   const [menu, setMenu] = useState<SelectMenu | null>(null);
   const [agent, setAgent] = useState<{ x: number; y: number; press: number }>();
   const send = (input: PageInput) => browser.send({ type: "input", tab: id, input });
-  const fit = room && page ? Math.min(1, room.width / page.width, room.height / page.height) : 1;
+  /** Pixels of the window for one of the page. */
+  const fit = room && page ? Math.min(page.zoom, room.width / page.width, room.height / page.height) : 1;
 
   useEffect(() => {
     const node = space.current!;
@@ -57,8 +71,10 @@ export function Surface({
     return () => observer.disconnect();
   }, []);
   useEffect(() => {
-    if (room) browser.send({ type: "view", tab: id, ...room });
-  }, [id, room]);
+    if (!room) return;
+    if (!floating) lastRoom = room;
+    browser.send({ type: "view", tab: id, ...lastRoom });
+  }, [id, floating ? !!room : room]);
   useEffect(() => () => browser.send({ type: "view", tab: null, width: 0, height: 0 }), [id]);
   useEffect(() => {
     let last = Promise.resolve();
@@ -73,6 +89,7 @@ export function Surface({
             setFrame({ width, height });
           }
           target.getContext("2d")!.drawImage(bitmap, 0, 0);
+          painted.current?.();
         }
         bitmap?.close();
         browser.send({ type: "ack" });
@@ -81,8 +98,7 @@ export function Surface({
   }, []);
   useEffect(() => {
     return browser.listen((event) => {
-      if (event.type === "viewing" && event.tab === id)
-        setPage({ width: event.width, height: event.height, scale: event.scale });
+      if (event.type === "viewing" && event.tab === id) setPage(event);
       if (event.type === "cursor") setCursor(event.cursor);
       if (event.type === "options" && event.tab === id) setMenu(event.menu);
       if (event.type === "pointer" && event.tab === id)
@@ -148,12 +164,22 @@ export function Surface({
     move.current = null;
   }
   const wheel = useEffectEvent((e: WheelEvent) => {
+    if (!(e.target as Element).closest(".wb-page, .wb-marks")) return;
     e.preventDefault();
-    const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? (room?.height ?? 800) : 1;
+    const lines = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? (room?.height ?? 800) : 1;
+    if (e.ctrlKey || e.metaKey) {
+      // One notch of a wheel is about 100. A touchpad sends many small ones for the same way.
+      turned.current += e.deltaY * lines;
+      if (Math.abs(turned.current) < 50) return;
+      browser.send({ type: "zoom", tab: id, step: turned.current < 0 ? 1 : -1 });
+      turned.current = 0;
+      return;
+    }
+    const unit = lines / (page?.zoom ?? 1);
     send({ type: "wheel", ...point(e), modifiers: held(e), dx: e.deltaX * unit, dy: e.deltaY * unit });
   });
   useEffect(() => {
-    const node = canvas.current!;
+    const node = space.current!;
     const listener = (e: WheelEvent) => wheel(e);
     node.addEventListener("wheel", listener, { passive: false });
     return () => node.removeEventListener("wheel", listener);
@@ -163,10 +189,6 @@ export function Surface({
     if (e.defaultPrevented || e.nativeEvent.isComposing) return;
     // The field below keeps dead keys, input methods and pasted text, and sends what they make.
     if (e.key === "Process" || e.key === "Dead" || e.key === "Unidentified") return;
-    if (tab.picking && e.key === "Escape") {
-      e.preventDefault();
-      return browser.send({ type: "pick", tab: id, on: false });
-    }
     const shortcut = (e.ctrlKey || e.metaKey) && !e.altKey;
     if (shortcut && e.key.toLowerCase() === "v") return;
     const altGraph = e.getModifierState("AltGraph");
@@ -204,11 +226,14 @@ export function Surface({
           style={{
             width: (frame?.width ?? 0) * drawn,
             height: (frame?.height ?? 0) * drawn,
-            cursor: tab.picking ? "crosshair" : cursor,
+            cursor,
           }}
           onPointerDown={(e) => {
             e.preventDefault();
             e.currentTarget.setPointerCapture(e.pointerId);
+            // An input method opens its list at the field, which should be near what one types into.
+            const { offsetX, offsetY } = e.nativeEvent;
+            Object.assign(keys.current!.style, { left: offsetX + "px", top: offsetY + 12 + "px" });
             keys.current!.focus({ preventScroll: true });
             pointer(e, "down");
           }}
@@ -227,7 +252,11 @@ export function Surface({
           onInput={(e) => {
             if (!(e.nativeEvent as InputEvent).isComposing) typed();
           }}
-          onCompositionEnd={typed}
+          onCompositionUpdate={(e) => send({ type: "compose", text: e.data })}
+          onCompositionEnd={(e) => {
+            if (!e.data) send({ type: "compose", text: "" });
+            typed();
+          }}
         />
         {acting && agent && (
           <span
@@ -252,6 +281,7 @@ export function Surface({
           />
         )}
       </div>
+      {markup && room && page && <Markup {...{ tab, room, page, fit, painted }} {...markup} />}
     </div>
   );
 }

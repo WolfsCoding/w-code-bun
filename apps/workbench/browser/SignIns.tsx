@@ -3,8 +3,8 @@ import type { SignInProfile, SignInSite } from "../../../packages/browser/types"
 import { Modal } from "../ui/dialogs";
 import { browser } from "./client";
 
-/** Copies the sign-ins of chosen sites from another browser. */
-export function SignIns({ close }: { close: () => void }) {
+/** Copies the sign-ins of chosen sites from another browser into a profile of this one. */
+export function SignIns({ into, close }: { into?: string; close: () => void }) {
   const [profiles, setProfiles] = useState<SignInProfile[]>();
   const [profile, setProfile] = useState("");
   const [sites, setSites] = useState<SignInSite[]>();
@@ -82,14 +82,14 @@ export function SignIns({ close }: { close: () => void }) {
         <p role="status">{status}</p>
       </div>
       <div className="wc-confirm-actions">
-        <button onClick={() => browser.send({ type: "clearSignIns" })}>Remove all cookies</button>
+        <button onClick={() => browser.send({ type: "clearSignIns", into })}>Remove all cookies</button>
 
         <button onClick={close}>Close</button>
         {sites && (
           <button
             className="primary"
             disabled={!chosen.length}
-            onClick={() => browser.send({ type: "importSignIns", profile, sites: chosen })}
+            onClick={() => browser.send({ type: "importSignIns", profile, sites: chosen, into })}
           >
             {chosen.length === 1 ? "Import 1 site" : `Import ${chosen.length} sites`}
           </button>

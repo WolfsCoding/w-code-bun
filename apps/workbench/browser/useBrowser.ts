@@ -1,16 +1,19 @@
 import { useEffect, useEffectEvent, useState } from "react";
 import { call } from "../app/api";
 import type { Attachment } from "../../../packages/protocol";
-import { pickPrompt, webAddress } from "../../../packages/browser/types";
+import { webAddress } from "../../../packages/browser/types";
 import { browser, useBrowserState } from "./client";
+import { usePageWindows, type WindowView } from "./pageWindows";
 
+type Place = "panel" | "float";
 /**
- * Which threads show their browser, and where links of the workbench open. The pages live in the
+ * Where threads show their browser, and where links of the workbench open. The pages live in the
  * host, so a hidden browser keeps them.
  */
 export function useBrowser({
   enabled,
-  desktop,
+  windowed,
+  view,
   thread,
   linkTarget,
   reveal,
@@ -18,20 +21,33 @@ export function useBrowser({
   report,
 }: {
   enabled: boolean;
-  desktop: boolean;
+  /** Whether a browser can have a window of its own. */
+  windowed: boolean;
+  view: WindowView;
   /** The selected thread, or "". */
   thread: string;
   linkTarget: "system" | "app";
   /** Uncovers the middle of the window. */
   reveal: () => void;
-  /** Adds a picked element to the message being written in a thread. */
+  /** Adds what was marked on a page to the message being written in a thread. */
   picked: (thread: string, attachment: Attachment) => void;
   report: (error: unknown) => void;
 }) {
-  const [shown, setShown] = useState<Record<string, boolean>>({});
+  const { desktop } = view;
+  const [places, setPlaces] = useState<Record<string, Place | undefined>>({});
   useBrowserState(enabled);
-  const show = (on: boolean, id = thread) =>
-    setShown((old) => (!!old[id] === on ? old : { ...old, [id]: on }));
+  const put = (id: string, place?: Place) =>
+    setPlaces((old) => (old[id] === place ? old : { ...old, [id]: place }));
+  const windows = usePageWindows(view, { attach: picked, back: (id) => put(id, "panel") });
+  function show(on: boolean, id = thread) {
+    if (on && windows.has(id)) void windows.show(id).catch(report);
+    // What covers the panel leaves a floating page alone.
+    else if (on || places[id] === "panel") put(id, on ? "panel" : undefined);
+  }
+  function popOut() {
+    put(thread);
+    void windows.show(thread).catch(report);
+  }
   function open(url: string, id = thread) {
     browser.send({ type: "new", thread: id, url });
     show(true, id);
@@ -67,24 +83,30 @@ export function useBrowser({
     };
   }, [desktop]);
   const shows = useEffectEvent((id: string) => {
-    show(true, id);
-    if (id !== thread && browser.read().threads[id]?.ask)
+    const asks = !!browser.read().threads[id]?.ask;
+    // A page that is in sight stays where it is, unless there is something to answer.
+    if (asks || (!windows.has(id) && places[id] !== "float")) show(true, id);
+    if (id !== thread && asks)
       report("An agent in another thread waits for your answer in its browser.");
   });
-  const attach = useEffectEvent(picked);
   const failed = useEffectEvent(report);
   useEffect(
     () =>
       browser.listen((event) => {
         if (event.type === "show") shows(event.thread);
-        if (event.type === "picked") {
-          const { tag, text, image } = event.pick;
-          const name = [tag, text.replace(/\s+/g, " ").slice(0, 40).trim()].filter(Boolean).join(" · ");
-          attach(event.thread, { name, text: pickPrompt(event.pick), image });
-        }
         if (event.type === "error") failed(Error(event.message));
       }),
     [],
   );
-  return { enabled, shown: enabled && !!thread && !!shown[thread], show, open, attach: picked };
+  const place = enabled && thread ? places[thread] : undefined;
+  return {
+    enabled,
+    shown: place === "panel",
+    floating: place === "float",
+    show,
+    float: (on: boolean) => put(thread, on ? "float" : undefined),
+    popOut: windowed ? popOut : undefined,
+    open,
+    attach: picked,
+  };
 }

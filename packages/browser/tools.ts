@@ -90,11 +90,16 @@ export function browserTools({ agent }: BrowserService): BrowserTool[] {
     if (!tab?.state.url) throw Error("No page is open in this thread. Open one with browser_open.");
     return agent.live(tab);
   }
-  const status = ({ state }: Tab) =>
+  const status = ({ state, thread }: Tab) =>
     [
       `${state.title || "Untitled"} · ${state.url}`,
       ...(state.error ? ["Not shown: " + state.error] : []),
       ...(state.notice ? [state.notice] : []),
+      ...(state.files ? ["The page waits for a file. Only the user can choose one, in the panel."] : []),
+      ...agent
+        .tabs(thread)
+        .downloads.filter((download) => download.state !== "failed")
+        .map(({ name }) => `Download ${quote(name)} waits for the user to save it.`),
       ...(state.dialog
         ? [
             `Dialog open (${state.dialog.type}): ${quote(state.dialog.message)}. Answer it with browser_dialog.`,
@@ -380,6 +385,28 @@ export function browserTools({ agent }: BrowserService): BrowserTool[] {
           const shown = await agent.view(tab, size, args.scheme as Scheme | undefined);
           return text(`The page is ${shown.width} × ${shown.height}.`);
         }),
+    ),
+    tool(
+      "browser_record",
+      "Record a video",
+      "Start a video of the tab the user sees, or stop it and get the path of the file. The user sees that it runs and gets the video too.",
+      { on: { type: "boolean", description: "Start, or stop when false." }, tab },
+      ["on"],
+      true,
+      (context, args) =>
+        look(
+          context,
+          args.on ? "Record a video" : "Stop the video",
+          args.tab as string | undefined,
+          async (_, tab) => {
+            if (args.on) {
+              await agent.record(tab);
+              return text("Recording. Stop it with on: false. It also ends when another tab is shown.");
+            }
+            const { file, seconds } = await agent.stopRecording(tab);
+            return text(`Saved a video of ${seconds} s: ${file}`);
+          },
+        ),
     ),
     tool(
       "browser_dialog",
