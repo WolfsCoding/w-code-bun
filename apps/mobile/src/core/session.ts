@@ -1,4 +1,5 @@
 import type { AgentReply, AgentRequest } from "../../../../packages/agents";
+import { optionsFor } from "../../../../packages/agents/modelOptions";
 import {
   freshThreadDefaults,
   resolvePreferences,
@@ -449,6 +450,7 @@ export function openSession(computer: Computer, net: Net, deps: { ended: () => v
       account,
       model,
       effort: threadEffort(listed, thread.effort),
+      ...optionsFor(listed, thread),
       access,
       fresh,
       sessionId,

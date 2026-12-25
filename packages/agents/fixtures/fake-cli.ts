@@ -11,6 +11,7 @@ import {
 import { join } from "node:path";
 import { fakeAcp } from "./fake-acp";
 import { fakeCodex } from "./fake-codex";
+import { answerControl } from "./fake-options";
 import { fakeSetup } from "./fake-setup";
 
 const [provider, mode, ...args] = process.argv.slice(2);
@@ -92,9 +93,13 @@ if (mode === "commands") {
   process.exit(0);
 }
 // The first message. What the client sends to set Claude up comes before it.
+const settings: Record<string, unknown> = {};
 async function firstMessage() {
   for (;;) {
-    const frame = JSON.parse((await lines.next()).value);
+    const line = await lines.next();
+    if (line.done || !line.value) process.exit(0);
+    const frame = JSON.parse(line.value);
+    if (mode === "options" && frame.type === "control_request") answerControl(frame, settings);
     if (frame.type === "user") return frame.message.content.at(-1).text;
     if (mode === "account") aboutAccount(frame);
   }
@@ -441,6 +446,24 @@ if (mode === "output") {
   finish(10);
   process.exit(0);
 }
+if (mode === "workflow") {
+  // Claude rests while the workflow runs, and reads its report in a second turn.
+  const init = () => system("init", { session_id: "s-workflow", model: "claude-test-1" });
+  init();
+  system("background_tasks_changed", { tasks: [{ task_id: "w1", task_type: "local_workflow" }] });
+  system("task_started", { task_id: "w1", task_type: "local_workflow", description: "A demo" });
+  say("The workflow runs", 1000);
+  finish(1000);
+  // The end of the input ends Claude, and its workflows with it.
+  void lines.next().then(() => process.exit(0));
+  await Bun.sleep(200);
+  system("task_notification", { task_id: "w1", status: "completed" });
+  system("background_tasks_changed", { tasks: [] });
+  init();
+  say("The workflow found it", 1200);
+  finish(1200);
+  await new Promise(() => {});
+}
 if (mode === "limit") {
   system("init", { session_id: "sess-1", model: "claude-test-1" });
   out({
@@ -627,7 +650,8 @@ if (provider === "codex") {
   process.exit(0);
 }
 
-const echo = `args=${args.join(" ")}|prompt=${prompt}`;
+const given = Object.keys(settings).length ? `|settings=${JSON.stringify(settings)}` : "";
+const echo = `args=${args.join(" ")}${given}|prompt=${prompt}`;
 system("init", { session_id: "sess-1", ...(mode === "usage" ? { model: "claude-test-1" } : {}) });
 if (mode === "markers") {
   out({

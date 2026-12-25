@@ -1,4 +1,6 @@
 import type { Model } from "../agents/catalog";
+import { findModel, optionsFor } from "../agents/modelOptions";
+import { firstModel, withOwnModels } from "../agents/ownModels";
 import { isProvider } from "../agents/providers";
 import { createReplies } from "./agents/agentReplies";
 import { approvals } from "./agents/approvals";
@@ -1113,10 +1115,12 @@ export function startHost(options: HostOptions) {
       if (!workspace) return;
       // The model and level the composer would send.
       const models = await methods.models(thread.provider, thread.account);
-      const model = thread.model || models[0]?.id || "";
-      const levels = models.find((item) => item.id === model)?.efforts;
-      const known = !levels || levels.some((level) => level.id === thread.effort);
-      return { thread: { ...thread, model, effort: known ? thread.effort : undefined }, workspace };
+      const model = thread.model || firstModel(models)?.id || "";
+      const known = findModel(models, model);
+      const levels = known?.efforts;
+      const offered = !levels || levels.some((level) => level.id === thread.effort);
+      const effort = offered ? thread.effort : undefined;
+      return { thread: { ...thread, model, effort, ...optionsFor(known, thread) }, workspace };
     },
     busy: (thread) => jobs.has(thread),
     stop: stopThread,
@@ -1128,7 +1132,8 @@ export function startHost(options: HostOptions) {
       accounts
         .entries()
         .map((entry) => (options.run ? { ...entry, installed: allows(entry.provider) } : entry)),
-    models: ({ provider, account }: AccountRef) => methods.models(provider, account),
+    models: async ({ provider, account }: AccountRef) =>
+      (await methods.models(provider, account)).filter((model) => !model.hidden),
     activity: (id: string) =>
       !jobs.has(id) ? "idle" : replies.get(id)?.waiting() ? "waiting for the user" : "working",
     async read() {
@@ -1490,7 +1495,7 @@ export function startHost(options: HostOptions) {
           .catch(() => []);
         catalog.set(id, models);
       }
-      return models;
+      return withOwnModels(await models, ref, resolvePreferences(preferences.read()));
     },
     async snapShots(seen) {
       if (!options.snapShots) throw Error("SnapShots are unavailable here.");
@@ -1814,7 +1819,8 @@ export function startHost(options: HostOptions) {
   // `claim` records what started the turn. It saves with the turn or stops it from starting. A
   // `wake` is a turn the agent began itself, which takes no message.
   async function run(body: Job, claim?: () => void, wake = false) {
-    const { id, provider, prompt, access, model, sessionId, effort, folders, agentOptions } = body;
+    const { id, provider, prompt, access, model, sessionId, folders } = body;
+    const { effort, speed, ultracode, agentOptions } = body;
     if (
       !id ||
       typeof prompt !== "string" ||
@@ -2084,6 +2090,8 @@ export function startHost(options: HostOptions) {
                   provider,
                   access,
                   effort,
+                  speed,
+                  ultracode: ultracode === true,
                   agentOptions,
                   model: model || undefined,
                   sessionId,

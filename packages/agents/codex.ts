@@ -627,6 +627,7 @@ async function run(input: RunInput, emitFirst: Emit, launch: Launch) {
       ...permissions,
       ...model,
       ...(input.effort ? { effort: input.effort } : {}),
+      ...(input.speed ? { serviceTier: input.speed } : {}),
     });
     const { id } = begun as { id: string };
     if (!past.has(id)) turn = id;

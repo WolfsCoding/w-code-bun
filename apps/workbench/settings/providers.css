@@ -95,3 +95,61 @@
   border: 1px solid var(--input-edge);
   border-radius: 7px;
 }
+
+/* The models of an account: which ones the picker shows, and the ones the user added. */
+.model-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.model-rows > li {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 44px;
+}
+.model-rows > li + li {
+  border-top: 1px solid var(--edge);
+}
+.model-rows > li > div {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  margin-right: 12px;
+  line-height: 18px;
+}
+.model-rows small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.model-hidden {
+  color: var(--muted);
+}
+.model-form {
+  display: grid;
+  flex: 1;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px 0;
+}
+.model-form input {
+  width: 100%;
+}
+.model-form > p {
+  margin: 0;
+}
+.model-form > div:last-child {
+  display: flex;
+  gap: 8px;
+}
+.model-add {
+  align-self: start;
+}
+/* The buttons of an account need more room beside its name than other settings do. */
+@container (width < 700px) {
+  .pref-provider .pref-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+}

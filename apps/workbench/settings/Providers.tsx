@@ -14,6 +14,7 @@ import { Held, ManagedBy, notAllowed, usePolicy } from "../policy/Managed";
 import { AccountDialog } from "./AccountDialog";
 import { CliDialog } from "./CliDialog";
 import { ModelInput, Row, Switch, type ControlProps } from "./Controls";
+import { ModelsDialog } from "./ModelsDialog";
 import { RegistryDialog } from "./RegistryDialog";
 import "./providers.css";
 
@@ -106,6 +107,7 @@ export function Providers({ controller, scope, brief }: Props) {
   const { infos, load } = useCliInfo(accounts, manage);
   const [opened, openCli] = useState<ShownAccount>();
   const [finding, find] = useState(false);
+  const [listing, showModels] = useState<ShownAccount>();
   async function save(input: AccountInput) {
     await call("saveAccount", input);
     if (input.id !== undefined) forgetModels(input.id);
@@ -180,6 +182,15 @@ export function Providers({ controller, scope, brief }: Props) {
                       {cliLabel(infos[id])}
                     </button>
                   )}
+                  {enabled && modelKeys[provider] && (
+                    <button
+                      className="pref-action"
+                      aria-label={`${t("Models…")} ${name}`}
+                      onClick={() => showModels(account)}
+                    >
+                      {t("Models…")}
+                    </button>
+                  )}
                   <button
                     data-tip
                     aria-label={t("Edit {name}", { name })}
@@ -247,6 +258,14 @@ export function Providers({ controller, scope, brief }: Props) {
           info={infos[opened.id]}
           ended={() => cliEnded(opened)}
           close={() => openCli(undefined)}
+        />
+      )}
+      {listing && (
+        <ModelsDialog
+          account={listing}
+          prefs={prefs}
+          write={(patch) => write("device", patch)}
+          close={() => showModels(undefined)}
         />
       )}
       {removing && (

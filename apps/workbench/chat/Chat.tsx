@@ -66,6 +66,7 @@ import { Watching } from "./Watching";
 import { ModelPicker } from "./ModelPicker";
 import { effortGlyph, effortLabel, effortsOf, modelName, threadEffort, threadModel } from "./models";
 import { SnapShotChip } from "./SnapShotChip";
+import { TraitIcons } from "./ModelTraits";
 import { loadModels, useLiveModels } from "./useModels";
 import { permissionModes } from "./permissions";
 import { enterIntent, followUpAction, otherShortcut, sendLabel, steerBlock } from "./queue";
@@ -348,7 +349,7 @@ export function Chat(props: ChatProps) {
   useEffect(() => {
     if (!trouble) loadModels(t);
   }, [t.provider, t.account, trouble]);
-  const model = threadModel(t, live).model;
+  const { id: modelId, model } = threadModel(t, live);
   const effort = threadEffort(model, t.effort);
   const effortBars =
     effort && preferences.effortDisplay === "bars" ? effortGlyph(effortsOf(model), effort) : null;
@@ -979,6 +980,7 @@ export function Chat(props: ChatProps) {
                   ) : (
                     <span className="chat-effort">{effortLabel(effort)}</span>
                   ))}
+                {!several.length && <TraitIcons t={t} model={model} id={modelId} />}
               </button>
               {(!busy || !!t.draft.trim()) && (
                 <button

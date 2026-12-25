@@ -110,6 +110,26 @@ export function buildArgs(input: RunInput, project?: ProjectSetup): string[] {
   ];
 }
 
+/**
+ * Turns on what has no argument of its own. `--settings` takes it as JSON, which cmd.exe would
+ * tear apart on its way to a shim.
+ */
+function sessionSettings({ speed, ultracode, access }: RunInput) {
+  const settings = {
+    ...(speed === "fast" && { fastMode: true }),
+    // Below Full access Claude has no Workflow tool.
+    ...(ultracode && access === "full-access" && { ultracode: true }),
+  };
+  if (!Object.keys(settings).length) return;
+  return (
+    JSON.stringify({
+      type: "control_request",
+      request_id: "wcb-settings",
+      request: { subtype: "apply_flag_settings", settings },
+    }) + "\n"
+  );
+}
+
 type Counts = Record<string, unknown>;
 type RateLimit = {
   status?: string;
@@ -378,8 +398,8 @@ function reader(send: Emit, printsTo: string, home?: string) {
   });
 }
 
-// Claude reads the report of a background agent, and the end of a command, in a turn it starts by
-// itself. It has this long.
+// Claude reads the report of a background agent or workflow, and the end of a command, in a turn it
+// starts by itself. It has this long.
 const GRACE = 5000;
 // A command that runs this long while a message waits goes to the background. As in T3 Code.
 const STEER_GRACE = 3000;
@@ -610,7 +630,9 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
     if (frame.type === "system" && frame.subtype === "background_tasks_changed") {
       const before = agents.size;
       agents = new Set(
-        frame.tasks?.flatMap((task) => (task.task_type === "local_agent" ? task.task_id : [])),
+        frame.tasks?.flatMap(({ task_type, task_id }) =>
+          task_type === "local_agent" || task_type === "local_workflow" ? task_id : [],
+        ),
       );
       const left = commands.running().filter(({ id }) => background?.awaits(id)).length;
       const told = left < awaited && commands.news() !== undefined;
@@ -652,6 +674,8 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
     close: kill,
   });
   if (input.access !== "read-only") void cli.write(initialize(input, project));
+  const settings = sessionSettings(input);
+  if (settings) void cli.write(settings);
   void cli.write(prompt);
   void (async () => {
     let failure: Error | undefined;

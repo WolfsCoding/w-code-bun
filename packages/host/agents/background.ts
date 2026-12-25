@@ -7,7 +7,16 @@ import { agentTool } from "./agentServer";
 
 export type Settings = Pick<
   Job,
-  "id" | "provider" | "account" | "model" | "effort" | "access" | "folders" | "sessionId"
+  | "id"
+  | "provider"
+  | "account"
+  | "model"
+  | "effort"
+  | "speed"
+  | "ultracode"
+  | "access"
+  | "folders"
+  | "sessionId"
 >;
 /** The process of an agent, from its first turn until it is gone. */
 export type Kept = {
@@ -35,8 +44,11 @@ type Deps = {
 };
 
 const same = (kept: Kept, job: Job, root: string) => {
-  const key = ({ model, effort, access, folders, ...account }: Settings, root: string) =>
-    JSON.stringify([accountId(account), model || "", effort || "", access, folders ?? [], root]);
+  const key = (settings: Settings, root: string) => {
+    const { model, effort, speed, ultracode, access, folders, ...account } = settings;
+    const choices = [model || "", effort || "", speed || "", !!ultracode, access, folders ?? []];
+    return JSON.stringify([accountId(account), ...choices, root]);
+  };
   const { sessionId } = kept.settings;
   return (
     !job.fresh &&
@@ -87,9 +99,10 @@ export function leftCommands(deps: Deps) {
       kept.process.close();
     },
     /** Lets the process of a first turn outlive it. */
-    keep({ id, provider, account, model, effort, access, folders, sessionId }: Job, root: string) {
+    keep(job: Job, root: string) {
+      const { id, provider, account, folders, model, effort, speed, ultracode, access, sessionId } = job;
       const kept: Kept = {
-        settings: { id, provider, account, model, effort, access, folders, sessionId },
+        settings: { id, provider, account, model, effort, speed, ultracode, access, folders, sessionId },
         ...{ root, folders, account: { provider, account }, commands: [], awaited: new Map() },
       };
       let release: (() => void) | undefined;

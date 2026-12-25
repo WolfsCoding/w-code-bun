@@ -183,7 +183,7 @@ export function useMentions(
           .filter((provider) => info.providers[provider])
           .flatMap((provider) =>
             modelsOf(live, { provider })
-              .filter((model) => !model.legacy)
+              .filter((model) => !model.legacy && !model.hidden)
               .map((model) => ({ ...model, provider })),
           ),
         typed,
