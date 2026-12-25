@@ -7,6 +7,7 @@ import type {
   IssuePage,
   IssueScope,
   IssueSource,
+  IssueStatus,
   NewIssue,
 } from "./types";
 
@@ -23,7 +24,20 @@ export type IssueProvider = {
   comments(number: number, before: string): Promise<CommentPage>;
   options(): Promise<IssueOptions>;
   create(issue: NewIssue): Promise<IssueLink>;
+  /**
+   * Every write to an existing issue. It runs only after the user asked for it, and when the
+   * tracker refuses it throws the tracker's own reason, which the page shows.
+   */
+  change(number: number, change: IssueChange): Promise<void>;
 };
+/** An `IssueAction` that was checked against the issue as it is now. Lists are complete. */
+export type IssueChange =
+  | { title: string }
+  | { body: string }
+  | { status: IssueStatus }
+  | { comment: string; internal: boolean }
+  | { labels: string[] }
+  | { assignees: string[] };
 export type Trackers = {
   /** The tracker of a scope, or that of the checkout's origin. */
   provider(scope?: IssueScope): Promise<IssueProvider>;

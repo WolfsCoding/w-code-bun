@@ -12,6 +12,14 @@ const decode = (text: string) =>
     const code = parseInt(hex ?? decimal, hex ? 16 : 10);
     return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : "";
   });
+/** Whether `htmlToMarkdown` keeps all that the HTML shows, so that an edit loses nothing. */
+export const keepsAsMarkdown = (html: string) =>
+  !/data-vss-mention|\sstyle=["'][^"']*(?:color|background|text-decoration|font-weight|font-style)/i.test(
+    html,
+  ) &&
+  [...html.matchAll(/<\/?([a-z][a-z\d]*)/gi)].every(([, tag]) =>
+    /^(?:p|div|span|br|b|strong|i|em|s|code|pre|a|ul|ol|li|hr|h[1-6])$/i.test(tag),
+  );
 const marks: Record<string, string> = { b: "**", strong: "**", i: "_", em: "_", code: "`", s: "~~" };
 
 /**

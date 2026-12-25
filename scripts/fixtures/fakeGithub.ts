@@ -3,6 +3,7 @@
 // and nothing can reach GitHub.
 import assert from "node:assert/strict";
 import { dirname, delimiter, join, resolve } from "node:path";
+import { fakeIssues, type FakeIssue } from "./fakeIssues";
 
 export const repository = "northstar/orbit";
 export const viewer = "maya";
@@ -75,7 +76,8 @@ export type FakePull = ReturnType<typeof fakePull>;
 type Write = { name: string; input: any };
 type Answer = { json?: unknown; text?: string; refused?: string; status?: number };
 
-export async function fakeGithub(profile: string, pulls: FakePull[]) {
+export async function fakeGithub(profile: string, pulls: FakePull[], given: FakeIssue[] = []) {
+  const issues = fakeIssues(repository, viewer, given);
   const writes: Write[] = [];
   const refusals = new Map<string, string>();
   const documents = new Map<string, string>();
@@ -368,6 +370,8 @@ export async function fakeGithub(profile: string, pulls: FakePull[]) {
       });
       return { json: { data: { repository: Object.fromEntries(layers) } } };
     }
+    const issueData = issues.query(name, variables);
+    if (issueData) return { json: { data: issueData } };
     if (name === "WorkspacePulls") {
       const { q } = variables as { q: string };
       const wanted = (name: string) => new RegExp(` ${name}:"?([^" ]+)`).exec(q)?.[1];
@@ -539,6 +543,13 @@ export async function fakeGithub(profile: string, pulls: FakePull[]) {
       for (const pull of pulls) pull.waiting = pull.waiting.filter((id) => id !== run);
       return {};
     }
+    const issueWrite = refusals.has(name)
+      ? { refused: refusals.get(name), status: 422 }
+      : issues.write(method, path.replace(`repos/${repository}/`, ""), body);
+    if (issueWrite) {
+      if (!issueWrite.refused) writes.push({ name, input: body });
+      return issueWrite;
+    }
     const [, number, list, entry] =
       /^(?:POST|DELETE) (?:issues|pulls)\/(\d+)\/(labels|assignees|requested_reviewers)(?:\/(.+))?$/.exec(
         name,
@@ -631,6 +642,7 @@ process.exitCode = answer.code;
   assert.equal(gh && dirname(resolve(gh)), resolve(bin), "The stand-in for gh is not in use.");
 
   return {
+    issues,
     pulls,
     find: (number: number) => find(number)!,
     writes,

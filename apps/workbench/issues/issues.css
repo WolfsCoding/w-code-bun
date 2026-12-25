@@ -345,6 +345,20 @@
   border-radius: 16px;
   padding: 2px 8px;
 }
+.is-failed {
+  margin-top: 16px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.is-failed summary {
+  cursor: pointer;
+}
+.is-refused {
+  margin: 10px 14px -4px;
+}
+.is-refused .is-failure {
+  margin: 0;
+}
 .is-comment {
   margin: 10px 14px 14px;
   padding: 11px 12px 9px;
@@ -359,13 +373,27 @@
   field-sizing: content;
   max-height: 180px;
 }
-.is-comment button {
+.is-comment .is-send {
   margin-left: auto;
   background: var(--button);
   color: var(--on-button, white);
   border-radius: 50%;
   width: 30px;
   height: 30px;
+}
+.is-audience button {
+  font-size: 12px;
+  color: var(--muted);
+}
+.is-audience button[aria-pressed="true"] {
+  background: var(--active);
+  color: var(--fg);
+}
+.is-internal {
+  border: 1px solid var(--edge);
+  border-radius: 999px;
+  padding: 0 7px;
+  font-size: 11px;
 }
 .is-edit {
   margin: 8px 0;

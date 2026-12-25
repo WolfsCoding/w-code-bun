@@ -1,6 +1,6 @@
 import type { GitHub } from "../github";
 import type { IssueProvider } from "./provider";
-import type { IssueFilters, IssueLabel, IssueRow } from "./types";
+import type { IssueAction, IssueFilters, IssueLabel, IssueRow, IssueStatus } from "./types";
 
 // Fields and search semantics follow W Code's GitHubIssueTracker and issues.graphql.
 type Person = { login: string } | null;
@@ -26,6 +26,10 @@ type Timeline = {
 };
 type RawDetail = RawRow & {
   body: string;
+  locked: boolean;
+  viewerCanUpdate: boolean;
+  viewerCanClose: boolean;
+  viewerCanReopen: boolean;
   comments: Comments;
   closedByPullRequestsReferences: Nodes<Pick<RawRow, "number" | "title" | "url" | "repository">>;
   timelineItems: Nodes<Timeline>;
@@ -42,7 +46,7 @@ const commentFields = `
  nodes { id author { login } body createdAt url }
 `;
 const listDocument = `query Issues($q: String!, $cursor: String, $owner:String!, $name:String!) {
- repository(owner:$owner, name:$name) { hasIssuesEnabled }
+ repository(owner:$owner, name:$name) { hasIssuesEnabled isArchived }
  search(query:$q,type:ISSUE,first:50,after:$cursor) {
    pageInfo { hasNextPage endCursor }
    nodes { ... on Issue { ${rowFields} comments {totalCount} } }
@@ -50,8 +54,9 @@ const listDocument = `query Issues($q: String!, $cursor: String, $owner:String!,
 }`;
 const detailDocument = `query IssueDetail($owner:String!,$name:String!,$number:Int!) {
  repository(owner:$owner,name:$name) {
+  isArchived viewerPermission
   issue(number:$number) {
-   ${rowFields} body
+   ${rowFields} body locked viewerCanUpdate viewerCanClose viewerCanReopen
    comments(last:100) { totalCount ${commentFields} }
    reactionGroups { content reactors {totalCount} }
    closedByPullRequestsReferences(first:20,includeClosedPrs:true) {
@@ -152,6 +157,42 @@ function eventText(event: Timeline) {
       return "changed the title to " + event.currentTitle;
   }
 }
+type Access = { isArchived: boolean; viewerPermission: string | null };
+const closings: IssueStatus[] = [
+  { id: "completed", name: "Close as completed", state: "CLOSED", stateReason: "COMPLETED" },
+  { id: "not_planned", name: "Close as not planned", state: "CLOSED", stateReason: "NOT_PLANNED" },
+  { id: "duplicate", name: "Close as duplicate", state: "CLOSED", stateReason: "DUPLICATE" },
+];
+const reopening: IssueStatus = { id: "open", name: "Reopen issue", state: "OPEN", stateReason: null };
+const reasons: Record<string, string> = { NOT_PLANNED: "Not planned", DUPLICATE: "Duplicate" };
+/** What this account may do. GitHub lets those who sort issues close ones they cannot edit. */
+function offers({ isArchived, viewerPermission }: Access, issue: RawDetail) {
+  const open = issue.state === "OPEN";
+  const writer = ["ADMIN", "MAINTAIN", "WRITE"].includes(viewerPermission ?? "");
+  const triager = writer || viewerPermission === "TRIAGE";
+  const statuses = open ? (issue.viewerCanClose ? closings : []) : [reopening];
+  const can: IssueAction["kind"][] = [
+    ...(statuses.length && (open || issue.viewerCanReopen) ? (["status"] as const) : []),
+    ...(issue.viewerCanUpdate ? (["edit"] as const) : []),
+    ...(triager ? (["labels", "assignees"] as const) : []),
+    ...(!issue.locked || writer ? (["comment"] as const) : []),
+  ];
+  return {
+    can: isArchived ? [] : can,
+    status: open ? "Open" : (reasons[issue.stateReason ?? ""] ?? "Closed"),
+    statuses,
+  };
+}
+const sameNames = (wanted: string[], applied: string[]) =>
+  wanted.length === applied.length &&
+  wanted.every((name) => applied.some((other) => other.toLowerCase() === name.toLowerCase()));
+type RestIssue = {
+  number: number;
+  title: string;
+  html_url: string;
+  labels: { name: string }[];
+  assignees: { login: string }[];
+};
 export function githubIssues(client: GitHub): IssueProvider {
   const { repository, host } = client;
   const at = host && { host };
@@ -161,7 +202,7 @@ export function githubIssues(client: GitHub): IssueProvider {
     scope: { ...at, repository },
     async list(filters, cursor) {
       const page = await client.query<{
-        repository: { hasIssuesEnabled: boolean };
+        repository: { hasIssuesEnabled: boolean; isArchived: boolean };
         search: Nodes<RawRow> & { pageInfo: { hasNextPage: boolean; endCursor: string | null } };
       }>(listDocument, {
         ...target,
@@ -172,7 +213,7 @@ export function githubIssues(client: GitHub): IssueProvider {
       const { pageInfo, nodes } = page.search;
       return {
         service: "GitHub",
-        creates: false,
+        creates: !page.repository.isArchived,
         ...at,
         repository,
         rows: nodes
@@ -182,10 +223,13 @@ export function githubIssues(client: GitHub): IssueProvider {
       };
     },
     async detail(number) {
-      const data = await client.query<{ repository: { issue: RawDetail | null } }>(detailDocument, {
-        ...target,
-        number,
-      });
+      const data = await client.query<{ repository: Access & { issue: RawDetail | null } }>(
+        detailDocument,
+        {
+          ...target,
+          number,
+        },
+      );
       const item = data.repository?.issue;
       if (!item) throw Error("Issue not found. Check the number and your access.");
       return {
@@ -194,7 +238,7 @@ export function githubIssues(client: GitHub): IssueProvider {
         ...comments(item.comments),
         service: "GitHub",
         body: item.body,
-        writable: false,
+        ...offers(data.repository, item),
         pulls: item.closedByPullRequestsReferences.nodes.map((p) => ({
           ...p,
           ...at,
@@ -231,8 +275,41 @@ export function githubIssues(client: GitHub): IssueProvider {
         moreAssignees: assignableUsers.pageInfo.hasNextPage,
       };
     },
-    async create() {
-      throw Error("Open a new issue on GitHub.");
+    async create(input) {
+      const made = await client.write<RestIssue>("POST", ["issues"], input);
+      if (!Number.isSafeInteger(made?.number) || made.number < 1)
+        throw Error("GitHub gave no issue number. Check GitHub before you retry.");
+      return { ...at, repository, number: made.number, title: made.title, url: made.html_url };
+    },
+    async change(number, change) {
+      const issue = ["issues", number];
+      if ("comment" in change) {
+        await client.write("POST", [...issue, "comments"], { body: change.comment });
+        return;
+      }
+      if ("status" in change) {
+        const { state, stateReason } = change.status;
+        await client.write("PATCH", issue, {
+          state: state.toLowerCase(),
+          ...(stateReason && { state_reason: stateReason.toLowerCase() }),
+        });
+        return;
+      }
+      const { labels, assignees } = await client.write<RestIssue>("PATCH", issue, change);
+      // GitHub answers with success when it leaves out a name this account may not set.
+      if (
+        ("labels" in change &&
+          !sameNames(
+            change.labels,
+            labels.map(({ name }) => name),
+          )) ||
+        ("assignees" in change &&
+          !sameNames(
+            change.assignees,
+            assignees.map(({ login }) => login),
+          ))
+      )
+        throw Error("GitHub did not apply all of this. Refresh the issue to see what it kept.");
     },
   };
 }

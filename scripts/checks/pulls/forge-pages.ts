@@ -36,8 +36,10 @@ type Service = {
     open: string;
     name: string;
     comment: string;
-    created?: string;
-    label?: string;
+    created: string;
+    label: string;
+    /** What closes it, the state it then shows, and what opens it again. */
+    moves: [close: string, closed: string, reopen: string];
   };
 };
 const services: Service[] = [
@@ -53,6 +55,7 @@ const services: Service[] = [
       comment: "I can reproduce this with the keyboard alone.",
       created: "#13",
       label: "docs",
+      moves: ["Close issue", "Closed", "Reopen issue"],
     },
   },
   {
@@ -67,6 +70,7 @@ const services: Service[] = [
       comment: "I can reproduce this with the keyboard alone.",
       created: "#13",
       label: "docs",
+      moves: ["Close issue", "Closed", "Reopen issue"],
     },
   },
   {
@@ -88,6 +92,7 @@ const services: Service[] = [
       comment: "I can reproduce this with the keyboard alone.",
       created: "#13",
       label: "docs",
+      moves: ["Shipped", "Shipped", "Doing"],
     },
   },
   {
@@ -102,6 +107,7 @@ const services: Service[] = [
       comment: "I can reproduce this with the keyboard alone.",
       created: "#13",
       label: "docs",
+      moves: ["Close issue", "Closed", "Reopen issue"],
     },
   },
   {
@@ -116,6 +122,7 @@ const services: Service[] = [
       comment: "I can reproduce this with the keyboard alone.",
       created: "#13",
       label: "docs",
+      moves: ["Close as not planned", "Not planned", "Reopen issue"],
     },
   },
   {
@@ -136,12 +143,13 @@ const services: Service[] = [
       comment: "It happens at 60 words a minute.",
       created: "ENG-25",
       label: "Feature",
+      moves: ["Done", "Done", "In Review"],
     },
   },
   {
     name: "Jira",
     signIn: { service: "jira", address: "shop", email: "sam@acme.com", token: "j-1" },
-    server: ["https://shop.atlassian.net", basic("sam@acme.com", "j-1"), fakeJira()],
+    server: ["https://shop.atlassian.net", basic("sam@acme.com", "j-1"), fakeJira("service_desk")],
     origin: "https://git.example.com/acme/orbit.git",
     issue: {
       source: "Web shop",
@@ -150,6 +158,7 @@ const services: Service[] = [
       comment: "Seen on mobile too.",
       created: "SHOP-32",
       label: "mobile",
+      moves: ["Done (Resolve)", "Done", "In Progress"],
     },
   },
 ];
@@ -302,34 +311,69 @@ async function prove({ name, signIn, server, cli, origin, pull, issue }: Service
       await page.getByText(issue.comment, { exact: false }).waitFor();
       await page.getByRole("link", { name: `Open ${issue.name} on ${name}` }).waitFor();
       await capture("issue");
+
+      const detail = page.locator(".is-detail");
+      const pop = page.locator(".is-pop:popover-open");
+      const said = detail.locator("article").filter({ hasText: "Fixed on the branch." });
+      await page.getByLabel("Add a comment").fill("Fixed on the **branch**.");
+      if (name === "Jira") await capture("issue-comment");
+      await page.getByLabel("Add a comment").press("Control+Enter");
+      await said.waitFor();
+      assert.equal(await said.getByText("Internal note").count(), name === "Jira" ? 1 : 0);
+      if (name === "Jira") {
+        await button("Reply to customer").click();
+        await page.getByLabel("Add a comment").fill("We found it.");
+        await button("Comment").click();
+        const reply = detail.locator("article").filter({ hasText: "We found it." });
+        await reply.waitFor();
+        assert.equal(await reply.getByText("Internal note").count(), 0);
+        // The next one is internal again.
+        await button("Internal note").and(page.locator("[aria-pressed=true]")).waitFor();
+      }
+      await button("Edit description").click();
+      await page.getByRole("textbox", { name: "Description" }).fill("It is **clear** now.");
+      await button("Save").click();
+      await page.getByText("It is clear now.").waitFor();
+      await button("Change labels").click();
+      await pop.getByRole("button", { name: issue.label }).click();
+      await detail.locator(".is-prop > div > .is-label").filter({ hasText: issue.label }).waitFor();
+      await button("Change assignees").click();
+      await pop.locator("[aria-pressed=true]").click();
+      await detail.locator(".is-prop > div > .is-actor").waitFor({ state: "detached" });
+      const [close, closed, reopen] = issue.moves;
+      await page.getByRole("button", { name: /^Issue state, / }).click();
+      await pop.getByRole("button", { name: close, exact: true }).waitFor();
+      await capture("issue-state");
+      await pop.getByRole("button", { name: close, exact: true }).click();
+      await button("Issue state, " + closed).click();
+      await pop.getByRole("button", { name: reopen, exact: true }).click();
+      await page.getByRole("button", { name: /^Issue state, / }).waitFor();
+      await row.waitFor();
+      await capture("issue-changed");
       await button("Link to thread").click();
       await page.getByLabel("Search threads to link").fill("Improve");
       await page.locator("dialog[open] button").first().click();
       await button("Linked from 1 thread").waitFor();
-      if (issue.created) {
-        await button("New issue").click();
-        const dialog = page.getByRole("dialog", { name: "New issue" });
-        await dialog.getByLabel("Title").fill("Add a search shortcut");
-        await dialog.getByLabel("Description").fill("Press **Ctrl+K** to search.");
-        if (issue.label) {
-          await dialog.getByRole("button", { name: "Labels", exact: true }).click();
-          await page.locator(".is-pop button").filter({ hasText: issue.label }).click();
-          await page.keyboard.press("Escape");
-        }
-        await capture("issue-create");
-        await dialog.getByRole("button", { name: "Create issue" }).click();
-        await dialog.waitFor({ state: "hidden" });
-        await page.getByRole("heading", { name: "Add a search shortcut" }).waitFor();
-        await page.getByRole("link", { name: `Open ${issue.created} on ${name}` }).waitFor();
-        await page.locator(".is-row").filter({ hasText: "Add a search shortcut" }).waitFor();
-        await capture("issue-created");
-      }
+      await button("New issue").click();
+      const dialog = page.getByRole("dialog", { name: "New issue" });
+      await dialog.getByLabel("Title").fill("Add a search shortcut");
+      await dialog.getByLabel("Description").fill("Press **Ctrl+K** to search.");
+      await dialog.getByRole("button", { name: "Labels", exact: true }).click();
+      await page.locator(".is-pop button").filter({ hasText: issue.label }).click();
+      await page.keyboard.press("Escape");
+      await capture("issue-create");
+      await dialog.getByRole("button", { name: "Create issue" }).click();
+      await dialog.waitFor({ state: "hidden" });
+      await page.getByRole("heading", { name: "Add a search shortcut" }).waitFor();
+      await page.getByRole("link", { name: `Open ${issue.created} on ${name}` }).waitFor();
+      await page.locator(".is-row").filter({ hasText: "Add a search shortcut" }).waitFor();
+      await capture("issue-created");
       // The thread leads back to the issue, also after the page was closed.
       await button("Back to workspace").click();
       await open();
       await page.getByLabel("Thread actions").click();
       await page.getByText(`Issue ${issue.name} · ${issue.open}`).click();
-      await page.getByText(issue.comment, { exact: false }).waitFor();
+      await page.getByRole("heading", { name: issue.open }).waitFor();
       await row.waitFor();
     }
     assert.deepEqual(errors, []);

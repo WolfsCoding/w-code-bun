@@ -1,14 +1,16 @@
-import { adfToMarkdown, markdownToAdf } from "./adf";
+import { adfToMarkdown, keepsAsMarkdown, markdownToAdf } from "./adf";
 import { path, ServiceError, type Api } from "./http";
+import type { IssueStatus } from "../issues/types";
 import type { ServiceContext } from "./index";
-import { keyOf, type IssueService, type ServiceIssue } from "./issues";
+import { allowed, everything, keyOf, named, type IssueService, type ServiceIssue } from "./issues";
 
 type User = { accountId: string; displayName?: string } | null;
+type Status = { name: string; statusCategory?: { key: string } };
 type Issue = {
   key: string;
   fields: {
     summary: string;
-    status: { name: string; statusCategory?: { key: string } };
+    status: Status;
     reporter?: User;
     assignee?: User;
     labels?: string[];
@@ -19,11 +21,12 @@ type Issue = {
 };
 type Item = { field: string; fromString?: string | null; toString?: string | null };
 type Detail = Issue & {
-  fields: { description?: unknown };
+  fields: { description?: unknown; project?: { projectTypeKey?: string } };
+  transitions?: { id: string; name: string; to: Status }[];
   changelog?: { histories: { id: string; author?: User; created: string; items: Item[] }[] };
 };
 type Comments = {
-  comments: { id: string; author?: User; body: unknown; created: string }[];
+  comments: { id: string; author?: User; body: unknown; created: string; jsdPublic?: boolean }[];
   total: number;
 };
 
@@ -37,8 +40,23 @@ const numberOf = (key: string) => Number(key.slice(key.lastIndexOf("-") + 1));
 /** A string in JQL. */
 const quoted = (value: string) => JSON.stringify(value.replace(/[\p{Cc}]/gu, " "));
 
+const isDone = ({ statusCategory }: Status) => statusCategory?.key === "done";
+/** The moves the workflow lets this account make. Several can lead to the same status. */
+const statuses = ({ transitions = [], fields: { status } }: Detail): IssueStatus[] =>
+  transitions
+    .filter(({ to }) => to.name !== status.name)
+    .map(({ id, name, to }) => ({
+      id,
+      name:
+        transitions.filter((other) => other.to.name === to.name).length > 1
+          ? `${to.name} (${name})`
+          : to.name,
+      state: isDone(to) ? "CLOSED" : "OPEN",
+      stateReason: null,
+    }));
+
 function row({ key, fields: item }: Issue): ServiceIssue {
-  const closed = item.status.statusCategory?.key === "done";
+  const closed = isDone(item.status);
   return {
     number: numberOf(key),
     title: item.summary,
@@ -121,10 +139,19 @@ export function jiraIssues({ api, site, host, repository }: ServiceContext): Iss
           createdAt: iso(comment.created),
           body: adfToMarkdown(comment.body),
           url: `${url(number)}?focusedCommentId=${encodeURIComponent(comment.id)}`,
+          ...(comment.jsdPublic === false && { internal: true }),
         }))
         .reverse(),
       older: found.length && read < total ? String(read) : null,
     };
+  }
+  async function rights(number: number) {
+    const names = ["TRANSITION_ISSUES", "EDIT_ISSUES", "ADD_COMMENTS", "ASSIGN_ISSUES"];
+    const { permissions } = await api.get<{
+      permissions: Record<string, { havePermission: boolean } | undefined>;
+    }>("/mypermissions", { issueKey: key(number), permissions: names.join(",") });
+    const [status, edit, comment, assignees] = names.map((name) => permissions[name]?.havePermission);
+    return allowed({ status, edit, comment, labels: edit, assignees });
   }
   return {
     service: "Jira",
@@ -170,12 +197,14 @@ export function jiraIssues({ api, site, host, repository }: ServiceContext): Iss
       return { rows: page.issues.map(row), next: page.nextPageToken ?? null };
     },
     async detail(number) {
-      const [item, { total, ...page }] = await Promise.all([
+      const [item, { total, ...page }, can] = await Promise.all([
         api.get<Detail>(path`/issue/${key(number)}`, {
-          fields: [...fields, "description"].join(","),
-          expand: "changelog",
+          fields: [...fields, "description", "project"].join(","),
+          expand: "changelog,transitions",
         }),
         comments(number, 0),
+        // A token may not reach this. Jira then gives its reason once something is refused.
+        rights(number).catch(() => everything),
       ]).catch((error) => {
         if (error instanceof ServiceError && error.status === 404)
           throw Error("Issue not found. Check the number and your access.");
@@ -188,6 +217,14 @@ export function jiraIssues({ api, site, host, repository }: ServiceContext): Iss
         ...page,
         commentCount: total,
         body: adfToMarkdown(item.fields.description),
+        can: can.filter((kind) => kind !== "status" || statuses(item).length),
+        status: item.fields.status.name,
+        statuses: statuses(item),
+        oneAssignee: true,
+        serviceDesk: item.fields.project?.projectTypeKey === "service_desk",
+        ...(!keepsAsMarkdown(item.fields.description) && {
+          bodyLocked: "This description has formatting that would be lost here. Edit it in Jira.",
+        }),
         pulls: [],
         events: (item.changelog?.histories ?? []).flatMap((entry) =>
           entry.items.flatMap(texts).map((text, at) => ({
@@ -244,6 +281,33 @@ export function jiraIssues({ api, site, host, repository }: ServiceContext): Iss
         },
       });
       return numberOf(created.key);
+    },
+    async change(number, change) {
+      const issue = path`/issue/${key(number)}`;
+      if ("comment" in change)
+        return api.write("POST", issue + "/comment", {
+          body: markdownToAdf(change.comment),
+          ...(change.internal && {
+            properties: [{ key: "sd.public.comment", value: { internal: true } }],
+          }),
+        });
+      if ("status" in change)
+        return api.write("POST", issue + "/transitions", { transition: { id: change.status.id } });
+      const fields = async () => {
+        if ("title" in change) return { summary: change.title };
+        if ("body" in change) return { description: markdownToAdf(change.body) };
+        if ("labels" in change) return { labels: change.labels };
+        const [name] = "assignees" in change ? change.assignees : [];
+        if (!name) return { assignee: null };
+        const people = await api.get<NonNullable<User>[]>("/user/assignable/search", {
+          issueKey: key(number),
+          query: name,
+          maxResults: PAGE,
+        });
+        const { accountId } = named(people, name, by, `Jira cannot assign this issue to "${name}".`);
+        return { assignee: { accountId } };
+      };
+      await api.write("PUT", issue, { fields: await fields() });
     },
   };
 }

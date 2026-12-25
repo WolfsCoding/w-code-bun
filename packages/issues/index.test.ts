@@ -15,15 +15,35 @@ const raw = {
   author: null,
   comments: { totalCount: 1 },
 };
-function stub(data: unknown) {
+const issue = {
+  ...raw,
+  state: "OPEN",
+  body: "test",
+  viewerCanUpdate: true,
+  viewerCanClose: true,
+  viewerCanReopen: true,
+  locked: false,
+  comments: {
+    nodes: [{ id: "1", author: null, body: "Hello" }],
+    pageInfo: { hasPreviousPage: true, startCursor: "older" },
+    totalCount: 1,
+  },
+  reactionGroups: [{ content: "HEART", reactors: { totalCount: 2 } }],
+  timelineItems: { nodes: [{ __typename: "ClosedEvent", actor: { login: "kim" } }] },
+  closedByPullRequestsReferences: { nodes: [{ ...raw, number: 9 }] },
+};
+function stub(data: unknown, answer?: unknown) {
+  const writes: unknown[][] = [];
   const calls: { document: string; variables: Record<string, string | number | null> }[] = [];
   const client: GitHub = {
     repository,
     get: async () => {
       throw Error("unexpected REST call");
     },
-    write: async () => {
-      throw Error("unexpected write");
+    async write<T>(...sent: unknown[]) {
+      if (answer === undefined) throw Error("unexpected write");
+      writes.push(sent);
+      return answer as T;
     },
     mutate: async () => {
       throw Error("unexpected write");
@@ -34,7 +54,7 @@ function stub(data: unknown) {
     },
   };
   const trackers = { provider: async () => githubIssues(client), sources: async () => [] };
-  return { calls, methods: issueMethods(trackers) };
+  return { calls, writes, methods: issueMethods(trackers) };
 }
 
 test("issue search quotes user terms, scopes results, separates pull requests and passes cursors", async () => {
@@ -72,35 +92,24 @@ test("issue search quotes user terms, scopes results, separates pull requests an
     commentCount: 1,
   });
 });
-test("rejects foreign refs, invalid filters and all writes before transport", async () => {
+test("rejects foreign refs and invalid filters before transport", async () => {
   const { calls, methods } = stub(null);
   await expect(methods.issueDetail({ ...ref, repository: "other/demo" })).rejects.toThrow(
     "another repository",
   );
   await expect(methods.issueComments({ ...ref, number: 0 }, "before")).rejects.toThrow("number");
   await expect(methods.issueList({ ...defaultFilters, q: "x".repeat(201) })).rejects.toThrow("filters");
-  await expect(methods.issueAction(ref, { comment: "test" })).rejects.toThrow("read-only");
+  await expect(
+    methods.issueAction({ ...ref, repository: "other/demo" }, { kind: "comment", body: "test" }),
+  ).rejects.toThrow("another repository");
+  await expect(
+    methods.createIssue({ repository }, { title: " ", body: "", labels: [] }),
+  ).rejects.toThrow("title");
   expect(calls).toHaveLength(0);
 });
 test("details and older comments retain cursors, events and linked PR references", async () => {
-  const { methods, calls } = stub({
-    repository: {
-      issue: {
-        ...raw,
-        body: "test",
-        comments: {
-          nodes: [{ id: "1", author: null, body: "Hello" }],
-          pageInfo: { hasPreviousPage: true, startCursor: "older" },
-          totalCount: 1,
-        },
-        reactionGroups: [{ content: "HEART", reactors: { totalCount: 2 } }],
-        timelineItems: { nodes: [{ __typename: "ClosedEvent", actor: { login: "kim" } }] },
-        closedByPullRequestsReferences: { nodes: [{ ...raw, number: 9 }] },
-      },
-    },
-  });
+  const { methods, calls } = stub({ repository: { issue } });
   const detail = await methods.issueDetail(ref);
-  expect(detail.writable).toBe(false);
   expect(detail.events[0].text).toBe("closed this");
   expect(detail.reactions[0].count).toBe(2);
   expect(detail.pulls[0].repository).toBe(repository);
@@ -108,6 +117,56 @@ test("details and older comments retain cursors, events and linked PR references
   const older = await methods.issueComments(ref, detail.older!);
   expect(older.comments[0].author).toBe("ghost");
   expect(calls[1].variables.cursor).toBe("older");
+});
+test("offers only the writes the account has, and none in an archived repository", async () => {
+  const can = async (about: object, changes: object = {}) =>
+    (
+      await stub({ repository: { ...about, issue: { ...issue, ...changes } } }).methods.issueDetail(ref)
+    ).can.toSorted();
+  const all = ["assignees", "comment", "edit", "labels", "status"];
+  expect(await can({ viewerPermission: "WRITE" })).toEqual(all as never);
+  expect(await can({ viewerPermission: "WRITE", isArchived: true })).toEqual([]);
+  const reader = { viewerCanUpdate: false, viewerCanClose: false, viewerCanReopen: false };
+  expect(await can({ viewerPermission: "READ" }, reader)).toEqual(["comment"]);
+  expect(await can({ viewerPermission: "READ" }, { ...reader, locked: true })).toEqual([]);
+  expect(await can({ viewerPermission: "TRIAGE" }, { ...reader, state: "CLOSED" })).toEqual([
+    "assignees",
+    "comment",
+    "labels",
+  ]);
+});
+test("writes start from the issue as it is now and are checked before they are sent", async () => {
+  const answer = {
+    labels: [{ name: "bug" }, { name: "search" }],
+    assignees: [{ login: "kim" }],
+  };
+  const { methods, writes } = stub({ repository: { viewerPermission: "WRITE", issue } }, answer);
+  await methods.issueAction(ref, { kind: "labels", add: ["search"], remove: [] });
+  await methods.issueAction(ref, { kind: "edit", field: "title", text: " Better ", from: "Example" });
+  await methods.issueAction(ref, { kind: "status", status: "duplicate" });
+  await methods.issueAction(ref, { kind: "comment", body: "Thanks" });
+  const issuePath = ["issues", 42];
+  expect(writes).toEqual([
+    ["PATCH", issuePath, { labels: ["bug", "search"] }],
+    ["PATCH", issuePath, { title: "Better" }],
+    ["PATCH", issuePath, { state: "closed", state_reason: "duplicate" }],
+    ["POST", [...issuePath, "comments"], { body: "Thanks" }],
+  ]);
+  const refused = [
+    [{ kind: "edit", field: "body", text: "new", from: "old" }, "changed on GitHub"],
+    [{ kind: "edit", field: "title", text: " ", from: "Example" }, "Enter a title"],
+    [{ kind: "status", status: "open" }, "cannot move there"],
+    [{ kind: "comment", body: " " }, "Write a comment"],
+    [{ kind: "labels", add: "bug", remove: [] }, "Invalid selection"],
+    [{ kind: "delete" }, "does not let you"],
+  ] as const;
+  for (const [action, reason] of refused)
+    await expect(methods.issueAction(ref, action as never)).rejects.toThrow(reason);
+  expect(writes).toHaveLength(4);
+  // GitHub says nothing when it leaves out someone who cannot be assigned.
+  await expect(
+    methods.issueAction(ref, { kind: "assignees", add: ["sam"], remove: [] }),
+  ).rejects.toThrow("did not apply all");
 });
 test("disabled or missing issues are distinguishable from a successful empty result", async () => {
   const { methods } = stub({ repository: { hasIssuesEnabled: false, issue: null } });

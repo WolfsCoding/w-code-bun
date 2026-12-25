@@ -3,12 +3,23 @@ import { sameScope, type IssuePage, type IssueSource } from "../../../packages/i
 import { useWorkspace } from "../app/workspace";
 import { Failure, Pop, useRead } from "./common";
 
-function Choices({ source, choose }: { source?: IssueSource; choose: (source?: IssueSource) => void }) {
+type Props = {
+  source?: IssueSource;
+  /** Undefined where there is only one project. */
+  everywhere?: boolean;
+  choose: (source?: IssueSource, everywhere?: boolean) => void;
+};
+function Choices({ source, everywhere, choose }: Props) {
   const ws = useWorkspace();
   const { data, error, refresh } = useRead("", () => ws.call("issueSources"));
   return (
     <>
-      <button aria-pressed={!source} onClick={() => choose()}>
+      {everywhere !== undefined && (
+        <button aria-pressed={everywhere} onClick={() => choose(source, true)}>
+          All projects
+        </button>
+      )}
+      <button aria-pressed={!everywhere && !source} onClick={() => choose()}>
         This repository
       </button>
       {error && <Failure message={error} retry={refresh} />}
@@ -16,7 +27,7 @@ function Choices({ source, choose }: { source?: IssueSource; choose: (source?: I
       {data?.map((item) => (
         <button
           key={item.host + "/" + item.repository}
-          aria-pressed={!!source && sameScope(source, item)}
+          aria-pressed={!everywhere && !!source && sameScope(source, item)}
           onClick={() => choose(item)}
         >
           <span className="clip">{item.name}</span>
@@ -29,19 +40,14 @@ function Choices({ source, choose }: { source?: IssueSource; choose: (source?: I
     </>
   );
 }
-/** Shows where the issues come from, and picks a Linear team or Jira project instead. */
-export function IssueSources({
-  page,
-  source,
-  choose,
-}: {
-  page?: IssuePage;
-  source?: IssueSource;
-  choose: (source?: IssueSource) => void;
-}) {
-  const place = source
-    ? [source.service, source.name]
-    : page && [page.service, page.host ?? "github.com", page.repository];
+/** Shows where the issues come from, and picks all projects, a Linear team or a Jira project. */
+export function IssueSources({ page, choose, ...current }: Props & { page?: IssuePage }) {
+  const { source, everywhere } = current;
+  const place = everywhere
+    ? ["All projects"]
+    : source
+      ? [source.service, source.name]
+      : page && [page.service, page.host ?? "github.com", page.repository];
   return (
     <Pop
       label="Choose where issues come from"
@@ -57,9 +63,9 @@ export function IssueSources({
     >
       {(close) => (
         <Choices
-          source={source}
-          choose={(next) => {
-            choose(next);
+          {...current}
+          choose={(...next) => {
+            choose(...next);
             close();
           }}
         />

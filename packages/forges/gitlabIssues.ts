@@ -1,7 +1,7 @@
 import { gone, graphql, missing, present, type Nodes, type Person } from "./gitlab";
 import { path } from "./http";
 import type { ServiceContext } from "./index";
-import type { IssueService, ServiceIssue } from "./issues";
+import { allowed, openOrClosed, type IssueService, type ServiceIssue } from "./issues";
 
 type Named = Nodes<{ title: string; color: string }>;
 type Issue = {
@@ -25,9 +25,10 @@ type Notes = Nodes<{
   url: string | null;
 }> & { pageInfo: { hasPreviousPage: boolean; startCursor: string | null } };
 
-const fields = `
+const fields = (labels: number, people: number) => `
   iid title state createdAt updatedAt closedAt author { username } userNotesCount
-  labels(first: 20) { nodes { title color } } assignees(first: 10) { nodes { username } }
+  labels(first: ${labels}) { nodes { title color } }
+  assignees(first: ${people}) { nodes { username } }
 `;
 const notes = `
   pageInfo { hasPreviousPage startCursor }
@@ -39,13 +40,16 @@ const listing = `query Issues($path: ID!, $after: String, $state: IssuableState,
     issuesEnabled
     issues(first: 50, after: $after, state: $state, sort: $sort, search: $search,
       labelName: $labels, authorUsername: $author, assigneeUsernames: $assignees) {
-      pageInfo { hasNextPage endCursor } nodes { ${fields} }
+      pageInfo { hasNextPage endCursor } nodes { ${fields(20, 10)} }
     }
   }
 }`;
 const detail = `query Issue($path: ID!, $iid: String!) {
   project(fullPath: $path) {
-    issue(iid: $iid) { ${fields} description upvotes downvotes notes(last: 100) { ${notes} } }
+    issue(iid: $iid) {
+      ${fields(100, 100)} description upvotes downvotes notes(last: 100) { ${notes} }
+      userPermissions { adminIssue updateIssue reopenIssue createNote }
+    }
   }
 }`;
 const older = `query Notes($path: ID!, $iid: String!, $before: String!) {
@@ -130,6 +134,7 @@ export function gitlabIssues({ api, site, host, repository, login }: ServiceCont
         upvotes: number;
         downvotes: number;
         notes: Notes;
+        userPermissions: Record<"adminIssue" | "updateIssue" | "reopenIssue" | "createNote", boolean>;
       };
       type Related = {
         iid: number;
@@ -149,10 +154,19 @@ export function gitlabIssues({ api, site, host, repository, login }: ServiceCont
       ]);
       const item = data.project?.issue;
       if (!item) throw Error("Issue not found. Check the number and your access.");
+      const { adminIssue, updateIssue, reopenIssue, createNote } = item.userPermissions;
       return {
         ...row(item),
         ...comments(number, item.notes),
         body: item.description ?? "",
+        can: allowed({
+          status: item.state === "closed" ? reopenIssue : updateIssue,
+          edit: updateIssue,
+          comment: createNote,
+          labels: adminIssue,
+          assignees: adminIssue,
+        }),
+        ...openOrClosed(row(item).state),
         pulls: related.map((pull) => ({
           host,
           repository: pull.references?.full.replace(/!\d+$/, "") ?? repository,
@@ -207,6 +221,40 @@ export function gitlabIssues({ api, site, host, repository, login }: ServiceCont
         ...(labels.length && { labels: labels.join(",") }),
       });
       return created.iid;
+    },
+    async change(number, change) {
+      const issue = project + path`/issues/${number}`;
+      if ("comment" in change) return api.write("POST", issue + "/notes", { body: change.comment });
+      if ("assignees" in change) {
+        const ids = await Promise.all(
+          change.assignees.map(async (username) => {
+            const [person] = await api.get<{ id: number }[]>("/v4/users", { username });
+            if (!person) throw Error(`GitLab has no user "${username}".`);
+            return person.id;
+          }),
+        );
+        const { data } = await api.json<{ assignees: { username: string }[] }>(issue, {
+          method: "PUT",
+          body: { assignee_ids: ids },
+        });
+        // The free plan takes several and keeps one.
+        if (data.assignees.length < ids.length)
+          throw Error(
+            `GitLab kept only ${data.assignees.map((person) => person.username).join(", ") || "none"}. Several assignees need a paid plan. Refresh the issue.`,
+          );
+        return;
+      }
+      await api.write(
+        "PUT",
+        issue,
+        "title" in change
+          ? { title: change.title }
+          : "body" in change
+            ? { description: change.body }
+            : "labels" in change
+              ? { labels: change.labels.join(",") }
+              : { state_event: change.status.state === "CLOSED" ? "close" : "reopen" },
+      );
     },
   };
 }

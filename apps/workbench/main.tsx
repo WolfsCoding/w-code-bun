@@ -2235,6 +2235,7 @@ export function Workbench({ info }: { info: Info }) {
                 <IssuesPage
                   key={s.ws.root}
                   {...{ state, change, select, issue, selectIssue }}
+                  projects={projects.filter((project) => project.id !== scratch)}
                   close={() => view("Threads")}
                 />
               )}

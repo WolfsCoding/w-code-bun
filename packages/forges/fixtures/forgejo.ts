@@ -82,8 +82,10 @@ export function fakeForgejo(
     updated_at: ago(400 - number),
     closed_at: null,
     pull_request: null,
+    is_locked: false,
     ...more,
   });
+  const added: (ReturnType<typeof comment> & { issue: number })[] = [];
   const issues = [
     issue(12, "Focus gets lost after clearing search"),
     issue(9, "Document the search syntax", { labels: [labels[1]], assignees: null }),
@@ -209,7 +211,8 @@ export function fakeForgejo(
       return {
         full_name: repository,
         default_branch: "main",
-        permissions: { push: true },
+        archived: false,
+        permissions: { admin: false, push: true, pull: true },
         allow_merge_commits: true,
         allow_squash_merge: true,
         allow_rebase: true,
@@ -311,7 +314,30 @@ export function fakeForgejo(
         case "GET /issues/N":
           return opened;
         case "GET /issues/N/comments":
-          return [comment(3, "maya", 30, "I can reproduce this with the keyboard alone.")];
+          return [
+            comment(3, "maya", 30, "I can reproduce this with the keyboard alone."),
+            ...added.filter((item) => item.issue === number),
+          ];
+        case "POST /issues/N/comments": {
+          const { body } = (await request.json()) as { body: string };
+          added.push({ ...comment(90 + added.length, "sam", 0, body), issue: number });
+          opened.comments++;
+          return Response.json(added.at(-1), { status: 201 });
+        }
+        case "PUT /issues/N/labels": {
+          const { labels: ids } = (await request.json()) as { labels: number[] };
+          opened.labels = labels.filter(({ id }) => ids.includes(id));
+          return opened.labels;
+        }
+        case "PATCH /issues/N": {
+          const input = (await request.json()) as { state?: string; assignees?: string[] };
+          Object.assign(opened, input, {
+            updated_at: ago(0),
+            ...(input.assignees && { assignees: input.assignees.map(user) }),
+            ...(input.state && { closed_at: input.state === "closed" ? ago(0) : null }),
+          });
+          return Response.json(opened, { status: 201 });
+        }
         case "GET /issues/N/reactions":
           return ["+1", "+1", "heart"].map((content) => ({ content, user: user("kai") }));
         case "GET /issues/N/timeline": {

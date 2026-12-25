@@ -1,13 +1,14 @@
 import { by, isRefused, version, type Identity, type List } from "./azure";
-import { htmlToMarkdown } from "./html";
+import { htmlToMarkdown, keepsAsMarkdown } from "./html";
 import { path, ServiceError, utc } from "./http";
 import type { ServiceContext } from "./index";
-import type { IssueService, ServiceIssue } from "./issues";
+import { everything, named, type IssueService, type ServiceIssue } from "./issues";
 
 // Work items of Azure Boards. They belong to the project, not to one of its repositories.
 type Fields = {
   "System.Title"?: string;
   "System.State"?: string;
+  "System.WorkItemType"?: string;
   "System.CreatedDate"?: string;
   "System.ChangedDate"?: string;
   "Microsoft.VSTS.Common.ClosedDate"?: string;
@@ -69,10 +70,15 @@ const person = (value?: unknown) =>
 const tagsOf = (tags?: unknown) =>
   typeof tags === "string" ? [...new Set(tags.split(";").map((tag) => tag.trim()))].filter(Boolean) : [];
 const quoted = (value: string) => `'${value.replaceAll("'", "''")}'`;
+/** A bug keeps its text in a field of its own, and may have no description at all. */
+const bodyField = (fields: Fields) =>
+  !fields["System.Description"]?.trim() &&
+  (fields["System.WorkItemType"] === "Bug" || fields["Microsoft.VSTS.TCM.ReproSteps"]?.trim())
+    ? "Microsoft.VSTS.TCM.ReproSteps"
+    : "System.Description";
+const isMarkdown = (format?: string) => format?.toLowerCase() === "markdown";
 const markdown = (text = "", format?: string) =>
-  format?.toLowerCase() === "markdown"
-    ? text
-    : htmlToMarkdown(text, "_(image, open in Azure DevOps to view)_");
+  isMarkdown(format) ? text : htmlToMarkdown(text, "_(image, open in Azure DevOps to view)_");
 
 export function azureIssues({ api, site, host, repository }: ServiceContext): IssueService {
   const [project = ""] = repository.split("/");
@@ -80,26 +86,28 @@ export function azureIssues({ api, site, host, repository }: ServiceContext): Is
   const url = (number: number) => site + path`/${project}/_workitems/edit/${number}`;
   const types = async () => (await api.get<List<Type>>(root + "/workitemtypes", version)).value ?? [];
   /** Every process names its own states, so the category says which of them are finished. */
-  async function finished() {
-    const found = (await types()).flatMap(({ states = [] }) =>
+  function finished(kinds: Type[]) {
+    const found = kinds.flatMap(({ states = [] }) =>
       states.filter(({ category }) => FINISHED.includes(category)).map(({ name }) => name.toLowerCase()),
     );
     return found.length ? [...new Set(found)] : STOCK;
   }
+  const standing = (state: string, closed: string[]) =>
+    closed.includes(state.toLowerCase()) ? ("CLOSED" as const) : ("OPEN" as const);
   function row({ id, fields }: Item, closed: string[]): ServiceIssue {
     const assignee = person(fields["System.AssignedTo"]);
-    const done = closed.includes((fields["System.State"] ?? "").toLowerCase());
+    const state = standing(fields["System.State"] ?? "", closed);
     const created = utc(fields["System.CreatedDate"] ?? "");
     const ended = fields["Microsoft.VSTS.Common.ClosedDate"];
     return {
       number: id,
       title: fields["System.Title"] ?? "",
-      state: done ? "CLOSED" : "OPEN",
+      state,
       stateReason: null,
       author: person(fields["System.CreatedBy"]) ?? "Deleted user",
       createdAt: created,
       updatedAt: utc(fields["System.ChangedDate"] ?? created),
-      closedAt: done && ended ? utc(ended) : null,
+      closedAt: state === "CLOSED" && ended ? utc(ended) : null,
       labels: tagsOf(fields["System.Tags"]).map((name) => ({ name, color: "" })),
       assignees: assignee ? [assignee] : [],
       commentCount: fields["System.CommentCount"] ?? 0,
@@ -165,6 +173,29 @@ export function azureIssues({ api, site, host, repository }: ServiceContext): Is
     );
     return found.filter((pull) => pull !== undefined);
   }
+  /** The nearest thing to who can be assigned. A token may not reach it. */
+  async function people() {
+    const teams = path`/_apis/projects/${project}/teams`;
+    type Member = { identity: Identity };
+    const members = await api
+      .get<List<{ id: string }>>(teams, { ...version, $top: 5 })
+      .then(({ value = [] }) =>
+        Promise.all(
+          value.map(({ id }) =>
+            api.get<List<Member>>(teams + path`/${id}/members`, { ...version, $top: 100 }),
+          ),
+        ),
+      )
+      .catch((error) => {
+        if (isRefused(error)) return [];
+        throw error;
+      });
+    const found = members
+      .flatMap(({ value = [] }) => value.map(({ identity }) => identity))
+      .filter(({ isContainer }) => !isContainer);
+    // Someone can be in several teams.
+    return [...new Map(found.map((identity) => [identity.id, identity])).values()];
+  }
   return {
     service: "Azure DevOps",
     host,
@@ -174,7 +205,7 @@ export function azureIssues({ api, site, host, repository }: ServiceContext): Is
       if (who === "mentioned") throw Error("Azure DevOps cannot list the issues that mention you.");
       const cursor = after === null ? undefined : /^([\d-]{10}T[\d:.]+Z)\|(\d{1,10})$/.exec(after);
       if (cursor === null) throw Error("Invalid page.");
-      const closed = await finished();
+      const closed = finished(await types());
       const states = `(${closed.map(quoted).join(", ")})`;
       const date = order === "created" ? "[System.CreatedDate]" : "[System.ChangedDate]";
       const text = q.trim();
@@ -220,9 +251,9 @@ export function azureIssues({ api, site, host, repository }: ServiceContext): Is
     async detail(number) {
       const none = () => Error("Issue not found. Check the number and your access.");
       const item = path`/workItems/${number}`;
-      const [found, closed, page, updates] = await Promise.all([
+      const [found, kinds, page, updates] = await Promise.all([
         api.get<Item>(root + item, { ...version, $expand: "all" }),
-        finished(),
+        types(),
         comments(number),
         api.get<List<Update>>(root + item + "/updates", { ...version, $top: 200 }),
       ]).catch((error) => {
@@ -231,14 +262,25 @@ export function azureIssues({ api, site, host, repository }: ServiceContext): Is
       const { fields, multilineFieldsFormat: formats, relations } = found;
       // Azure answers for every project of the organization.
       if (fields["System.TeamProject"]?.toLowerCase() !== project.toLowerCase()) throw none();
-      // A bug keeps its text in a field of its own.
-      const field = fields["System.Description"]?.trim()
-        ? "System.Description"
-        : "Microsoft.VSTS.TCM.ReproSteps";
+      const field = bodyField(fields);
+      const closed = finished(kinds);
+      const states = kinds.find(({ name }) => name === fields["System.WorkItemType"])?.states ?? [];
+      const statuses = states
+        .filter(({ name }) => name !== fields["System.State"])
+        .map(({ name }) => ({ id: name, name, state: standing(name, closed), stateReason: null }));
       return {
         ...row(found, closed),
         ...page,
         body: markdown(fields[field], formats?.[field]),
+        can: everything.filter((kind) => kind !== "status" || statuses.length),
+        status: fields["System.State"] ?? "",
+        statuses,
+        oneAssignee: true,
+        ...(!isMarkdown(formats?.[field]) &&
+          !keepsAsMarkdown(fields[field] ?? "") && {
+            bodyLocked:
+              "This description has formatting that would be lost here. Edit it in Azure DevOps.",
+          }),
         pulls: await linked(relations),
         events: (updates.value ?? [])
           .filter(({ id }) => id > 1)
@@ -257,32 +299,13 @@ export function azureIssues({ api, site, host, repository }: ServiceContext): Is
     },
     comments: (number, before) => comments(number, before),
     async options() {
-      const teams = path`/_apis/projects/${project}/teams`;
-      type Member = { identity: Identity };
       const [tags, members] = await Promise.all([
         api.get<List<{ name: string }>>(root + "/tags", version),
-        // The nearest thing to who can be assigned. A token may not reach it.
-        api
-          .get<List<{ id: string }>>(teams, { ...version, $top: 5 })
-          .then(({ value = [] }) =>
-            Promise.all(
-              value.map(({ id }) =>
-                api.get<List<Member>>(teams + path`/${id}/members`, { ...version, $top: 100 }),
-              ),
-            ),
-          )
-          .catch((error) => {
-            if (isRefused(error)) return [];
-            throw error;
-          }),
+        people(),
       ]);
-      const people = members
-        .flatMap(({ value = [] }) => value)
-        .filter(({ identity }) => !identity.isContainer)
-        .map(({ identity }) => by(identity));
       return {
         labels: (tags.value ?? []).map(({ name }) => ({ name, color: "" })),
-        assignees: [...new Set(people)].sort(),
+        assignees: [...new Set(members.map(by))].sort(),
         moreLabels: false,
         moreAssignees: true,
       };
@@ -306,6 +329,48 @@ export function azureIssues({ api, site, host, repository }: ServiceContext): Is
         ],
       });
       return data.id;
+    },
+    async change(number, change) {
+      const issue = path`/workItems/${number}`;
+      if ("comment" in change)
+        return api.write(
+          "POST",
+          root + issue + "/comments",
+          { text: change.comment },
+          {
+            query: { ...preview, format: "markdown" },
+          },
+        );
+      const { fields } = await api.get<Item>(root + issue, version);
+      const set = (field: string, value: string, op = "add") => ({
+        op,
+        path: "/fields/" + field,
+        value,
+      });
+      const patch = async () => {
+        if ("title" in change) return [set("System.Title", change.title)];
+        if ("status" in change) return [set("System.State", change.status.id)];
+        // Adding tags keeps the old ones too.
+        if ("labels" in change)
+          return [
+            set("System.Tags", change.labels.join("; "), fields["System.Tags"] ? "replace" : "add"),
+          ];
+        if ("body" in change) {
+          const field = bodyField(fields);
+          return [
+            set(field, change.body),
+            { op: "add", path: "/multilineFieldsFormat/" + field, value: "Markdown" },
+          ];
+        }
+        const [name] = change.assignees;
+        if (!name) return [set("System.AssignedTo", "")];
+        const member = named(await people(), name, by, `No team of this project has "${name}".`);
+        return [set("System.AssignedTo", member.uniqueName ?? name)];
+      };
+      await api.write("PATCH", root + issue, await patch(), {
+        query: version,
+        type: "application/json-patch+json",
+      });
     },
   };
 }

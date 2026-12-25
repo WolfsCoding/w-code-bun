@@ -1,3 +1,4 @@
+import { changeOf } from "./change";
 import type { IssueProvider, Trackers } from "./provider";
 import {
   issueScope,
@@ -76,9 +77,12 @@ export function issueMethods({ provider, sources }: Trackers): Handlers {
     issueOptions: async (scope) => (await bound(scope)).options(),
     issueSources: async () => sources(),
     createIssue: async (scope, issue) => (await bound(scope)).create(checkNew(issue)),
-    // Only an isolated fixture supplies a writable issue and handles this operation.
-    async issueAction() {
-      throw Error("Issues are read-only here. Open the issue on its own page to make changes.");
+    async issueAction(ref, action) {
+      const provider = await open(ref);
+      // Read first, so that a write starts from what the issue is now and never reaches another one.
+      const issue = await provider.detail(ref.number);
+      await provider.change(ref.number, changeOf(issue, action));
+      return null;
     },
   };
 }

@@ -188,12 +188,20 @@ export function fakeAzure(
       "System.Tags": "docs",
       "System.AssignedTo": undefined,
     }),
+    item(6, "Match the mockup", 60, {
+      "System.WorkItemType": "Bug",
+      "System.State": "Shipped",
+      "System.AssignedTo": undefined,
+      "System.Description": undefined,
+      "Microsoft.VSTS.TCM.ReproSteps": '<div>Like this: <img src="https://dev.azure.com/x"></div>',
+    }),
     item(4, "Links break with spaces", 90, {
       "System.State": "Shipped",
       "Microsoft.VSTS.Common.ClosedDate": ago(90),
     }),
     item(3, "Elsewhere", 95, { "System.TeamProject": "Other" }),
   ];
+  const added: { item: number; text: string; format: string }[] = [];
   /** Reads the few conditions of WIQL that the app writes. */
   const holds = (found: (typeof items)[number], condition: string): boolean => {
     if (condition.startsWith("("))
@@ -342,9 +350,10 @@ export function fakeAzure(
       case "GET /wit/workitemtypes": {
         const states = [
           { name: "To Do", category: "Proposed" },
+          { name: "Doing", category: "InProgress" },
           { name: "Shipped", category: "Completed" },
         ];
-        return value({ name: "Epic", states }, { name: "Issue", states });
+        return value(...["Epic", "Issue", "Bug"].map((name) => ({ name, states })));
       }
       case "GET /wit/tags":
         return value(...["bug", "docs", "search"].map((name) => ({ id: name, name })));
@@ -378,6 +387,29 @@ export function fakeAzure(
       }
       case "GET /wit/workItems/N":
         return items.find((item) => item.id === id);
+      case "PATCH /wit/workItems/N": {
+        if (request.headers.get("content-type") !== "application/json-patch+json")
+          return Response.json({ message: "The request media type is not supported." }, { status: 415 });
+        const changed = items.find((item) => item.id === id)!;
+        type Operation = { op: string; path: string; value: string };
+        for (const { op, path, value } of (await request.json()) as Operation[]) {
+          const [, part, field] = path.split("/");
+          if (part !== "fields") changed.multilineFieldsFormat[field] = value.toLowerCase();
+          else if (field === "System.Tags" && op === "add" && changed.fields[field])
+            changed.fields[field] += "; " + value;
+          else if (field === "System.AssignedTo")
+            changed.fields[field] = ["Sam", "Kai", "Maya"]
+              .map(person)
+              .find(({ uniqueName }) => uniqueName === value);
+          else changed.fields[field] = value;
+        }
+        return changed;
+      }
+      case "POST /wit/workItems/N/comments": {
+        const { text } = (await request.json()) as { text: string };
+        added.push({ item: id, text, format: query.get("format") ?? "html" });
+        return { id: 90 };
+      }
       case "GET /wit/workItems/N/updates":
         return value(
           {
@@ -399,17 +431,21 @@ export function fakeAzure(
           },
         );
       case "GET /wit/workItems/N/comments": {
-        const comment = (id: number, minutes: number, text: string, format: string) => ({
+        const comment = (id: number, minutes: number, text: string, format: string, name = "Maya") => ({
           id,
           text,
           format,
-          createdBy: person("Maya"),
+          createdBy: person(name),
           createdDate: ago(minutes),
         });
         return query.has("continuationToken")
           ? { comments: [comment(1, 60, "Reported by a customer.", "markdown")] }
           : {
               comments: [
+                ...added
+                  .filter((one) => one.item === id)
+                  .map(({ text, format }, at) => comment(90 + at, 0, text, format, "Sam"))
+                  .reverse(),
                 comment(2, 30, "<div>I can reproduce this with the keyboard alone.</div>", "html"),
               ],
               continuationToken: "older",

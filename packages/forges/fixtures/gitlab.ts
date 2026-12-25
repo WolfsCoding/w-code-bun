@@ -288,13 +288,16 @@ export function fakeGitlab(
     upvotes: 2,
     downvotes: 0,
     description: "Clearing the query leaves the keyboard **without a focus target**.",
+    userPermissions: { adminIssue: true, updateIssue: true, reopenIssue: true, createNote: true },
     ...more,
   });
+  const added: ReturnType<typeof note>[] = [];
   const issues = [
     issue(12, "Focus gets lost after clearing search"),
     issue(9, "Document the search syntax", {
       labels: nodes(label("docs", "#5CB85C")),
       assignees: nodes(),
+      userPermissions: { adminIssue: false, updateIssue: false, reopenIssue: false, createNote: true },
     }),
     issue(4, "Links break with spaces", { state: "closed", closedAt: ago(90) }),
   ];
@@ -372,6 +375,7 @@ export function fakeGitlab(
           ...nodes(
             note("maya", 80, 'added ~"bug" label', { system: true }),
             note("maya", 30, "I can reproduce this with the keyboard alone."),
+            ...added.filter((item) => found && item.url?.includes(`/issues/${found.iid}#`)),
           ),
         };
         return { data: { project: { issue: found ? { ...found, notes } : null } } };
@@ -442,6 +446,33 @@ export function fakeGitlab(
         }),
       );
       return Response.json({ iid: 42, web_url: `${web}/merge_requests/42` }, { status: 201 });
+    }
+    if (route === "GET /api/v4/users") {
+      const id = ["kai", "maya", "sam"].indexOf(url.searchParams.get("username") ?? "");
+      return id < 0 ? [] : [{ id: id + 1, username: url.searchParams.get("username") }];
+    }
+    const written = issues.find((item) => url.pathname.startsWith(`${api}/issues/${item.iid}`));
+    if (written && route === `POST ${api}/issues/${written.iid}/notes`) {
+      const { body } = (await request.json()) as { body: string };
+      added.push(note("sam", 0, body, { url: `${web}/issues/${written.iid}#note_0` }));
+      return Response.json({ id: 1 }, { status: 201 });
+    }
+    if (written && request.method === "PUT") {
+      const { assignee_ids, state_event, labels: names, ...input } = (await request.json()) as any;
+      // The free plan keeps one assignee and says nothing about the others.
+      const kept = assignee_ids?.slice(0, 1).map((id: number) => ["kai", "maya", "sam"][id - 1]);
+      Object.assign(written, input, {
+        updatedAt: ago(0),
+        ...(state_event && {
+          state: state_event === "close" ? "closed" : "opened",
+          closedAt: state_event === "close" ? ago(0) : null,
+        }),
+        ...(names !== undefined && {
+          labels: nodes(...labels.nodes.filter(({ title }) => names.split(",").includes(title))),
+        }),
+        ...(kept && { assignees: nodes(...kept.map((username: string) => ({ username }))) }),
+      });
+      return { iid: Number(written.iid), assignees: written.assignees.nodes };
     }
     if (/^GET .*\/issues\/\d+\/related_merge_requests$/.test(route))
       return [

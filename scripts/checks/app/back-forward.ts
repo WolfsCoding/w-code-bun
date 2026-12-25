@@ -18,7 +18,7 @@ const issues = ["Focus gets lost after a search", "Pin projects in the quick swi
     ...{ service: "GitHub", repository, number: 12 - i, title, url: "https://github.com/" + repository },
     ...{ state: "OPEN", stateReason: null, author: "kai", createdAt: at, closedAt: null, updatedAt: at },
     ...{ labels: [], assignees: [], commentCount: 0, comments: [], older: null, body: "" },
-    ...{ events: [], reactions: [], pulls: [], writable: false },
+    ...{ events: [], reactions: [], pulls: [], can: [], status: "OPEN", statuses: [] },
   }),
 );
 const project = await fixture();

@@ -52,7 +52,7 @@ export function Failure({ message, retry }: { message: string; retry?: () => voi
     </div>
   );
 }
-export function Glyph({ row }: { row: IssueRow }) {
+export function Glyph({ row }: { row: Pick<IssueRow, "state" | "stateReason"> }) {
   const open = row.state === "OPEN",
     completed = !open && (!row.stateReason || row.stateReason === "COMPLETED");
   const Icon = open ? CircleDot : completed ? CircleCheck : CircleSlash;
