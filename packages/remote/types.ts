@@ -1,3 +1,4 @@
+import type { Access } from "../agents/access";
 import type { Message, Thread } from "../protocol";
 
 /** Tailscale listens on the tailnet address, and lan on every private one. */
@@ -107,6 +108,30 @@ export type GuestReply = {
   links: GuestLink[];
   /** The new link, for each address of this computer. Shown once. */
   urls?: { url: string; kind: Endpoint["kind"] }[];
+};
+/** An agent outside W Code, such as Claude Code in a terminal, that signed in over MCP. */
+export type OutsideAgent = {
+  id: string;
+  /** What the agent calls itself. */
+  name: string;
+  /** The most a thread it starts or writes to may do. */
+  access: Access | "read-only";
+  created: number;
+  seen: number;
+  expires: number;
+};
+/** Only the app on this computer sends these. */
+export type OutsideAction =
+  | { type: "list" }
+  | { type: "turn"; on: boolean }
+  | { type: "allow"; id: string; access: OutsideAgent["access"] }
+  | { type: "deny" | "revoke"; id: string };
+export type OutsideReply = {
+  /** The MCP address. Absent while no agent may connect. */
+  url?: string;
+  agents: OutsideAgent[];
+  /** Sign-ins that wait for the user. The page in the browser shows the same `code`. */
+  requests: { id: string; name: string; code: string }[];
 };
 /** All a guest gets of a thread. */
 export type GuestThread = {

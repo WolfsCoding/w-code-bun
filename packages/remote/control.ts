@@ -1,5 +1,6 @@
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { ThreadMethods } from "../host/threads/threadCommands";
 import type { AccessAction, AccessReply } from "./types";
 
 /** What runs the host: the desktop app, `w-code serve`, or the background service. */
@@ -16,7 +17,7 @@ export type ControlMethods = {
   /** The loopback port of the gateway, for a machine that came in over SSH or WSL. */
   gateway: (port?: number) => { port: number; id: string; label: string };
   stop: () => boolean;
-};
+} & ThreadMethods;
 type Commands = {
   [M in keyof ControlMethods]: (
     ...args: Parameters<ControlMethods[M]>
@@ -82,7 +83,9 @@ export async function control<M extends keyof ControlMethods>(
       body: JSON.stringify(args),
       signal: AbortSignal.timeout(60_000),
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "TimeoutError")
+      throw Error("W Code did not answer in time.");
     throw new NoHost();
   }
   // A host that crashed leaves its file, and another program can have its port by now.

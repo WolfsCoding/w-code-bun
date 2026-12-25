@@ -69,6 +69,8 @@ export type Settings = {
   relay?: { url: string; key: string };
   alerts?: AlertMode;
   label?: string;
+  /** Agents outside W Code. `key` signs the ids of the programs that ask to sign in. */
+  outside?: { on: boolean; key: string };
 };
 type DeviceRow = { id: string; name: string; kind: string; created: number; seen: number };
 
@@ -137,6 +139,7 @@ export function remoteStore(db: Database, now: () => number = Date.now) {
       relay: row.relay,
       alerts: row.alerts,
       label: row.label,
+      outside: row.outside,
     }),
     save(patch: Partial<Settings>) {
       row = { ...row, ...patch };

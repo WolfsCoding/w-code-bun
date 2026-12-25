@@ -68,7 +68,7 @@ import {
 import { readStatus } from "../agents/status";
 import { textWriter } from "./texts/texts";
 import { setupMark } from "./projects/setup";
-import { allowsProvider, refusal, type Policy } from "../policy";
+import { allowsAccess, allowsProvider, refusal, type Policy } from "../policy";
 import type { Updater } from "../update";
 import { pullGuides } from "./texts/guides";
 import { usageLedger } from "./usage/usage";
@@ -93,9 +93,10 @@ import { pullLinker } from "./agents/pullLinker";
 import { taskTools } from "./agents/taskTools";
 import { appTools } from "./agents/appTools";
 import { threadTools } from "./agents/threadTools";
+import { outsideServer } from "./agents/outsideTools";
 import { htmlRender } from "./pages/htmlRender";
-import type { Outcome } from "./agents/agentThreads";
 import { isPutAway, leftCommands, waitTool, type Kept } from "./agents/background";
+import type { Outcome } from "./agents/delegatedTasks";
 import { within, worktreeCleanup } from "./projects/worktreeCleanup";
 import { isRunAccess } from "../agents/access";
 import { createDevices, type Devices } from "../devices/host";
@@ -130,6 +131,8 @@ export type CustomFrontend =
 import { liveSockets } from "./system/live";
 import { stateSync, UnknownPage } from "./threads/sync";
 import { threadEdits } from "./threads/threadEdits";
+import { changeThread } from "./threads/changeThread";
+import { threadCommands, type Sender } from "./threads/threadCommands";
 import { threadMoves } from "../remote/move";
 import { createRemote, type RemoteOptions } from "../remote";
 import type { AlertEvent } from "../remote/alerts";
@@ -1098,6 +1101,32 @@ export function startHost(options: HostOptions) {
     busy: (thread) => jobs.has(thread),
     stop: stopThread,
   });
+  const forThreads = {
+    cancel: stopThread,
+    // A host with its own `run` has no CLI to look for.
+    accounts: () =>
+      accounts
+        .entries()
+        .map((entry) => (options.run ? { ...entry, installed: allows(entry.provider) } : entry)),
+    models: ({ provider, account }: AccountRef) => methods.models(provider, account),
+    activity: (id: string) =>
+      !jobs.has(id) ? "idle" : replies.get(id)?.waiting() ? "waiting for the user" : "working",
+    async read() {
+      const { threads } = store.read();
+      await restore(store.open(), threads);
+      return threads;
+    },
+    /** `base` is the branch to start from. Without one it is the branch checked out in `root`. */
+    async createWorktree(root: string, branch: string, base?: string) {
+      const { trees, bases } = await worktrees(root);
+      const from = base ?? trees.find((tree) => tree.current)?.branch;
+      const found = bases.find((item) => item.ref === from);
+      if (!found && base) throw Error("There is no branch " + base + ".");
+      if (!found) throw Error("Check out a branch first. The new worktree starts from it.");
+      const request = { kind: "create" as const, branch, ...found };
+      return (await scoped.openWorktree(await checkout(root), request)).root;
+    },
+  } satisfies Partial<Parameters<typeof agentApp>[1]>;
   const edits = threadEdits({
     store,
     reload: (project) => sync?.reload(project),
@@ -1108,21 +1137,8 @@ export function startHost(options: HostOptions) {
     },
   });
   const linkCreated = pullLinker(pullProvider, edits);
-  const savedThreads = async () => {
-    const { threads } = store.read();
-    await restore(store.open(), threads);
-    return threads;
-  };
-  async function newWorktree(root: string, branch: string) {
-    const { trees, bases } = await worktrees(root);
-    const from = trees.find((tree) => tree.current)?.branch;
-    const base = bases.find((item) => item.ref === from);
-    if (!base) throw Error("Check out a branch first. The new worktree starts from it.");
-    const request = { kind: "create" as const, branch, ...base };
-    return (await scoped.openWorktree(await checkout(root), request)).root;
-  }
   const forTools = {
-    read: savedThreads,
+    read: forThreads.read,
     projects: store.list,
     rootOf,
     running: (thread: string) => jobs.has(thread),
@@ -1131,23 +1147,17 @@ export function startHost(options: HostOptions) {
   const agents = agentApp(
     db,
     {
+      ...forThreads,
       run,
       rootOf,
       secrets: secrets.values,
       projects: store.list,
       addProject: (path) => store.add(fullPath(path)),
       updateProject: (id, patch) => store.update(id, patch)!,
-      providers: found,
-      models: (provider) => methods.models(provider),
       steer: async (id, message) => (await jobs.get(id)?.steer?.(message)) ?? false,
-      cancel: stopThread,
-      activity: (id) =>
-        !jobs.has(id) ? "idle" : replies.get(id)?.waiting() ? "waiting for the user" : "working",
       workspace: async (root) => (await checkout(root)).workspace,
       pulls: pullProvider,
       issues: issueProvider,
-      read: savedThreads,
-      createWorktree: newWorktree,
     },
     [
       agentTool(htmlRender(frames)),
@@ -1160,7 +1170,7 @@ export function startHost(options: HostOptions) {
         providers: found,
         models: (provider, account) => methods.models(provider, account),
         cancel: (id) => jobs.get(id)?.stop.abort(),
-        createWorktree: newWorktree,
+        createWorktree: forThreads.createWorktree,
         start: (thread, prompt, from) => agents.start(thread, prompt, from),
       }),
       ...taskTools({ ...forTools, providers: found, tasks: tasks.methods }),
@@ -1173,6 +1183,35 @@ export function startHost(options: HostOptions) {
       ...(options.agentTools ?? []),
     ],
   );
+  /** The saved state holds these threads now. */
+  function delivered(threads: Thread[]) {
+    tasks.delivered(threads);
+    agents.delivered(threads);
+    for (const at of checkouts.values()) at.journal.acknowledge(threads);
+  }
+  /** The threads for someone outside the app: the `w-code thread` command, or an agent that signed in. */
+  const threadsFor = (sender: Sender) =>
+    threadCommands(
+      {
+        ...forThreads,
+        projects: store.list,
+        start: agents.start,
+        steer: agents.steer,
+        asks: (id) => replies.get(id)?.pending() ?? [],
+        respond: (id, request, reply) => replies.get(id)?.respond(request, reply) ?? false,
+        turnOf: ({ id }) =>
+          checkouts
+            .get(jobs.get(id)?.root ?? "")
+            ?.journal.activeTurns()
+            .find((turn) => turn.thread === id)?.id,
+        follow: (thread, turn) => mount(rootOf(thread) ?? "").journal.follow(thread.id, turn),
+        preferences: (project) => resolvePreferences(preferences.read(project.root)),
+        change: db.transaction((thread: Thread, patch: Partial<Thread>) =>
+          changeThread({ store, delivered, reload: (project) => sync?.reload(project) }, thread, patch),
+        ),
+      },
+      sender,
+    );
   const moves = threadMoves({
     store,
     reload: (project) => sync?.reload(project),
@@ -1209,6 +1248,12 @@ export function startHost(options: HostOptions) {
     async guests(action) {
       if (!remote) throw Error("Guest links are unavailable in this window.");
       return remote.guests(action);
+    },
+    async outsideAgents(action) {
+      if (!remote) throw Error("Outside agents are unavailable in this window.");
+      if (action?.type === "turn" && action.on && policy?.limits.connect === false)
+        throw Error(policy.organization + " does not allow connections to W Code.");
+      return remote.outside(action);
     },
     async machines(action) {
       if (!remote) throw Error("Other machines are unavailable in this window.");
@@ -1585,6 +1630,7 @@ export function startHost(options: HostOptions) {
     },
     saveSecret: async (value) => secrets.save(await typed(value)),
     async init() {
+      await recovered;
       const started = this.device ? undefined : startProject;
       if (!this.device) startProject = undefined;
       const providers = await readyProviders();
@@ -1595,12 +1641,7 @@ export function startHost(options: HostOptions) {
       if (projects.length) setup?.finish();
       if (this.page) sync?.join(this.page);
       const activeTurns = await restore(store.open(), state.threads);
-      const cutShort: string[] = [];
-      if (resolvePreferences(preferences.read()).continueAfterRestart)
-        for (const cut of [...checkouts.values()].flatMap((at) => at.journal.cutShort())) {
-          const thread = state.threads.find((item) => item.id === cut.thread);
-          if (thread && canContinue(cut, thread, Date.now())) cutShort.push(thread.id);
-        }
+      const cutShort = goesOn(state.threads) ?? [];
       // Started on a folder, the app opens on the thread that project last had selected.
       const project = projects.find((item) => item.id === started);
       const current =
@@ -1650,9 +1691,7 @@ export function startHost(options: HostOptions) {
         const { threads } = sync
           ? sync.write(this.page, state, loaded, partial === true)
           : (store.write(state, loaded), state);
-        tasks.delivered(threads);
-        agents.delivered(threads);
-        for (const at of checkouts.values()) at.journal.acknowledge(threads);
+        delivered(threads);
       })();
       for (const thread of state.threads)
         if (isPutAway(thread) && !jobs.has(thread.id)) left.close(thread.id);
@@ -1722,6 +1761,16 @@ export function startHost(options: HostOptions) {
       return !!options.customFrontend;
     },
   };
+  /** The threads that go on with the turn the last close cut short. None when that is turned off. */
+  function goesOn(threads: Thread[]) {
+    if (!resolvePreferences(preferences.read()).continueAfterRestart) return;
+    return [...checkouts.values()]
+      .flatMap((at) => at.journal.cutShort())
+      .flatMap((cut) => {
+        const thread = threads.find((item) => item.id === cut.thread);
+        return thread && canContinue(cut, thread, Date.now()) ? [thread.id] : [];
+      });
+  }
   const readerAt = (root: string): ReadReference =>
     options.references ?? {
       pull: async (ref) => (await pullProvider(root)).detail(ref),
@@ -2151,6 +2200,11 @@ export function startHost(options: HostOptions) {
             title: (id) => sync?.thread(id)?.title,
             changed: () => sync?.changed(),
           },
+          outside: {
+            serve: outsideServer({ ...forThreads, threads: threadsFor, projects: store.list }),
+            allows: (access) => allowsAccess(policy, access),
+            blocked: policy?.limits.connect === false,
+          },
           call: answer,
           left: terminals.closeDevice,
           // The bundled workbench, never a custom frontend: that one was trusted for this window.
@@ -2220,8 +2274,10 @@ export function startHost(options: HostOptions) {
         if (signedIn && server.upgrade(req, { data: { page: pageOf(req) }, headers: live })) return;
         return new Response(null, { status: 403 });
       }
-      if (url.pathname.startsWith("/control/"))
+      if (url.pathname.startsWith("/control/")) {
+        server.timeout(req, 0);
         return commands?.answer(req, url.pathname.slice(9)) ?? new Response(null, { status: 403 });
+      }
       if (req.method === "GET") {
         const custom = options.customFrontend?.current;
         const server = custom && "server" in custom ? custom.server : undefined;
@@ -2288,6 +2344,11 @@ export function startHost(options: HostOptions) {
   });
   const stopUpdates = options.updates?.start(() => resolvePreferences(preferences.read()).autoUpdate);
   const origin = "http://127.0.0.1:" + server.port;
+  const recovered = builtin
+    ? agents.recover(goesOn).catch((error) => {
+        if (!stopping) console.error("Could not pick up delegated tasks.", error);
+      })
+    : undefined;
   // The `w-code` command reaches the running host through this.
   const commands =
     remote &&
@@ -2311,6 +2372,7 @@ export function startHost(options: HostOptions) {
         setTimeout(options.remote!.stop ?? self.close, 50);
         return true;
       },
+      ...threadsFor({ name: "the command line", most: "full-access" }),
     });
   const self = {
     /** How many agents are working, or have a command running that closing the host would end. */

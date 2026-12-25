@@ -1,4 +1,4 @@
-import type { Outcome } from "../agents/agentThreads";
+import type { Outcome } from "../agents/delegatedTasks";
 import type { Project, State, Thread } from "../../protocol";
 
 type Deps = {

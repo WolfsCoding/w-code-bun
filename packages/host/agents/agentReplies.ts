@@ -39,6 +39,8 @@ export function createReplies(
       return respond(id, { allow: true, answers });
     },
     close,
+    /** The cards that wait for the user. */
+    pending: () => [...pending.values()].map(({ request }) => request),
     /** Whether a card waits for the user. */
     waiting: () => pending.size > 0,
     ask(request: AgentRequest): Promise<AgentReply> {

@@ -108,6 +108,8 @@ Tools that change a thread go through `threadEdits.ts`: the host waits until a p
 
 The host starts the turns agents ask for, as it does for scheduled tasks. A new thread waits in the `agentThreads` table until a saved state holds it. The page asks `agentEvents(seen)` for new threads, turns in threads it already has, links and project changes, and joins the turns through `follow`. At most eight turns that agents started run at once.
 
+`packages/host/agents/delegatedTasks.ts` keeps which thread handed a task to which, how it ended and whether the parent has read that. An answer is read from the turn journal, so nothing is lost when the app closes in between. At its start the host goes on with the tasks the close cut off, before a page asks for anything, by the rules of `continuations.ts`. One that cannot go on, for example because it waited for the user, counts as failed. The parent then gets all results in one message, as soon as it rests. With **Continue threads after restarts** off nothing starts by itself, and a cut task still reports back once the user goes on with it. A thread that works on a task hands out none, and at most eight threads that agents started run at once, so tasks do not multiply. The turns `w-code thread` starts count among them. `runTargets.ts` picks the account and model a task runs with. Handing one to an ACP agent the user added counts as leaving W Code, because no permission mode binds such an agent.
+
 `packages/agents/subagents.ts` follows the agents Claude Code and Codex start by themselves. It reads each line of the CLI before the provider's parser, keeps what a subagent does out of the conversation, and adds a short summary to the tool call that started it (`ToolStep.subagent`). Read-only turns are not followed. The thread keeps only that summary. The full timeline is put together from the turn's journal when someone opens it, in `apps/workbench/chat/subagentTimeline.ts`.
 
 An agent's own task list arrives as a `tasks` event, always whole, and stays on the reply. Codex and ACP agents send it as their plan. Claude Code only tells of single changes, so `packages/agents/claudeTasks.ts` reads the files it keeps the list in.
@@ -196,6 +198,7 @@ The host the desktop app starts listens on loopback, with a token only its own w
 | The `w-code` command | A token in `host.json` in the profile, readable by the user only, gone when the host stops. Loopback listener only, and never from a web page | Status, codes, devices, network, opening a project, stopping the host. `window` returns the window's address, so this token is worth as much as the window's |
 | A paired device: a browser, the mobile app, or W Code on another machine | A device session from a one-time code | Everything the workbench does, terminals included. It cannot create codes, list or revoke other devices, change network access, share threads, or use this computer's connections to other machines. Methods in `localOnly` in `packages/remote/policy.ts` are refused, and native dialogs never open for it |
 | A guest | A guest session from a link for one thread | Read that thread. With **Allow messages**, propose a message, which runs only when the owner sends it. A guest session is not a device session: it is checked by other code, and no `/api/` route accepts it |
+| An agent outside the app, on this computer | A token from an OAuth sign-in the user allowed in W Code | The tools in `packages/host/agents/outsideTools.ts` over `/mcp`: read projects and threads, and beyond **Read only** start, message and stop them. No `/api/` route accepts the token |
 
 A new protocol method is open to devices unless it is added to `localOnly`. That is safe because a device already has a shell. It is never open to guests, whose routes are written out by hand.
 
@@ -216,7 +219,7 @@ In this order, before a request body is read:
 3. The browser's origin. A request with an Origin header must come from the page the gateway served. Native apps send none, or on Android the address of the gateway itself. `Sec-Fetch-Site` must not name another site.
 4. The session. It travels in the Authorization header, or for a WebSocket as a subprotocol, never in a URL sent to a server and never in a cookie. A cookie would also be sent to every other port on this computer, and agents start web servers there.
 
-Only the static files, the public descriptor, `POST /pair`, `POST /guest/join` and the pages agents show in a reply answer without a session. A frame cannot send one, and the random name of such a page is only in its thread. The descriptor holds the computer's name, a random id and the relay key, so an app can tell that it reached the machine it paired with before it sends a session.
+Only the static files, the public descriptor, `POST /pair`, `POST /guest/join`, the sign-in of outside agents while that is on, and the pages agents show in a reply answer without a session. A frame cannot send one, and the random name of such a page is only in its thread. The descriptor holds the computer's name, a random id and the relay key, so an app can tell that it reached the machine it paired with before it sends a session.
 
 Plain HTTP on a local network is not encrypted. Someone who can record traffic there can read it and take the session. The app says so next to the switch. Tailscale and the relay encrypt, and SSH and WSL do not leave the tunnel or the computer.
 
@@ -261,6 +264,14 @@ The machine that has the thread sends it over that connection. The conversation 
 A link carries 32 random bytes in its fragment. The first browser swaps them for a session of its own, and the host keeps a hash of whichever is current. `POST /guest/join`, `/guest/thread` and `/guest/message` are all there is, in `packages/remote/guests.ts`. The page asks for the thread every second and a half, so a link that ended shows nothing from the next request on.
 
 What a guest gets is built field by field in `view`, so a new field on a thread or message stays private until someone adds it there. Tools are only counted, and an error is only named as one, because both can hold paths, accounts and secrets. A proposed message is stored with the link, not in the thread. Characters that hide text are removed from it, since the owner decides by what they see.
+
+### Outside agents
+
+`packages/remote/outsideAgents.ts` lets a CLI in a terminal use W Code over MCP. While the user has it on, the gateway runs, on loopback if nothing else needs it. The routes answer only a loopback connection whose Host is `localhost` or `127.0.0.1`, and refuse every request with an Origin, so the network, Tailscale Serve and web pages do not get in. A port someone forwards here, or a relay, looks like this computer. The sign-in is what stops those.
+
+It is OAuth with PKCE for public clients. A code only goes to a loopback address the client registered. The registration is in the client's id, signed by the host, so registering stores nothing. The page in the browser cannot allow anything: it shows a code of four digits and waits, and the user compares it with the one in W Code and picks the access there. Only the app's own window can answer, turn this on or revoke, since `outsideAgents` is in `localOnly`. At most three sign-ins wait at a time, for ten minutes each.
+
+The token is 32 random bytes, stored as a hash, and ends after 30 days without renewal. Its access caps every thread the agent starts or writes to, and a thread that may do more is refused. An added agent counts as Full access, because no mode binds it. Revoking or turning this off cuts open requests. Turns that already run go on.
 
 ### What crosses a relay
 

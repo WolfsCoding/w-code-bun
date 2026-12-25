@@ -150,7 +150,7 @@ const text = (value: string, isError = false) => ({
  * The MCP server W Code gives to each run. A run gets a token of its own, which ends with the
  * run, so what a tool may do always follows from the thread that calls it.
  */
-export function agentServer(version = "0.1.0") {
+export function agentServer(version = "0.1.0", about = instructions) {
   const tools = new Map<string, AgentTool>();
   const runs = new Map<string, Caller | Promise<Caller | undefined>>();
   const offered = (caller: Caller) =>
@@ -202,7 +202,7 @@ export function agentServer(version = "0.1.0") {
         protocolVersion: versions.find((item) => item === wanted) ?? versions[1],
         capabilities: { tools: {} },
         serverInfo: { name: appServer, title: "W Code", version },
-        instructions,
+        instructions: about,
       };
     }
     if (method === "ping") return {};
@@ -303,11 +303,12 @@ export function agentServer(version = "0.1.0") {
         },
       };
     },
-    async fetch(request: Request): Promise<Response> {
+    /** `known` is a caller that was let in another way than with a run's token. */
+    async fetch(request: Request, known?: Caller): Promise<Response> {
       // The CLIs send no Origin. A page in a browser always does.
       if (request.headers.get("origin") !== null) return new Response(null, { status: 403 });
       const token = /^Bearer (\S+)$/.exec(request.headers.get("authorization") ?? "")?.[1];
-      const caller = token === undefined ? undefined : await runs.get(token);
+      const caller = known ?? (token === undefined ? undefined : await runs.get(token));
       if (!caller) return new Response(null, { status: 401 });
       if (request.method !== "POST") return new Response(null, { status: 405 });
       const message = (await request.json().catch(() => undefined)) as Message | undefined;

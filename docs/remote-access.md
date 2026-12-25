@@ -78,6 +78,19 @@ Choose **Share with a guest…** from a thread's menu and send the link to one p
 
 **W Connect → Sharing & access** lists every guest link.
 
+## Let agents in a terminal use W Code
+
+An agent that runs outside the app, such as Claude Code or Codex in a terminal, can read your threads and work with them over MCP. This is off until you turn it on, and only works for agents on this computer.
+
+1. Under **W Connect → Sharing & access → Outside agents**, turn on **Use W Code from other agents (MCP)**.
+2. Copy the commands for your agent and run them in a terminal. They add W Code and start the sign-in, which opens a page in your browser.
+3. W Code asks what the agent may do. Allow it only if you just started the sign-in and both show the same code.
+
+- **Read only** lets it list projects, threads and models, read threads and wait for them.
+- With any other mode it can also start, message and stop threads. None of the threads it starts or writes to can run with more than the mode you pick. It can answer a question a thread asks, but approvals and secrets are only answered in W Code.
+
+An agent reads every project and thread, also with **Read only**, so do not let one in that you would not show them to. The sign-in lasts 30 days. **Revoke** ends it at once, and the threads it started go on. At most eight turns that agents and scripts started run at once.
+
 ## Verify
 
-`bun test packages/remote packages/host/threads/sync.test.ts` covers wrong, expired and reused codes, guessing, revoked sessions, foreign origins, DNS rebinding and two pages on one host. After `bun run build:web`, `bun scripts/checks/remote/remote.ts` pairs a second browser and uses one thread from both, `bun scripts/checks/remote/machines.ts` adds and opens another machine, `bun scripts/checks/threads/move-thread.ts` moves a thread with changed files between two hosts, and `bun scripts/checks/remote/guests.ts` shares a thread with a second browser. `bun scripts/checks/remote/relay.ts` pairs and uses a machine through a relay. `bun test packages/workspace/pack.test.ts` covers what a move sends and refuses. All stay on loopback and use fakes for Tailscale, SSH and WSL. The SSH and WSL tests run the real scripts in a local shell. Nobody has run them against a real SSH server or WSL yet, or the relay on a public server.
+`bun test packages/remote packages/host/threads/sync.test.ts` covers wrong, expired and reused codes, guessing, revoked sessions, foreign origins, DNS rebinding, the sign-in of outside agents and two pages on one host. After `bun run build:web`, `bun scripts/checks/remote/remote.ts` pairs a second browser and uses one thread from both, `bun scripts/checks/remote/machines.ts` adds and opens another machine, `bun scripts/checks/threads/move-thread.ts` moves a thread with changed files between two hosts, and `bun scripts/checks/remote/guests.ts` shares a thread with a second browser. `bun scripts/checks/remote/outside-agents.ts` signs in an MCP client and lets it start a thread. Nobody has signed in with the real Claude Code or Codex yet. `bun scripts/checks/remote/relay.ts` pairs and uses a machine through a relay. `bun test packages/workspace/pack.test.ts` covers what a move sends and refuses. All stay on loopback and use fakes for Tailscale, SSH and WSL. The SSH and WSL tests run the real scripts in a local shell. Nobody has run them against a real SSH server or WSL yet, or the relay on a public server.
