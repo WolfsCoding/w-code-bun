@@ -260,7 +260,7 @@ export function fakeAndroid(dir: string) {
   };
 }
 
-// Compiled and copied as adb and emulator, this is the SDK of apps/workbench/scripts/checks/devices/devices.ts.
+// Compiled and copied as adb and emulator, this is the SDK of apps/web/scripts/checks/devices/devices.ts.
 if (import.meta.main && process.env.FAKE_ANDROID) {
   const fake = fakeAndroid(process.env.FAKE_ANDROID);
   const args = process.argv.slice(2);

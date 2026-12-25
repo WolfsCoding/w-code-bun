@@ -1,4 +1,4 @@
-import type { SourceReply, SourceRequest } from "@w-code/protocol/sourceFiles";
+import type { SourceReply, SourceRequest } from "@w-code/contracts/sourceFiles";
 import type { ProjectFiles } from "../services";
 
 // Names by their key, which is lowercase on a file system that ignores case.

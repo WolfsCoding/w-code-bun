@@ -1,4 +1,4 @@
-import type { GitEntry, GitScope } from "@w-code/protocol";
+import type { GitEntry, GitScope } from "@w-code/contracts";
 
 // Shared by the preview and host. Keep original line endings and Git's no-newline markers.
 export function textHunks(entry: GitEntry, patch: string) {

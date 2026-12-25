@@ -12,7 +12,7 @@
   },
   "dependencies": {
     "@w-code/forges": "workspace:*",
-    "@w-code/protocol": "workspace:*"
+    "@w-code/contracts": "workspace:*"
   },
   "devDependencies": {
     "@types/bun": "catalog:",

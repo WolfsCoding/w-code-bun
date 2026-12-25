@@ -1,4 +1,4 @@
-import type { SearchGroup, SearchOptions, SearchResults, SearchLine } from "@w-code/protocol/search";
+import type { SearchGroup, SearchOptions, SearchResults, SearchLine } from "@w-code/contracts/search";
 
 const word = "[\\p{Letter}\\p{Mark}\\p{Number}_]";
 const maxOccurrences = 10_000;

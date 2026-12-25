@@ -3,7 +3,7 @@ import { existsSync, writeFileSync } from "node:fs";
 import { chmod, mkdir, realpath, rename, rm, symlink } from "node:fs/promises";
 import { join } from "node:path";
 import { worktreeFixture } from "@w-code/testing/worktreeFixture";
-import { lossSummary } from "@w-code/protocol/worktree";
+import { lossSummary } from "@w-code/contracts/worktree";
 import { finishRemoval, inspectWorktree, removeWorktree, restoreWorktree } from "./worktreeRemoval";
 import { git, resolveWorktree, worktrees } from "./worktrees";
 

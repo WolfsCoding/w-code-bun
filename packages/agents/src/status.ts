@@ -1,5 +1,5 @@
 import { tmpdir } from "node:os";
-import type { AgentStatus } from "@w-code/protocol";
+import type { AgentStatus } from "@w-code/contracts";
 import type { TextProvider as Provider } from "@w-code/preferences";
 import { findCli } from ".";
 import { commandFor, stopProcess } from "./process";

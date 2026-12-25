@@ -1,6 +1,6 @@
 import { existsSync, lstatSync, readdirSync, readFileSync, type Dirent } from "node:fs";
 import { join } from "node:path";
-import type { Repository } from "@w-code/protocol/repository";
+import type { Repository } from "@w-code/contracts/repository";
 import { gitStatus } from "./git";
 import { git, same } from "./worktrees";
 

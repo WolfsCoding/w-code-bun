@@ -11,11 +11,11 @@
     "test": "bun test"
   },
   "dependencies": {
-    "@w-code/protocol": "workspace:*"
+    "@w-code/contracts": "workspace:*"
   },
   "devDependencies": {
     "@types/bun": "catalog:",
-    "@w-code/host": "workspace:*",
+    "@w-code/server": "workspace:*",
     "@w-code/testing": "workspace:*",
     "typescript": "catalog:"
   }

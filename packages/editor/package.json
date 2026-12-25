@@ -20,7 +20,7 @@
     "@lezer/json": "^1.0.3",
     "@w-code/icons": "workspace:*",
     "@w-code/preferences": "workspace:*",
-    "@w-code/protocol": "workspace:*",
+    "@w-code/contracts": "workspace:*",
     "react": "catalog:",
     "typescript": "catalog:",
     "vscode-css-languageservice": "^6.3.10",

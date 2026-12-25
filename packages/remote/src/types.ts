@@ -1,6 +1,6 @@
 import type { Access } from "@w-code/agents/access";
 import type { LocalServer } from "@w-code/browser/types";
-import type { Message, Thread } from "@w-code/protocol";
+import type { Message, Thread } from "@w-code/contracts";
 
 /** Tailscale listens on the tailnet address, and lan on every private one. */
 export type NetworkMode = "off" | "tailnet" | "lan";

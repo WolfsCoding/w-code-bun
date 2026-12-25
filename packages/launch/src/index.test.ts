@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { editorArgs, launcher } from ".";
-import { runsWhenOpened } from "@w-code/protocol/open";
+import { runsWhenOpened } from "@w-code/contracts/open";
 
 const folder = mkdtempSync(join(tmpdir(), "wcb-launch-"));
 afterAll(() => rmSync(folder, { recursive: true, force: true }));

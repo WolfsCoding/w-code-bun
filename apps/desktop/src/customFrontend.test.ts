@@ -2,8 +2,8 @@ import { afterAll, expect, test } from "bun:test";
 import { mkdir, mkdtemp, realpath, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { startHost } from "@w-code/host";
-import type { Info } from "@w-code/protocol";
+import { startHost } from "@w-code/server";
+import type { Info } from "@w-code/contracts";
 import { buildFolder, customFrontend } from "./customFrontend";
 import { openDevServer, runningDevServers } from "./devServer";
 import { servePicker } from "./frontendPicker";
@@ -112,7 +112,7 @@ test("a running host swaps the page it serves and keeps its address, state and t
 });
 
 async function devServer() {
-  const server = Bun.spawn([process.execPath, "apps/workbench/scripts/dev.ts"], {
+  const server = Bun.spawn([process.execPath, "apps/web/scripts/dev.ts"], {
     cwd: join(import.meta.dir, "../../.."),
     env: { ...process.env, WCB_PROFILE: profile },
     stdout: "pipe",
@@ -158,7 +158,7 @@ test("a dev server's address shows its page, and the page returns when the same 
 
     // The build is the authority on the order of the stylesheets.
     const built = join(profile, "built");
-    const entry = join(import.meta.dir, "../../workbench/src/main.tsx");
+    const entry = join(import.meta.dir, "../../web/src/main.tsx");
     const build = Bun.spawn([process.execPath, "build", entry, "--target=browser", "--outdir=" + built]);
     expect(await build.exited).toBe(0);
     const names = (css: string) =>

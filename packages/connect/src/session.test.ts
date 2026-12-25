@@ -12,7 +12,7 @@ import { callbackUrl, createAccount, type AccountOptions } from "./session";
 
 const { issuer, relay } = production;
 const assets = await mkdtemp(join(tmpdir(), "wcb-account-"));
-await cp(resolve(import.meta.dir, "../../../apps/account/src"), join(assets, "account"), {
+await cp(resolve(import.meta.dir, "../../../apps/web/src/pages/account"), join(assets, "account"), {
   recursive: true,
 });
 afterAll(() => rm(assets, { recursive: true, force: true }));

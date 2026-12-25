@@ -11,7 +11,7 @@ import { accountId, refOf } from "@w-code/agents/accounts";
 import { findModel } from "@w-code/agents/modelOptions";
 import { firstModel } from "@w-code/agents/ownModels";
 import { heldAccess } from "@w-code/agents/providers";
-import { effortLabel, effortsOf, modelsOf, threadEffort } from "@w-code/workbench/chat/models";
+import { effortLabel, effortsOf, modelsOf, threadEffort } from "@w-code/web/chat/models";
 import { newDraft, type About } from "../core/about";
 import { changeDraft, dropDraft } from "../core/drafts";
 import { accessChoices, agentChoices } from "../core/modes";

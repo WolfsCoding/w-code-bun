@@ -8,7 +8,7 @@ import { fixture } from "./fixture";
 import { movableClock } from "./movableClock";
 import { memorySecrets, type SecretStore } from "@w-code/connect/secrets";
 import type { ForgeOptions } from "@w-code/forges";
-import { startHost } from "@w-code/host";
+import { startHost } from "@w-code/server";
 import type { RunInput } from "@w-code/agents";
 import { repoPath } from "./repo";
 

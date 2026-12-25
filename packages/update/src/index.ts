@@ -1,5 +1,5 @@
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
-import type { UpdateState } from "@w-code/protocol/update";
+import type { UpdateState } from "@w-code/contracts/update";
 import {
   isNewer,
   readRelease,

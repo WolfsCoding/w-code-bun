@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
-import type { Message } from "@w-code/protocol";
-import { saidDuring } from "@w-code/protocol/sent";
+import type { Message } from "@w-code/contracts";
+import { saidDuring } from "@w-code/contracts/sent";
 import { smallJson } from "./gateway";
 import { guestFiles, guestForm } from "./guestFiles";
 import { guestFileLimits } from "./guestLimits";

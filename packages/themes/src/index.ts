@@ -1,4 +1,4 @@
-import type { Theme } from "@w-code/protocol";
+import type { Theme } from "@w-code/contracts";
 import { builtIns } from "./builtin";
 import {
   contrast,

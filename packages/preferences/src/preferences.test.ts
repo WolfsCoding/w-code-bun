@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { preferenceStore } from "@w-code/host/system/preferences";
+import { preferenceStore } from "@w-code/server/system/preferences";
 import { defaults, freshThreadDefaults, resolvePreferences } from ".";
 import { rulesOf } from "./keymap";
-import { createThread } from "@w-code/workbench/app/state";
-import { searchSettings } from "@w-code/workbench/settings/catalog";
+import { createThread } from "@w-code/web/app/state";
+import { searchSettings } from "@w-code/web/settings/catalog";
 
 const builtin = (root: string) => root;
 

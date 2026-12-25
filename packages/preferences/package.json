@@ -13,15 +13,16 @@
   "dependencies": {
     "@w-code/agents": "workspace:*",
     "@w-code/browser": "workspace:*",
+    "@w-code/contracts": "workspace:*",
     "@w-code/devices": "workspace:*",
     "@w-code/policy": "workspace:*",
-    "@w-code/protocol": "workspace:*",
+    "@w-code/snapshots": "workspace:*",
     "@w-code/themes": "workspace:*"
   },
   "devDependencies": {
     "@types/bun": "catalog:",
-    "@w-code/host": "workspace:*",
-    "@w-code/workbench": "workspace:*",
+    "@w-code/server": "workspace:*",
+    "@w-code/web": "workspace:*",
     "typescript": "catalog:"
   }
 }

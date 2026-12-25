@@ -1,7 +1,7 @@
 // Made-up Claude Code and Codex conversations, in the form their CLIs save them.
 import { mkdir, utimes } from "node:fs/promises";
 import { join } from "node:path";
-import type { SessionHomes } from "@w-code/host/threads/savedSessions";
+import type { SessionHomes } from "@w-code/server/threads/savedSessions";
 
 export const ids = {
   search: "11111111-1111-4111-8111-111111111111",

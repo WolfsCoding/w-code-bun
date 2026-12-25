@@ -1,9 +1,9 @@
 import { accountName } from "@w-code/agents/accounts";
 import { accessModes, type Access } from "@w-code/agents/access";
 import { providerInfo } from "@w-code/agents/providers";
-import type { Info, Provider } from "@w-code/protocol";
+import type { Info, Provider } from "@w-code/contracts";
 
-// The words of apps/workbench/src/chat/permissions.ts, which comes with the workbench's icons.
+// The words of apps/web/src/chat/permissions.ts, which comes with the workbench's icons.
 type Words = { title: string; detail: string } & Partial<Record<Provider, string>>;
 const asksFirst = "Ask before file changes and before commands that change anything.";
 const modes: Record<Access, Words> = {

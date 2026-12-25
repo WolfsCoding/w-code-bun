@@ -96,7 +96,7 @@ test.skipIf(!windows)(
     try {
       // The forwarder the app ships, for the made-up scheme.
       const source = await Bun.file(
-        join(import.meta.dir, "../../../apps/account/src/callback.js"),
+        join(import.meta.dir, "../../../apps/web/src/pages/account/callback.js"),
       ).text();
       const forwarder = join(dir, "app", "callback.js");
       await Bun.write(forwarder, source.replace('"w-code://', `"${scheme}://`));

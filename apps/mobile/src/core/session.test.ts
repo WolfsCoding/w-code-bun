@@ -2,12 +2,12 @@ import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test
 import { readFile, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fixture } from "@w-code/testing/fixture";
-import { startHost } from "@w-code/host";
+import { startHost } from "@w-code/server";
 import { startRelay } from "@w-code/remote/relay";
 import type { AccessAction, AccessReply } from "@w-code/remote/types";
 import type { Push } from "@w-code/remote/alerts";
-import type { Info, State, Thread } from "@w-code/protocol";
-import { isPreparation } from "@w-code/protocol/transcript";
+import type { Info, State, Thread } from "@w-code/contracts";
+import { isPreparation } from "@w-code/contracts/transcript";
 import { computerStore, lookUp, pair, signOut, type Computer, type Vault } from "./computers";
 import { attachFiles, ownText, sentFiles, type Picked } from "./files";
 import { readLink, type PairingLink } from "./link";

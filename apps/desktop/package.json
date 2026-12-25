@@ -16,7 +16,7 @@
   "dependencies": {
     "@w-code/agents": "workspace:*",
     "@w-code/connect": "workspace:*",
-    "@w-code/host": "workspace:*",
+    "@w-code/server": "workspace:*",
     "@w-code/icons": "workspace:*",
     "@w-code/launch": "workspace:*",
     "@w-code/policy": "workspace:*",
@@ -27,7 +27,7 @@
   },
   "devDependencies": {
     "@types/bun": "catalog:",
-    "@w-code/protocol": "workspace:*",
+    "@w-code/contracts": "workspace:*",
     "@w-code/testing": "workspace:*",
     "playwright": "catalog:",
     "typescript": "catalog:"

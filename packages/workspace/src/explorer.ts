@@ -1,6 +1,6 @@
 import { existsSync, lstatSync, mkdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import type { Entry, ExplorerEntry, ExplorerOperation } from "@w-code/protocol";
+import type { Entry, ExplorerEntry, ExplorerOperation } from "@w-code/contracts";
 import { checkIgnoredPaths } from "./git";
 import { deleteTree } from "./removeTree";
 

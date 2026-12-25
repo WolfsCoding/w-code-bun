@@ -5,8 +5,8 @@ import { join, resolve } from "node:path";
 import { overRelay } from "@w-code/mobile/core/relay";
 import { fixture } from "@w-code/testing/fixture";
 import { memorySecrets, type SecretStore } from "@w-code/connect/secrets";
-import { startHost } from "@w-code/host";
-import type { Info } from "@w-code/protocol";
+import { startHost } from "@w-code/server";
+import type { Info } from "@w-code/contracts";
 import { register, startRelay, type Challenge } from "./relay";
 import { FRAME_LIMIT, newIdentity, type Identity } from "./tunnel";
 import type {

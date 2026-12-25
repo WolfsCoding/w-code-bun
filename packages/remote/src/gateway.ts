@@ -1,7 +1,7 @@
 import type { ServerWebSocket } from "bun";
 import type { Socket } from "node:net";
 import { addresses, isOwnHost, mayConnect, ownNames } from "./network";
-import { UnknownPage } from "@w-code/host/threads/sync";
+import { UnknownPage } from "@w-code/contracts/sync";
 import { dialLocal, servePort, tunnelPort, type ServedPort } from "./ports";
 import { Refused, type RemoteStore } from "./store";
 import type { Device, Endpoint, HostDescriptor, NetworkMode, PairReply } from "./types";

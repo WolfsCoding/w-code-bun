@@ -4,8 +4,8 @@ import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { memorySecrets, type SecretStore } from "@w-code/connect/secrets";
-import { startHost } from "@w-code/host";
-import type { Methods } from "@w-code/protocol";
+import { startHost } from "@w-code/server";
+import type { Methods } from "@w-code/contracts";
 import { control } from "./control";
 import { exec, type Exec } from "./network";
 import { sshArgs, sshTarget, wslDistros, type Hold } from "./reach";
@@ -225,7 +225,7 @@ test("a session never goes to another host that took over the address", async ()
 
 async function build() {
   const built = await Bun.build({
-    entrypoints: [resolve(import.meta.dir, "../../../apps/cli/src/main.ts")],
+    entrypoints: [resolve(import.meta.dir, "../../../apps/server/src/cli/main.ts")],
     outdir: join(assets, "cli"),
     target: "bun",
   });

@@ -8,7 +8,7 @@ The two browser captures show the Orbit project at 1550 × 824 with the same sea
 
 W Code sets the composer background at runtime. The replica now applies the W Midnight input color at 80% opacity over the panel. The right activity rail uses the window color (#26282C) and highlights its selected button in #47494D. The palette comes from W Code’s wc-midnight.json and the runtime overrides in wc-threads.
 
-Run `bun apps/workbench/scripts/compare.ts` to compare the checked-in browser images. The script counts a pixel when any RGB channel differs by more than 12 levels out of 255. Smaller percentages indicate fewer visible differences in that region.
+Run `bun apps/web/scripts/compare.ts` to compare the checked-in browser images. The script counts a pixel when any RGB channel differs by more than 12 levels out of 255. Smaller percentages indicate fewer visible differences in that region.
 
 | Region | Before (f79e5f2) | 337b86b | Custom editor |
 | --- | ---: | ---: | ---: |
@@ -22,9 +22,9 @@ A separate Orbit run at aa358f0 used a single thread, one tab and two simulated 
 
 ## Integrated workflows
 
-Run `bun apps/workbench/scripts/checks/git/changes-hunks.ts` after verification to exercise hunk and line staging in a disposable repository. The test checks adjacent edits, the index and working file independently, and stale and unsaved file guards. The comparison test also verifies independent context expansion and synchronized scrolling across a 600-line replacement.
+Run `bun apps/web/scripts/checks/git/changes-hunks.ts` after verification to exercise hunk and line staging in a disposable repository. The test checks adjacent edits, the index and working file independently, and stale and unsaved file guards. The comparison test also verifies independent context expansion and synchronized scrolling across a 600-line replacement.
 
-Use `bun run verify` for type checking, tests, the isolated desktop build and the main Chromium flow. With those web assets available, `bun apps/workbench/scripts/checks/git/review.ts` checks line alignment after insertion, expanding unchanged lines, synchronized scrolling, a dense rewrite with repeated lines, single-file and whole-checkpoint restore, undo after reload, stale conflicts, conflict comparison and another edit during overwrite confirmation. `bun apps/workbench/scripts/checks/chat/chat-demo.ts` reloads the client during an approval and checks that only one provider turn was submitted. It also withholds final snapshots, restarts the host and compares the recorded activity and timestamps with the recovered messages. Both use disposable local projects and simulated agents. `bun run screenshots` exercises browser and native interactions using the isolated build.
+Use `bun run verify` for type checking, tests, the isolated desktop build and the main Chromium flow. With those web assets available, `bun apps/web/scripts/checks/git/review.ts` checks line alignment after insertion, expanding unchanged lines, synchronized scrolling, a dense rewrite with repeated lines, single-file and whole-checkpoint restore, undo after reload, stale conflicts, conflict comparison and another edit during overwrite confirmation. `bun apps/web/scripts/checks/chat/chat-demo.ts` reloads the client during an approval and checks that only one provider turn was submitted. It also withholds final snapshots, restarts the host and compares the recorded activity and timestamps with the recovered messages. Both use disposable local projects and simulated agents. `bun run screenshots` exercises browser and native interactions using the isolated build.
 
 ## W Code
 

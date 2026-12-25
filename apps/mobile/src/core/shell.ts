@@ -1,13 +1,13 @@
 import { Terminal, type IBufferCell } from "@xterm/headless";
-import { shellNames } from "@w-code/workbench/terminal/profiles";
+import { shellNames } from "@w-code/web/terminal/profiles";
 import {
   terminalTaken,
   type TerminalRequest,
   type TerminalScreen,
   type TerminalSize,
   type TerminalState,
-} from "@w-code/protocol/terminal";
-import type { Thread } from "@w-code/protocol";
+} from "@w-code/contracts/terminal";
+import type { Thread } from "@w-code/contracts";
 import type { Session, View } from "./session";
 
 /*

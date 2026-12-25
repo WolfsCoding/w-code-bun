@@ -3,8 +3,8 @@ import { rm } from "node:fs/promises";
 import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { fixture } from "@w-code/testing/fixture";
-import { startHost } from "@w-code/host";
-import type { Info, Thread } from "@w-code/protocol";
+import { startHost } from "@w-code/server";
+import type { Info, Thread } from "@w-code/contracts";
 import { alertText, expoPush, type Push } from "./alerts";
 import type { AccessAction, AccessReply, PairReply } from "./types";
 

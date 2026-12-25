@@ -1,7 +1,7 @@
 import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { stopProcess } from "@w-code/agents/process";
-import type { GitAction, GitEntry, GitScope, Repo } from "@w-code/protocol";
+import type { GitAction, GitEntry, GitScope, Repo } from "@w-code/contracts";
 import { hunkId, isolatedHunk, selectedPatch, textHunks } from "./git-hunks";
 import { looksSecret } from "./secrets";
 

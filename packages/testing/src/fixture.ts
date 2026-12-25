@@ -2,8 +2,8 @@ import { mkdir, mkdtemp, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
-import { createThread } from "@w-code/workbench/app/state";
-import type { State } from "@w-code/protocol";
+import { createThread } from "@w-code/web/app/state";
+import type { State } from "@w-code/contracts";
 
 const source = `import type { Project } from './project';
 

@@ -4,8 +4,8 @@ import { existsSync } from "node:fs";
 import { mkdir, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, normalize, relative } from "node:path";
-import type { Worktree, WorktreeCatalog, WorktreeRequest } from "@w-code/protocol";
-import type { WorktreeStart } from "@w-code/protocol/worktree";
+import type { Worktree, WorktreeCatalog, WorktreeRequest } from "@w-code/contracts";
+import type { WorktreeStart } from "@w-code/contracts/worktree";
 import type { Preferences } from "@w-code/preferences";
 
 const execute = promisify(execFile);

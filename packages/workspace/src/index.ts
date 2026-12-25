@@ -13,18 +13,18 @@ import {
 import { readdir } from "node:fs/promises";
 import { dirname, isAbsolute, join } from "node:path";
 import { searchContents } from "./search";
-import type { SearchOptions } from "@w-code/protocol/search";
+import type { SearchOptions } from "@w-code/contracts/search";
 import { applyGitAction, commitChanges, gitDiff, gitStatus, indexBytes, recentSubjects } from "./git";
 import { branchAction, branches } from "./branches";
 import { branchChanges, comparison, pushBranch, remoteBranches } from "./publish";
 import { checkoutPull, type PullCheckout } from "./pullCheckout";
 import { commitFiles, commits, compareBranch, rangeDiff } from "./compare";
 import { detectIndentation } from "@w-code/editor/model";
-import type { BranchAction, GitAction, GitRange, GitScope, TurnChange } from "@w-code/protocol";
+import type { BranchAction, GitAction, GitRange, GitScope, TurnChange } from "@w-code/contracts";
 import { changeEntry, explorerEntries, findPaths, listFiles } from "./explorer";
-import type { ExplorerOperation } from "@w-code/protocol";
+import type { ExplorerOperation } from "@w-code/contracts";
 import { locateFiles } from "./locate";
-import type { SourceRequest } from "@w-code/protocol/sourceFiles";
+import type { SourceRequest } from "@w-code/contracts/sourceFiles";
 import { sourceFiles } from "./sourceFiles";
 
 const MAX_BYTES = 1024 * 1024;

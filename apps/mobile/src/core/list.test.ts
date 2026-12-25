@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import type { Message, Thread } from "@w-code/protocol";
-import { createThread } from "@w-code/workbench/app/state";
+import type { Message, Thread } from "@w-code/contracts";
+import { createThread } from "@w-code/web/app/state";
 import { groupThreads, labelOf, type Row } from "./list";
 import { searchRows } from "./search";
 import { piecesOf } from "./work";

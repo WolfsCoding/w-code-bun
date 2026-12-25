@@ -1,7 +1,7 @@
 import { existsSync, statSync } from "node:fs";
 import { lstat, mkdir, readdir, realpath, rename, rmdir } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import type { WorktreeLoss, WorktreeRemoval } from "@w-code/protocol/worktree";
+import type { WorktreeLoss, WorktreeRemoval } from "@w-code/contracts/worktree";
 import { pending } from "./git";
 import { deleteTree, readTree, type Tree } from "./removeTree";
 import { requireRepository } from "./repositories";

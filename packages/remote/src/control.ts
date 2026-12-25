@@ -1,6 +1,6 @@
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ThreadMethods } from "@w-code/host/threads/threadCommands";
+import type { ThreadMethods } from "@w-code/contracts/threadCommands";
 import type { AccessAction, AccessReply } from "./types";
 
 /** What runs the host: the desktop app, `w-code serve`, or the background service. */

@@ -7,7 +7,7 @@ import { mkdir, realpath, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { join, resolve } from "node:path";
 import { chromium, type Browser } from "playwright";
-import { startHost } from "@w-code/host";
+import { startHost } from "@w-code/server";
 import { control } from "@w-code/remote/control";
 import { fixture } from "@w-code/testing/fixture";
 import { repoPath } from "@w-code/testing/repo";

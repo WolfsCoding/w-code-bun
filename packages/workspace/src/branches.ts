@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import type { BranchAction, Branches } from "@w-code/protocol";
+import type { BranchAction, Branches } from "@w-code/contracts";
 import { git } from "./git";
 
 const heads = "refs/heads/";

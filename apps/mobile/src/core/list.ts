@@ -1,6 +1,6 @@
-import type { Thread } from "@w-code/protocol";
-import { isBlank } from "@w-code/workbench/app/state";
-import { isUserStop } from "@w-code/workbench/chat/work";
+import type { Thread } from "@w-code/contracts";
+import { isBlank } from "@w-code/web/app/state";
+import { isUserStop } from "@w-code/web/chat/work";
 import type { Open } from "./phone";
 
 export const needsYou = (busy: string | undefined) =>

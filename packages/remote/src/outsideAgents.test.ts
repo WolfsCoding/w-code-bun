@@ -4,7 +4,7 @@ import { realpath, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { scriptedAgent } from "@w-code/testing/agentFixture";
 import { fixture } from "@w-code/testing/fixture";
-import { startHost } from "@w-code/host";
+import { startHost } from "@w-code/server";
 import { connectServer } from "@w-code/mcp/client";
 import { startSignIn } from "@w-code/mcp/oauth";
 import type { Policy } from "@w-code/policy";

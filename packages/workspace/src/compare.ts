@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import type { BranchComparison, Commit, GitEntry, GitRange } from "@w-code/protocol";
+import type { BranchComparison, Commit, GitEntry, GitRange } from "@w-code/contracts";
 import { git } from "./git";
 
 const names = (text: string) => text.split("\0").filter(Boolean);

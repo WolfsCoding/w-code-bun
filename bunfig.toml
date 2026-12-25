@@ -2,5 +2,5 @@
 # Expo and Electrobun look for packages in the node_modules of the repository root.
 linker = "hoisted"
 [serve.static]
-# For apps/workbench/scripts/dev.ts, which runs here because Bun only watches files below its folder.
-plugins = ["./apps/workbench/scripts/devFont.ts"]
+# For apps/web/scripts/dev.ts, which runs here because Bun only watches files below its folder.
+plugins = ["./apps/web/scripts/devFont.ts"]
