@@ -1617,6 +1617,45 @@ test("Find preserves scrolled text, horizontal offset and saved views across ope
   expect(await row.locator(".we-code").boundingBox()).toEqual(before);
 });
 
+test("scrolling ends at the last line, with and without Find or wrapping", async () => {
+  const overflow = () => input().evaluate((n) => n.scrollHeight - n.clientHeight);
+  const gapBelow = () =>
+    input().evaluate((n) => {
+      const rows = document.querySelectorAll(".we-row");
+      return Math.round(
+        n.getBoundingClientRect().top +
+          n.clientHeight -
+          rows[rows.length - 1]!.getBoundingClientRect().bottom,
+      );
+    });
+  const toEnd = async () => {
+    await input().evaluate((n) => (n.scrollTop = n.scrollHeight));
+    await rowAt(499).waitFor();
+  };
+  expect(await overflow()).toBe(0);
+  await page.click("#find");
+  const first = (await rowAt(0).boundingBox())!.y;
+  await input().evaluate((n) => (n.scrollTop = n.scrollHeight));
+  expect((await rowAt(0).boundingBox())!.y).toBe(first);
+  await press("Escape");
+  expect(await overflow()).toBe(0);
+
+  await page.click("#long");
+  await toEnd();
+  expect(await gapBelow()).toBe(0);
+  await page.click("#find");
+  await toEnd();
+  expect(await gapBelow()).toBe(0);
+  await press("Escape");
+  await page.click("#wrap");
+  await toEnd();
+  await page.waitForFunction(() => {
+    const area = document.querySelector(".we-input")!;
+    const last = document.querySelector('[data-row="499"]')!.getBoundingClientRect().bottom;
+    return Math.abs(area.getBoundingClientRect().top + area.clientHeight - last) < 1;
+  });
+});
+
 test("the last line stays anchored and scrolling back to the top reveals Find space", async () => {
   await page.click("#long");
   await input().evaluate((n) => {

@@ -370,9 +370,6 @@ function EditorView(props: EditorProps & { session: FindSession }) {
     const node = input.current!;
     if (active && (props.takesFocus?.() ?? true)) focus();
     select(initial, null);
-    // Install trailing scroll space before restoring offsets. On a short file
-    // its vertical scrollbar changes the maximum horizontal scroll as well.
-    if (initial.top || initial.left) findSpace.measure(node, lineHeight);
     node.scrollTop = initial.top;
     node.scrollLeft = initial.left;
     measure();

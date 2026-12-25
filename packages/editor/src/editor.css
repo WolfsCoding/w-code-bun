@@ -115,7 +115,7 @@
   color: transparent;
   caret-color: var(--we-cursor);
   background: transparent;
-  padding: 0 0 8px;
+  padding: 0;
   outline: none;
   border: none;
   resize: none;

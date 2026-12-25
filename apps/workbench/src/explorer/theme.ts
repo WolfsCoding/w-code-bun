@@ -45,7 +45,7 @@ export const PIERRE_TREE_UNSAFE_CSS = `
   button[data-type='item']::after {
     content:"";
     position:absolute;
-    left:-1px;
+    left:1px;
     top:20%;
     width:3px;
     height:60%;
@@ -58,10 +58,12 @@ export const PIERRE_TREE_UNSAFE_CSS = `
   button[data-item-selected='true']::after { opacity:1; transform:none; }
   /* The arrow is at the end of the row, and a long name stops before it. */
   button[data-item-type='folder'] { padding-inline-end:30px; }
-  [data-icon-name='file-tree-icon-chevron'] {
+  [data-item-section='icon'] svg[data-icon-name='file-tree-icon-chevron'] {
     position:absolute;
-    inset-inline-end:8px;
-    top:calc(50% - var(--trees-icon-width) / 2);
+    inset-inline-end:10px;
+    top:calc(50% - 7px);
+    width:14px;
+    height:14px;
   }
   ${ICON_CSS}
   [data-item-type='file'] [data-item-section='icon'] svg { display:none; }

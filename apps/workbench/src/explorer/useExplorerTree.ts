@@ -79,7 +79,7 @@ export function useExplorerTree(
   const options = {
     paths: [],
     density: "compact",
-    itemHeight: 32,
+    itemHeight: 30,
     initialExpansion: "closed",
     flattenEmptyDirectories: true,
     icons: PIERRE_TREE_ICONS,
