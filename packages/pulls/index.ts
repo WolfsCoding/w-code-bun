@@ -13,23 +13,38 @@ import {
 } from "./github";
 import { checkLogs, rerunChecks } from "./githubRuns";
 import { readReactions } from "./githubRemarks";
+import type { PullLink } from "./model";
 import type { PullProvider } from "./provider";
 
 /** The pull requests of a checkout whose origin is on GitHub. */
 export async function githubPulls(root: string): Promise<PullProvider> {
   const client = await github(root);
+  const { host, repository } = client;
+  const at = host && { host };
+  /** Names the server, which is left out for github.com. */
+  const placed = <T extends PullLink>(link: T): T =>
+    host ? { ...link, host, url: `https://${host}/${link.repository}/pull/${link.number}` } : link;
   return {
-    scope: { repository: client.repository },
-    list: (filters, after) => pulls(client, filters, after),
-    detail: (ref) => pull(client, ref),
+    scope: { ...at, repository },
+    async list(filters, after) {
+      const page = await pulls(client, filters, after);
+      return { ...page, ...at, rows: page.rows.map(placed) };
+    },
+    detail: async (ref) => placed(await pull(client, ref)),
     files: (ref, page, commit) => pullFiles(client, ref, page, commit),
     commits: (ref) => pullCommits(client, ref),
     viewed: (ref) => viewedFiles(client, ref),
     reactions: async (_, ids) => readReactions(client, ids),
-    act: (ref, action) => act(client, ref, action, (stack) => restack(root, stack)),
+    async act(ref, action) {
+      const opened = await act(client, ref, action, (stack) => restack(root, stack));
+      return opened && { ...opened, ...at };
+    },
     options: (search) => pullOptions(client, search),
-    draft: (work, base) => pullDraft(client, work, base),
-    create: (work, input) => createPull(client, work, input),
+    async draft(work, base) {
+      const draft = await pullDraft(client, work, base);
+      return { ...draft, existing: draft.existing && placed(draft.existing) };
+    },
+    create: async (work, input) => placed(await createPull(client, work, input)),
     logs: (runs, lines) => checkLogs(client, runs, lines),
     rerun: (runs, alone) => rerunChecks(client, runs, alone),
   };

@@ -54,6 +54,7 @@ import { framePath, frameStore } from "./pages/frames";
 import { parseProjectActions, parseProjectIcon } from "../protocol/project";
 import { findRepository, github, originRepository, publishRepository, sourceControl } from "../github";
 import { signedUpload } from "../github/media";
+import { githubChoices, githubHosts } from "../github/accounts";
 import { githubPulls } from "../pulls";
 import {
   agentCommands,
@@ -478,6 +479,7 @@ export function startHost(options: HostOptions) {
     if (!forgeAccess) throw Error("Services besides GitHub require the built-in workbench.");
     return forgeAccess;
   }
+  const githubAccounts = githubChoices(db);
   /** The service that hosts this checkout's origin. */
   const pullProvider = async (root: string) => (await forgeAccess?.pulls(root)) ?? githubPulls(root);
   const issueProvider = async (root: string, scope?: IssueScope) =>
@@ -1590,6 +1592,11 @@ export function startHost(options: HostOptions) {
     async sourceControl() {
       const [status, origin] = await Promise.all([sourceControl(), forgeAccess?.originStatus()]);
       return { ...status, origin };
+    },
+    githubHosts,
+    async useGithubAccount(host, login) {
+      requireBuiltin();
+      return githubAccounts.choose(host, login);
     },
     forgeAccounts: async () => forges().accounts.entries(),
     signInForge: async (input) => forges().accounts.signIn(input),

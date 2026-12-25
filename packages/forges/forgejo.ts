@@ -1,11 +1,14 @@
+import { mergeChoice, offered } from "./actions";
+import { forgejoActions, scheduled } from "./forgejoActions";
 import { path, ServiceError, utc, type Api } from "./http";
 import type { ServiceContext } from "./index";
 import { pageOf, type IssueService, type ServiceIssue } from "./issues";
 import { splitPatch } from "./patch";
+import { mergeMethods, verdicts } from "../pulls/model";
 import type { PullEvent, PullService } from "./pulls";
 
 // Forgejo and Gitea, checked against the live answers of codeberg.org.
-type User = { login: string } | null;
+export type User = { login: string } | null;
 type Label = { id: number; name: string; color: string };
 type Issue = {
   number: number;
@@ -22,8 +25,10 @@ type Issue = {
   repository?: { full_name: string } | null;
   pull_request?: { merged: boolean; draft?: boolean } | null;
 };
-type Pull = Omit<Issue, "pull_request" | "repository"> & {
+export type Pull = Omit<Issue, "pull_request" | "repository"> & {
   draft?: boolean;
+  mergeable?: boolean;
+  is_locked?: boolean;
   merged: boolean;
   additions?: number;
   deletions?: number;
@@ -31,6 +36,16 @@ type Pull = Omit<Issue, "pull_request" | "repository"> & {
   requested_reviewers?: NonNullable<User>[] | null;
   base: { ref: string };
   head: { ref: string; sha: string; repo: { full_name: string } | null };
+};
+export type Repository = {
+  default_branch: string;
+  archived?: boolean;
+  permissions?: { push?: boolean };
+  allow_merge_commits?: boolean;
+  allow_squash_merge?: boolean;
+  allow_rebase?: boolean;
+  default_merge_style?: string;
+  default_delete_branch_after_merge?: boolean;
 };
 type Comment = { id: number; body: string; user: User; created_at: string; html_url: string };
 type Review = Omit<Comment, "created_at"> & {
@@ -61,16 +76,16 @@ type Entry = {
 };
 
 const LIMIT = 50;
-const by = (user?: User) => user?.login ?? "Deleted user";
+export const by = (user?: User) => user?.login ?? "Deleted user";
 const label = ({ name, color }: Label) => ({ name, color: color.replace("#", "") });
-const repo = (repository: string) => {
+export const repo = (repository: string) => {
   const [owner = "", name = ""] = repository.split("/");
   return path`/repos/${owner}/${name}`;
 };
 const isMissing = (error: unknown) => error instanceof ServiceError && error.status === 404;
 
 /** One page of a list, and whether the server has another. */
-async function page<T>(api: Api, at: string, number: number, query = {}) {
+export async function page<T>(api: Api, at: string, number: number, query = {}) {
   const { data, headers } = await api.json<T[] | null>(at, {
     query: { ...query, limit: LIMIT, page: number },
   });
@@ -80,6 +95,15 @@ async function page<T>(api: Api, at: string, number: number, query = {}) {
     total: total === null ? null : Number(total),
     more: /rel="?next/.test(headers.get("link") ?? ""),
   };
+}
+/** The labels of the repository, and of the organization when that is what owns it. */
+export async function labelsOf(api: Api, repository: string) {
+  const owner = repository.split("/")[0];
+  const [own, shared] = await Promise.all([
+    page<Label>(api, repo(repository) + "/labels", 1),
+    page<Label>(api, path`/orgs/${owner}/labels`, 1).catch(() => ({ rows: [], more: false })),
+  ]);
+  return { rows: [...own.rows, ...shared.rows], more: own.more || shared.more };
 }
 /** A server without the label answers as if it was not asked for, and takes several as "any of". */
 const carries = (names: string[]) => (item: Issue) =>
@@ -93,9 +117,10 @@ const checks: Record<string, string> = {
   warning: "NEUTRAL",
 };
 const check = (status: string) => checks[status] ?? "PENDING";
-const work = /^(?:\[WIP\]|WIP:)\s*/i;
+export const work = /^(?:\[WIP\]|WIP:)\s*/i;
 
-export function forgejoPulls({ api, site, host, repository, login }: ServiceContext): PullService {
+export function forgejoPulls(context: ServiceContext): PullService {
+  const { api, site, host, repository, login } = context;
   const root = repo(repository);
   const url = (number: number) => `${site}/${repository}/pulls/${number}`;
   function row(item: Issue | Pull) {
@@ -123,6 +148,51 @@ export function forgejoPulls({ api, site, host, repository, login }: ServiceCont
     const given = [...last.values()];
     if (given.includes("REQUEST_CHANGES")) return "CHANGES_REQUESTED";
     return requested ? "REVIEW_REQUIRED" : given.length ? "APPROVED" : null;
+  }
+  function offers(item: Pull, rules: Repository, waiting: boolean, settled: boolean) {
+    const active = !rules.archived;
+    const open = active && item.state === "open";
+    const { draft } = row(item);
+    const writer = active && !!rules.permissions?.push;
+    const own = item.user?.login === login;
+    const editor = writer || (active && own);
+    const mergeable = open && writer && !draft && !waiting;
+    const choice = mergeChoice(
+      {
+        merge: rules.allow_merge_commits,
+        squash: rules.allow_squash_merge,
+        rebase: rules.allow_rebase,
+      },
+      mergeMethods.find((method) => method === rules.default_merge_style),
+    );
+    return {
+      merge: {
+        ...choice,
+        // It does not say with which method.
+        ...(waiting && { waiting: choice.preferred ?? "merge" }),
+        ...(open &&
+          !draft &&
+          item.mergeable === false && {
+            blocked: "Forgejo cannot merge it as it is now. It may have conflicts with the base branch.",
+          }),
+      },
+      verdicts: own ? (["comment"] as const).slice() : [...verdicts],
+      can: offered({
+        merge: mergeable,
+        autoMerge: mergeable && item.mergeable !== false && !settled,
+        cancelAutoMerge: open && writer && waiting,
+        close: open && editor,
+        reopen: active && item.state === "closed" && !item.merged && editor,
+        ready: open && draft && editor,
+        draft: open && !draft && editor,
+        comment: active && (writer || !item.is_locked),
+        review: open,
+        edit: editor,
+        labels: writer,
+        assignees: writer,
+        reviewers: open && editor,
+      }),
+    };
   }
   return {
     service: "Forgejo",
@@ -170,8 +240,9 @@ export function forgejoPulls({ api, site, host, repository, login }: ServiceCont
     },
     async detail(number) {
       const pull = root + path`/pulls/${number}`;
-      const [item, comments, reviews] = await Promise.all([
+      const [item, rules, comments, reviews] = await Promise.all([
         api.get<Pull>(pull),
+        api.get<Repository>(root),
         api.get<Comment[] | null>(root + path`/issues/${number}/comments`),
         page<Review>(api, pull + "/reviews", 1),
       ]).catch((error) => {
@@ -179,8 +250,9 @@ export function forgejoPulls({ api, site, host, repository, login }: ServiceCont
           throw Error("Pull request unavailable. Check the number and repository access.");
         throw error;
       });
-      const [statuses, inline] = await Promise.all([
+      const [statuses, waiting, inline] = await Promise.all([
         page<Status>(api, root + path`/statuses/${item.head.sha}`, 1, { sort: "recentupdate" }),
+        item.state === "open" && scheduled(context, number),
         Promise.all(
           reviews.rows
             .filter((review) => review.comments_count > 0 && review.state !== "PENDING")
@@ -227,6 +299,10 @@ export function forgejoPulls({ api, site, host, repository, login }: ServiceCont
               body: comment.body,
               location: comment.path + (line ? ":" + line : ""),
               resolved: !!comment.resolver,
+              // Both sides have a line of the same number. The left one has a conversation of its own.
+              ...(!comment.position && {
+                thread: { id: `${comment.path}:${line} left`, side: "left" as const },
+              }),
             };
           }),
       ];
@@ -246,6 +322,12 @@ export function forgejoPulls({ api, site, host, repository, login }: ServiceCont
         assignees: (item.assignees ?? []).map(by),
         requested,
         events,
+        ...offers(
+          item,
+          rules,
+          waiting,
+          !states.some((state) => state === "PENDING" || state === "FAILURE"),
+        ),
         partial: reviews.more,
         partialChecks: statuses.more,
         runs: latest.map(({ context, status, target_url }) => ({
@@ -263,7 +345,12 @@ export function forgejoPulls({ api, site, host, repository, login }: ServiceCont
     // The list of files has no patches, and the whole diff has both.
     files: async (number, at) =>
       splitPatch(await api.text(root + path`/pulls/${number}` + ".diff")).slice((at - 1) * 30, at * 30),
-    defaultBranch: async () => (await api.get<{ default_branch: string }>(root)).default_branch,
+    act: forgejoActions(context),
+    async options() {
+      const { labels, assignees, moreLabels, moreAssignees } = await forgejoIssues(context).options();
+      return { labels, people: assignees, more: { labels: moreLabels, people: moreAssignees } };
+    },
+    defaultBranch: async () => (await api.get<Repository>(root)).default_branch,
     async openFor(branch) {
       for (let at = 1; at <= 5; at++) {
         // Forgejo 16 finds the branch itself. Older servers ignore `head` and list all.
@@ -349,15 +436,7 @@ export function forgejoIssues({ api, site, host, repository, login }: ServiceCon
       older: start ? String(start) : null,
     };
   }
-  /** The labels of the repository, and of the organization when that is what owns it. */
-  async function labels() {
-    const owner = repository.split("/")[0];
-    const [own, shared] = await Promise.all([
-      page<Label>(api, root + "/labels", 1),
-      page<Label>(api, path`/orgs/${owner}/labels`, 1).catch(() => ({ rows: [], more: false })),
-    ]);
-    return { rows: [...own.rows, ...shared.rows], more: own.more || shared.more };
-  }
+  const labels = () => labelsOf(api, repository);
   return {
     service: "Forgejo",
     host,

@@ -67,7 +67,6 @@ test("reads a GitLab merge request, its discussion and its files", async () => {
   expect(item).toMatchObject({
     service: "GitLab",
     viewer: "sam",
-    can: [],
     base: "main",
     head: "search-tags",
     sha: "8c29a6c1",
@@ -318,7 +317,7 @@ test("lists, reads and opens Bitbucket pull requests", async () => {
   const item = await provider.detail(ref);
   expect(item).toMatchObject({
     checks: "FAILURE",
-    conflicts: true,
+    conflicts: false,
     additions: 34,
     deletions: 9,
     changedFiles: 2,

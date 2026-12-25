@@ -114,7 +114,9 @@ export function PullActions({ item, act }: { item: PullDetail; act: Act }) {
   const askClose = () =>
     confirm({
       title: `Close #${number}?`,
-      description: "It closes without merging. Its branch stays, and you can reopen it.",
+      description: item.closesForGood
+        ? `It closes without merging. Its branch stays, but ${service} cannot reopen it.`
+        : "It closes without merging. Its branch stays, and you can reopen it.",
       confirmLabel: "Close pull request",
       destructive: true,
       initialFocus: "cancel",

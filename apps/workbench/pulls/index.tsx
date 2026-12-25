@@ -137,9 +137,7 @@ export function PullRequests(props: PullProps) {
   const loaded = useCallback((item: PullDetail) => {
     function current(row: PullRow): PullRow {
       if (samePull(row, item)) return { ...row, ...item };
-      const layer = item.stack?.layers.find(({ number }) =>
-        samePull(row, { repository: item.repository, number }),
-      );
+      const layer = item.stack?.layers.find(({ number }) => samePull(row, { ...item, number }));
       return layer ? { ...row, state: layer.state, draft: layer.draft } : row;
     }
     setListing(

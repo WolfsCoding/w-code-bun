@@ -1,5 +1,7 @@
 import { structuredPatch } from "diff";
-import type { PullDetail, PullFile } from "../pulls/model";
+import { mergeMethods, verdicts, type PullDetail, type PullFile } from "../pulls/model";
+import { mergeChoice, offered } from "./actions";
+import { azureActions, completer, strategies } from "./azureActions";
 import { path, ServiceError, utc, type Api } from "./http";
 import type { ServiceContext } from "./index";
 import { count } from "./patch";
@@ -13,7 +15,7 @@ export type Identity = {
   isContainer?: boolean;
 };
 export type List<T> = { value?: T[] };
-type Pull = {
+export type Pull = {
   pullRequestId: number;
   title: string;
   description?: string;
@@ -25,6 +27,9 @@ type Pull = {
   sourceRefName: string;
   targetRefName: string;
   mergeStatus?: string;
+  mergeFailureMessage?: string;
+  autoCompleteSetBy?: Identity | null;
+  completionOptions?: { mergeStrategy?: string } | null;
   lastMergeSourceCommit?: { commitId: string };
   forkSource?: object | null;
   reviewers?: (Identity & { vote: number })[];
@@ -32,6 +37,7 @@ type Pull = {
   repository: { project: { id: string } };
 };
 type Thread = {
+  id: number;
   isDeleted?: boolean;
   status?: string;
   threadContext?: {
@@ -61,8 +67,10 @@ type Evaluation = {
     isEnabled?: boolean;
     isDeleted?: boolean;
     isBlocking?: boolean;
-    type: { id: string };
-    settings?: {
+    type: { id: string; displayName?: string };
+    settings?: Partial<
+      Record<"allowNoFastForward" | "allowSquash" | "allowRebase" | "allowRebaseMerge", boolean>
+    > & {
       displayName?: string | null;
       defaultDisplayName?: string | null;
       statusName?: string;
@@ -78,6 +86,7 @@ type Iteration = {
 };
 type Change = {
   changeType?: string;
+  changeTrackingId?: number;
   sourceServerItem?: string;
   originalPath?: string;
   item?: { path?: string; gitObjectType?: string };
@@ -107,6 +116,16 @@ const policies: Record<string, string> = {
 // The other policies wait for people, and would read as checks that never end.
 const BUILD = "0609b952-1397-4640-95ec-e00a01b2c241";
 const STATUS = "cbdc66da-9728-4af8-aada-9a5a32e4a226";
+const STRATEGY = "fa4e907d-c16b-4a4c-9dfa-4916e5d171ab";
+const settingOf: Record<
+  string,
+  "allowNoFastForward" | "allowSquash" | "allowRebase" | "allowRebaseMerge"
+> = {
+  noFastForward: "allowNoFastForward",
+  squash: "allowSquash",
+  rebase: "allowRebase",
+  rebaseMerge: "allowRebaseMerge",
+};
 
 /** Git counts an empty side from the line before it. */
 const range = (start: number, lines: number) => `${lines ? start : start - 1},${lines}`;
@@ -168,17 +187,62 @@ const reader = (api: Api, root: string) => async (file: string, commit: string) 
     : text;
 };
 
-export function azurePulls({
-  api,
-  site,
-  host,
-  repository,
-  login,
-  user = "",
-}: ServiceContext): PullService {
+/** What both reading and changing a pull request need to know about it. */
+export function azureReads({ api, repository }: ServiceContext) {
   const [project = "", name = ""] = repository.split("/");
   const root = path`/${project}/_apis/git/repositories/${name}`;
   const pulls = root + "/pullrequests";
+  const lastIteration = async (number: number) =>
+    (await api.get<List<Iteration>>(pulls + path`/${number}` + "/iterations", version)).value?.toSorted(
+      (a, b) => b.id - a.id,
+    )[0];
+  const changes = (number: number, iteration: number, top: number, skip: number) =>
+    api.get<{ changeEntries?: Change[] }>(
+      pulls + path`/${number}/iterations/${iteration}` + "/changes",
+      { ...version, $top: top, $skip: skip },
+    );
+  /** The policies of the base branch. `evaluations` is null when this account may not read them. */
+  async function rulesOf({ pullRequestId, repository }: Pull) {
+    const evaluations = await api
+      .get<List<Evaluation>>(path`/${project}/_apis/policy/evaluations`, {
+        "api-version": "7.1-preview.1",
+        artifactId: `vstfs:///CodeReview/CodeReviewId/${repository.project.id}/${pullRequestId}`,
+      })
+      .then(
+        ({ value = [] }) =>
+          value.filter(
+            ({ configuration }) => configuration.isEnabled !== false && !configuration.isDeleted,
+          ),
+        (error) => {
+          if (isRefused(error)) return null;
+          throw error;
+        },
+      );
+    const blocking = (evaluations ?? []).filter(({ configuration }) => configuration.isBlocking);
+    const limits = blocking.filter(
+      ({ configuration }) => configuration.type.id.toLowerCase() === STRATEGY,
+    );
+    return {
+      evaluations,
+      allowed: (strategy: string) =>
+        limits.every(({ configuration }) => configuration.settings?.[settingOf[strategy]]),
+      /** The names of those that are not met yet. */
+      open: blocking
+        .filter(
+          (policy) => !limits.includes(policy) && !/^(approved|notApplicable)$/.test(policy.status),
+        )
+        .map(
+          ({ configuration: { settings, type }, context }) =>
+            settings?.displayName || context?.buildDefinitionName || type.displayName || "a policy",
+        ),
+    };
+  }
+  return { project, name, root, pulls, lastIteration, changes, rulesOf };
+}
+
+export function azurePulls(context: ServiceContext): PullService {
+  const { api, site, host, repository, login, user = "" } = context;
+  const { project, name, root, pulls, lastIteration, changes, rulesOf } = azureReads(context);
   const url = (number: number) => site + path`/${project}/_git/${name}/pullrequest/${number}`;
 
   function row(item: Pull) {
@@ -207,15 +271,48 @@ export function azurePulls({
   }
   const page = async (skip: number, query: Record<string, string | undefined>) =>
     (await api.get<List<Pull>>(pulls, { ...version, ...query, $top: PAGE, $skip: skip })).value ?? [];
-  const lastIteration = async (number: number) =>
-    (await api.get<List<Iteration>>(pulls + path`/${number}` + "/iterations", version)).value?.toSorted(
-      (a, b) => b.id - a.id,
-    )[0];
-  const changes = (number: number, iteration: number, top: number, skip: number) =>
-    api.get<{ changeEntries?: Change[] }>(
-      pulls + path`/${number}/iterations/${iteration}` + "/changes",
-      { ...version, $top: top, $skip: skip },
+  /** Azure does not say what an account may do. It gives its reason when it refuses. */
+  function offers(item: Pull, rules: Awaited<ReturnType<typeof rulesOf>>) {
+    const open = item.status === "active";
+    const own = !!user && item.createdBy?.id === user;
+    const waiting = open && !!completer(item);
+    const methodOf = (strategy?: string) =>
+      mergeMethods.find((method) => strategies[method].includes(strategy ?? ""));
+    const chosen = methodOf(item.completionOptions?.mergeStrategy);
+    const allowed = (method: keyof typeof strategies) => strategies[method].some(rules.allowed);
+    const choice = mergeChoice(
+      { merge: allowed("merge"), squash: allowed("squash"), rebase: allowed("rebase") },
+      chosen,
     );
+    const conflicts = item.mergeStatus === "conflicts";
+    const blocked = conflicts
+      ? "It has conflicts with the base branch."
+      : rules.open.length && `Not met yet: ${[...new Set(rules.open)].join(", ")}.`;
+    const mergeable = open && !item.isDraft && !waiting;
+    return {
+      merge: {
+        ...choice,
+        ...(waiting && { waiting: chosen ?? "merge" }),
+        ...(open && blocked && { blocked }),
+      },
+      verdicts: own ? verdicts.filter((verdict) => verdict !== "request changes") : [...verdicts],
+      can: offered({
+        merge: mergeable,
+        // With nothing to wait for it would merge at once.
+        autoMerge: mergeable && !conflicts && rules.open.length,
+        cancelAutoMerge: waiting,
+        close: open,
+        reopen: item.status === "abandoned",
+        ready: open && item.isDraft,
+        draft: open && !item.isDraft,
+        comment: true,
+        review: open,
+        reply: true,
+        resolve: true,
+        edit: open,
+      }),
+    };
+  }
 
   return {
     service: "Azure DevOps",
@@ -263,17 +360,9 @@ export function azurePulls({
           throw Error("Pull request unavailable. Check the number and repository access.");
         throw error;
       });
-      const [changed, evaluated] = await Promise.all([
+      const [changed, rules] = await Promise.all([
         iteration ? changes(number, iteration.id, 2000, 0) : undefined,
-        api
-          .get<List<Evaluation>>(path`/${project}/_apis/policy/evaluations`, {
-            "api-version": "7.1-preview.1",
-            artifactId: `vstfs:///CodeReview/CodeReviewId/${item.repository.project.id}/${number}`,
-          })
-          .catch((error) => {
-            if (isRefused(error)) return null;
-            throw error;
-          }),
+        rulesOf(item),
       ]);
       // Every report of a status is kept, the latest last.
       const latest = new Map<string, PullDetail["runs"][number]>();
@@ -284,10 +373,10 @@ export function azurePulls({
           state: checks[state] ?? "PENDING",
           url: targetUrl && /^https?:\/\//.test(targetUrl) ? targetUrl : undefined,
         });
-      for (const { status, context, configuration } of evaluated?.value ?? []) {
-        const { type, settings, isEnabled, isDeleted, isBlocking } = configuration;
+      for (const { status, context, configuration } of rules.evaluations ?? []) {
+        const { type, settings, isBlocking } = configuration;
         const build = type.id.toLowerCase() === BUILD;
-        if (isEnabled === false || isDeleted || !(build || type.id.toLowerCase() === STATUS)) continue;
+        if (!build && type.id.toLowerCase() !== STATUS) continue;
         const known = nameOf(settings?.statusGenre, settings?.statusName);
         if (!build && latest.has(known)) continue;
         // Nobody has to run an optional build, so it does not hold up the rest.
@@ -310,13 +399,15 @@ export function azurePulls({
       const waiting = (item.reviewers ?? []).filter(({ vote }) => !vote);
       return {
         ...row({ ...item, labels: labels.value }),
+        ...offers(item, rules),
         checks: !reached.length
           ? null
           : (["FAILURE", "PENDING"].find((state) => reached.includes(state)) ?? "SUCCESS"),
         body: item.description ?? "",
         base: branchOf(item.targetRefName),
         head: branchOf(item.sourceRefName),
-        sha: item.lastMergeSourceCommit?.commitId ?? iteration?.sourceRefCommit?.commitId ?? "",
+        // The trial merge can lag behind a push, and the files shown are those of the iteration.
+        sha: iteration?.sourceRefCommit?.commitId ?? item.lastMergeSourceCommit?.commitId ?? "",
         changedFiles: changed?.changeEntries?.length ?? 0,
         assignees: [],
         requested: waiting.map(by),
@@ -352,11 +443,17 @@ export function azurePulls({
               ...(at?.filePath && {
                 location: at.filePath.replace(/^\/+/, "") + (line ? ":" + line : ""),
                 resolved: /^(fixed|wontFix|closed|byDesign)$/.test(thread.status ?? ""),
+                thread: {
+                  id: String(thread.id),
+                  side: at.leftFileStart && !at.rightFileStart ? ("left" as const) : ("right" as const),
+                  canReply: true,
+                  canResolve: true,
+                },
               }),
             }));
         }),
         partial: false,
-        partialChecks: evaluated === null,
+        partialChecks: rules.evaluations === null,
         runs,
       };
     },
@@ -376,6 +473,7 @@ export function azurePulls({
         );
       return files;
     },
+    act: azureActions(context),
     async defaultBranch() {
       const { defaultBranch } = await api.get<{ defaultBranch?: string }>(root, version);
       if (!defaultBranch) throw Error("This Azure DevOps repository has no default branch yet.");

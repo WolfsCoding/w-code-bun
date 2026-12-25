@@ -218,6 +218,8 @@ export type PullDetail = PullRow & {
   /** The writes this account can ask for as the pull request stands now. */
   can: PullAction["kind"][];
   merge: MergeState;
+  /** The service cannot reopen it once it is closed. */
+  closesForGood?: true;
   body: string;
   base: string;
   head: string;
@@ -283,7 +285,9 @@ export function pullReference(text: string, shown?: Omit<PullRef, "number">): Pu
   const match = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/([1-9]\d{0,9})\/?(?:[?#].*)?$/i.exec(
     text.trim(),
   );
-  return match ? { repository: match[1], number: Number(match[2]) } : pullAddress(text.trim());
+  return match
+    ? { repository: match[1], number: Number(match[2]) }
+    : pullAddress(text.trim(), shown?.host);
 }
 // W Code's list shows one blocker, while detail retains the independent signals.
 export function rowStatus(row: PullRow) {

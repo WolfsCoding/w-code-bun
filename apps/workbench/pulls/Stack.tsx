@@ -1,6 +1,11 @@
 import { useState } from "react";
 import { Check, ChevronDown, Layers, RefreshCw } from "lucide-react";
-import type { PullDetail, StackHead, StackLayer } from "../../../packages/pulls/model";
+import {
+  pullRef,
+  type PullDetail,
+  type StackHead,
+  type StackLayer,
+} from "../../../packages/pulls/model";
 import { ConfirmDialog, type Confirmation } from "../ui/dialogs";
 import type { Act } from "./Actions";
 import { Glyph, Menu } from "./Controls";
@@ -18,7 +23,7 @@ export function StackMenu({
   choose,
 }: { item: PullDetail; act: Act } & Pick<PullProps, "choose">) {
   const [dialog, ask] = useState<Confirmation>();
-  const { stack, repository, number, service } = item;
+  const { stack, number, service } = item;
   if (stack === null)
     return (
       <small className="pr-blocked">
@@ -53,7 +58,7 @@ export function StackMenu({
             className="item"
             key={layer.number}
             aria-current={layer.number === number}
-            onClick={() => choose({ repository, number: layer.number })}
+            onClick={() => choose(pullRef({ ...item, number: layer.number }))}
           >
             <Glyph item={layer} />
             <span className="clip">

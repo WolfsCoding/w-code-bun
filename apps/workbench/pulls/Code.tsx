@@ -22,7 +22,7 @@ import { Select } from "../ui/Select";
 /** The marks live on the service, so they are read again with every refresh. */
 function useViewed(item: PullDetail) {
   const ws = useWorkspace();
-  const { repository, number, sha } = item;
+  const { sha } = item;
   const [viewed, setViewed] = useState<ViewedFiles>();
   const [refused, refuse] = useState("");
   // Counts the starts and ends of writes. A read that overlaps one is older than what is shown.
@@ -31,7 +31,7 @@ function useViewed(item: PullDetail) {
     if (!item.can.includes("viewed")) return;
     let current = true;
     const started = writes.current;
-    ws.call("pullViewed", { repository, number })
+    ws.call("pullViewed", pullRef(item))
       .then((marked) => {
         if (current && writes.current === started) setViewed(marked);
       })
@@ -55,7 +55,7 @@ function useViewed(item: PullDetail) {
     writes.current++;
     set(after);
     try {
-      await ws.call("pullAction", { repository, number }, { kind: "viewed", path, viewed: on, sha });
+      await ws.call("pullAction", pullRef(item), { kind: "viewed", path, viewed: on, sha });
       set(after);
       return true;
     } catch (e) {

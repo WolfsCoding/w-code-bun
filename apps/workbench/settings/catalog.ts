@@ -1252,7 +1252,7 @@ export const searchItems: Result[] = [
     page: "Source control & issues",
     id: "github",
     title: "GitHub",
-    terms: "gh CLI account sign in issues pull requests rescan",
+    terms: "gh CLI account sign in issues pull requests rescan enterprise server accounts switch",
   },
   ...serviceIds.map((id) => ({
     page: "Source control & issues" as const,

@@ -21,7 +21,13 @@ const after = before.replace(
   "query.trim().toLowerCase();\n  if (!term) return projects;",
 );
 
-export function fakeAzure(project: string, name: string, organization = "acme") {
+/** `strategies` are the settings of the policy that limits how the base branch is merged into. */
+export function fakeAzure(
+  project: string,
+  name: string,
+  organization = "acme",
+  strategies: object = { allowNoFastForward: true, allowSquash: true, allowRebase: true },
+) {
   const site = `https://dev.azure.com/${organization}`;
   const repository = { id: "r-1", name, project: { id: "p-1", name: project } };
   const pull = (pullRequestId: number, title: string, branch: string, more: object = {}) => ({
@@ -36,7 +42,10 @@ export function fakeAzure(project: string, name: string, organization = "acme") 
     targetRefName: "refs/heads/main",
     mergeStatus: "succeeded",
     lastMergeSourceCommit: { commitId: "8c29a6c1" },
-    reviewers: [] as object[],
+    reviewers: [] as (ReturnType<typeof person> & { vote: number })[],
+    autoCompleteSetBy: undefined as { id: string } | undefined,
+    completionOptions: { deleteSourceBranch: true } as Record<string, unknown>,
+    mergeFailureMessage: "",
     labels: [{ id: "l-1", name: "search", active: true }],
     repository,
     ...more,
@@ -57,6 +66,98 @@ export function fakeAzure(project: string, name: string, organization = "acme") 
     pull(36, "Try another index", "index", { status: "abandoned", closedDate: ago(80) }),
     pull(35, "Drop the old search index", "old-index", { status: "completed", closedDate: ago(90) }),
   ];
+  const remark = (id: number, name: string, minutes: number, content: string, commentType = "text") => ({
+    id,
+    author: person(name),
+    content,
+    publishedDate: ago(minutes),
+    commentType,
+  });
+  type Thread = { id: number; status?: string; comments: ReturnType<typeof remark>[] };
+  const voted = (id: number, name: string, minutes: number, vote: number) => ({
+    id,
+    comments: [remark(1, "Azure", minutes, `${name} voted ${vote}`, "system")],
+    properties: {
+      CodeReviewThreadType: { $value: "VoteUpdate" },
+      CodeReviewVoteResult: { $value: String(vote) },
+      CodeReviewVotedByIdentity: { $value: "1" },
+    },
+    identities: { "1": person(name) },
+  });
+  const threads: Thread[] = [
+    {
+      id: 1,
+      comments: [remark(1, "Maya", 50, "Maya added Kai as a reviewer", "system")],
+      properties: { CodeReviewThreadType: { $value: "ReviewersUpdate" } },
+    } as Thread,
+    voted(2, "Kai", 9, 10),
+    {
+      id: 3,
+      status: "fixed",
+      comments: [remark(1, "Kai", 40, "Can we also cover empty input?")],
+      threadContext: { filePath: "/src/search.ts", rightFileStart: { line: 3, offset: 1 } },
+    } as Thread,
+  ];
+  type Pull = (typeof pulls)[number];
+  const met = (item: Pull) => item.reviewers.filter(({ vote }) => vote > 0).length > 1;
+  const refuse = (status: number, message: string) => Response.json({ message }, { status });
+  /** What a write does to one pull request. */
+  function change(item: Pull, route: string, input: Record<string, unknown>) {
+    const [, id, more] = /\/threads(?:\/(\d+)(\/comments)?)?$/.exec(route) ?? [];
+    const thread = threads.find((other) => other.id === Number(id));
+    if (id && !thread) return;
+    if (route === "PATCH /pullrequests/N") {
+      const { status, lastMergeSourceCommit, completionOptions, autoCompleteSetBy, ...rest } =
+        input as Partial<Pull>;
+      if (completionOptions) item.completionOptions = completionOptions;
+      if (autoCompleteSetBy) item.autoCompleteSetBy = autoCompleteSetBy;
+      Object.assign(item, rest);
+      if (status !== "completed") {
+        if (status) item.status = status;
+        return item;
+      }
+      if (lastMergeSourceCommit?.commitId !== item.lastMergeSourceCommit.commitId)
+        return refuse(
+          409,
+          "TF401192: The source branch has been modified since the last merge attempt.",
+        );
+      if (item.mergeStatus === "conflicts") return item;
+      if (met(item)) item.status = "completed";
+      else
+        Object.assign(item, {
+          mergeStatus: "rejectedByPolicy",
+          mergeFailureMessage: "TF402455: The pull request needs one more approval.",
+        });
+      return item;
+    }
+    if (route === "PUT /pullrequests/N/reviewers/id-sam") {
+      const vote = Number(input.vote);
+      item.reviewers = [
+        ...item.reviewers.filter(({ id }) => id !== "id-sam"),
+        { ...person("Sam"), vote },
+      ];
+      threads.push(voted(threads.length + 1, "Sam", 0, vote));
+      return item.reviewers.at(-1);
+    }
+    if (thread && more) {
+      thread.comments.push(remark(thread.comments.length + 1, "Sam", 0, String(input.content)));
+      return {};
+    }
+    if (thread) {
+      thread.status = String(input.status);
+      return thread;
+    }
+    if (route === "POST /pullrequests/N/threads") {
+      const { comments, ...rest } = input as { comments: { content: string }[] };
+      const made = {
+        ...rest,
+        id: threads.length + 1,
+        comments: [remark(1, "Sam", 0, comments[0].content)],
+      };
+      threads.push(made);
+      return made;
+    }
+  }
   const item = (id: number, title: string, minutes: number, more: object = {}) => ({
     id,
     fields: {
@@ -171,6 +272,8 @@ export function fakeAzure(project: string, name: string, organization = "acme") 
         { message: "TF401180: The requested pull request was not found." },
         { status: 404 },
       );
+    if (asked && /^(POST|PUT|PATCH) \/pullrequests/.test(route))
+      return change(asked, route.replace(/\d+/, "N"), (await request.json()) as Record<string, unknown>);
     switch (route.replace(/\d+/, "N")) {
       case "GET /pullrequests/N":
       case `GET /${organization}/_apis/git/pullrequests/N`:
@@ -186,42 +289,12 @@ export function fakeAzure(project: string, name: string, organization = "acme") 
             targetUrl: "https://ci.acme.com/1",
           },
         );
-      case "GET /pullrequests/N/threads": {
-        const comment = (name: string, minutes: number, content: string, commentType = "text") => ({
-          id: 1,
-          author: person(name),
-          content,
-          publishedDate: ago(minutes),
-          commentType,
-        });
-        return value(
-          {
-            id: 1,
-            comments: [comment("Maya", 50, "Maya added Kai as a reviewer", "system")],
-            properties: { CodeReviewThreadType: { $value: "ReviewersUpdate" } },
-          },
-          {
-            id: 2,
-            comments: [comment("Azure", 9, "Kai voted 10", "system")],
-            properties: {
-              CodeReviewThreadType: { $value: "VoteUpdate" },
-              CodeReviewVoteResult: { $value: "10" },
-              CodeReviewVotedByIdentity: { $value: "1" },
-            },
-            identities: { "1": person("Kai") },
-          },
-          {
-            id: 3,
-            status: "fixed",
-            comments: [comment("Kai", 40, "Can we also cover empty input?")],
-            threadContext: { filePath: "/src/search.ts", rightFileStart: { line: 3, offset: 1 } },
-          },
-        );
-      }
+      case "GET /pullrequests/N/threads":
+        return value(...threads);
       case "GET /pullrequests/N/iterations":
         return value(
           { id: 1, sourceRefCommit: { commitId: "old" }, commonRefCommit: { commitId: "base" } },
-          { id: 2, sourceRefCommit: { commitId: "head" }, commonRefCommit: { commitId: "base" } },
+          { id: 2, sourceRefCommit: { commitId: "8c29a6c1" }, commonRefCommit: { commitId: "base" } },
         );
       case "GET /pullrequests/N/iterations/2/changes":
         return {
@@ -239,23 +312,29 @@ export function fakeAzure(project: string, name: string, organization = "acme") 
       case "GET /policy/evaluations": {
         const build = { id: "0609b952-1397-4640-95ec-e00a01b2c241", displayName: "Build" };
         const people = { id: "fa4e907d-c16b-4a4c-9dfa-4906e5d171dd", displayName: "Minimum reviewers" };
+        const merging = { id: "fa4e907d-c16b-4a4c-9dfa-4916e5d171ab", displayName: "Merge strategy" };
+        const about = pulls.find((item) => query.get("artifactId")?.endsWith("/" + item.pullRequestId));
         return value(
           {
             status: "rejected",
             context: { buildId: 7, buildDefinitionName: "unit tests" },
-            configuration: { isEnabled: true, isBlocking: true, type: build, settings: {} },
+            configuration: { isEnabled: true, isBlocking: false, type: build, settings: {} },
           },
           {
-            status: "queued",
+            status: about && met(about) ? "approved" : "queued",
             configuration: { isEnabled: true, isBlocking: true, type: people, settings: {} },
+          },
+          {
+            status: "approved",
+            configuration: { isEnabled: true, isBlocking: true, type: merging, settings: strategies },
           },
         );
       }
       case "GET /items": {
         const files: Record<string, object> = {
           "base /src/search.ts": { content: before },
-          "head /src/search.ts": { content: after },
-          "head /docs/tags.md": { content: "# Tags\n" },
+          "8c29a6c1 /src/search.ts": { content: after },
+          "8c29a6c1 /docs/tags.md": { content: "# Tags\n" },
           "base /old/index.bin": { contentMetadata: { isBinary: true } },
         };
         return files[`${query.get("versionDescriptor.version")} ${query.get("path")}`];

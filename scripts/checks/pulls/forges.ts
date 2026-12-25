@@ -5,6 +5,7 @@ import { chromium } from "playwright";
 import { startHost } from "../../../packages/host";
 import { basic, fakeNetwork, memoryStore } from "../../../packages/forges/fixtures";
 import { fixture } from "../../fixtures/fixture";
+import { standIns } from "../../fixtures/standIns";
 import { tip } from "../../fixtures/ui";
 
 // Run after build:web. The real host signs in to fake services through the real Settings page.
@@ -31,8 +32,9 @@ const { request, sent } = fakeNetwork({
   },
 });
 const options = { ...project, assets: resolve("dist"), forges: { secrets, request } };
-let host = startHost(options);
 const browser = await chromium.launch();
+await standIns(project.profile);
+let host = startHost(options);
 const errors: string[] = [];
 const answers: string[] = [];
 async function open(colorScheme: "dark" | "light") {

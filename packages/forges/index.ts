@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import type { SecretStore } from "../connect/secrets";
 import { githubRepository } from "../github";
+import { onGitHub } from "../github/accounts";
 import type { PullProvider } from "../pulls/provider";
 import { git } from "../workspace/git";
 import { forgeAccounts, type SavedAccount } from "./accounts";
@@ -31,6 +32,8 @@ export type ForgeOptions = {
   request?: Fetch;
   /** Runs the CLI of Cursor Origin. A test answers it itself. */
   origin?: OriginCli;
+  /** Whether the GitHub CLI is signed in to a server. A test answers it itself. */
+  github?: (host: string) => Promise<boolean>;
 };
 /** One repository on one server, as a service's adapter gets it. */
 export type ServiceContext = {
@@ -76,11 +79,14 @@ export function resolveRemote(url: string, accounts: SavedAccount[]) {
   throw Error(
     service
       ? `Sign in to ${services[service].name} for ${remote.host} in Settings, Source control & issues.`
-      : `${remote.host} is not a service W Code Bun knows. If it runs GitLab, Forgejo or Gitea, sign in to it in Settings, Source control & issues.`,
+      : `${remote.host} is not a service W Code Bun knows. If it runs GitLab, Forgejo or Gitea, sign in to it in Settings, Source control & issues. For GitHub Enterprise, run gh auth login --hostname ${remote.host}.`,
   );
 }
 
-export function forges(db: Database, { secrets, request, origin: cli }: ForgeOptions) {
+export function forges(
+  db: Database,
+  { secrets, request, origin: cli, github = onGitHub }: ForgeOptions,
+) {
   const accounts = forgeAccounts(db, secrets, request);
   async function contextOf(account: SavedAccount, repository: string): Promise<ServiceContext> {
     const { site, login, user } = account;
@@ -89,7 +95,13 @@ export function forges(db: Database, { secrets, request, origin: cli }: ForgeOpt
   /** What a checkout's origin names, or undefined when it is on GitHub. */
   async function origin(root: string) {
     const url = await originUrl(root);
-    return githubRepository(url) ? undefined : resolveRemote(url, accounts.list());
+    if (githubRepository(url)) return;
+    const saved = accounts.list();
+    const remote = parseRemote(url);
+    // A server that nobody signed in to here can be a GitHub Enterprise one that gh knows.
+    if (remote && !accountFor(remote, saved) && !serviceAt(remote.host) && (await github(remote.host)))
+      return;
+    return resolveRemote(url, saved);
   }
   return {
     accounts,
@@ -116,10 +128,7 @@ export function forges(db: Database, { secrets, request, origin: cli }: ForgeOpt
               throw Error(`Sign in to ${scope.host} in Settings, Source control & issues.`);
             throw error;
           });
-      if (!found) {
-        if (scope?.host) throw Error("This issue belongs to another repository.");
-        return;
-      }
+      if (!found) return;
       const service = issueServices[found.account.service];
       if (!service) throw Error(services[found.account.service].name + " has no issues here.");
       return issuesOf(service(await contextOf(found.account, found.repository)));

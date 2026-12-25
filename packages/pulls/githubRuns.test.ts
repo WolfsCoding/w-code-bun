@@ -22,9 +22,14 @@ function github(refused?: string) {
 }
 
 test("a check belongs to a job only in the same repository", () => {
-  expect(jobOf("northstar/orbit", job(3, 4) + "?pr=1")).toEqual({ run: "3", job: "4" });
-  expect(jobOf("someone/else", job(3, 4))).toBeUndefined();
-  expect(jobOf("northstar/orbit")).toBeUndefined();
+  const repository = "northstar/orbit";
+  const found = { run: "3", job: "4" };
+  expect(jobOf({ repository }, job(3, 4) + "?pr=1")).toEqual(found);
+  expect(jobOf({ repository: "someone/else" }, job(3, 4))).toBeUndefined();
+  expect(jobOf({ repository })).toBeUndefined();
+  const enterprise = { repository, host: "ghe.example.com" };
+  expect(jobOf(enterprise, job(3, 4))).toBeUndefined();
+  expect(jobOf(enterprise, job(3, 4).replace("github.com", enterprise.host))).toEqual(found);
 });
 
 test("the end of a log comes without times and colors", () => {

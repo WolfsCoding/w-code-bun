@@ -1,7 +1,7 @@
 export type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 type Query = Record<string, string | number | boolean | undefined>;
 type Send = {
-  method?: "GET" | "POST";
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   query?: Query;
   body?: unknown;
   /** The content type of `body`, where that is not plain JSON. */
@@ -48,13 +48,20 @@ function reason(text: string) {
     return "";
   }
   if (Array.isArray(found)) found = found[0];
+  // GitLab names the field a reason is about: { base: ["…"] }.
+  else if (found && typeof found === "object") found = Object.values(found).flat()[0];
   return typeof found === "string" ? found.replace(/\s+/g, " ").trim().slice(0, 300) : "";
 }
 
 function failure(name: string, status: number, text: string) {
   if (status === 401) return `${name} did not accept your token. Sign in again in Settings.`;
-  if (status === 403)
-    return `${name} denied access. Check what your token may do and your permissions there.`;
+  if (status === 403) {
+    const said = reason(text);
+    return (
+      `${name} denied access. Check what your token may do and your permissions there.` +
+      (said && !/^403|^forbidden$/i.test(said) ? ` It said: ${said}` : "")
+    );
+  }
   if (status === 404) return `${name} could not find this. Check the address and your access.`;
   if (status === 429) return `${name} rate limit reached. Try again later.`;
   if (status >= 400 && status < 500) {
@@ -136,6 +143,13 @@ export function createApi(
       (await json<T>(path, { method: "POST", body, query })).data,
     text: async (path: string, query?: Query) =>
       (await send(path, { query, accept: "text/plain, */*" })).text,
+    /** A write whose answer does not matter. Some have none. */
+    write: async (
+      method: "POST" | "PUT" | "PATCH" | "DELETE",
+      path: string,
+      body: unknown,
+      options?: Pick<Send, "query" | "type">,
+    ) => void (await send(path, { ...options, method, body })),
   };
 }
 

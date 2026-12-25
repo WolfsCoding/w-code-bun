@@ -1,3 +1,6 @@
+import { mergeMethods, verdicts } from "../pulls/model";
+import { mergeChoice, offered } from "./actions";
+import { bitbucketActions, strategyOf } from "./bitbucketActions";
 import { path, ServiceError, utc } from "./http";
 import type { ServiceContext } from "./index";
 import { pageOf } from "./issues";
@@ -7,7 +10,7 @@ import type { PullService } from "./pulls";
 // Bitbucket Cloud, checked against the live answers of public repositories.
 type User = { uuid?: string; nickname?: string; display_name?: string } | null;
 type Page<T> = { values: T[]; size?: number; next?: string };
-type Pull = {
+export type Pull = {
   id: number;
   title: string;
   description?: string | null;
@@ -20,7 +23,9 @@ type Pull = {
     commit?: { hash: string } | null;
     repository?: { full_name: string } | null;
   };
-  destination: { branch: { name: string } };
+  destination: {
+    branch: { name: string; merge_strategies?: string[]; default_merge_strategy?: string };
+  };
   reviewers?: User[];
   participants?: {
     user?: User;
@@ -65,17 +70,19 @@ const checks: Record<string, string> = {
   INPROGRESS: "PENDING",
 };
 
-export function bitbucketPulls({
-  api,
-  site,
-  host,
-  repository,
-  login,
-  user = "",
-}: ServiceContext): PullService {
+const repo = (repository: string) => {
   const [workspace = "", name = ""] = repository.split("/");
-  const root = path`/repositories/${workspace}/${name}`;
-  const pulls = root + "/pullrequests";
+  return path`/repositories/${workspace}/${name}`;
+};
+export const pullsAt = (repository: string) => repo(repository) + "/pullrequests";
+/** An answer leaves these out unless they are asked for. */
+export const strategyFields =
+  "+destination.branch.merge_strategies,+destination.branch.default_merge_strategy";
+
+export function bitbucketPulls(context: ServiceContext): PullService {
+  const { api, site, host, repository, login, user = "" } = context;
+  const root = repo(repository);
+  const pulls = pullsAt(repository);
   const url = (number: number) => `${site}/${repository}/pull-requests/${number}`;
 
   function row(item: Pull) {
@@ -120,6 +127,42 @@ export function bitbucketPulls({
     }
     return { found, more: true };
   }
+  /** Not every token may ask. Bitbucket itself then decides, when it is asked to merge. */
+  async function writes() {
+    const at = path`/user/workspaces/${repository.split("/")[0]}/permissions/repositories`;
+    const q = "repository.full_name=" + quoted(repository);
+    return api.get<Page<{ permission: string }>>(at, { q }).then(
+      ({ values: [found] }) => !found || found.permission !== "read",
+      () => true,
+    );
+  }
+  function offers(item: Pull, writer: boolean, conflicts: boolean) {
+    const { branch } = item.destination;
+    const open = item.state === "OPEN";
+    const own = !!user && item.author?.uuid === user;
+    const choice = mergeChoice(
+      {
+        merge: strategyOf("merge", branch),
+        squash: strategyOf("squash", branch),
+        rebase: strategyOf("rebase", branch),
+      },
+      mergeMethods.find((method) => strategyOf(method, branch) === branch.default_merge_strategy),
+    );
+    return {
+      closesForGood: true as const,
+      merge: { ...choice, ...(conflicts && { blocked: "It has conflicts with the base branch." }) },
+      verdicts: own ? verdicts.filter((verdict) => verdict !== "request changes") : [...verdicts],
+      can: offered({
+        merge: open && writer && !item.draft,
+        close: open && (writer || own),
+        comment: true,
+        review: open,
+        reply: true,
+        resolve: true,
+        edit: open && (writer || own),
+      }),
+    };
+  }
   const search = (q: string[], page: number, sort: string) =>
     api.get<Page<Pull>>(pulls, {
       q: q.join(" AND "),
@@ -161,8 +204,9 @@ export function bitbucketPulls({
     },
     async detail(number) {
       const pull = pulls + path`/${number}`;
-      const [item, comments, statuses, stats] = await Promise.all([
-        api.get<Pull>(pull),
+      const [item, writer, comments, statuses, stats] = await Promise.all([
+        api.get<Pull>(pull, { fields: strategyFields }),
+        writes(),
         every<Comment>(pull + "/comments"),
         every<Status>(pull + "/statuses"),
         every<Stat>(pull + "/diffstat"),
@@ -192,6 +236,7 @@ export function bitbucketPulls({
       const reached = runs.map(({ state }) => state);
       return {
         ...row(item),
+        ...offers(item, writer, conflicts),
         conflicts,
         additions: stats.found.reduce((sum, stat) => sum + (stat.lines_added ?? 0), 0),
         deletions: stats.found.reduce((sum, stat) => sum + (stat.lines_removed ?? 0), 0),
@@ -221,6 +266,12 @@ export function bitbucketPulls({
                 ...(thread.inline && {
                   location: thread.inline.path + (line ? ":" + line : ""),
                   resolved: !!thread.resolution,
+                  thread: {
+                    id: String(thread.id),
+                    side: thread.inline.to || !line ? ("right" as const) : ("left" as const),
+                    canReply: true,
+                    canResolve: true,
+                  },
                 }),
               };
             }),
@@ -237,6 +288,7 @@ export function bitbucketPulls({
     },
     files: async (number, page) =>
       splitPatch(await api.text(pulls + path`/${number}` + "/diff")).slice((page - 1) * 30, page * 30),
+    act: bitbucketActions(context),
     async defaultBranch() {
       const { mainbranch } = await api.get<{ mainbranch?: { name: string } | null }>(root);
       if (!mainbranch) throw Error("This Bitbucket repository has no main branch yet.");
