@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startHost, type HostOptions } from "../index";
 import { eventLog } from "./eventLog";
-import { processTree } from "./processes";
+import { parsePs, processTree } from "./processes";
+import { resources } from "./resources";
 
 let folder: string;
 beforeEach(async () => {
@@ -96,6 +97,43 @@ test("the processes are the app's own, without another that got an ended one's n
   expect(processTree(all, 99)).toEqual([]);
 });
 
+test("the app, its window and what the window runs in cannot be stopped", () => {
+  const item = (pid: number, parent: number, name: string) => ({
+    ...{ pid, parent, name },
+    ...{ started: pid, cpu: 0, memory: 1 },
+  });
+  const tree = processTree(
+    [
+      item(1, 0, "W Code.exe"),
+      item(2, 1, "helper.exe"),
+      item(3, 2, "msedgewebview2.exe"),
+      item(4, 1, "codex.exe"),
+      item(5, 4, "bash.exe"),
+    ],
+    1,
+  );
+  expect(tree.filter(({ stoppable }) => stoppable).map(({ name }) => name)).toEqual([
+    "codex.exe",
+    "bash.exe",
+  ]);
+});
+
+test("the answer of ps is read with the start of each process", () => {
+  const text = `    1     0  12084  0.0 Thu Dec 24 08:05:09 2026 /sbin/launchd
+ 4021     1 204800 50.0 Thu Dec  3 21:00:00 2026 /Applications/W Code.app/Contents/MacOS/W Code
+`;
+  expect(parsePs(text, 4)).toEqual([
+    {
+      ...{ pid: 1, parent: 0, name: "launchd", memory: 12084 * 1024, cpu: 0 },
+      started: +new Date(2026, 11, 24, 8, 5, 9),
+    },
+    {
+      ...{ pid: 4021, parent: 1, name: "W Code", memory: 204800 * 1024, cpu: 12.5 },
+      started: +new Date(2026, 11, 3, 21),
+    },
+  ]);
+});
+
 async function open(extra: Partial<HostOptions> = {}) {
   const host = startHost({
     root: folder,
@@ -152,6 +190,84 @@ test("a report from the host holds its failures and nothing the user wrote", asy
   } finally {
     await host.close();
   }
+});
+
+test("a process the app started ends with all under it, and no other one does", async () => {
+  // Prints the number of a process it starts itself.
+  const child = Bun.spawn(
+    [
+      process.execPath,
+      "-e",
+      `const inner = Bun.spawn([process.execPath, "-e", "setInterval(() => {}, 1000)"], { stdio: ["ignore", "ignore", "ignore"] });
+      console.log(inner.pid);
+      setInterval(() => {}, 1000);`,
+    ],
+    { stdin: "ignore", stdout: "pipe", stderr: "ignore" },
+  );
+  const { host, post } = await open();
+  const refusal = async (pid: number, started: number) => {
+    const answer = await post("endProcess", [pid, started]);
+    expect(answer.status).toBe(400);
+    return answer.text();
+  };
+  try {
+    const { value } = await child.stdout.getReader().read();
+    const inner = Number(new TextDecoder().decode(value));
+    const { processes } = await (await post("diagnostics", [])).json();
+    const find = (pid: number) => processes.find((item: { pid: number }) => item.pid === pid);
+    expect(find(inner).depth).toBe(find(child.pid).depth + 1);
+    const { started } = find(child.pid);
+    const ended = "This process has already ended.";
+    // A number that now belongs to another process, and a process the app did not start.
+    expect(await refusal(child.pid, started - 60000)).toBe(ended);
+    expect(await refusal(process.ppid, started)).toBe(ended);
+    expect(await refusal(process.pid, find(process.pid).started)).toBe(
+      "W Code itself runs in this process.",
+    );
+    expect(child.exitCode).toBeNull();
+    expect(await (await post("endProcess", [child.pid, started])).json()).toBe(true);
+    await child.exited;
+    expect(() => process.kill(inner, 0)).toThrow();
+    expect(await refusal(child.pid, started)).toBe(ended);
+  } finally {
+    child.kill();
+    await host.close();
+  }
+});
+
+test("memory and disks count as low from their limit until clearly more is free", async () => {
+  const GB = 1024 ** 3;
+  const total = 100 * GB;
+  // Free gigabytes at each look.
+  const looks = [4, 0.9, 1.1, 1.3, 0.5];
+  const results: unknown[] = [];
+  const done = Promise.withResolvers<void>();
+  const drive = process.platform === "win32" ? { drive: "D:" } : {};
+  const watched = resources(() => ["D:/projects", "//server/share"], {
+    every: 1,
+    async memory() {
+      // Each look begins once the one before is over.
+      results.push(watched.low());
+      if (results.length > looks.length) done.resolve();
+      return { free: (looks[results.length - 1] ?? 4) * GB, total };
+    },
+    async disk(folder) {
+      expect(folder).toBe("D:/projects");
+      return { free: (looks[results.length - 1] ?? 4) * 5 * GB, total };
+    },
+  });
+  await done.promise;
+  watched.close();
+  const low = (free: number) => ({
+    memory: { since: expect.any(Number), free: free * GB },
+    disk: { since: expect.any(Number), free: free * 5 * GB, ...drive },
+  });
+  expect(results.slice(1, 6)).toEqual([{}, low(0.9), low(1.1), {}, low(0.5)]);
+  const since = (index: number) => (results[index] as ReturnType<typeof low>).memory.since;
+  expect(since(3)).toBe(since(2));
+  expect(since(5)).toBeGreaterThan(since(3));
+  expect(watched.history().every(({ memory }) => memory > 1024 * 1024)).toBe(true);
+  expect(watched.history().length).toBeGreaterThan(2);
 });
 
 test("a custom frontend gets no diagnostics", async () => {

@@ -39,10 +39,11 @@ import type { RegistryAgent } from "../agents/registry";
 import type { CliInfo, CliRun } from "../agents/clis";
 import type { Found } from "../agents/providers";
 import type { ProviderLimits, ResetCredits, ResetOutcome, UsageWindow } from "../agents/limits";
+import type { UsageAgent } from "../agents/usageAgents";
 import type { LimitSource, LimitSourceInput, SourceLimits } from "../host/usage/limitSources";
 import type { TextApi, TextApiInput } from "../host/texts/textApis";
 import type { PublishState } from "./publish";
-import type { Diagnostics, Problem } from "../diagnostics";
+import type { Diagnostics, LowResources, Problem, ResourceSample } from "../diagnostics";
 import type { Storage, StoragePart } from "../host/system/storage";
 import type { ModelPrice } from "../host/usage/prices";
 import type { FoundServer, McpServerEntry, McpServerInput } from "../mcp";
@@ -65,7 +66,7 @@ import type {
   ViewedFiles,
 } from "../pulls/model";
 import type { ReviewGuide } from "../pulls/guide";
-export type { Access, RunAccess, Provider, AgentEvent, TokenUsage };
+export type { Access, RunAccess, Provider, UsageAgent, AgentEvent, TokenUsage };
 /**
  * A short text file, whose `text` goes along, or a `file`: the full path of the host's copy, with
  * its `size`. If the provider can see it, `image` is a small preview. A SnapShot, which has a
@@ -152,7 +153,7 @@ export type { Repository } from "./repository";
  * stopped, or of a subagent, and every other one was used outside of the app.
  */
 export type LoggedUsage = {
-  sessions: { id: string; provider: Provider; folder: string }[];
+  sessions: { id: string; provider: UsageAgent; folder: string }[];
   rows: (Omit<TokenUsage, "model"> & {
     session: number;
     model: string;
@@ -986,7 +987,7 @@ export type Methods = {
   installUpdate: () => boolean;
   /** Every turn's recorded usage, including turns of threads that are no longer listed. */
   usage: () => UsageRecord[];
-  /** Usage of Claude Code and Codex sessions the app has no record of, as far as their logs were read. */
+  /** Usage of agents' sessions the app has no record of, as far as their logs were read. */
   loggedUsage: () => LoggedUsage;
   /** Reads the session logs on. Answers when that is done, or within a second with how far it is. */
   readSessionLogs: () => LogProgress & { done: boolean };
@@ -1001,7 +1002,8 @@ export type Methods = {
   redeemReset: (provider: Provider, option?: string, account?: string) => ResetOutcome;
   /** The quota sources the user added. Never a token. */
   limitSources: () => LimitSource[];
-  addLimitSource: (source: LimitSourceInput) => LimitSource[];
+  /** Changes the source with the ID, or adds one. An empty token keeps the saved one. */
+  saveLimitSource: (source: LimitSourceInput, id?: string) => LimitSource[];
   removeLimitSource: (id: string) => LimitSource[];
   /** What the added sources report. Kept for a minute as `usageLimits` is. */
   sourceLimits: (fresh?: boolean) => SourceLimits[];
@@ -1018,6 +1020,12 @@ export type Methods = {
   diagnostics: () => Diagnostics;
   /** Writes the last answer of `diagnostics` to a text file and shows it. Desktop only. */
   saveDiagnostics: () => boolean;
+  /** What the app and its processes used over the last hour, oldest first. */
+  resourceHistory: () => ResourceSample[];
+  /** Empty while memory and disks have enough left. */
+  lowResources: () => LowResources;
+  /** Ends a process of `diagnostics` and all under it. Only one the app started. */
+  endProcess: (pid: number, started: number) => boolean;
   /** Puts an error of the page in the app's log. */
   pageError: (problem: Problem) => boolean;
   /** What the app's data takes up on this computer. */

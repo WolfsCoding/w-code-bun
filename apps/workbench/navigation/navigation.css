@@ -323,6 +323,46 @@ html.wc-maximized .workbench [data-window-action="maximize"] {
   border-radius: 50%;
   mask: radial-gradient(closest-side, transparent 65%, black 70%);
 }
+.wc-low svg {
+  color: #f59e0b;
+}
+.wc-low-details {
+  width: 288px;
+  padding: 12px;
+  font-size: 12px;
+  line-height: 16px;
+}
+.wc-low-details section {
+  margin-bottom: 10px;
+}
+.wc-low-details h3 {
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.wc-low-details p {
+  margin: 0;
+  color: var(--muted);
+}
+.wc-low-details > div {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--edge);
+}
+.workbench .wc-low-details button {
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 4px 8px;
+  color: var(--fg);
+}
+.workbench .wc-low-details [role="group"] button {
+  margin: 4px -8px -4px;
+  width: calc(100% + 16px);
+}
+.workbench .wc-low-details .wc-low-show {
+  width: auto;
+  border: 1px solid var(--input-edge);
+}
 @media (max-width: 630px) {
   .wc-titlebar .wc-window-controls {
     margin-left: 4px;

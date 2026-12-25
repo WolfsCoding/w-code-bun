@@ -176,6 +176,8 @@ export function validPreference(key: keyof Preferences, value: unknown) {
       return validBindings(value);
     case "modelPrices":
       return validOwnPrices(value, modelPattern);
+    case "usageHiddenModels":
+      return Array.isArray(value) && value.length <= 500 && value.every((model) => text(model, 200));
     default:
       return typeof defaults[key] === "boolean" && typeof value === "boolean";
   }

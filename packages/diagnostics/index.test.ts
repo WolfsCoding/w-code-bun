@@ -76,7 +76,7 @@ test("the report lists the system, processes and events", () => {
     processes: [
       { pid: 10, name: "bun.exe", depth: 0, cpu: 1.25, memory: 100 * 1024 ** 2 },
       { pid: 20, name: "codex.exe", depth: 1, cpu: 0.5, memory: 1536 },
-    ],
+    ].map((item) => ({ ...item, started: 1, stoppable: item.depth > 0 })),
     events: [
       {
         time: Date.UTC(2026, 0, 2, 3, 4, 0),

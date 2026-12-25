@@ -667,6 +667,9 @@
     gap: 12px;
     padding: 12px;
   }
+  .pref-tall {
+    flex-wrap: nowrap;
+  }
   .pref-heading {
     padding: 0 12px;
   }

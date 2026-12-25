@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { Provider } from "../../../packages/protocol";
+import type { UsageAgent } from "../../../packages/protocol";
 import { clock, type TimeFormat } from "../app/time";
 import { Mark } from "./LimitsTab";
 import { formatTokens, formatUsd, providerNames, scale, type Metric, type Summary } from "./model";
@@ -64,7 +64,7 @@ export function UsageChart({
   summary: Summary;
   metric: Metric;
   /** The providers with usage, largest first. Each keeps its own color. */
-  shown: Provider[];
+  shown: UsageAgent[];
   timeFormat?: TimeFormat;
 }) {
   const [hover, setHover] = useState<{ index: number; x: number; y: number; side: string }>();

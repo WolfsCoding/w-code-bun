@@ -171,6 +171,7 @@ import { ActivityRail, PageRail, Titlebar } from "./navigation";
 import { BranchSwitcher } from "./navigation/BranchSwitcher";
 import { useRecentThreads } from "./navigation/recentThreads";
 import { RecentThreadSwitcher } from "./navigation/RecentThreadSwitcher";
+import { LowOn } from "./navigation/LowOn";
 import { navigationMenus, type NavigationTools } from "./navigation/commands";
 import { useHistory } from "./navigation/history";
 import { useMaximized } from "./navigation/useMaximized";
@@ -2682,6 +2683,7 @@ export function Workbench({ info }: { info: Info }) {
                 ? undefined
                 : ring(limits.limits?.list)
             }
+            notice={<LowOn show={(row) => settings.openPage("Maintenance", undefined, row)} />}
             toggle={(name) => (panel === name && right ? rightPane(false) : view(name))}
           />
         </main>
@@ -2839,7 +2841,7 @@ export function Workbench({ info }: { info: Info }) {
             projects={everyProject}
             limits={limits.limits}
             readLimits={limits.read}
-            savePrices={(modelPrices) => settings.write("device", { modelPrices })}
+            save={(patch) => settings.write("device", patch)}
             {...{ select, report }}
           />
         )}

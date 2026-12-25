@@ -5,23 +5,27 @@ import type {
   LogProgress,
   ModelPrice,
   Project,
-  Provider,
   ProviderLimits,
   SourceLimits,
   Thread,
+  UsageAgent,
   UsageRecord,
 } from "../../../packages/protocol";
-import { ownPriceOf, type OwnPrices } from "../../../packages/preferences/prices";
+import { isProvider } from "../../../packages/agents/providers";
+import type { Preferences } from "../../../packages/preferences";
+import { ownPriceOf } from "../../../packages/preferences/prices";
 import { call } from "../app/api";
 import { ProjectIcon } from "../projects/ProjectIcon";
 import { usePreferences } from "../settings/context";
 import { Select } from "../ui/Select";
 import { periodLabel } from "./Chart";
 import { Limits, Mark } from "./LimitsTab";
+import { ModelFilter } from "./ModelFilter";
 import { PriceDialog } from "./PriceDialog";
 import { Segments } from "./Segments";
 import { TokensTab } from "./TokensTab";
 import {
+  mapped,
   entries,
   plural,
   projectLabel,
@@ -73,7 +77,7 @@ export function UsageDialog({
   report,
   limits,
   readLimits,
-  savePrices,
+  save: savePreferences,
 }: {
   /** The threads of the projects that are not archived. */
   threads: Thread[];
@@ -87,12 +91,12 @@ export function UsageDialog({
   /** What the host last read, shared with the ring. */
   limits?: { list: ProviderLimits[]; now: number };
   readLimits: (fresh?: boolean) => Promise<void>;
-  savePrices: (prices: OwnPrices) => void;
+  save: (patch: Partial<Pick<Preferences, "modelPrices" | "usageHiddenModels">>) => void;
 }) {
-  const { timeFormat, modelPrices } = usePreferences();
+  const { timeFormat, modelPrices, usageHiddenModels } = usePreferences();
   const [{ metric, range }, setSaved] = useState(saved);
   const [project, setProject] = useState("");
-  const [provider, setProvider] = useState<Provider | "">("");
+  const [provider, setProvider] = useState<UsageAgent | "">("");
   const [usage, setUsage] = useState<{
     records: UsageRecord[];
     logged: LoggedUsage;
@@ -167,7 +171,14 @@ export function UsageDialog({
     ...threads,
     ...(usage?.archived.filter((thread) => archived.has(thread.project)) ?? []),
   ];
-  const all = usage && entries(usage.records, everyThread, usage.logged);
+  const everything = usage && entries(usage.records, everyThread, usage.logged);
+  const recorded = [...new Set(everything?.map((entry) => entry.model))].sort();
+  const all = everything && mapped(everything, { hidden: usageHiddenModels, prices: modelPrices });
+  // An agent that is no provider of the app is only listed once it was used.
+  const agents = new Set(everything?.map((entry) => entry.provider));
+  const listedAgents = providers.filter(
+    (item) => isProvider(item) || agents.has(item) || item === provider,
+  );
   const used = [...new Set(all?.map((entry) => entry.model))].sort();
   const models = all && JSON.stringify(used);
   useEffect(() => {
@@ -264,12 +275,24 @@ export function UsageDialog({
             value={provider}
             options={[
               ["", "All providers"],
-              ...providers.map(
+              ...listedAgents.map(
                 (item) => [item, providerNames[item], <Mark key={item} provider={item} />] as const,
               ),
             ]}
             onChange={setProvider}
           />
+          {metric !== "limits" && recorded.length > 1 && (
+            <>
+              <span className="us-slash" aria-hidden="true">
+                /
+              </span>
+              <ModelFilter
+                models={recorded}
+                hidden={usageHiddenModels}
+                change={(usageHiddenModels) => savePreferences({ usageHiddenModels })}
+              />
+            </>
+          )}
           {summary && first && last && (
             <span className="us-window-label clip">
               {periodLabel(first.start, summary.resolution, timeFormat)} to{" "}
@@ -346,8 +369,8 @@ export function UsageDialog({
         <PriceDialog
           prices={modelPrices}
           model={pricing.model}
-          models={used.filter(Boolean)}
-          save={savePrices}
+          models={[...new Set([...recorded, ...used])].filter(Boolean).sort()}
+          save={(modelPrices) => savePreferences({ modelPrices })}
           close={() => setPricing(undefined)}
         />
       )}

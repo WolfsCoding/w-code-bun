@@ -25,6 +25,108 @@
   padding-left: 0;
   text-align: left;
 }
+.diag-table :is(th, td):last-child {
+  position: sticky;
+  right: 0;
+  width: 26px;
+  padding: 0;
+  background: var(--card);
+}
+.diag-table button {
+  min-height: 24px;
+  padding: 4px;
+  color: var(--muted);
+}
+.diag-charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+  gap: 20px 24px;
+}
+.diag-chart {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  gap: 6px 8px;
+  margin: 0;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.diag-chart figcaption {
+  grid-column: 1 / -1;
+}
+.diag-chart figcaption span {
+  margin-left: 6px;
+}
+.diag-axis,
+.diag-plot {
+  position: relative;
+  height: 96px;
+}
+.diag-axis span {
+  position: absolute;
+  right: 0;
+  translate: 0 -50%;
+  white-space: nowrap;
+}
+.diag-axis,
+.diag-times {
+  font-size: 10px;
+  line-height: 14px;
+}
+.diag-axis,
+.diag-times,
+.diag-chart figcaption span {
+  color: var(--muted);
+}
+.diag-times {
+  grid-column: 2;
+  display: flex;
+  justify-content: space-between;
+}
+.diag-plot svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.diag-plot :is(line, path) {
+  vector-effect: non-scaling-stroke;
+}
+.diag-grid {
+  stroke: var(--line);
+}
+.diag-cursor {
+  stroke: var(--muted);
+}
+.diag-line {
+  fill: none;
+  stroke: var(--blue);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.diag-area {
+  fill: var(--blue);
+  fill-opacity: 0.12;
+}
+.diag-tip {
+  position: absolute;
+  z-index: 1;
+  top: 4px;
+  display: flex;
+  gap: 8px;
+  padding: 4px 8px;
+  translate: 8px 0;
+  pointer-events: none;
+  white-space: nowrap;
+  background: var(--menu);
+  border: 1px solid var(--input-edge);
+  border-radius: 7px;
+}
+.diag-tip[data-side="left"] {
+  translate: calc(-100% - 8px) 0;
+}
+.diag-tip b {
+  font-weight: 600;
+}
 .diag-table th,
 .diag-events time,
 .diag-events small {

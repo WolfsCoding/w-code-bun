@@ -1,12 +1,13 @@
-import { providerIds, providerNames } from "../../../packages/agents/providers";
+import { usageAgents, usageNames } from "../../../packages/agents/usageAgents";
+import { countedAs, type OwnPrices } from "../../../packages/preferences/prices";
 import type {
   LoggedUsage,
   ModelPrice,
   Project,
-  Provider,
   ProviderLimits,
   Thread,
   TokenUsage,
+  UsageAgent,
   UsageRecord,
   UsageWindow,
 } from "../../../packages/protocol";
@@ -19,12 +20,12 @@ export const ranges = [
   ["all", "All time"],
 ] as const;
 export type Range = (typeof ranges)[number][0];
-export { providerIds as providers, providerNames };
+export { usageAgents as providers, usageNames as providerNames };
 
 /** A turn's usage. One without a time comes from a message saved before turns were dated. */
 export type Entry = TokenUsage & {
   thread: string;
-  provider: Provider;
+  provider: UsageAgent;
   model: string;
   time?: number;
   kind?: UsageRecord["kind"];
@@ -51,15 +52,15 @@ export type Tokens = {
 export type Row = Pick<Tokens, "total" | "cost" | "unpriced">;
 /** What rows are ranked and drawn by. */
 export type Metric = "cost" | "tokens";
-export type Bucket = Row & { start: number; byProvider: Record<Provider, Row> };
+export type Bucket = Row & { start: number; byProvider: Record<UsageAgent, Row> };
 export type Summary = {
   resolution: "hour" | "day";
   buckets: Bucket[];
   totals: Tokens;
   /** Sessions run outside W Code, each counted once. */
   sessions: number;
-  providers: (Tokens & { provider: Provider; sessions: number })[];
-  models: (Tokens & { provider: Provider; model: string })[];
+  providers: (Tokens & { provider: UsageAgent; sessions: number })[];
+  models: (Tokens & { provider: UsageAgent; model: string })[];
   /** Listed projects by tokens. What belongs to none of them comes last, without an id. */
   projects: (Row & {
     id?: string;
@@ -69,7 +70,7 @@ export type Summary = {
     threads: (Row & {
       id: string;
       title: string;
-      provider: Provider;
+      provider: UsageAgent;
       /** All sessions one CLI ran in the project outside W Code. There is no thread to open. */
       outside?: true;
     })[];
@@ -118,6 +119,14 @@ export function entries(records: UsageRecord[], threads: Thread[], logged?: Logg
   return all;
 }
 
+/** What is left once the user's hidden models are gone, under the models the rest counts as. */
+export function mapped(all: Entry[], { hidden, prices }: { hidden: string[]; prices: OwnPrices }) {
+  const left = new Set(hidden);
+  return all.flatMap((entry) =>
+    left.has(entry.model) ? [] : [{ ...entry, model: countedAs(prices, entry.model) }],
+  );
+}
+
 const slashes = (path: string) => {
   const plain = path.replaceAll("\\", "/").replace(/\/$/, "");
   return /^[a-z]:|^\/\//i.test(plain) ? plain.toLowerCase() : plain;
@@ -145,7 +154,7 @@ export const projectLabel = ({ name, archived }: Pick<Project, "name" | "archive
 
 const none = (): Row => ({ total: 0, cost: 0, unpriced: 0 });
 const perId = <Value>(make: () => Value) =>
-  Object.fromEntries(providerIds.map((id) => [id, make()])) as Record<Provider, Value>;
+  Object.fromEntries(usageAgents.map((id) => [id, make()])) as Record<UsageAgent, Value>;
 const empty = (): Tokens => ({
   ...none(),
   input: 0,
@@ -211,7 +220,7 @@ export function summarize(
     threads: Thread[];
     projects: Project[];
     project?: string;
-    provider?: Provider;
+    provider?: UsageAgent;
     metric?: Metric;
     prices?: Record<string, ModelPrice>;
   },
@@ -252,7 +261,7 @@ export function summarize(
   const at = new Map(buckets.map((bucket) => [bucket.start, bucket]));
 
   const totals = empty();
-  const perProvider = new Map<Provider, Summary["providers"][number]>();
+  const perProvider = new Map<UsageAgent, Summary["providers"][number]>();
   const perModel = new Map<string, Summary["models"][number]>();
   const perProject = new Map<string | undefined, Summary["projects"][number]>();
   const perThread = new Map<string, Summary["projects"][number]["threads"][number]>();
@@ -407,10 +416,10 @@ export function scale(peak: number, least = 1, count = 4) {
   return { max, ticks: Array.from({ length: Math.round(max / size) + 1 }, (_, i) => i * size) };
 }
 
-const short: Record<Provider, string> = { ...providerNames, claude: "Claude" };
+const short: Record<UsageAgent, string> = { ...usageNames, claude: "Claude" };
 /** The rail's ring: the window closest to its limit across the providers, or no value at all. */
 export function ring(limits: ProviderLimits[] = []): { label: string; percent?: number } {
-  let top: { provider: Provider; window: UsageWindow } | undefined;
+  let top: { provider: UsageAgent; window: UsageWindow } | undefined;
   for (const item of limits)
     for (const window of "windows" in item ? item.windows : [])
       if (!top || window.usedPercent > top.window.usedPercent) top = { provider: item.provider, window };
@@ -434,7 +443,16 @@ export function wait(then: number, now: number) {
   return minutes ? minutes + "m" : undefined;
 }
 
+/** How much of a window's time is left, from 1 to 0. Undefined when it has no clock. */
+export const shareLeft = ({ resetsAt, minutes }: UsageWindow, now: number) =>
+  resetsAt === undefined || !minutes
+    ? undefined
+    : Math.min(1, Math.max(0, (resetsAt - now) / (minutes * 60000)));
 export type Pace = "ahead" | "on" | "under";
+export function paceOf(usedPercent: number, share: number): Pace {
+  const gap = usedPercent - (1 - share) * 100;
+  return gap > 5 ? "ahead" : gap < -5 ? "under" : "on";
+}
 /** What is left of a window, and where the allowance would stand if it were spent evenly. */
 export function allowance(
   window: UsageWindow,
@@ -443,13 +461,12 @@ export function allowance(
   const left = Math.round(100 - window.usedPercent);
   if (window.resetsAt === undefined) return { left };
   const refill = wait(window.resetsAt, now);
-  if (!window.minutes) return { left, refill };
-  const share = Math.min(1, Math.max(0, (window.resetsAt - now) / (window.minutes * 60000)));
-  const gap = window.usedPercent - (1 - share) * 100;
+  const share = shareLeft(window, now);
+  if (share === undefined) return { left, refill };
   return {
     left,
     refill,
     timeLeft: Math.round(share * 100),
-    pace: gap > 5 ? "ahead" : gap < -5 ? "under" : "on",
+    pace: paceOf(window.usedPercent, share),
   };
 }

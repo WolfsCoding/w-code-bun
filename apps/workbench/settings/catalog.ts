@@ -1131,7 +1131,7 @@ export const background: Field[] = [
     id: "outsideUsage",
     title: "Usage outside W Code",
     description:
-      "Count Claude Code and Codex sessions you run in a terminal or another app on the Usage page. Their logs are only read, and only on this computer.",
+      "Count sessions you run in a terminal or another app on the Usage page: Claude Code, Codex, Antigravity, OpenCode, Grok Build and Pi. Their logs are only read, and only on this computer.",
     terms: "tokens cost sessions logs terminal",
   },
 ];
@@ -1297,7 +1297,19 @@ export const searchItems: Result[] = [
     page: "Maintenance",
     id: "report",
     title: "Diagnostics report",
-    terms: "report a problem logs events errors processes cpu memory copy save export",
+    terms: "report a problem logs events errors copy save export",
+  },
+  {
+    page: "Maintenance",
+    id: "resources",
+    title: "Memory and CPU",
+    terms: "resource history usage over time ram processor load chart",
+  },
+  {
+    page: "Maintenance",
+    id: "processes",
+    title: "Processes",
+    terms: "stop end kill process task manager cpu memory pid",
   },
   {
     page: "Labs",

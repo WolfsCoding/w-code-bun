@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { fakeAcp } from "./fake-acp";
+import { fakeAntigravityUsage } from "./fake-antigravity-usage";
 import { fakeCodex } from "./fake-codex";
 import { answerControl } from "./fake-options";
 import { fakeSetup } from "./fake-setup";
@@ -18,6 +19,7 @@ const [provider, mode, ...args] = process.argv.slice(2);
 const interactive = args.includes("--input-format");
 const lines = console[Symbol.asyncIterator]();
 if (mode === "silent") await new Promise(() => setInterval(() => {}, 1000));
+if (provider === "antigravity" && args[0] === "usage") fakeAntigravityUsage(mode);
 if (mode === "account" && (await fakeSetup(provider, args, lines))) process.exit(0);
 // A Codex account with two banked resets. "resets-lost" takes one without answering.
 if (mode?.startsWith("resets")) {
@@ -25,6 +27,8 @@ if (mode?.startsWith("resets")) {
     const { id, method, params } = JSON.parse(line);
     const answer = (result: unknown) => console.log(JSON.stringify({ id, result }));
     if (method === "initialize") answer({});
+    if (method === "account/read")
+      answer({ account: { type: "chatgpt", email: "Person1@example.com", planType: "pro" } });
     if (method === "account/rateLimits/read")
       answer({
         rateLimits: { limitId: "codex", primary: { usedPercent: 90, windowDurationMins: 300 } },

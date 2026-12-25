@@ -2,15 +2,19 @@ import {
   claudeWindows,
   codexWindows,
   isLimitProvider,
+  personOf,
   type LimitProvider,
   type UsageWindow,
 } from "./limits";
 
 /** An address that reports quotas: a small JSON endpoint, or a CLIProxyAPI hub that pools accounts. */
 export type LimitSourceKind = "http" | "hub";
-export type SourceAccount = { id: string; label: string; provider?: LimitProvider } & (
-  { windows: UsageWindow[] } | { error: string }
-);
+export type SourceAccount = {
+  id: string;
+  label: string;
+  provider?: LimitProvider;
+  person?: string;
+} & ({ windows: UsageWindow[] } | { error: string });
 /** `skipped` names the hub's providers whose accounts cannot be read here. */
 export type SourceReading = { accounts: SourceAccount[]; skipped?: string[] };
 
@@ -113,13 +117,15 @@ const codexWindow = (value: unknown) => {
     resetsAt: window.reset_at,
   };
 };
-const hubProviders: Record<
-  LimitProvider,
-  {
-    url: string;
-    header: (file: Fields) => Record<string, string>;
-    windows: (body: Fields) => UsageWindow[];
-  }
+const hubProviders: Partial<
+  Record<
+    LimitProvider,
+    {
+      url: string;
+      header: (file: Fields) => Record<string, string>;
+      windows: (body: Fields) => UsageWindow[];
+    }
+  >
 > = {
   codex: {
     url: "https://chatgpt.com/backend-api/wham/usage",
@@ -180,15 +186,22 @@ async function readHub(base: URL, key: string, signal?: AbortSignal): Promise<So
   for (const file of files) {
     const provider = text(file.provider);
     const id = text(file.id, 300);
-    if (!isLimitProvider(provider)) {
+    const reader = isLimitProvider(provider) ? hubProviders[provider] : undefined;
+    if (!isLimitProvider(provider) || !reader) {
       if (provider) skipped.add(provider);
       continue;
     }
     const at = accounts.length;
-    const account = { id, label: text(file.email) || text(id) || "Account", provider };
+    const person = personOf(provider, file.email);
+    const account = {
+      id,
+      label: text(file.email) || text(id) || "Account",
+      provider,
+      ...(person && { person }),
+    };
     accounts.push({ ...account, windows: [] });
     waiting.push(async () => {
-      const { url, header, windows } = hubProviders[provider];
+      const { url, header, windows } = reader;
       try {
         const answer = await ask("api-call", {
           auth_index: file.auth_index,

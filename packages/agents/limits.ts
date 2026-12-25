@@ -1,12 +1,13 @@
 import { tmpdir } from "node:os";
 import type { AccountRef } from "./accounts";
+import { antigravityLimits } from "./antigravityLimits";
 import { claudeAccount, SettledError } from "./claudeResets";
 import { commandLine, envOf, toLaunch, type Launch } from "./launch";
 import { stopProcess } from "./process";
 import { providerNames as names, type Provider } from "./providers";
 
 /** The providers whose CLIs say what is left of the account's allowance. */
-export const limitProviders = ["codex", "claude"] as const satisfies readonly Provider[];
+export const limitProviders = ["codex", "claude", "antigravity"] as const satisfies readonly Provider[];
 export type LimitProvider = (typeof limitProviders)[number];
 export const isLimitProvider = (value: unknown): value is LimitProvider =>
   limitProviders.includes(value as LimitProvider);
@@ -32,12 +33,22 @@ export type ResetOutcome = "reset" | "nothingToReset" | "noCredit" | "alreadyRed
 /**
  * What a provider's CLI says about the signed-in account's allowance: window labels, which may
  * name a model, percentages, lengths, reset times and banked resets. Never a token, an account
- * or a plan. Without `resets` the CLI offers none that can be used from here. "unread" ones
- * may exist, but the provider did not answer.
+ * or a plan. `person` only tells whether two reports are of the same sign-in. Without `resets` the
+ * CLI offers none that can be used from here. "unread" ones may exist, but the provider did not
+ * answer.
  */
 export type ProviderLimits = AccountRef & { checkedAt: number } & (
-    { windows: UsageWindow[]; resets?: ResetCredits | "unread" } | { error: string }
+    { windows: UsageWindow[]; person?: string; resets?: ResetCredits | "unread" } | { error: string }
   );
+/** A hash of the address someone signed in with, so that the address itself stays here. */
+export function personOf(provider: LimitProvider, email: unknown) {
+  const address = typeof email === "string" ? email.trim().toLowerCase() : "";
+  if (!address) return;
+  return new Bun.CryptoHasher("sha256")
+    .update(provider + "\n" + address)
+    .digest("hex")
+    .slice(0, 16);
+}
 
 const HOUR = 60;
 const WEEK = 7 * 24 * HOUR;
@@ -230,7 +241,13 @@ async function ask<T>(
 }
 
 // `codex app-server` speaks JSON-RPC. These requests ask the backend and run no model.
-function askCodex(executable: How, signal: AbortSignal | undefined, request: Frame) {
+function askCodex(
+  executable: How,
+  signal: AbortSignal | undefined,
+  request: Frame,
+  /** Gets the signed-in account, if the CLI names it before it answers the request. */
+  account?: (result: Frame) => void,
+) {
   const hello = {
     id: 1,
     method: "initialize",
@@ -239,18 +256,27 @@ function askCodex(executable: How, signal: AbortSignal | undefined, request: Fra
   return ask(executable, ["app-server"], signal, hello, (frame, send) => {
     if (frame.id === 1) {
       send({ method: "initialized" });
+      if (account) send({ id: 3, method: "account/read", params: {} });
       send({ id: 2, ...request });
+    } else if (frame.id === 3) {
+      const [result] = records([frame.result]);
+      if (result) account?.(result);
     } else if (frame.id === 2) {
       if (!frame.result || typeof frame.result !== "object") throw Error("No result");
       return frame.result as Frame;
     }
   });
 }
-type Reading = { windows: UsageWindow[]; resets?: ResetCredits };
+/** An error here is shown as it is. One that is thrown is not. */
+type Reading = { windows: UsageWindow[]; person?: string; resets?: ResetCredits } | { error: string };
 async function codexLimits(executable: How, signal?: AbortSignal): Promise<Reading> {
-  const result = await askCodex(executable, signal, { method: "account/rateLimits/read" });
+  let person: string | undefined;
+  const request = { method: "account/rateLimits/read" };
+  const result = await askCodex(executable, signal, request, ({ account }) => {
+    person = personOf("codex", records([account])[0]?.email);
+  });
   const resets = codexResets(result);
-  return { windows: codexWindows(result), ...(resets && { resets }) };
+  return { windows: codexWindows(result), ...(person && { person }), ...(resets && { resets }) };
 }
 
 type Claim = (
@@ -280,7 +306,7 @@ export const codexClaim: Claim = async (executable, _, key, signal) => {
  */
 export function redeemer(
   find: (provider: LimitProvider) => How | undefined,
-  claims: Record<LimitProvider, Claim>,
+  claims: Partial<Record<LimitProvider, Claim>>,
 ) {
   const keys = new Map<string, string>();
   let busy = false;
@@ -289,6 +315,8 @@ export function redeemer(
     credit?: string,
     signal?: AbortSignal,
   ): Promise<ResetOutcome> => {
+    const redeem = claims[provider];
+    if (!redeem) throw Error(names[provider] + " has no resets to use.");
     if (busy) throw Error("A reset is already being used.");
     const executable = find(provider);
     if (!executable) throw Error(names[provider] + " is not installed.");
@@ -297,7 +325,7 @@ export function redeemer(
     const key = keys.get(claim) ?? crypto.randomUUID();
     keys.set(claim, key);
     try {
-      const outcome = await claims[provider](executable, credit, key, signal);
+      const outcome = await redeem(executable, credit, key, signal);
       keys.delete(claim);
       return outcome;
     } catch (error) {
@@ -347,7 +375,11 @@ export async function readLimitsWith(
   signal?: AbortSignal,
   claudeResets?: (executable: How, signal?: AbortSignal) => Promise<ResetCredits | undefined>,
 ): Promise<ProviderLimits[]> {
-  const readers = { codex: codexLimits, claude: claudeLimits };
+  const readers: Record<LimitProvider, (how: How, signal?: AbortSignal) => Promise<Reading>> = {
+    codex: codexLimits,
+    claude: claudeLimits,
+    antigravity: antigravityLimits,
+  };
   const found = limitProviders.flatMap((provider) => {
     const executable = find(provider);
     return executable ? [{ provider, executable }] : [];
@@ -362,6 +394,7 @@ export async function readLimitsWith(
           checkedAt,
           error: names[provider] + " did not report its limits. Check that the CLI is signed in.",
         };
+      if ("error" in reading) return { provider, checkedAt, error: reading.error };
       if (!reading.windows.length)
         return { provider, checkedAt, error: "This account has no usage windows to report." };
       // After the CLI, which renews an expired sign-in.
@@ -419,8 +452,14 @@ export async function readLimits(accounts: LimitAccount[], signal?: AbortSignal)
     accounts.map(async (item) => {
       const { provider, account, launch } = item;
       const find = (asked: Provider) => (asked === provider ? launch : undefined);
-      const found = await readLimitsWith(find, signal, deskOf(item).claude.resets);
-      return found.map((report) => (account === undefined ? report : { ...report, account }));
+      const { claude } = deskOf(item);
+      const found = await readLimitsWith(find, signal, claude.resets);
+      const person = provider === "claude" ? personOf(provider, await claude.email()) : undefined;
+      return found.map((report) => ({
+        ...report,
+        ...(person && "windows" in report && { person }),
+        ...(account !== undefined && { account }),
+      }));
     }),
   );
   return read.flat();

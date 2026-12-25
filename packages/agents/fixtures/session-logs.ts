@@ -72,7 +72,7 @@ export const codex = {
 export const lines = (...items: unknown[]) => items.map((item) => JSON.stringify(item) + "\n").join("");
 
 /** Sessions run in a terminal, in the folder `orbit`, around `now`. They use 10,182 tokens. */
-export async function sessionLogsAt(root: string, orbit: string, now: number): Promise<LogFolders> {
+export async function sessionLogsAt(root: string, orbit: string, now: number) {
   const projects = join(root, "claude", "projects");
   const sessions = join(root, "codex", "sessions");
   const archived = join(root, "codex", "archived_sessions");
@@ -160,7 +160,7 @@ export async function sessionLogsAt(root: string, orbit: string, now: number): P
     ].map((folder) => mkdir(folder, { recursive: true })),
   );
   await Promise.all(Object.entries(files).map(([path, content]) => Bun.write(path, content)));
-  return { claude: [projects], codex: [sessions, archived] };
+  return { claude: [projects], codex: [sessions, archived] } satisfies LogFolders;
 }
 /** 2,535 + 360 + 1,227 and 3,630 + 1,320 + 1,110. */
 export const logTotals = { claude: 4122, codex: 6060, all: 10182 };

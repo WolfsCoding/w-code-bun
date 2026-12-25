@@ -1,7 +1,12 @@
 import { useRef, useState, type FormEvent } from "react";
 import { Plus, X } from "lucide-react";
 import { modelPattern } from "../../../packages/preferences";
-import { maxOwnPrices, parsePrice, type OwnPrices } from "../../../packages/preferences/prices";
+import {
+  countedAs,
+  maxOwnPrices,
+  parsePrice,
+  type OwnPrices,
+} from "../../../packages/preferences/prices";
 import { Modal } from "../ui/dialogs";
 import { SuggestInput } from "../ui/Select";
 
@@ -12,19 +17,27 @@ const fields = [
   { part: "cacheWrite", label: "Cache write", optional: true },
 ] as const;
 type Part = (typeof fields)[number]["part"];
-type Draft = { id: number; model: string } & Record<Part, string>;
+/** With a model in `as`, the prices are kept while the form is open but not saved. */
+type Draft = { id: number; model: string; as: string } & Record<Part, string>;
 
 /** The prices a form holds, or what is wrong with its first bad row. Rows left empty do not count. */
 function read(drafts: Draft[]): { prices: OwnPrices } | { id: number; problem: string } {
   const prices: OwnPrices = {};
   for (const draft of drafts) {
     const model = draft.model.trim();
+    const as = draft.as.trim();
     const typed = fields.filter(({ part }) => draft[part].trim());
-    if (!model && !typed.length) continue;
+    if (!model && !as && !typed.length) continue;
     const problem = (text: string) => ({ id: draft.id, problem: text });
     if (!model) return problem("Enter a model ID.");
     if (!modelPattern.test(model)) return problem("This is not a model ID.");
     if (Object.hasOwn(prices, model)) return problem("This model already has a row.");
+    if (as) {
+      if (!modelPattern.test(as)) return problem("Map to a model ID.");
+      if (as === model) return problem("Map to a different model.");
+      prices[model] = { as };
+      continue;
+    }
     const values = Object.fromEntries(typed.map(({ part }) => [part, parsePrice(draft[part])]));
     if (typed.some(({ part }) => values[part] === undefined))
       return problem("Enter prices as dollars, like 2.50.");
@@ -33,6 +46,10 @@ function read(drafts: Draft[]): { prices: OwnPrices } | { id: number; problem: s
       return problem("Enter an input and an output price. Use 0 for a free model.");
     prices[model] = { input, output, ...cache };
   }
+  const circle = drafts.find(
+    ({ model, as }) => as.trim() && countedAs(prices, model.trim()) === model.trim(),
+  );
+  if (circle) return { id: circle.id, problem: "These mappings lead back to the same model." };
   return { prices };
 }
 
@@ -55,6 +72,7 @@ export function PriceDialog({
   const blank = (model = ""): Draft => ({
     id: next.current++,
     model,
+    as: "",
     input: "",
     output: "",
     cacheRead: "",
@@ -65,6 +83,7 @@ export function PriceDialog({
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([model, price]) => {
         const draft = blank(model);
+        if ("as" in price) return { ...draft, as: price.as };
         for (const { part } of fields) draft[part] = price[part]?.toString() ?? "";
         return draft;
       });
@@ -94,12 +113,14 @@ export function PriceDialog({
           <h2>Custom model prices</h2>
           <p>
             US dollars per million tokens, for all past and future usage. They replace the list price. A
-            model without a row here uses its list price.
+            model without a row here uses its list price. The usage of a mapped model counts as the model
+            it maps to.
           </p>
         </div>
         <div className="us-price-rows">
           <div className="us-price" aria-hidden="true">
             <span>Model ID</span>
+            <span>Map to</span>
             {fields.map(({ part, label }) => (
               <span key={part}>{label}</span>
             ))}
@@ -120,23 +141,36 @@ export function PriceDialog({
                   suggestions={models}
                   onValue={(model) => edit(draft.id, { model })}
                 />
-                {fields.map(({ part, label, optional }) => (
-                  <input
-                    key={part}
-                    type="text"
-                    inputMode="decimal"
-                    autoComplete="off"
-                    maxLength={20}
-                    aria-label={label + " price"}
-                    aria-invalid={wrong}
-                    data-initial-focus={
-                      part === "input" && draft.model && draft.model === model ? true : undefined
-                    }
-                    placeholder={optional ? "Input price" : "0.00"}
-                    value={draft[part]}
-                    onChange={(e) => edit(draft.id, { [part]: e.target.value })}
-                  />
-                ))}
+                <SuggestInput
+                  label="Map to"
+                  placeholder="Map to (optional)"
+                  maxLength={200}
+                  aria-invalid={wrong}
+                  value={draft.as}
+                  suggestions={models.filter((other) => other !== draft.model.trim())}
+                  onValue={(as) => edit(draft.id, { as })}
+                />
+                {draft.as.trim() ? (
+                  <span className="us-counted-as clip">Counted as {draft.as.trim()}</span>
+                ) : (
+                  fields.map(({ part, label, optional }) => (
+                    <input
+                      key={part}
+                      type="text"
+                      inputMode="decimal"
+                      autoComplete="off"
+                      maxLength={20}
+                      aria-label={label + " price"}
+                      aria-invalid={wrong}
+                      data-initial-focus={
+                        part === "input" && draft.model && draft.model === model ? true : undefined
+                      }
+                      placeholder={optional ? "Input price" : "0.00"}
+                      value={draft[part]}
+                      onChange={(e) => edit(draft.id, { [part]: e.target.value })}
+                    />
+                  ))
+                )}
                 <button
                   type="button"
                   data-tip

@@ -1,16 +1,27 @@
+import type { Database } from "bun:sqlite";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { antigravity } from "./logs/antigravity";
+import { grok } from "./logs/grok";
+import { opencode } from "./logs/opencode";
+import { pi } from "./logs/pi";
+import { record, text } from "./logs/values";
 import type { Provider } from "./providers";
 import { addUsage, claudeUsage, codexUsage, type TokenUsage } from "./usage";
+import type { LogAgent } from "./usageAgents";
 
-/** The providers whose CLIs keep logs that say what a session used. */
-export type LogProvider = Extract<Provider, "claude" | "codex">;
 /** The folders the CLIs keep their session logs in. They are only ever read. */
-export type LogFolders = Record<LogProvider, string[]>;
+export type LogFolders = Partial<Record<LogAgent, string[]>>;
+const fromHome = (path: string) => (/^~[\\/]/.test(path) ? join(homedir(), path.slice(2)) : path);
+/** A variable that can name several folders, or where they are without it. */
+function named(variable: string, otherwise: string[]) {
+  const paths = (process.env[variable] ?? "").split(",").flatMap((path) => path.trim() || []);
+  return paths.length ? paths.map(fromHome) : otherwise;
+}
 /** `homes` are the folders of accounts that have one of their own. */
 export function logFolders(homes: { provider: Provider; home: string }[]): LogFolders {
-  const { CLAUDE_CONFIG_DIR, CODEX_HOME } = process.env;
-  const all = (provider: LogProvider, first: string) => [
+  const { CLAUDE_CONFIG_DIR, CODEX_HOME, XDG_DATA_HOME, PI_CODING_AGENT_SESSION_DIR } = process.env;
+  const all = (provider: "claude" | "codex", first: string) => [
     ...new Set([first, ...homes.filter((item) => item.provider === provider).map(({ home }) => home)]),
   ];
   return {
@@ -21,6 +32,21 @@ export function logFolders(homes: { provider: Provider; home: string }[]): LogFo
       join(home, "sessions"),
       join(home, "archived_sessions"),
     ]),
+    antigravity: named(
+      "ANTIGRAVITY_DATA_DIR",
+      ["antigravity", "antigravity-acp", "antigravity-cli", "antigravity-ide"].map((name) =>
+        join(homedir(), ".gemini", name),
+      ),
+    ).map((home) => join(home, "conversations")),
+    opencode: named("OPENCODE_DATA_DIR", [
+      join(XDG_DATA_HOME?.trim() || join(homedir(), ".local", "share"), "opencode"),
+    ]),
+    grok: named("GROK_HOME", [join(homedir(), ".grok")]).map((home) => join(home, "sessions")),
+    pi: PI_CODING_AGENT_SESSION_DIR?.trim()
+      ? [fromHome(PI_CODING_AGENT_SESSION_DIR.trim())]
+      : named("PI_CODING_AGENT_DIR", [join(homedir(), ".pi", "agent")]).map((home) =>
+          join(home, "sessions"),
+        ),
   };
 }
 
@@ -43,6 +69,7 @@ export type LogState = {
   model?: string;
   /** Codex's running total as last reported, and when. */
   total?: TokenUsage;
+  /** For OpenCode, when the last message that was read had changed. */
   at?: number;
   /** This turn names each of its requests, so its totals add nothing. */
   named?: boolean;
@@ -50,9 +77,6 @@ export type LogState = {
   copied?: number;
 };
 type Json = Record<string, unknown>;
-const record = (value: unknown): Json =>
-  value && typeof value === "object" && !Array.isArray(value) ? (value as Json) : {};
-const text = (value: unknown) => (typeof value === "string" ? value : "");
 
 // Follows parseClaudeRecord in T3 Code's claudeUsage.ts. Claude Code writes a line for every
 // block of a message, each with the usage as known by then, so the largest one counts.
@@ -171,13 +195,36 @@ function codexLine(line: Json, state: LogState): LogUsage[] {
   return found(time + ":" + total.input + ":" + total.output, spent);
 }
 
-/** Reads one line. `state` belongs to the file and changes with its lines. */
-export const logLine: Record<LogProvider, (line: unknown, state: LogState) => LogUsage[]> = {
-  claude: (line) => claudeLine(record(line)),
-  codex: (line, state) => codexLine(record(line), state),
+/** Logs of JSON lines. `state` belongs to the file and changes with its lines. */
+export type LineReader = {
+  /** Which files in the agent's folders are logs. */
+  files: string;
+  /** Lines without any of these say nothing about usage and need no parsing. */
+  markers: string[];
+  line: (line: unknown, state: LogState) => LogUsage[];
 };
-/** Lines without any of these say nothing about usage and need no parsing. */
-export const logMarkers: Record<LogProvider, string[]> = {
-  claude: ['"usage"'],
-  codex: ['"token_count"', '"token_usage_record"', '"turn_context"', '"session_meta"'],
+/** Logs in SQLite. The database is open for reading only. Every step it yields can be a break. */
+export type DatabaseReader = {
+  files: string;
+  read: (
+    db: Database,
+    file: { path: string; modified: number },
+    state: LogState,
+  ) => Generator<LogUsage | undefined, void>;
+};
+export const logReaders: Record<LogAgent, LineReader | DatabaseReader> = {
+  claude: {
+    files: "**/*.{jsonl,jsonl.zst}",
+    markers: ['"usage"'],
+    line: (line) => claudeLine(record(line)),
+  },
+  codex: {
+    files: "**/*.{jsonl,jsonl.zst}",
+    markers: ['"token_count"', '"token_usage_record"', '"turn_context"', '"session_meta"'],
+    line: (line, state) => codexLine(record(line), state),
+  },
+  antigravity,
+  opencode,
+  grok,
+  pi,
 };

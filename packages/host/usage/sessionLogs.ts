@@ -1,15 +1,16 @@
-import type { Database } from "bun:sqlite";
+import { Database } from "bun:sqlite";
 import { open, realpath, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { createZstdDecompress } from "node:zlib";
 import {
-  logLine,
-  logMarkers,
+  logReaders,
+  type DatabaseReader,
+  type LineReader,
   type LogFolders,
-  type LogProvider,
   type LogState,
   type LogUsage,
 } from "../../agents/sessionLogs";
+import { logAgents, type LogAgent } from "../../agents/usageAgents";
 import type { LoggedUsage, LogProgress } from "../../protocol";
 
 const CHUNK = 1024 * 1024;
@@ -20,7 +21,7 @@ const LONGEST = 32 * CHUNK;
 const GUARD = 64;
 const QUARTER = 15 * 60000;
 
-type File = { path: string; provider: LogProvider; size: number; modified: number };
+type File = { path: string; provider: LogAgent; size: number; modified: number };
 type Saved = { size: number; modified: number; offset: number; guard: string; state: string };
 type Position = Omit<Saved, "state"> & { state: LogState };
 type Span = { thread: string; start: number; end: number; counted: number };
@@ -75,17 +76,26 @@ export function sessionLogs(db: Database, folders: LogFolders | (() => LogFolder
     const files: File[] = [];
     let failed = 0;
     const known = typeof folders === "function" ? folders() : folders;
-    for (const provider of ["claude", "codex"] as const)
-      for (const folder of known[provider]) {
+    for (const provider of logAgents)
+      for (const folder of known[provider] ?? []) {
         const root = await realpath(folder).catch(() => undefined);
         if (!root) continue;
-        const names = new Bun.Glob("**/*.{jsonl,jsonl.zst}").scan({ cwd: root, dot: true });
+        const reader = logReaders[provider];
+        const names = new Bun.Glob(reader.files).scan({ cwd: root, dot: true });
         try {
           for await (const name of names) {
             const path = join(root, name);
             const found = await stat(path).catch(() => undefined);
-            if (found?.isFile())
-              files.push({ path, provider, size: found.size, modified: found.mtimeMs });
+            if (!found?.isFile()) continue;
+            // What a database got last can still be in the file next to it. SQLite makes an
+            // empty one for every reader.
+            const wal = "read" in reader ? await stat(path + "-wal").catch(() => undefined) : undefined;
+            files.push({
+              path,
+              provider,
+              size: found.size + (wal?.size ?? 0),
+              modified: Math.max(found.mtimeMs, wal?.size ? wal.mtimeMs : 0),
+            });
           }
         } catch {
           failed++;
@@ -96,7 +106,7 @@ export function sessionLogs(db: Database, folders: LogFolders | (() => LogFolder
 
   // Everything found since the last save goes in together with how far each file was read, so a
   // read that is cut short goes on from there and counts nothing twice.
-  let found: { provider: LogProvider; usage: LogUsage }[] = [];
+  let found: { provider: LogAgent; usage: LogUsage }[] = [];
   let positions = new Map<string, Position>();
   let unsaved = 0;
   const flush = db.transaction((mine: Set<string>) => {
@@ -138,10 +148,39 @@ export function sessionLogs(db: Database, folders: LogFolders | (() => LogFolder
     }
   }
 
-  async function read({ path, provider, size, modified }: File, mine: Set<string>) {
+  const read = (file: File, mine: Set<string>) => {
+    const reader = logReaders[file.provider];
+    return "read" in reader ? readDatabase(file, reader) : readLines(file, reader, mine);
+  };
+  async function readDatabase({ path, provider, size, modified }: File, reader: DatabaseReader) {
+    const before = savedFile.get(path);
+    const state: LogState = before ? JSON.parse(before.state) : {};
+    const usages: typeof found = [];
+    const log = new Database(path, { readonly: true });
+    try {
+      log.run("PRAGMA busy_timeout=100");
+      let since = performance.now();
+      for (const usage of reader.read(log, { path, modified }, state)) {
+        if (usage) usages.push({ provider, usage });
+        if (performance.now() - since < 10) continue;
+        await new Promise((resolve) => setImmediate(resolve));
+        stop.signal.throwIfAborted();
+        since = performance.now();
+      }
+    } finally {
+      log.close();
+    }
+    found = found.concat(usages);
+    progress.read += size;
+    positions.set(path, { size, modified, offset: 0, guard: "", state });
+  }
+  async function readLines(
+    { path, provider, size, modified }: File,
+    reader: LineReader,
+    mine: Set<string>,
+  ) {
     const packed = path.endsWith(".zst");
-    const parse = logLine[provider];
-    const markers = logMarkers[provider].map((marker) => Buffer.from(marker));
+    const markers = reader.markers.map((marker) => Buffer.from(marker));
     const file = await open(path, "r");
     try {
       async function guardAt(offset: number) {
@@ -169,7 +208,7 @@ export function sessionLogs(db: Database, folders: LogFolders | (() => LogFolder
         } catch {
           return;
         }
-        for (const usage of parse(value, into)) found.push({ provider, usage });
+        for (const usage of reader.line(value, into)) found.push({ provider, usage });
       }
       for await (const chunk of chunks(file, path, offset) as AsyncIterable<Buffer>) {
         stop.signal.throwIfAborted();

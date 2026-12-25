@@ -106,6 +106,8 @@ import { sessionLogs } from "./usage/sessionLogs";
 import { logFolders, type LogFolders } from "../agents/sessionLogs";
 import { limitSources } from "./usage/limitSources";
 import { diagnostics } from "./system/diagnostics";
+import { endProcess } from "./system/processes";
+import type { Machine } from "./system/resources";
 import { storage } from "./system/storage";
 import { describeError } from "../diagnostics";
 import { mcpStore, noSecrets, type McpSecrets } from "./mcp/mcp";
@@ -272,6 +274,8 @@ export type HostOptions = {
   agentTools?: AgentTool[];
   /** The address themes are found at. Open VSX unless a test passes its own. */
   themeRegistry?: string;
+  /** What memory and disks have left. The system is asked unless a test passes its own. */
+  machine?: Partial<Machine>;
   /** The devices of this computer unless a test passes its own. */
   devices?: Devices;
 };
@@ -527,6 +531,8 @@ export function startHost(options: HostOptions) {
           desktop: !!options.chooseFolder,
           tools: !options.run,
           reveal: options.revealEntry,
+          projects: () => store.list().map(({ root }) => root),
+          machine: options.machine,
         })
       : undefined;
   function ownHealth() {
@@ -1642,7 +1648,7 @@ export function startHost(options: HostOptions) {
       return outcome;
     },
     limitSources: async () => quotaSources().list(),
-    addLimitSource: async (source) => quotaSources().add(source),
+    saveLimitSource: async (source, id) => quotaSources().save(source, id),
     removeLimitSource: async (id) => quotaSources().remove(id),
     sourceLimits: (fresh) => quotaReads(fresh === true),
     textApis: async () => textGenerators().list(),
@@ -1653,6 +1659,13 @@ export function startHost(options: HostOptions) {
     removeTextApi: async (id) => textGenerators().remove(id),
     diagnostics: async () => ownHealth().read(),
     saveDiagnostics: async () => ownHealth().save(),
+    resourceHistory: async () => ownHealth().history(),
+    lowResources: async () => ownHealth().low(),
+    async endProcess(pid, started) {
+      ownHealth();
+      await endProcess(pid, started);
+      return true;
+    },
     async pageError(problem) {
       health?.pageError(problem);
       return true;
@@ -2751,7 +2764,7 @@ export function startHost(options: HostOptions) {
       registry?.close();
       clearInterval(logTimer);
       logs?.close();
-      health?.log.close();
+      health?.close();
       texts.close();
       tasks.close();
       created?.close();

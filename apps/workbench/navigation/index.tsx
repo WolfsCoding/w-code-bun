@@ -307,6 +307,7 @@ export function ActivityRail({
   thread,
   files,
   usage,
+  notice,
 }: {
   panel: Panel | null;
   toggle: (name: Panel) => void;
@@ -317,6 +318,7 @@ export function ActivityRail({
   files: boolean;
   /** The ring. Without a percent no limit is known and it stays empty. */
   usage?: { label: string; percent?: number };
+  notice?: ReactNode;
 }) {
   function control([name, label, icon]: (typeof panels)[number]) {
     return (
@@ -340,6 +342,7 @@ export function ActivityRail({
     <nav className="rail wc-thread-tools" aria-label="Thread Tools">
       {panels.slice(0, -1).map(control)}
       <div className="fill" />
+      {notice}
       {tools.terminal && (
         <button
           data-tip

@@ -4,6 +4,7 @@ import { createThread } from "../app/state";
 import {
   allowance,
   costTypes,
+  mapped,
   entries,
   formatPercent,
   formatTokens,
@@ -323,6 +324,26 @@ test("costs follow the list prices, and a model without one is counted as unpric
     "Deleted threads and removed projects",
   ]);
   expect(view("30", { prices }).models[0].model).toBe("gpt-test");
+});
+
+test("hidden models are left out by their own ID before the rest is mapped", () => {
+  const all = [
+    record({ model: "preview", input: 1, output: 0 }),
+    record({ model: "drift", input: 2, output: 0 }),
+    record({ model: "opus", input: 4, output: 0 }),
+  ];
+  const prices = { preview: { as: "opus" }, drift: { as: "opus" } };
+  const inputs = (hidden: string[]) =>
+    mapped(all, { hidden, prices }).map((entry) => [entry.model, entry.input]);
+  expect(inputs(["drift"])).toEqual([
+    ["opus", 1],
+    ["opus", 4],
+  ]);
+  // Hiding the model others count as does not hide them.
+  expect(inputs(["opus"])).toEqual([
+    ["opus", 1],
+    ["opus", 2],
+  ]);
 });
 
 test("an allowance names its pace once it is five points off an even one", () => {
