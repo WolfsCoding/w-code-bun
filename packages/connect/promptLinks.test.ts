@@ -19,7 +19,8 @@ test("a prompt link reaches a running app, and one that comes earlier waits for 
   const early = "w-code://new?prompt=Early";
   await forward(early);
   const next = Promise.withResolvers<void>();
-  const links = promptLinks(profile, () => next.resolve());
+  let arrived = next.resolve;
+  const links = promptLinks(profile, () => arrived());
   try {
     expect(links.take()).toEqual([early]);
     expect(links.take()).toEqual([]);
@@ -27,6 +28,12 @@ test("a prompt link reaches a running app, and one that comes earlier waits for 
     await forward(late);
     await next.promise;
     expect(links.take()).toEqual([late]);
+    const copied = "w-code://thread/2f1c-9a";
+    const again = Promise.withResolvers<void>();
+    arrived = again.resolve;
+    await forward(copied);
+    await again.promise;
+    expect(links.take()).toEqual([copied]);
     expect(readdirSync(join(profile, "links"))).toEqual([]);
   } finally {
     links.close();
@@ -37,6 +44,7 @@ test("the forwarder drops everything that is not a prompt link", async () => {
   await Promise.all([
     forward("w-code://open?prompt=Hi"),
     forward("w-code://new.evil?prompt=Hi"),
+    forward("w-code://thread/../profile"),
     forward("https://example.test/?w-code://new?prompt=Hi"),
     forward("w-code://new?prompt=Hi", "--eval"),
     forward('w-code://new?prompt=Hi" --eval "x'),

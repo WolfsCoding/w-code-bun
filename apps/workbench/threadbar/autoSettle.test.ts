@@ -32,6 +32,7 @@ test("inactivity settles only quiet threads nobody is using", () => {
     thread("recent", { updated: now - 6 * day }),
     thread("pinned", { pinned: true }),
     thread("asleep", { snoozedUntil: now + day }),
+    thread("kept", { neverAutoSettle: true }),
     thread("running"),
     thread("empty", { messages: [] }),
     thread("drafted", { draft: "Next" }),
@@ -90,4 +91,13 @@ test("a thread that watches a pull request settles only once the watch is over",
   finishedPulls(at("open", watch), {}, open);
   expect(finishedPulls(at("merged", watch), {}, open)).toEqual([]);
   expect(finishedPulls(at("merged"), {}, open)).toEqual(["a"]);
+});
+
+test("a thread that is never to settle by itself stays when its pull request closes", () => {
+  const open = new Set<string>();
+  const at = (state: "open" | "merged") => [
+    thread("a", { pullRequests: [link(state)], neverAutoSettle: true }),
+  ];
+  finishedPulls(at("open"), {}, open);
+  expect(finishedPulls(at("merged"), {}, open)).toEqual([]);
 });

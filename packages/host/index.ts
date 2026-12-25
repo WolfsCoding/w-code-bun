@@ -7,11 +7,14 @@ import { approvals } from "./agents/approvals";
 import { Database } from "bun:sqlite";
 import { createConnect, type WindowDirectory } from "../connect";
 import { realpathSync, statSync } from "node:fs";
+import { stat } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve, isAbsolute, sep } from "node:path";
 import { Workspace } from "../workspace";
+import { checkedOutBranch } from "../workspace/branch";
 import {
   dropWorktree,
   fetchRemote,
+  git,
   resolveWorktree,
   worktreeBranches,
   worktreePaths,
@@ -35,6 +38,7 @@ import { projectConfigs } from "./projects/projectConfig";
 import { preferenceStore } from "./system/preferences";
 import { resolvePreferences } from "../preferences";
 import { existingFolder, projectStore } from "./projects/projects";
+import { scratchFolders } from "./projects/scratchFolders";
 import {
   browseFolders,
   cloneRepository,
@@ -101,6 +105,7 @@ import type { AgentConfigs } from "./agents/agentConfigs";
 import { findServers } from "./mcp/mcpImport";
 import { findSkills } from "./agents/skills";
 import { forges as forgeStore, type ForgeOptions } from "../forges";
+import { parseRemote } from "../forges/remote";
 import { threadBusy } from "../tasks";
 import { issueSource, pullSource } from "./tasks/opened";
 import { runPlace } from "./tasks/runPlace";
@@ -415,6 +420,9 @@ export function startHost(options: HostOptions) {
   const scratch = builtin
     ? join(realpathSync.native(resolve(dirname(options.database))), "scratch")
     : undefined;
+  const ownFolders = scratch === undefined ? undefined : scratchFolders(scratch);
+  const ownFolder = (project: Project, thread: Pick<Thread, "id" | "title">) =>
+    project.id === scratch ? ownFolders?.create(thread) : undefined;
   // A server runs a command on this computer, so only the built-in Settings can name one.
   const mcp =
     options.frontend === undefined
@@ -575,15 +583,18 @@ export function startHost(options: HostOptions) {
   // Repositories inside one of those folders, with the folder each was found in.
   const repositoryHolders = new Map<string, string>();
   const owner = (root: string): string | undefined => {
-    if (store.open().some((project) => project.id === root)) return root;
+    const project = store.open().find((item) => item.root === root);
+    if (project) return project.id;
     const holder = repositoryHolders.get(root);
     return worktreeOwners.get(root) ?? (holder && owner(holder));
   };
+  /** The folder of the project a checkout belongs to. The project's id can be a folder it was in. */
+  const homeOf = (root: string) => store.find(owner(root) ?? "")?.root;
   async function holdsRepository(root: string) {
-    for (const holder of [...store.open().map((project) => project.id), ...worktreeOwners.keys()]) {
-      const project = owner(holder);
-      if (!project || !within(holder)(root)) continue;
-      const found = findRepositories(holder, configs.read(project).ignored, worktreeOwners.has(holder));
+    for (const holder of [...store.open().map((project) => project.root), ...worktreeOwners.keys()]) {
+      const home = homeOf(holder);
+      if (!home || !within(holder)(root)) continue;
+      const found = findRepositories(holder, configs.read(home).ignored, worktreeOwners.has(holder));
       if (!found.some((path) => join(holder, path) === root)) continue;
       await requireRepository(root);
       requireOpen();
@@ -598,9 +609,13 @@ export function startHost(options: HostOptions) {
     if (!checkout) checkouts.set(root, (checkout = openCheckout(root)));
     return checkout;
   }
-  async function checkout(root: unknown) {
-    if (typeof root !== "string" || !isAbsolute(root)) throw Error("Unknown workspace");
+  async function checkout(place: unknown) {
+    if (typeof place !== "string" || !isAbsolute(place)) throw Error("Unknown workspace");
+    // The id of a project whose folder moved is the path it had before.
+    const root = owner(place) ? place : (store.find(place)?.root ?? place);
     created?.requireKept(root);
+    if (scratch && !owner(root) && store.find(scratch) && ownFolders?.has(root))
+      worktreeOwners.set(root, scratch);
     if (!owner(root) && !(await holdsRepository(root))) {
       // A thread saved in an earlier session names its worktree. Ask Git before trusting it.
       const verified = await Promise.all(
@@ -728,7 +743,7 @@ export function startHost(options: HostOptions) {
     (root) => {
       created?.requireKept(root);
       if (!checkouts.has(root)) return;
-      const project = store.find(owner(root) ?? "")?.root ?? root;
+      const project = homeOf(root) ?? root;
       // A setup command can copy what Git leaves out, such as .env, from the project's own folder.
       return { WCODE_PROJECT_ROOT: project, WCODE_WORKTREE_PATH: project === root ? "" : root };
     },
@@ -781,12 +796,11 @@ export function startHost(options: HostOptions) {
       store.list().map((project) => [project.id, configs.settings(project.root)]),
     ),
   });
-  const settingsAt = (at: Checkout) =>
-    resolvePreferences(preferences.read(store.find(owner(at.root) ?? "")?.root));
+  const settingsAt = (at: Checkout) => resolvePreferences(preferences.read(homeOf(at.root)));
   /** What new worktrees of a checkout's project follow. */
   const worktreeSettings = (at: Checkout) => ({
     ...settingsAt(at),
-    sparsePatterns: configs.sparsePatterns(owner(at.root) ?? at.root),
+    sparsePatterns: configs.sparsePatterns(homeOf(at.root) ?? at.root),
   });
   // Worktrees live in the built-in workbench, so only its host may remove them.
   const created = worktreeSupport
@@ -796,8 +810,8 @@ export function startHost(options: HostOptions) {
         open: store.open,
         state: store.read,
         preferences: preferences.read,
-        restoreRepositories: (project, folder, branch) =>
-          restoreRepositories(project, folder, branch, configs.read(project).ignored),
+        restoreRepositories: (home, folder, branch) =>
+          restoreRepositories(home, folder, branch, configs.read(home).ignored),
         busy(folder) {
           if ([...jobs.values()].some((job) => [job.root, ...(job.folders ?? [])].some(within(folder))))
             return "An agent is working in it. Stop it or wait until it is done.";
@@ -922,15 +936,17 @@ export function startHost(options: HostOptions) {
       return { ...catalog, context: worktreeContext(thread) };
     },
     async worktreeStart(at) {
-      const project = owner(at.root);
+      const home = homeOf(at.root);
       const start = worktreeSupport ? await worktreeStart(at.root) : null;
-      if (!start || !project) return start;
-      const repositories = await joinable(project, configs.read(project).ignored);
+      if (!start || !home) return start;
+      const repositories = await joinable(home, configs.read(home).ignored);
       return { ...start, ...(repositories.length && { repositories }) };
     },
     async openWorktree(at, request) {
       const project = owner(at.root);
-      if (!worktreeSupport || !project) throw Error("Worktrees require the built-in workbench.");
+      const home = homeOf(at.root);
+      if (!worktreeSupport || !project || !home)
+        throw Error("Worktrees require the built-in workbench.");
       const context = request.kind === "create" ? request.context : undefined;
       const reviewed = context && worktreeContext(context.thread);
       if (context !== undefined && (!reviewed || reviewed.text !== context.text))
@@ -943,10 +959,10 @@ export function startHost(options: HostOptions) {
       if (request.kind === "create" && request.repositories?.length)
         try {
           const { branch, ref } = request;
-          const { ignored } = configs.read(project);
-          await addRepositories(project, root, request.repositories, { branch, ref, ignored, options });
+          const { ignored } = configs.read(home);
+          await addRepositories(home, root, request.repositories, { branch, ref, ignored, options });
         } catch (error) {
-          await dropWorktree(project, root, request.branch).catch(() => {});
+          await dropWorktree(home, root, request.branch).catch(() => {});
           throw error;
         }
       requireOpen();
@@ -959,7 +975,7 @@ export function startHost(options: HostOptions) {
           reviewed.thread,
         ]);
       // The main checkout can be opened from one of its worktrees. It is the project itself.
-      if (root !== project) worktreeOwners.set(root, project);
+      if (root !== home) worktreeOwners.set(root, project);
       mount(root);
       return { root, draft: reviewed?.text };
     },
@@ -1107,7 +1123,7 @@ export function startHost(options: HostOptions) {
       if (place === "worktree") {
         created?.requireKept(done.root);
         if (!store.find(project!)) throw Error("Unknown workspace");
-        if (done.root !== project) worktreeOwners.set(done.root, project!);
+        if (done.root !== homeOf(at.root)) worktreeOwners.set(done.root, project!);
         mount(done.root);
       }
       return { ...done, link: linkOf(pull) };
@@ -1123,7 +1139,7 @@ export function startHost(options: HostOptions) {
     repositories: (at) =>
       repositories(
         at.root,
-        configs.read(owner(at.root) ?? at.root).ignored,
+        configs.read(homeOf(at.root) ?? at.root).ignored,
         worktreeOwners.has(at.root),
       ),
     compareBranch: (at, ref) => at.workspace.compareBranch(ref),
@@ -1293,6 +1309,7 @@ export function startHost(options: HostOptions) {
     db,
     {
       ...forThreads,
+      ownFolder,
       run,
       rootOf,
       secrets: secrets.values,
@@ -1363,6 +1380,7 @@ export function startHost(options: HostOptions) {
     running: (id) => jobs.has(id) || left.list().some(({ thread }) => thread === id),
     rootOf,
     scratch: async () => (await methods.openScratch()).project,
+    ownFolder,
     worktreeOptions: (project) => resolvePreferences(preferences.read(project.root)),
     async ask(...request) {
       if (!remote) throw Error("Other machines are unavailable in this window.");
@@ -1586,13 +1604,13 @@ export function startHost(options: HostOptions) {
       mcpServers();
       return findServers(
         options.agentConfigs,
-        store.open().map((item) => item.id),
+        store.open().map((item) => item.root),
       );
     },
     skills: async () =>
       findSkills(
         options.agentConfigs,
-        store.open().map((item) => item.id),
+        store.open().map((item) => item.root),
       ),
     openApp: apps.openApp,
     callAppTool: apps.callAppTool,
@@ -1705,6 +1723,11 @@ export function startHost(options: HostOptions) {
             })!,
       );
     },
+    async ownFolder(id, title) {
+      if (!ownFolders || typeof id !== "string" || typeof title !== "string")
+        throw Error("Invalid thread");
+      return ownFolders.create({ id, title });
+    },
     async publishProject(id) {
       requireBuiltin();
       const project = store.find(id);
@@ -1718,6 +1741,13 @@ export function startHost(options: HostOptions) {
       requireBuiltin();
       return options.promptLinks?.() ?? [];
     },
+    async checkedOut() {
+      requireBuiltin();
+      const found = await Promise.all(
+        [...checkouts.keys()].map(async (root) => [root, await checkedOutBranch(root)] as const),
+      );
+      return Object.fromEntries(found.filter((entry): entry is [string, string] => !!entry[1]));
+    },
     async projectRepositories() {
       requireBuiltin();
       const found = await Promise.all(
@@ -1726,6 +1756,17 @@ export function startHost(options: HostOptions) {
           .map(async ({ id, root }) => [id, await originRepository(root).catch(() => null)] as const),
       );
       return Object.fromEntries(found.flatMap(([id, name]) => (name ? [[id, name]] : [])));
+    },
+    async projectRemotes() {
+      requireBuiltin();
+      const found = await Promise.all(
+        store.open().map(async ({ id, root }) => {
+          const url = await git(root, "remote", "get-url", "origin").catch(() => "");
+          const remote = parseRemote(url);
+          return remote ? [[id, (remote.host + "/" + remote.path).toLowerCase()]] : [];
+        }),
+      );
+      return Object.fromEntries(found.flat());
     },
     async cloneProject(url, destination) {
       requireBuiltin();
@@ -1744,6 +1785,24 @@ export function startHost(options: HostOptions) {
       if (!project) throw Error("Unknown project");
       unload(project, () => store.update(id, { archived: true }));
       return store.find(id)!;
+    },
+    async folderMissing(path) {
+      requireBuiltin();
+      if (typeof path !== "string" || !isAbsolute(path)) throw Error("Invalid path");
+      return !(await stat(path).catch(() => undefined))?.isDirectory();
+    },
+    async changeProjectFolder(id, folder) {
+      requireBuiltin();
+      const project = store.find(id);
+      if (!project || project.archived || id === scratch) throw Error("Unknown project");
+      const root = existingFolder(fullPath(folder));
+      const gone = !statSync(project.root, { throwIfNoEntry: false });
+      unload(project, () => store.move(id, root));
+      // The worktrees of a repository name the folder it was in. Those of a copy are not touched.
+      if (gone) await git(root, "worktree", "repair").catch(() => {});
+      db.run("UPDATE OR IGNORE worktreeLinks SET source=? WHERE source=?", [root, project.root]);
+      sync?.changed();
+      return attach(store.find(id)!);
     },
     async restoreProject(id) {
       const project = store.update(id, { archived: false });

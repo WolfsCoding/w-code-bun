@@ -66,6 +66,7 @@ function Harness() {
         openMatch={() => {}}
         projects={{
           list,
+          groups: list.map((project) => [project]),
           scope: state.projectScope,
           setScope: (projectScope) => update((s) => ({ ...s, projectScope })),
           choose: () => {},
@@ -79,6 +80,7 @@ function Harness() {
           archived: [],
           archive: async () => {},
           restore: async () => {},
+          changeFolder: () => {},
           update: () => {},
           settings: () => {},
           newThread: (project) => {
@@ -88,11 +90,19 @@ function Harness() {
         fork={() => {}}
         canMove={() => true}
         askMove={() => {}}
+        attach={() => {}}
+        canBecomeProject={() => false}
+        turnIntoProject={async () => {}}
+        copyLink={() => {}}
+        copies={() => []}
+        copy={() => {}}
         canPopOut={() => false}
         popOut={() => {}}
         editSnoozes={() => {}}
         titles={{ writing: {}, name: () => {}, regenerate: () => {} }}
         openPullRequest={() => {}}
+        openIssue={() => {}}
+        rowFacts={() => ({ terminals: 0, subagents: 0 })}
         remove={async (id) =>
           update((s) => ({ ...s, threads: s.threads.filter((thread) => thread.id !== id) }))
         }

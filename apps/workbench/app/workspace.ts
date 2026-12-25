@@ -7,6 +7,7 @@ import type {
   ThreadGroup,
   WorkspaceMethods,
 } from "../../../packages/protocol";
+import type { ProjectGroup } from "../projects/order";
 import { callIn } from "./api";
 
 /** Where a thread works: its project's folder, or a worktree of that project. */
@@ -27,6 +28,8 @@ export type Workspace = {
 /** What the shell offers for managing projects. Menus and popups build on this. */
 export type ProjectActions = {
   list: Project[];
+  /** The same projects, those of one repository together when the user wants that. */
+  groups: ProjectGroup[];
   archived: Project[];
   /** Projects whose threads the sidebar lists. Undefined lists every project. */
   scope?: string[];
@@ -44,6 +47,8 @@ export type ProjectActions = {
   /** Hides a project with its threads. Rejects while one of them runs. */
   archive: (id: string) => Promise<void>;
   restore: (id: string) => Promise<void>;
+  /** Asks where the project's folder is now. */
+  changeFolder: (project: Project) => void;
   update: (id: string, patch: ProjectPatch) => void;
   /** Opens Settings at the project's panel. */
   settings: (id: string) => void;

@@ -2,7 +2,7 @@
 // deletes it. Screenshots go to the folder given, or artifacts/move-project.
 import assert from "node:assert/strict";
 import { mkdir, realpath, rm } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { Database } from "bun:sqlite";
 import { chromium } from "playwright";
 import { startHost } from "../../../packages/host";
@@ -140,7 +140,7 @@ try {
   await composer.fill("Last one");
   await composer.press("Enter");
   await page.locator(".agent-chat").getByText("Answer 6.").waitFor();
-  assert.equal(runs[5].cwd, join(await realpath(project.profile), "scratch"));
+  assert.equal(dirname(runs[5].cwd), join(await realpath(project.profile), "scratch"));
 
   // Deleting it takes what was recorded in every folder it worked in.
   const turns = () => {

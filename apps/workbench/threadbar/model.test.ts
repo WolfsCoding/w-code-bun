@@ -197,9 +197,9 @@ test("the project filter toggles, searches by name, and the picker lists the cur
     name,
   }));
   const ids = (list: { id: string }[]) => list.map((project) => project.id);
-  expect(toggleScope(undefined, "/orbit")).toEqual(["/orbit"]);
-  expect(toggleScope(["/orbit"], "/comet")).toEqual(["/orbit", "/comet"]);
-  expect(toggleScope(["/orbit", "/comet"], "/orbit")).toEqual(["/comet"]);
+  expect(toggleScope(undefined, ["/orbit"])).toEqual(["/orbit"]);
+  expect(toggleScope(["/orbit"], ["/comet"])).toEqual(["/orbit", "/comet"]);
+  expect(toggleScope(["/orbit", "/comet"], ["/orbit"])).toEqual(["/comet"]);
   expect(ids(matchProjects(projects, " "))).toEqual(["/orbit", "/comet", "/Café"]);
   expect(ids(matchProjects(projects, " OM "))).toEqual(["/comet"]);
   // A decomposed accent, as macOS folder names carry it, matches the composed one.

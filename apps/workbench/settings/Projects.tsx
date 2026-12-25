@@ -62,7 +62,6 @@ function ProjectPanel({ project, projects, back, toggleArchive, override }: Pane
         <Row
           id="project-name"
           title={t("Name")}
-          description={project.root}
           reset={project.name === folderName(project.root) ? undefined : () => update({ name: "" })}
         >
           <TextInput
@@ -73,6 +72,13 @@ function ProjectPanel({ project, projects, back, toggleArchive, override }: Pane
             }
             save={(name) => update({ name })}
           />
+        </Row>
+        <Row id="project-folder" title={t("Folder")} description={project.root}>
+          {!project.archived && project.id !== projects.scratch && (
+            <button className="pref-action" onClick={() => projects.changeFolder(project)}>
+              {t("Change folder…")}
+            </button>
+          )}
         </Row>
         <Row
           id="project-icon"

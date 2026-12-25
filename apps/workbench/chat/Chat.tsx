@@ -170,6 +170,8 @@ type ChatProps = {
   openParent: () => void;
   /** Shown above the message box. */
   notice?: React.ReactNode;
+  /** A `Banner` on the message box. */
+  banner?: React.ReactNode;
   editorText?: string;
   branch: string;
   /** The branch the folder has checked out, for a blank thread too. Absent without worktrees. */
@@ -197,6 +199,7 @@ export type ChatHandle = {
   /** Opens the picker of W Code's Rewind, Fork or Start a Side Chat command. */
   forks: () => void;
   focus: () => void;
+  attach: (files: File[]) => void;
 };
 // Labels of wc-threads forks.ts.
 const forkActions = {
@@ -276,6 +279,7 @@ export function Chat(props: ChatProps) {
   }
   useImperativeHandle(props.ref, () => ({
     focus: () => input.current?.focus(),
+    attach: (files) => void upload(files),
     forks() {
       const { thread, openParent, askAside } = latest.current;
       const actions = (["edit", "rewind", "fork"] as const).filter(
@@ -823,6 +827,7 @@ export function Chat(props: ChatProps) {
             />
           )}
           {!busy && !trouble && <LimitNotice thread={t} patch={patch} resume={() => props.resume()} />}
+          {props.banner}
           <GoalNotice thread={t} busy={!!busy} send={props.resume} />
           <Tasks thread={t} busy={!!busy} />
           <Subagents

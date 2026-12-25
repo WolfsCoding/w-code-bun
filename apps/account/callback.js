@@ -7,7 +7,8 @@ import { dirname, join } from "node:path";
 
 const [waiting, link, ...extra] = process.argv.slice(2);
 const callback = "w-code://w-code.wc-threads/clerk-callback?";
-const prompt = /^w-code:\/\/new\/?\?[^\r\n"]+$/i;
+// A prompt, or a thread that is copied as a link.
+const prompt = /^w-code:\/\/(?:new\/?\?[^\r\n"]+|thread\/[\w-]{1,100}\/?)$/i;
 
 function expected() {
   if (!waiting || extra.length || !link?.startsWith(callback)) return false;

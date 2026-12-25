@@ -92,3 +92,10 @@ export async function fixture() {
   db.close();
   return { profile, root, database };
 }
+
+/** Lists the projects as they were added, for a check that is not about their order. */
+export function keepProjectOrder({ database }: { database: string }) {
+  using db = new Database(database);
+  db.run("CREATE TABLE IF NOT EXISTS preferences(scope TEXT PRIMARY KEY, data TEXT NOT NULL)");
+  db.run("INSERT INTO preferences VALUES ('device',?)", [JSON.stringify({ projectOrder: "manual" })]);
+}

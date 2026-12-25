@@ -25,6 +25,7 @@ import type { SettingsController } from "./preferences";
 import { enableAlerts } from "./notifications";
 import { SnapShotKey } from "./SnapShotKey";
 import { DefaultShell, ShellEditor } from "./Shells";
+import { RowLayoutEditor } from "./RowLayout";
 import { SnoozeEditor } from "./Snooze";
 
 export function Group({
@@ -627,7 +628,11 @@ export function FieldControl({ field, controller, scope }: ControlProps & { fiel
       }
       reset={changed ? reset : undefined}
       below={
-        field.kind === "snooze" ? (
+        field.kind === "rowLayout" ? (
+          <Held when={!keys.length}>
+            <RowLayoutEditor layout={prefs.sidebarRowLayout} save={set} />
+          </Held>
+        ) : field.kind === "snooze" ? (
           <Held when={!keys.length}>
             <SnoozeEditor presets={prefs.snoozePresets} format={prefs.timeFormat} save={set} />
           </Held>

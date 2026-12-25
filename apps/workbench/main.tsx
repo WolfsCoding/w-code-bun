@@ -59,7 +59,9 @@ import type {
 import { heldAccess } from "../../packages/agents/providers";
 import { checkAccounts, showAccounts, useAccounts } from "./agents/accounts";
 import { AddProject } from "./projects/AddProject";
-import { isFixedShortcut, orderProjects } from "./projects/model";
+import { isFixedShortcut } from "./projects/model";
+import { groupProjects, sortProjects } from "./projects/order";
+import { useRemotes } from "./projects/useRemotes";
 import { actionGlyphs } from "./projects/ActionButtons";
 import { ProjectIcon } from "./projects/ProjectIcon";
 import { useActionRuns } from "./projects/useActionRuns";
@@ -104,11 +106,14 @@ import { useTaskEvents } from "./tasks/useTaskEvents";
 import { useAgentEvents } from "./agents/useAgentEvents";
 import { useLeftCommands } from "./agents/leftCommands";
 import { Sidebar } from "./threadbar/Sidebar";
+import { useRowFacts } from "./threadbar/useRowFacts";
 import { createGroup } from "./threadbar/groups";
 import { placement } from "./threadbar/model";
 import { ImportDialog } from "./threads/ImportDialog";
 import { MoveDialog } from "./threads/MoveDialog";
-import { movedTo, withSideChats } from "./threads/moves";
+import { movedTo, noSession, withSideChats } from "./threads/moves";
+import { useOwnFolders } from "./threads/useOwnFolders";
+import { copiesOf, copyAction, threadLink, type Copy } from "./threads/copies";
 import { PoppedOut, Popout } from "./threads/Popout";
 import { promptLink } from "./threads/promptLinks";
 import { usePopouts } from "./threads/usePopouts";
@@ -172,6 +177,7 @@ import { samePull, type PullLink, type PullRef } from "../../packages/pulls/mode
 import { WorkspaceContext, workspaceOf, type ProjectActions, type Workspace } from "./app/workspace";
 import type { RemovedWorktree } from "../../packages/protocol/worktree";
 import { RestoreWorktree, useRemovedWorktree } from "./worktrees/WorktreeRemoval";
+import { MissingFolderNotice, useMissingFolder } from "./projects/MissingFolder";
 
 type BufferState = { text: string; saved: string; version: string };
 type OpenFiles = Record<string, BufferState>;
@@ -190,7 +196,8 @@ export function Workbench({ info }: { info: Info }) {
   const latestState = useRef(state);
   latestState.current = state;
   const [importing, setImporting] = useState(false);
-  const [moving, askMove] = useState<Thread>();
+  const [moving, setMoving] = useState<{ thread: Thread; to?: string }>();
+  const askMove = (thread: Thread, to?: string) => setMoving({ thread, to });
   const [everyProject, setProjects] = useState(info.projects);
   // An archived project is only seen in Settings. Its threads are not loaded and never saved.
   const projects = useMemo(() => everyProject.filter((project) => !project.archived), [everyProject]);
@@ -386,6 +393,11 @@ export function Workbench({ info }: { info: Info }) {
     setPullTarget(target);
     view("Pull Requests", false, thread);
   }
+  function showIssue(link: IssueRef, thread = at) {
+    if (thread !== at) select(thread);
+    selectIssue(link);
+    view("Issues", false, thread);
+  }
   function openPage(name: "Threads" | Page) {
     if (name === "Pull Requests") return showPulls(null);
     if (name !== "Threads") return view(name);
@@ -436,7 +448,8 @@ export function Workbench({ info }: { info: Info }) {
         ? beside(selected)
         : first && { project: first.id });
     if (!target) return void addProject();
-    const next = freshThread(target);
+    // A thread without a project gets a folder of its own once its first message is sent.
+    const next = freshThread(target.project === scratch ? { project: scratch } : target);
     const blank = state.threads.find(
       (x) =>
         !x.side &&
@@ -450,10 +463,13 @@ export function Workbench({ info }: { info: Info }) {
     return next;
   }
   function openProject(project: string) {
-    change({ projectScope: [project] });
-    if (project === workspace?.project) return;
+    const ids = groups.find((group) => group.some(({ id }) => id === project))?.map(({ id }) => id);
+    change({ projectScope: ids ?? [project] });
+    if (workspace && (ids ?? [project]).includes(workspace.project)) return;
     const latest = state.threads
-      .filter((x) => x.project === project && !x.settled && !x.archivedAt && isListed(x))
+      .filter(
+        (x) => (ids ?? [project]).includes(x.project) && !x.settled && !x.archivedAt && isListed(x),
+      )
       .sort((a, b) => b.updated - a.updated)[0];
     const next = latest ?? newThread({ project });
     if (!next) return;
@@ -629,6 +645,10 @@ export function Workbench({ info }: { info: Info }) {
   usePromptLinks({
     ...{ info, projects, threads: state.threads, show, notify, report },
     draft: (project, extra) => flushSync(() => newThread({ project }, extra)),
+    openThread: (id) =>
+      state.threads.some((thread) => thread.id === id)
+        ? select(id)
+        : notify("The thread of this link is not on this computer."),
     clone: (url, draft) => setAdding({ start: { clone: url }, draft }),
   });
   async function copyPromptLink({ draft, provider, model, project }: Thread, context: boolean) {
@@ -680,6 +700,39 @@ export function Workbench({ info }: { info: Info }) {
     const project = projects.find((item) => item.id === id);
     if (project) await detach(project, () => call("archiveProject", id));
   }
+  /** Asks where the folder of `project` is now. */
+  function changeFolder(project: Project) {
+    const run = async (folder: string) => {
+      await save();
+      const added = await call("changeProjectFolder", project.id, folder);
+      enlist(added.project);
+      set((s) => ({
+        ...s,
+        // Replies the host had not handed over yet, since it could not open the folder, come along.
+        threads: s.threads.map((x) => {
+          const saved = added.threads.find((item) => item.id === x.id);
+          if (!saved) return x;
+          const { messages, sessionId } = saved;
+          return { ...x, messages, sessionId, ...(x.worktree ? undefined : noSession) };
+        }),
+      }));
+      setBuffers(({ [project.root]: _, ...rest }) => rest);
+      load(added);
+      notify(added.project.name + " now uses " + added.project.root + ".");
+    };
+    if (info.desktop)
+      call("pickFolder", project.root)
+        .then((folder) => (folder ? run(folder) : undefined))
+        .catch(report);
+    else
+      show({
+        title: "Change project folder",
+        placeholder: "Full path of the folder",
+        value: project.root,
+        items: [],
+        submit: (folder) => void run(folder).catch(report),
+      });
+  }
   async function restoreProject(id: string) {
     const added = await call("restoreProject", id);
     setProjects((list) => list.map((item) => (item.id === id ? added.project : item)));
@@ -694,15 +747,23 @@ export function Workbench({ info }: { info: Info }) {
       report(error);
     }
   }
+  const shownProjects = projects.filter(
+    ({ id }) =>
+      id !== scratch ||
+      state.projectScope?.includes(id) ||
+      state.threads.some((thread) => thread.project === id && isListed(thread)),
+  );
+  const sortedProjects = sortProjects(
+    shownProjects,
+    state.threads,
+    preferences.projectOrder,
+    state.threadbar?.projects,
+  );
+  const remotes = useRemotes(projects, preferences.projectGrouping);
+  const groups = groupProjects(sortedProjects, shownProjects, remotes);
   const projectActions: ProjectActions = {
-    list: orderProjects(
-      projects.filter(
-        ({ id }) =>
-          id !== scratch ||
-          state.projectScope?.includes(id) ||
-          state.threads.some((thread) => thread.project === id && isListed(thread)),
-      ),
-    ),
+    list: sortedProjects,
+    groups,
     archived: everyProject.filter((project) => project.archived),
     scope: state.projectScope?.length ? state.projectScope : undefined,
     setScope: (ids) => change({ projectScope: ids?.length ? ids : undefined }),
@@ -717,6 +778,7 @@ export function Workbench({ info }: { info: Info }) {
     remove: removeProject,
     archive: archiveProject,
     restore: restoreProject,
+    changeFolder,
     update: (id, patch) => void updateProject(id, patch),
     settings: (id) => settings.openPage("Projects", id),
     newThread: (project, group) =>
@@ -746,7 +808,8 @@ export function Workbench({ info }: { info: Info }) {
   const openerId = useMemo(() => crypto.randomUUID(), [at]);
   const choices = scoped.filter((project) => project.id !== scratch);
   const openerProject =
-    choices.length === 1
+    choices.length === 1 ||
+    (choices.length && groups.some((group) => choices.every((x) => group.includes(x))))
       ? choices[0]
       : scratch
         ? projects.find((project) => project.id === scratch)
@@ -850,10 +913,12 @@ export function Workbench({ info }: { info: Info }) {
           // Nothing was ever saved for a scratch project without threads.
           (part.id !== scratch || part.threads.length || sent.current.has(part.id)),
       );
-    // A moved thread is saved where it went before it leaves the row of its old project.
+    // A moved thread is saved where it went before it leaves the row of its old project. One whose
+    // folder became a project went to a project that was never saved.
     const arrival = (part: { threads: Thread[] }) =>
       Math.max(0, ...part.threads.map((thread) => thread.moved?.at ?? 0));
-    changed.sort((a, b) => arrival(b) - arrival(a));
+    const known = (part: { id: string }) => Number(sent.current.has(part.id));
+    changed.sort((a, b) => arrival(b) - arrival(a) || known(a) - known(b));
     // The shared state travels with every request. It goes alone when no project changed.
     const rest = JSON.stringify(shared);
     if (!changed.length && sent.current.get("") !== rest)
@@ -880,7 +945,7 @@ export function Workbench({ info }: { info: Info }) {
   }, [state, buffers, projects]);
   const titles = useTitles(patch, rootOf, notify);
   const nextPrompt = useNextPrompt(rootOf);
-  const { status, requests, send, sendQueued, wake, respond, follow, resume } = useChatRuns(
+  const { status, requests, sendQueued, wake, respond, follow, resume, ...runs } = useChatRuns(
     state,
     set,
     patch,
@@ -916,6 +981,22 @@ export function Workbench({ info }: { info: Info }) {
   );
   usePullWatches(state.threads, status, rootOf, patch, wake);
   useAutoSettle(state, set, status, preferences, rootOf);
+  const send = useOwnFolders({
+    ...{ scratch, patch, report },
+    threads: state.threads,
+    send: (thread, how) =>
+      thread.id === at && missingFolder.root
+        ? notify("The folder of this thread is missing. Choose where it goes on first.")
+        : runs.send(thread, how),
+  });
+  const rowFacts = useRowFacts({
+    threads: state.threads,
+    status,
+    drawers: terminal.drawers,
+    branch: workspace && repos[workspace.root]?.branch,
+    scratch,
+    rootOf,
+  });
   const configs = useProjectConfigs(projects, workspace?.project);
   const actionRuns = useActionRuns({
     terminal,
@@ -1023,12 +1104,13 @@ export function Workbench({ info }: { info: Info }) {
   }
   const canMove = (thread: Thread) =>
     !thread.movedTo && withSideChats(state.threads, thread.id).every((x) => !status[x.id]);
-  function moveToProject({ id }: Thread, project: Project) {
+  async function moveToProject({ id }: Thread, project: Project) {
     const threads = withSideChats(state.threads, id);
     const from = threads[0] && rootOf(threads[0]);
     if (!from) return;
     if (!threads.every(canMove)) return notify("Wait for the thread to finish before you move it.");
-    for (const thread of threads) patch(movedTo(thread, project.id, from), thread.id);
+    const own = project.id === scratch ? await call("ownFolder", id, threads[0].title) : undefined;
+    for (const thread of threads) patch(movedTo(thread, project.id, from, own), thread.id);
     // Its panels show the folder it left.
     remember((old) => ({ ...old, [id]: [] }));
     setPanels((old) => ({ ...old, [id]: "Threads" }));
@@ -1038,6 +1120,55 @@ export function Workbench({ info }: { info: Info }) {
       change({ projectScope: [...state.projectScope, project.id] });
     notify("Moved to " + (project.id === scratch ? "No project" : project.name) + ".");
   }
+  /** The threads that work in the own folder of `thread`, when that can become a project. */
+  const sharesFolder = ({ project, worktree }: Thread) =>
+    project === scratch && worktree
+      ? state.threads.filter((x) => x.project === scratch && x.worktree === worktree)
+      : [];
+  const canBecomeProject = (thread: Thread) => {
+    const threads = sharesFolder(thread);
+    return threads.length > 0 && threads.every(canMove);
+  };
+  async function turnIntoProject(thread: Thread) {
+    const folder = thread.worktree;
+    if (!folder) return;
+    const ids = new Set(sharesFolder(thread).map((x) => x.id));
+    const added = await call("addProject", folder);
+    if (!added) return;
+    const project = await call("updateProject", added.project.id, { name: thread.title });
+    enlist(project);
+    load({ ...added, project });
+    set((s) => ({
+      ...s,
+      threads: s.threads.map((x) =>
+        ids.has(x.id) ? { ...x, project: project.id, worktree: undefined } : x,
+      ),
+      ...(s.projectScope?.length ? { projectScope: [...s.projectScope, project.id] } : {}),
+    }));
+    notify(project.name + " is a project now.");
+  }
+  const copies = (thread: Thread) =>
+    copiesOf(thread, { root: rootOf(thread), branch: rowFacts(thread).branch });
+  const copy = ({ label, text }: Copy) =>
+    void navigator.clipboard.writeText(text).then(() => notify(label + " copied."), report);
+  const copyLink = (thread: Thread) => copy({ label: "Link", text: threadLink(thread.id) });
+  /** Files dropped on the row of a thread. A folder does not say where it is. */
+  function attachTo(id: string, data: DataTransfer) {
+    if ([...data.items].some((item) => item.webkitGetAsEntry()?.isDirectory))
+      return notify("A dropped folder does not say where it is. Use Attach folder… instead.");
+    if (popouts.has(id)) return notify("This thread is in its own window. Drop the files there.");
+    const files = [...data.files];
+    flushSync(() => {
+      if (id !== at) select(id);
+      view("Threads", false, id);
+    });
+    chat.current?.attach(files);
+  }
+  const missingFolder = useMissingFolder(
+    workspace?.root,
+    at,
+    () => workspace && void refresh(workspace.root),
+  );
   const history = useHistory(
     state.current === null
       ? undefined
@@ -1557,6 +1688,7 @@ export function Workbench({ info }: { info: Info }) {
   const moveTo = (thread: Thread) =>
     moveThread({ thread, show, save, addMachine: () => view("W Connect") });
   const menuOpen = !!(dialog && "anchor" in dialog && dialog.anchor);
+  const settlesItself = preferences.autoSettleMerged || preferences.autoSettleInactive;
   function threadMenu(event?: MouseEvent<HTMLButtonElement>) {
     if (!s) return;
     const t = s.thread;
@@ -1647,6 +1779,21 @@ export function Workbench({ info }: { info: Info }) {
             ]
           : []),
         ...(canMove(t) ? [["Move to project…", () => askMove(t)] as Action] : []),
+        ...(canBecomeProject(t)
+          ? [["Turn into project", () => void turnIntoProject(t).catch(report)] as Action]
+          : []),
+        ...(settlesItself || t.neverAutoSettle
+          ? [
+              [
+                t.neverAutoSettle
+                  ? "Let auto-settle settle this thread"
+                  : "Never auto-settle this thread",
+                () => patch({ neverAutoSettle: !t.neverAutoSettle || undefined }, t.id),
+              ] as Action,
+            ]
+          : []),
+        ["Copy link", () => copyLink(t)],
+        ...copies(t).map((it): Action => [copyAction(it), () => copy(it)]),
         ...(popouts.has(t.id)
           ? [["Return to main window", () => popIn(t.id)] as Action]
           : canPopOut(t)
@@ -2030,6 +2177,9 @@ export function Workbench({ info }: { info: Info }) {
               projects={projectActions}
               update={set}
               openPullRequest={showPulls}
+              openIssue={showIssue}
+              {...{ canBecomeProject, turnIntoProject, copies, copy, copyLink, rowFacts }}
+              attach={attachTo}
               remove={removeThread}
               report={report}
             />
@@ -2248,6 +2398,18 @@ export function Workbench({ info }: { info: Info }) {
                         shown={side?.id}
                         status={status}
                         open={(id) => (id ? select(id) : askAside(chatThread))}
+                      />
+                    )
+                  }
+                  banner={
+                    s &&
+                    missingFolder.root &&
+                    !removedWorktree && (
+                      <MissingFolderNotice
+                        folder={missingFolder}
+                        thread={chatThread}
+                        {...{ projects, scratch, show, changeFolder }}
+                        move={(project) => void moveToProject(chatThread, project).catch(report)}
                       />
                     )
                   }
@@ -2535,11 +2697,12 @@ export function Workbench({ info }: { info: Info }) {
         )}
         {moving && (
           <MoveDialog
-            thread={moving}
-            folder={rootOf(moving) ?? ""}
+            thread={moving.thread}
+            to={moving.to}
+            folder={rootOf(moving.thread) ?? ""}
             {...{ projects, scratch }}
-            move={(project) => moveToProject(moving, project)}
-            close={() => askMove(undefined)}
+            move={(project) => void moveToProject(moving.thread, project).catch(report)}
+            close={() => setMoving(undefined)}
           />
         )}
         {adding && (

@@ -16,6 +16,8 @@ type Deps = {
   rootOf: (thread: Thread) => string | undefined;
   /** The project for threads without one. */
   scratch: () => Promise<Project>;
+  /** Makes a folder for a thread that belongs to no project. */
+  ownFolder: (project: Project, thread: Pick<Thread, "id" | "title">) => string | undefined;
   worktreeOptions: (project: Project) => WorktreeOptions;
   /** Calls a method of another machine, in its owner's name. */
   ask: (machine: string, method: string, args: unknown[]) => Promise<unknown>;
@@ -108,7 +110,8 @@ export function threadMoves({ store, reload, running, rootOf, ...deps }: Deps) {
         deps.worktreeOptions(project),
       ));
     const state = store.read();
-    const arrived = received(id, project.id, at?.root, thread);
+    const folder = at?.root ?? deps.ownFolder(project, { id, title: thread.title ?? "" });
+    const arrived = received(id, project.id, folder, thread);
     store.write({ ...state, threads: [arrived, ...state.threads] }, [project.id]);
     reload(project.id);
     return { project: project.name, branch: at?.branch };

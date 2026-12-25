@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test
 import { existsSync, mkdirSync, mkdtempSync, realpathSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { memorySecrets, type SecretStore } from "../connect/secrets";
 import { startHost, type HostOptions } from "../host";
 import type { Info, Methods, State, Thread } from "../protocol";
@@ -209,7 +209,7 @@ test("a folder without Git sends its conversation only", async () => {
   expect(movedTo).toEqual({ label: expect.any(String), project: "No project" });
   const [arrived] = await threadsOf(there);
   expect(arrived.messages).toEqual(thread.messages!);
-  expect(arrived.worktree).toBeUndefined();
+  expect(dirname(arrived.worktree!)).toEndWith("scratch");
 });
 
 test("a paired device may bring a thread, and never send one away", async () => {

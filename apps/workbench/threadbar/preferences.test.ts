@@ -40,7 +40,7 @@ test("sidebar responds to device preferences, local overrides and modal shortcut
     const question = page.getByRole("alertdialog");
     expect(errors).toEqual([]);
     await button("Pinned").waitFor();
-    expect(await active()).toEqual(["Newest", "Busy", "Latest"]);
+    expect(await active()).toEqual(["Latest", "Newest", "Busy"]);
     expect(await page.locator(".tb-group").count()).toBe(0);
     await menu("Add Project…");
     expect(await page.locator("body").getAttribute("data-added")).toBe("yes");
@@ -59,14 +59,14 @@ test("sidebar responds to device preferences, local overrides and modal shortcut
     expect(await active()).toEqual(["Latest"]);
     expect(await row("Pinned").count()).toBe(0);
     await button("All projects").click();
-    await menu("Sort by Last Activity");
-    expect(await active()).toEqual(["Latest", "Newest", "Busy"]);
+    await menu("Sort by Creation Date");
+    expect(await active()).toEqual(["Newest", "Busy", "Latest"]);
     await button("Change settings").click();
     expect(await page.locator(".tb-group").count()).toBe(0);
     expect(await row("Busy").getAttribute("data-section")).toBe("Working");
-    expect(await active()).toEqual(["Latest", "Newest"]);
-    await menu("Use Project Order");
     expect(await active()).toEqual(["Newest", "Latest"]);
+    await menu("Sort by Last Activity");
+    expect(await active()).toEqual(["Latest", "Newest"]);
     await button("Pinned").click({ button: "right" });
     expect(await page.getByText("Unpin", { exact: true }).getAttribute("aria-keyshortcuts")).toBe(
       "Control+Alt+Shift+P",
@@ -125,7 +125,7 @@ test("sidebar responds to device preferences, local overrides and modal shortcut
     await button("Newest").click({ button: "right" });
     await page.getByRole("menuitem", { name: "Delete Thread" }).click();
     await question.getByRole("button", { name: "Cancel" }).click();
-    expect(await active()).toEqual(["Pinned", "Newest", "Latest"]);
+    expect(await active()).toEqual(["Latest", "Pinned", "Newest"]);
     await button("Newest").click({ modifiers: ["Control"] });
     await button("Latest").click({ modifiers: ["Control"] });
     await button("Latest").click({ button: "right" });

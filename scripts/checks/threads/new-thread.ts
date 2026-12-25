@@ -7,12 +7,13 @@ import { chromium } from "playwright";
 import { runAgentWith } from "../../../packages/agents";
 import { startHost } from "../../../packages/host";
 import type { AddedProject, State } from "../../../packages/protocol";
-import { fixture } from "../../fixtures/fixture";
+import { fixture, keepProjectOrder } from "../../fixtures/fixture";
 import { draftOf } from "../../fixtures/ui";
 
 const shots = resolve("artifacts/new-thread");
 await mkdir(shots, { recursive: true });
 const project = await fixture();
+keepProjectOrder(project);
 const profile = await realpath(project.profile);
 const [orbit, comet, nova] = ["orbit", "comet", "nova"].map((name) => join(profile, name));
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")));
@@ -227,7 +228,7 @@ try {
   await page.getByRole("button", { name: "Send message", exact: true }).click();
   await page.locator(".answer").filter({ hasText: "plan a trip" }).waitFor();
   await answered;
-  assert.equal(runs.at(-1)?.cwd, join(profile, "scratch"));
+  assert.match(runs.at(-1)!.cwd, /scratch.\d{4}-\d\d-\d\d-plan-a-trip-[0-9a-f]{8}$/);
   assert.equal(await branch.count(), 0);
   await shot("4-thread-without-project");
   await page.reload();

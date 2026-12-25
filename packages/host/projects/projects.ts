@@ -18,7 +18,10 @@ type LegacyRow = Omit<State, "threads" | "recovery" | "current"> & {
 };
 type Shared = Omit<State, "threads">;
 // What the user set on a project. A project nobody changed has no row of these.
-type Details = Partial<Omit<Project, "id" | "root">>;
+type Details = Partial<Omit<Project, "id" | "root">> & {
+  /** Where the folder is since it moved. The project keeps the id it was added with. */
+  folder?: string;
+};
 
 const fresh: Shared = { current: null, installed: [], theme: "midnight", fontSize: 13, wordWrap: false };
 
@@ -40,7 +43,7 @@ export function existingFolder(folder: unknown) {
  */
 export function projectStore(db: Database, frontend?: string) {
   const owner = frontend ?? "";
-  const scope = (root: string) => (frontend === undefined ? root : JSON.stringify([root, frontend]));
+  const keyOf = (id: string) => (frontend === undefined ? id : JSON.stringify([id, frontend]));
   db.exec(`
     CREATE TABLE IF NOT EXISTS projects(root TEXT PRIMARY KEY, data TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS projectList(
@@ -69,9 +72,19 @@ export function projectStore(db: Database, frontend?: string) {
       (SELECT coalesce(max(position),0)+1 FROM projectList WHERE frontend=?1))`,
   );
   const delist = db.query("DELETE FROM projectList WHERE frontend=? AND root=?");
+  const allDetails = db.query<{ root: string; data: string }, [string]>(
+    "SELECT root,data FROM projectDetails WHERE frontend=?",
+  );
+  // The ids of the projects whose folder moved, by where it is now.
+  const moved = new Map<string, string>();
+  for (const { root: id, data } of allDetails.all(owner)) {
+    const { folder }: Details = JSON.parse(data);
+    if (folder) moved.set(folder, id);
+  }
+  const idOf = (root: string) => moved.get(root) ?? root;
   const folder = (root: string) => basename(root) || root;
-  const project = (root: string, details: Details = {}): Project => ({
-    id: root,
+  const project = (id: string, { folder: root = id, ...details }: Details = {}): Project => ({
+    id,
     root,
     ...details,
     name: details.name ?? folder(root),
@@ -83,12 +96,36 @@ export function projectStore(db: Database, frontend?: string) {
   const find = (id: string) => list().find((item) => item.id === id);
   const open = () => list().filter((item) => !item.archived);
 
+  // An older build may have saved a folder in the case it was typed in.
+  const listedAt = (root: string) =>
+    list().find((item) => {
+      try {
+        return realpathSync.native(item.root) === root;
+      } catch {
+        return false;
+      }
+    });
+  const loadDetails = db.query<{ data: string }, [string, string]>(
+    "SELECT data FROM projectDetails WHERE frontend=? AND root=?",
+  );
+  function settle(id: string, root: string) {
+    const details: Details = JSON.parse(loadDetails.get(owner, id)?.data ?? "{}");
+    if (details.folder) moved.delete(details.folder);
+    // A project that was in this folder and is off the list lets go of it.
+    const before = moved.get(root);
+    if (before && before !== id) dropDetails.run(owner, before);
+    moved.delete(root);
+    if (root !== id) moved.set(root, id);
+    const data = { ...details, folder: root === id ? undefined : root };
+    saveDetails.run(owner, id, JSON.stringify(data));
+  }
+
   // The saved rows as last read or written, so a save only touches the projects that changed.
   const written = new Map<string, string>();
   // The thread each project last had selected. It stays when a thread elsewhere is selected.
   const selectedIn = new Map<string, string>();
-  function row(root: string) {
-    const key = scope(root);
+  function row(id: string) {
+    const key = keyOf(id);
     const data = loadRow.get(key)?.data;
     if (data === undefined) {
       written.delete(key);
@@ -147,7 +184,8 @@ export function projectStore(db: Database, frontend?: string) {
   })();
 
   return {
-    scope,
+    /** What everything saved about a folder is keyed by. */
+    scope: (root: string) => keyOf(idOf(root)),
     list,
     /**
      * The projects that are not archived. An archived one is still listed, but its folder is
@@ -171,32 +209,38 @@ export function projectStore(db: Database, frontend?: string) {
         pinned: (patch.pinned ?? kept.pinned) || undefined,
         archived: (patch.archived ?? kept.archived) || undefined,
         actions: actions?.length ? actions : undefined,
+        folder: root === id ? undefined : root,
       };
       const data = JSON.stringify(details);
-      if (data === "{}") dropDetails.run(owner, root);
-      else saveDetails.run(owner, root, data);
-      return project(root, JSON.parse(data));
+      if (data === "{}") dropDetails.run(owner, id);
+      else saveDetails.run(owner, id, data);
+      return project(id, JSON.parse(data));
     },
     add(folder: string) {
       const root = existingFolder(folder);
-      // An older build may have saved this folder in the case it was typed in.
-      const known = list().find((item) => {
-        try {
-          return realpathSync.native(item.root) === root;
-        } catch {
-          return false;
-        }
-      });
-      if (!known) enlist.run(owner, root);
+      const known = listedAt(root);
+      let id = known?.id ?? idOf(root);
+      // The project that was in this folder keeps its id, so a new one gets another.
+      const taken = new Set(moved.values());
+      if (!known && !moved.has(root)) for (let n = 2; taken.has(id); n++) id = root + "#" + n;
+      if (!known) enlist.run(owner, id);
+      if (!known && id !== root) settle(id, root);
       // Adding a folder asks for its threads, so an archived project comes back.
-      return this.update(known?.id ?? root, { archived: false })!;
+      return this.update(id, { archived: false })!;
+    },
+    /** The project goes on in another folder, with its threads and settings. */
+    move(id: string, root: string) {
+      const other = listedAt(root);
+      if (other?.id === id) throw Error("The project already uses this folder.");
+      if (other) throw Error("This folder is the project " + other.name + ".");
+      settle(id, root);
     },
     remove(id: string) {
       return delist.run(owner, id).changes > 0;
     },
     /** The saved threads and unsaved editor text of one listed project, and its last selected thread. */
     saved(target: Project) {
-      const data = row(target.root);
+      const data = row(target.id);
       return {
         threads: tagged(target, data?.threads ?? []),
         recovery: data?.recovery,
@@ -214,7 +258,7 @@ export function projectStore(db: Database, frontend?: string) {
       const threads: Thread[] = [];
       const recovery = { ...shared.recovery };
       for (const item of open()) {
-        const data = row(item.root);
+        const data = row(item.id);
         if (!data) continue;
         threads.push(...tagged(item, data.threads));
         if (data.recovery && Object.keys(data.recovery).length) recovery[item.root] = data.recovery;
@@ -228,7 +272,7 @@ export function projectStore(db: Database, frontend?: string) {
       for (const item of open()) {
         delete elsewhere[item.root];
         if (!loaded.includes(item.id)) continue;
-        const key = scope(item.root);
+        const key = keyOf(item.id);
         const mine = threads.filter((thread) => thread.project === item.id);
         const unsaved = Object.keys(recovery[item.root] ?? {}).length ? recovery[item.root] : undefined;
         if (!mine.length && !unsaved) {

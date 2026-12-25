@@ -211,6 +211,8 @@ export type Thread = {
   settledAt?: number;
   /** The value of updated when inactivity settled this thread. Reopening it then sticks. */
   autoSettled?: number;
+  /** Neither inactivity nor a merged pull request settles this thread. */
+  neverAutoSettle?: true;
   /** Side panel width in pixels, while threads keep their own. */
   panelWidth?: number;
   archivedAt?: number;
@@ -296,6 +298,8 @@ export type State = {
     folders?: boolean;
     sort?: "updated_at" | "created_at";
     expanded?: Record<string, boolean>;
+    /** The ids of the projects as the user placed them, while their order is manual. */
+    projects?: string[];
   };
   pullViews?: { name: string; filters: PullFilters }[];
   /** Each project's todos, by project id. They stay when the project is removed, as its threads do. */
@@ -813,13 +817,19 @@ export type Methods = {
   newProject: (name: string) => AddedProject & { commitError?: string };
   /** The project of the threads started without one. Its folder is created when it is missing. */
   openScratch: () => AddedProject;
+  /** Makes a folder inside that project for the thread `id`, named after `title`. */
+  ownFolder: (id: string, title: string) => string;
   /**
    * The prompt links the desktop app received since the last call. They come from outside. The app
    * raises a `prompt-link` event on the page when there are new ones.
    */
   takePromptLinks: () => string[];
+  /** The branch each open checkout has checked out, by its root. */
+  checkedOut: () => Record<string, string>;
   /** The GitHub `owner/name` of each open project that has one, by project id. */
   projectRepositories: () => Record<string, string>;
+  /** Host and path of the Git origin of each open project that has one, by project id. */
+  projectRemotes: () => Record<string, string>;
   /** Creates a private GitHub repository for a new project, pushes to it and returns its name. */
   publishProject: (id: string) => string;
   /** Looks up `owner/name` on GitHub. A name alone is one of the signed-in account's. */
@@ -831,6 +841,10 @@ export type Methods = {
   /** Hides the project and its threads. Both stay saved. */
   archiveProject: (id: string) => Project;
   restoreProject: (id: string) => AddedProject;
+  /** Whether there is no folder at `path`. */
+  folderMissing: (path: string) => boolean;
+  /** The project's folder moved to `folder`. Its id, threads and settings stay. */
+  changeProjectFolder: (id: string, folder: string) => AddedProject;
   /** Changes a project's name or icon. */
   updateProject: (id: string, patch: ProjectPatch) => Project;
   /**

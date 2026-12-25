@@ -115,6 +115,7 @@ export type Field = Base &
     | { kind: "font"; id: FontKey; size: NumericKey; placeholder: string }
     | { kind: "entries"; id: "hiddenNavigationEntries" }
     | { kind: "snooze"; id: "snoozePresets" }
+    | { kind: "rowLayout"; id: "sidebarRowLayout" }
     | { kind: "shell"; id: "terminalShell" }
     | { kind: "shells"; id: "terminalShells" }
     | { kind: "model"; id: "defaultProvider" }
@@ -255,13 +256,15 @@ export const pages: Partial<Record<Page, Section[]>> = {
           kind: "switch",
           id: "projectGrouping",
           title: "Project grouping",
-          description: "Combine matching repositories across environments.",
+          description:
+            "Show the folders of one repository as one project in the sidebar and its filter.",
         },
         {
           kind: "choice",
           id: "projectOrder",
           title: "Project order",
-          description: "Order of projects in the sidebar project picker and command palette.",
+          description:
+            "Order of projects in the sidebar, the project pickers and the command palette. In Manual, drag a project folder in the sidebar.",
           options: {
             updated_at: "Last user message",
             created_at: "Created at",
@@ -274,6 +277,14 @@ export const pages: Partial<Record<Page, Section[]>> = {
           title: "Working section",
           description:
             "Fold working and monitoring threads into a Working section. They return to the top of the inbox when they need you. Folder view keeps them in their project.",
+        },
+        {
+          kind: "rowLayout",
+          id: "sidebarRowLayout",
+          title: "Thread rows",
+          description:
+            "Choose what each thread shows in the sidebar, and where. Drag an item, or move it with the arrow keys. A line with nothing to show folds away.",
+          terms: "branch terminals subagents issues pull request layout customize",
         },
         {
           kind: "choice",

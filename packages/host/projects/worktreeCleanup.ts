@@ -38,7 +38,7 @@ type Deps = {
   /** What runs in `folder` or below it, as a reason not to remove it. */
   busy: (folder: string) => string | undefined;
   /** Puts back the other repositories that were in a worktree. Returns those that could not. */
-  restoreRepositories: (project: string, folder: string, branch: string) => Promise<string[]>;
+  restoreRepositories: (home: string, folder: string, branch: string) => Promise<string[]>;
   /** Lets go of a removed worktree. */
   release: (root: string) => void;
 };
@@ -55,7 +55,10 @@ export function worktreeCleanup(db: Database, { clock = systemClock, ...deps }: 
   const rows = db.query<Row, []>("SELECT * FROM createdWorktrees ORDER BY created");
   const find = db.query<Row, [string]>("SELECT * FROM createdWorktrees WHERE root=?");
   // Projects of every frontend, as a custom one works in its folders with a host of its own.
-  const listed = db.query<{ root: string }, []>("SELECT root FROM projectList");
+  const listed = db.query<{ root: string }, []>(
+    `SELECT coalesce(json_extract(data,'$.folder'),root) AS root
+     FROM projectList LEFT JOIN projectDetails USING (frontend,root)`,
+  );
   const removing = new Set<string>();
   let closed = false;
   let last: CleanupReport | undefined;

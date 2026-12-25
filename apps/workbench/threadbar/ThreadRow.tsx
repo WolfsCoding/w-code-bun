@@ -1,4 +1,11 @@
-import { useState, type MouseEvent, type DragEvent } from "react";
+import {
+  Fragment,
+  useState,
+  type DragEvent,
+  type MouseEvent,
+  type PointerEvent,
+  type ReactNode,
+} from "react";
 import {
   Archive,
   Bell,
@@ -10,22 +17,28 @@ import {
   Clock,
   createLucideIcon,
   GitFork,
-  GitPullRequest,
   History,
   LoaderCircle,
   Pin,
-  Server,
   ShieldAlert,
   SquarePen,
 } from "lucide-react";
+import {
+  completeRowLayout,
+  shownRowLines,
+  type RowItem,
+  type RowLayout,
+} from "../../../packages/preferences/rowLayout";
 import { snoozeForever } from "../../../packages/preferences/snooze";
 import type { Project } from "../../../packages/protocol";
 import { accountLabel, useAccounts } from "../agents/accounts";
-import { ProjectIcon } from "../projects/ProjectIcon";
 import { age } from "../app/state";
-import { clock, dateTime, type TimeFormat } from "../app/time";
+import { clock, type TimeFormat } from "../app/time";
+import { tipCards } from "../ui/Tooltip";
 import { marked } from "../ui/dialogs";
-import { linkedPull, type Row } from "./model";
+import type { Row } from "./model";
+import { rowItems, ThreadCard, type RowFacts, type RowLinks } from "./RowItems";
+import type { SweepAction } from "./useSweep";
 
 // W Code's question glyph from wc-threads/src/navigation.ts. See licenses/code-oss.txt.
 const InputIcon = createLucideIcon("ThreadInput", [
@@ -54,8 +67,11 @@ type Props = {
   current: boolean;
   selected: boolean;
   compact: boolean;
-  /** Whether the line with the environment, pull request and agent shows. */
+  /** Whether the bottom line shows. */
   details: boolean;
+  layout: RowLayout;
+  facts: RowFacts;
+  links: RowLinks;
   timeFormat?: TimeFormat;
   now: number;
   renaming: boolean;
@@ -63,6 +79,8 @@ type Props = {
   open: (e: MouseEvent) => void;
   options: (e: MouseEvent, snooze?: boolean) => void;
   action: (action: "Settled" | "Active" | "Archived" | "Wake") => void;
+  /** The button is pressed. Dragged on, it does the same to the rows it passes. */
+  sweep: (e: PointerEvent<HTMLElement>, action: SweepAction) => void;
   drag: (e: DragEvent) => void;
   over: (e: DragEvent) => void;
   drop: (e: DragEvent) => void;
@@ -113,15 +131,39 @@ export function ThreadRow(p: Props) {
   const [title, edit] = useState("");
   const draft = !!t.draft.trim() && !current;
   const provider = accountLabel(useAccounts(), t);
-  const pr = linkedPull(t);
   const origin =
     t.agent === "delegate"
       ? "Subagent" + (p.parent ? " of " + p.parent : "")
       : t.agent
         ? "Started by an agent"
         : p.parent && "Fork of " + p.parent;
-  const subject = (
-    <span className={"subject tb-title clip" + (p.titling ? " titling" : "")}>{t.title}</span>
+  const { facts } = p;
+  const shown = { thread: t, project, provider, facts };
+  const items: Partial<Record<RowItem, ReactNode>> = {
+    ...rowItems(shown, p.links),
+    title: <span className={"subject tb-title clip" + (p.titling ? " titling" : "")}>{t.title}</span>,
+    time: <Time {...{ row, now, timeFormat }} />,
+  };
+  const layout = completeRowLayout(p.layout);
+  // A hidden time still leaves the thread's status, which needs the user.
+  if (row.label && layout.hidden.includes("time")) layout.top.push("time");
+  const inHeading = ["title", "time", "projectIcon", "projectName"];
+  const lines: { key: string; items: RowItem[] }[] = compact
+    ? [
+        { key: "top", items: ["title", "time"] },
+        ...(p.details
+          ? [{ key: "bottom", items: layout.bottom.filter((item) => !inHeading.includes(item)) }]
+          : []),
+      ]
+    : shownRowLines(layout, (item) => !!items[item]).map(({ line, items }) => ({ key: line, items }));
+  const home = lines.some((line) => line.items.includes("projectName")) ? "projectName" : "title";
+  const markers = (
+    <>
+      {home === "title" && !compact && t.pinned && <Pin aria-label="Pinned" />}
+      {t.agent ? <Bot aria-label={origin} /> : p.parent && <GitFork aria-label="Fork" />}
+      {t.scheduled !== undefined && <CalendarClock aria-label="Started by a schedule" />}
+      {draft && <SquarePen aria-label="Unsent draft" className="tb-draft-icon" />}
+    </>
   );
   return (
     <div
@@ -178,13 +220,18 @@ export function ThreadRow(p: Props) {
             .join(", ")}
           data-tip={[
             t.title,
-            name + " · " + provider + (t.model ? " · " + t.model : ""),
+            name,
+            provider,
+            t.model,
             origin,
-            t.scheduled !== undefined && "Started by the scheduled task “" + t.scheduled + "”",
-            dateTime(t.updated, timeFormat),
-          ]
-            .filter(Boolean)
-            .join("\n")}
+            ...Object.values(facts),
+            t.updated,
+          ].join()}
+          ref={(node) => {
+            if (!node) return;
+            const failed = row.label === "Failed" || row.label === "Limited";
+            tipCards.set(node, <ThreadCard {...shown} {...{ origin, failed, timeFormat }} />);
+          }}
           onClick={p.open}
           draggable={!busy && !t.archivedAt}
           onDragStart={p.drag}
@@ -197,36 +244,25 @@ export function ThreadRow(p: Props) {
             }
           }}
         >
-          <span className="meta tb-heading row">
-            {compact ? (
-              subject
-            ) : (
-              <>
-                <ProjectIcon project={project} />
-                {t.pinned && <Pin aria-label="Pinned" />}
-                <span className="clip">{name}</span>
-              </>
-            )}
-            {t.agent ? <Bot aria-label={origin} /> : p.parent && <GitFork aria-label="Fork" />}
-            {t.scheduled !== undefined && <CalendarClock aria-label="Started by a schedule" />}
-            {draft && <SquarePen aria-label="Unsent draft" className="tb-draft-icon" />}
-            <Time {...{ row, now, timeFormat }} />
-          </span>
-          {!compact && subject}
-          {row.hit && <span className="tb-excerpt">{marked(row.hit.excerpt, row.hit.spans)}</span>}
-          {p.details && (
-            <span className="tb-environment row">
-              <Server aria-label="Local environment" />
-              <span className="clip">Local</span>
-              <span className="fill" />
-              {pr && (
-                <span className="row tb-pr">
-                  <GitPullRequest />#{pr.number}
-                </span>
-              )}
-              <img alt={provider} draggable={false} src={"/" + t.provider + ".svg"} />
+          {lines.map((line, i) => (
+            <span
+              key={line.key}
+              className={
+                "row " +
+                (!i ? "meta tb-heading" : line.items.includes("title") ? "" : "tb-environment") +
+                (!compact && line.items.includes("title") ? " tb-titled" : "")
+              }
+            >
+              {line.items.map((item, at) => (
+                <Fragment key={at}>
+                  {item === home && home === "projectName" && t.pinned && <Pin aria-label="Pinned" />}
+                  {item === "spacer" ? <span className="fill" /> : items[item]}
+                  {item === home && markers}
+                </Fragment>
+              ))}
             </span>
-          )}
+          ))}
+          {row.hit && <span className="tb-excerpt">{marked(row.hit.excerpt, row.hit.spans)}</span>}
         </button>
       )}
       {/* A nested thread is in its parent's section, so only the parent can leave it. */}
@@ -243,12 +279,22 @@ export function ThreadRow(p: Props) {
                   <Archive />
                 </button>
               )}
-              <button data-tip aria-label="Un-settle Thread" onClick={() => p.action("Active")}>
+              <button
+                data-tip
+                aria-label="Un-settle Thread"
+                onPointerDown={(e) => p.sweep(e, "Active")}
+                onClick={() => p.action("Active")}
+              >
                 <History />
               </button>
             </>
           ) : section === "Snoozed" ? (
-            <button data-tip aria-label="Wake Thread" onClick={() => p.action("Wake")}>
+            <button
+              data-tip
+              aria-label="Wake Thread"
+              onPointerDown={(e) => p.sweep(e, "Wake")}
+              onClick={() => p.action("Wake")}
+            >
               <Bell />
             </button>
           ) : (
@@ -256,7 +302,11 @@ export function ThreadRow(p: Props) {
               <button data-tip aria-label="Snooze Thread" onClick={(e) => p.options(e, true)}>
                 <Clock />
               </button>
-              <button data-tip="Settle Thread" onClick={() => p.action("Settled")}>
+              <button
+                data-tip="Settle Thread"
+                onPointerDown={(e) => p.sweep(e, "Settled")}
+                onClick={() => p.action("Settled")}
+              >
                 <Check />
                 <span>Settle</span>
               </button>

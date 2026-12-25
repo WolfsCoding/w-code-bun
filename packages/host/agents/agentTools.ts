@@ -40,6 +40,8 @@ type Deps = {
   issues: (root: string, scope?: IssueScope) => Promise<IssueProvider>;
   /** Creates a Git worktree on a new branch from the commit checked out in `root`. */
   createWorktree: (root: string, branch: string) => Promise<string>;
+  /** Makes a folder for a thread that belongs to no project. */
+  ownFolder: (project: Project, thread: Pick<Thread, "id" | "title">) => string | undefined;
   addProject: (path: string) => Project;
   updateProject: (id: string, patch: { name?: string; pinned?: boolean }) => Project;
   link: (link: AgentLink) => void;
@@ -122,14 +124,16 @@ export function agentTools(deps: Deps): AgentTool[] {
     if (!isAccess(caller.access)) throw Error("A read-only turn starts no threads.");
     const access = heldAccess(provider, allowed(args.access ?? caller.access, caller));
     const id = crypto.randomUUID();
+    const title = titleSeed(args.title ?? prompt);
     let root = project.id === caller.project ? caller.root : project.root;
     if (args.worktree) root = await deps.createWorktree(root, "agent/" + id.slice(0, 8));
+    else if (root === project.root) root = deps.ownFolder(project, { id, title }) ?? root;
     const now = Date.now();
     return {
       id,
       project: project.id,
       ...(root === project.root ? {} : { worktree: root }),
-      title: titleSeed(args.title ?? prompt),
+      title,
       provider,
       ...(account === undefined ? {} : { account }),
       model,

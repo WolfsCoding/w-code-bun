@@ -14,7 +14,7 @@ export function settleInactive(
 ): State {
   let changed = false;
   const threads = state.threads.map((t) => {
-    if (t.side || t.autoSettled === t.updated) return t;
+    if (t.side || t.neverAutoSettle || t.autoSettled === t.updated) return t;
     if (t.settled || t.snoozedUntil) {
       changed = true;
       return { ...t, autoSettled: t.updated };
@@ -42,7 +42,7 @@ export function finishedPulls(threads: Thread[], status: Status, open: Set<strin
     if (hasOpenPull(t)) open.add(t.id);
     else if (open.has(t.id) && !status[t.id] && !t.watching) {
       open.delete(t.id);
-      if (t.pullRequests?.length && !t.settled && !unsent(t)) return [t.id];
+      if (t.pullRequests?.length && !t.settled && !t.neverAutoSettle && !unsent(t)) return [t.id];
     }
     return [];
   });

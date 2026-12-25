@@ -598,21 +598,39 @@ test("New Project starts a repository of its own and Clone copies one into an em
   }
 });
 
-test("threads without a project share one folder in the profile, which comes back when it is gone", async () => {
+test("threads without a project work in folders of the profile, one each", async () => {
   const host = start();
-  const { scratch, projects } = await call<Info>(host, "init");
+  const first = await call<Info>(host, "init");
+  const { scratch, projects } = first;
   expect(scratch).toBe(join(profile, "scratch"));
   expect(projects).toEqual([]);
   const { project } = await call<AddedProject>(host, "openScratch");
   expect(project).toMatchObject({ id: scratch, root: scratch, name: "No project" });
   expect((await call<AddedProject>(host, "openScratch")).project).toEqual(project);
   expect(await call(host, "list", [scratch, ""])).toEqual([]);
+
+  const own = await call<string>(host, "ownFolder", ["2f1c9a77-1", "Plan: a trip to Málaga!"]);
+  expect(own.slice(project.root.length + 1)).toMatch(/^\d{4}-\d\d-\d\d-plan-a-trip-to-malaga-2f1c9a77$/);
+  const other = await call<string>(host, "ownFolder", ["2f1c9a77-1", "Plan: a trip to Málaga!"]);
+  expect(other).toBe(own + "-2");
+  expect(await call(host, "list", [own, ""])).toEqual([]);
+  expect(await refusal(host, "list", [join(project.root, "2026-01-01-gone"), ""])).toContain("Unknown");
+  expect(await refusal(host, "list", [profile, ""])).toContain("Unknown");
+  const state = { ...first.state, threads: [{ ...thread("t", project), worktree: own }] };
+  await call(host, "persist", [state, [project.id]]);
+  // The folder can become a project, and is not the shared one's then.
+  const promoted = await call<AddedProject>(host, "addProject", [own]);
+  expect(promoted.project).toMatchObject({ id: own, root: own });
+  await call(host, "removeProject", [own]);
   await host.close();
 
   await rm(project.root, { recursive: true });
   const next = start();
   expect((await call<Info>(next, "init")).projects).toEqual([project]);
   expect(await call(next, "list", [scratch, ""])).toEqual([]);
+  // A deleted folder of one thread is reported as missing instead.
+  expect(await call(next, "folderMissing", [own])).toBeTrue();
+  expect(await refusal(next, "list", [own, ""])).toContain("Unknown");
 
   const custom = start({ frontend: assets, database: join(profile, "custom.sqlite") });
   expect(await call<Info>(custom, "init")).not.toHaveProperty("scratch");
@@ -955,5 +973,72 @@ test("an archived project keeps its row and files untouched and comes back with 
   expect(await call(next, "removeProject", [pb.id])).toBeTrue();
   expect((await call<AddedProject>(next, "addProject", [b])).threads.map((item) => item.id)).toEqual([
     "tb",
+  ]);
+});
+
+test("a project whose folder moved goes on in the new one with everything it had", async () => {
+  const { host, a, b, pa, pb, state, loaded } = await pair({ run: waiting });
+  await git(a, ["init", "-q"]);
+  await git(a, ["config", "user.name", "Orbit"]);
+  await git(a, ["config", "user.email", "orbit@example.invalid"]);
+  await git(a, ["add", "."]);
+  await git(a, ["commit", "-qm", "Alpha"]);
+  const worktree = join(profile, "alpha-feature");
+  await git(a, ["worktree", "add", "-q", "-b", "feature", worktree]);
+  const wrote = await begin(host, job(a, "ta", "write", { access: "auto-accept-edits" }));
+  await wrote.rest();
+  await call(host, "updateProject", [pa.id, { name: "First" }]);
+  await call(host, "preferences", ["project", { defaultAccess: "approval-required" }, pa.id]);
+  const threads = [...state.threads, { ...thread("tw", pa), worktree }];
+  await call(host, "persist", [{ ...state, threads }, loaded]);
+
+  const moved = join(profile, "moved");
+  expect(await call(host, "folderMissing", [a])).toBeFalse();
+  expect(await refusal(host, "changeProjectFolder", [pa.id, a])).toContain("already uses");
+  expect(await refusal(host, "changeProjectFolder", [pa.id, b])).toContain("the project beta");
+  expect(await refusal(host, "changeProjectFolder", [pa.id, moved])).toContain("Folder not found");
+  await rename(a, moved);
+  expect(await call(host, "folderMissing", [a])).toBeTrue();
+  const added = await call<AddedProject>(host, "changeProjectFolder", [pa.id, moved]);
+  expect(added.project).toEqual({ ...pa, name: "First", root: moved });
+  expect(added.preferences).toEqual({ defaultAccess: "approval-required" });
+  expect(added.recovery).toEqual({ [moved]: { "notes.md": unsaved("alpha draft") } });
+  expect(added.threads.map(({ id }) => id)).toEqual(["ta", "tw"]);
+  expect(await call(host, "turnChanges", [moved, "ta", "ta-write"])).toMatchObject([
+    { path: "notes.md", before: "alpha\n", after: "agent\n" },
+  ]);
+  // Git finds the worktree from the new place, so its thread works too.
+  expect(await call(host, "git", [worktree])).toMatchObject({ branch: "feature" });
+
+  const busy = await begin(host, job(moved, "ta", "wait"));
+  expect(busy.first).toContain(JSON.stringify(moved));
+  expect(await refusal(host, "changeProjectFolder", [pa.id, profile])).toContain("Stop the running");
+  await call(host, "cancel", ["ta"]);
+  await busy.rest();
+  const now = { ...state, threads, recovery: added.recovery };
+  await call(host, "persist", [{ ...now, threads: [threads[0], threads[2]] }, [pa.id]]);
+  await host.close();
+
+  // Another project in the old folder starts empty, and the first one keeps what is its own.
+  await folder("alpha", "new\n");
+  const reopened = start({ run: waiting });
+  const second = await call<AddedProject>(reopened, "addProject", [a]);
+  expect(second.project).toMatchObject({ root: a, name: "alpha" });
+  expect(second.project.id).not.toBe(pa.id);
+  expect(second.threads).toEqual([]);
+  expect(second.preferences).toEqual({});
+  expect(await call(reopened, "turns", [a, "ta"])).toEqual([]);
+  await call(reopened, "persist", [
+    { ...now, threads: [thread("new", second.project)] },
+    [second.project.id],
+  ]);
+  await reopened.close();
+  const { projects, state: read } = await call<Info>(start({ run: waiting }), "init");
+  expect(projects).toEqual([added.project, pb, second.project]);
+  expect(read.threads.map(({ id, project }) => [id, project])).toEqual([
+    ["ta", pa.id],
+    ["tw", pa.id],
+    ["tb", pb.id],
+    ["new", second.project.id],
   ]);
 });

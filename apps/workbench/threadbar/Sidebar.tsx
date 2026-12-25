@@ -8,16 +8,20 @@ import {
   type Dispatch,
   type SetStateAction,
   type MouseEvent,
+  type ReactNode,
   type DragEvent,
   type RefObject,
 } from "react";
 import {
   Archive,
   ArchiveRestore,
+  ArrowDown,
+  ArrowUp,
   Bell,
   Check,
   ChevronRight,
   Clock,
+  Copy as CopyIcon,
   CornerLeftUp,
   Ellipsis,
   FolderInput,
@@ -26,6 +30,7 @@ import {
   GitFork,
   GitPullRequest,
   History,
+  Link as LinkIcon,
   ListTree,
   Mail,
   MailOpen,
@@ -37,14 +42,18 @@ import {
   RefreshCw,
   Search,
   SquarePen,
+  Timer,
+  TimerOff,
   Trash2,
   Ungroup,
 } from "lucide-react";
+import type { IssueLink } from "../../../packages/issues/types";
 import { defaults } from "../../../packages/preferences";
 import { commandOf, shownKey } from "../../../packages/preferences/keys";
 import { focusedThread, listKeys } from "./listKeys";
 import { snoozeForever, snoozeOptions } from "../../../packages/preferences/snooze";
 import type { Info, Project, State, Thread, ThreadGroup } from "../../../packages/protocol";
+import type { PullLink } from "../../../packages/pulls/model";
 import { ConfirmDialog } from "../ui/dialogs";
 import { clock } from "../app/time";
 import type { ProjectActions } from "../app/workspace";
@@ -69,11 +78,15 @@ import {
 } from "./model";
 import { NewThreadButton, ProjectScopeMenu } from "./ProjectMenus";
 import { useMessageHits, type MessageHit } from "../palette/messages";
+import { groupId, isPinnedGroup, placeGroup, type ProjectGroup } from "../projects/order";
 import { ProjectIcon } from "../projects/ProjectIcon";
+import type { Copy } from "../threads/copies";
 import { AddToGroup, EditGroup, GroupIcon } from "../threads/GroupDialogs";
 import { SnoozeDialog } from "../threads/SnoozeDialog";
 import { blocks, groupLabel, joinable, type Block } from "./groups";
+import type { RowFacts } from "./RowItems";
 import { statuses, ThreadRow } from "./ThreadRow";
+import { useSweep } from "./useSweep";
 import "./sidebar.css";
 
 type Props = {
@@ -92,7 +105,15 @@ type Props = {
   /** Whether neither the thread nor one of its side chats runs. */
   canMove: (thread: Thread) => boolean;
   /** Opens the dialog that moves a thread to another project. */
-  askMove: (thread: Thread) => void;
+  askMove: (thread: Thread, project?: string) => void;
+  /** Attaches dropped files to the message of a thread and shows it. */
+  attach: (thread: string, data: DataTransfer) => void;
+  /** Whether the thread works alone in a folder that can become a project. */
+  canBecomeProject: (thread: Thread) => boolean;
+  turnIntoProject: (thread: Thread) => Promise<void>;
+  copyLink: (thread: Thread) => void;
+  copies: (thread: Thread) => Copy[];
+  copy: (copy: Copy) => void;
   canPopOut: (thread: Thread) => boolean;
   /** Shows a thread in a window of its own, or raises that window. */
   popOut: (id: string) => void;
@@ -100,7 +121,10 @@ type Props = {
   editSnoozes: () => void;
   titles: Titles;
   /** Shows a pull request linked to `thread`. */
-  openPullRequest: (link: NonNullable<ReturnType<typeof linkedPull>>, thread: string) => void;
+  openPullRequest: (link: PullLink, thread: string) => void;
+  openIssue: (link: IssueLink, thread: string) => void;
+  /** What a row shows besides what its thread holds. */
+  rowFacts: (thread: Thread) => RowFacts;
   /** Deletes a thread and its turn history. */
   remove: (id: string) => Promise<void>;
   report: (error: unknown) => void;
@@ -108,6 +132,7 @@ type Props = {
 type Shelf = "Pinned" | "Active" | "Settled" | "Archived";
 const verbs = { Pinned: "Pinned", Active: "Moved to active", Settled: "Settled", Archived: "Archived" };
 const initialLimit = 10;
+const rootOf = (project: Project) => project.root;
 
 export function Sidebar({
   info,
@@ -122,11 +147,19 @@ export function Sidebar({
   fork,
   canMove,
   askMove,
+  attach,
+  canBecomeProject,
+  turnIntoProject,
+  copyLink,
+  copies,
+  copy,
   canPopOut,
   popOut,
   editSnoozes,
   titles,
   openPullRequest,
+  openIssue,
+  rowFacts,
   remove,
   report,
 }: Props) {
@@ -135,9 +168,11 @@ export function Sidebar({
     () => inScope(state.threads, projects.scope).filter(isListed),
     [state.threads, projects.scope],
   );
-  const listed = projects.scope?.length
-    ? projects.list.filter((project) => projects.scope!.includes(project.id))
-    : projects.list;
+  const { scope } = projects;
+  const listed = projects.groups.flatMap((group) => {
+    const [first, ...rest] = group.filter((project) => !scope?.length || scope.includes(project.id));
+    return first ? [[first, ...rest] satisfies ProjectGroup] : [];
+  });
   const names = Object.fromEntries(projects.list.map((project) => [project.id, project.name]));
   const previousStatus = useRef(status);
   useLayoutEffect(() => {
@@ -158,7 +193,7 @@ export function Sidebar({
   const snoozes = () => snoozeOptions(new Date(), snoozePresets, (time) => clock(time, timeFormat));
   const prefs = {
     ...local,
-    sort: local.sort ?? projectOrder,
+    sort: local.sort ?? ("updated_at" as const),
     workingSection: preferences.workingSection,
   };
   const [query, filter] = useState("");
@@ -186,7 +221,10 @@ export function Sidebar({
   const [dragging, drag] = useState<string[]>([]);
   // Whether a group's heading is dragged, with all its threads.
   const [carried, carry] = useState(false);
+  // The project folder that is dragged, by its groupId.
+  const [folder, dragFolder] = useState<string>();
   const [marker, highlight] = useState<{ id: string; side: string }>();
+  const { swept, start: sweep } = useSweep((ids, action) => move(ids, action));
   const searching = !!query.trim();
   const empty = !threads.length;
   const messages = useMessageHits(threads, query);
@@ -194,7 +232,7 @@ export function Sidebar({
   const byId = new Map(threads.map((t) => [t.id, t]));
   const targets = (id: string) => (selection.includes(id) ? selection : [id]);
   const expanded = searching ? searchOpen : (prefs.expanded ?? {});
-  // Sections are keyed by their name, project folders by the project's id and thread groups by
+  // Sections are keyed by their name, project folders by groupId and thread groups by
   // groupKey. What is set aside starts closed.
   const isOpen = (key: string) =>
     expanded[key] ?? (searching || !/^(Snoozed|Settled|Archived)(:|$)/.test(key));
@@ -203,8 +241,10 @@ export function Sidebar({
   const groupKey = (section: Section, group: ThreadGroup) =>
     collapsible(section) ? section + ":" + group.id : group.id;
   const rows = (section: Section) => buckets.get(section)!;
-  const members = (project: Project) =>
-    rows("Active").filter(({ thread }) => thread.project === project.id && !thread.group);
+  const members = (folder: ProjectGroup) =>
+    rows("Active").filter(
+      ({ thread }) => !thread.group && folder.some((project) => project.id === thread.project),
+    );
   const paged = (section: Section) =>
     rows(section).filter(
       ({ thread }, i) =>
@@ -221,8 +261,8 @@ export function Sidebar({
       : rows.filter(({ thread }) => thread.id === current);
   const shown = (section: Section) => [
     ...layout(section).flatMap((block) => opened(section, block)),
-    ...(grouped(section) ? listed : []).flatMap((project) =>
-      members(project).filter(({ thread }) => thread.id === current || isOpen(project.id)),
+    ...(grouped(section) ? listed : []).flatMap((folder) =>
+      members(folder).filter(({ thread }) => thread.id === current || isOpen(groupId(folder))),
     ),
   ];
   const visible = sections.flatMap(shown).map((r) => r.thread.id);
@@ -347,7 +387,7 @@ export function Sidebar({
       ],
     });
   }
-  function options(e: MouseEvent, t?: Thread, snooze = false, project?: Project) {
+  function options(e: MouseEvent, t?: Thread, snooze = false, folder?: ProjectGroup) {
     e.preventDefault();
     e.stopPropagation();
     const point = pointOf(e);
@@ -422,6 +462,12 @@ export function Sidebar({
             disabled: !canMove(t),
             run: () => askMove(t),
           });
+          if (canBecomeProject(t))
+            change.push({
+              label: "Turn into Project",
+              icon: <FolderPlus />,
+              run: () => void turnIntoProject(t).catch(report),
+            });
           if (t.parent && byId.has(t.parent))
             go.push({
               label: "Go to Parent Thread",
@@ -442,6 +488,17 @@ export function Sidebar({
               run: () => openPullRequest(pr, t.id),
             });
         }
+        if (preferences.autoSettleMerged || preferences.autoSettleInactive || t.neverAutoSettle)
+          change.push({
+            label: t.neverAutoSettle ? "Allow Auto-settle" : "Never Auto-settle",
+            icon: t.neverAutoSettle ? <Timer /> : <TimerOff />,
+            run: () =>
+              edit(
+                ids,
+                { neverAutoSettle: !t.neverAutoSettle || undefined },
+                t.neverAutoSettle ? "Auto-settle allowed" : "Kept from auto-settle",
+              ),
+          });
         const inGroup = ids.some((id) => byId.get(id)?.group);
         change.push({
           label: inGroup ? "Move to Group…" : "Add to Group…",
@@ -454,6 +511,19 @@ export function Sidebar({
             icon: <Ungroup />,
             run: () => edit(ids, { group: undefined }, "Removed from group"),
           });
+      }
+      if (single) {
+        go.push({ label: "Copy Link", icon: <LinkIcon />, run: () => copyLink(t) });
+        go.push({
+          label: "Copy Other",
+          icon: <CopyIcon />,
+          sub: true,
+          run: () =>
+            show({
+              ...point,
+              items: copies(t).map((it) => ({ label: it.label, run: () => copy(it) })),
+            }),
+        });
       }
       leave.push({
         label: single ? "Delete Thread" : "Delete " + ids.length + " Threads",
@@ -470,20 +540,45 @@ export function Sidebar({
       );
       return show({ ...point, items });
     }
+    const [project, ...rest] = folder ?? [];
+    /** Runs on the folder's project, or asks which one when it has several. */
+    const each = (verb: string, icon: ReactNode, run: (id: string) => void): MenuItem => ({
+      label: verb + " " + project!.name + (rest.length ? "…" : ""),
+      icon,
+      sub: rest.length > 0,
+      run: () =>
+        rest.length
+          ? show({
+              ...point,
+              items: folder!.map((project) => ({
+                label: rootOf(project),
+                icon: <ProjectIcon project={project} />,
+                run: () => run(project.id),
+              })),
+            })
+          : run(project!.id),
+    });
     const items: MenuItem[] = [
-      {
-        label: project ? "New Thread in " + project.name : "New Thread",
-        icon: <SquarePen />,
-        run: () => startThread(project?.id),
-      },
+      project
+        ? each("New Thread in", <SquarePen />, startThread)
+        : { label: "New Thread", icon: <SquarePen />, run: () => startThread() },
       { label: "Add Project…", icon: <FolderPlus />, run: projects.add },
     ];
-    if (project)
-      items.push({
-        label: "Remove " + project.name,
-        icon: <FolderMinus />,
-        run: () => projects.remove(project.id),
-      });
+    if (folder && projectOrder === "manual") {
+      const at = listed.findIndex((group) => groupId(group) === groupId(folder));
+      const step = (label: string, icon: ReactNode, to: number): MenuItem => {
+        const other = listed.at(to);
+        const possible = to >= 0 && !!other && isPinnedGroup(other) === isPinnedGroup(folder);
+        return {
+          label,
+          icon,
+          disabled: !possible,
+          run: () => arrange(groupId(folder), groupId(other!), to > at),
+        };
+      };
+      items.push(step("Move Up", <ArrowUp />, at - 1), step("Move Down", <ArrowDown />, at + 1));
+    }
+    if (project) items.push(each("Remove", <FolderMinus />, projects.remove));
     items.push(
       {
         label: "Project Folders",
@@ -503,9 +598,6 @@ export function Sidebar({
         run: () => sortBy("created_at"),
       },
     );
-    if (local.sort && preferences.projectOrder) {
-      items.push({ label: "Use Project Order", run: () => configure({ sort: undefined }) });
-    }
     show({ ...point, items });
   }
   function groupOptions(e: MouseEvent, section: Section, group: ThreadGroup) {
@@ -658,8 +750,21 @@ export function Sidebar({
     drag([]);
     carry(false);
     highlight(undefined);
+    dragFolder(undefined);
+  }
+  const withFiles = (e: DragEvent) => e.dataTransfer.types.includes("Files");
+  /** Files over the row of a thread that takes them, or over anything else in the sidebar. */
+  function overFiles(e: DragEvent, id?: string) {
+    const t = id === undefined ? undefined : byId.get(id);
+    const takes = !!t && !t.settled && !t.archivedAt && !t.movedTo;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = takes ? "copy" : "none";
+    if (marker?.id !== (takes ? id : undefined))
+      highlight(takes ? { id: t.id, side: "files" } : undefined);
   }
   function over(e: DragEvent, section: Section, id?: string) {
+    if (withFiles(e)) return overFiles(e, id);
     if (
       !dragging.length ||
       !(section === "Active" || section === "Pinned" || section === "Settled") ||
@@ -675,6 +780,11 @@ export function Sidebar({
   }
   /** `id` is the row under the pointer, or the heading of `heading`. */
   function drop(e: DragEvent, section: Section, id?: string, heading?: ThreadGroup) {
+    if (withFiles(e)) {
+      e.preventDefault();
+      if (id !== undefined && marker?.id === id) attach(id, e.dataTransfer);
+      return endDrag();
+    }
     if (!dragging.length || marker?.id !== (id ?? section)) return;
     e.preventDefault();
     if (section === "Settled") move(dragging, section);
@@ -711,9 +821,16 @@ export function Sidebar({
         parent={t.parent ? byId.get(t.parent)?.title : undefined}
         busy={!!status[t.id]}
         titling={titles.writing[t.id]}
-        selected={selection.includes(t.id)}
+        selected={selection.includes(t.id) || swept.includes(t.id)}
+        sweep={sweep}
         compact={!!row.nested || (!!grouped(section) && !t.group)}
         details={!row.nested && (!grouped(section) || !!t.group || !!preferences.twoLineFolderRows)}
+        layout={preferences.sidebarRowLayout ?? defaults.sidebarRowLayout}
+        facts={rowFacts(t)}
+        links={{
+          openPull: (link) => openPullRequest(link, t.id),
+          openIssue: (link) => openIssue(link, t.id),
+        }}
         timeFormat={timeFormat}
         renaming={renaming === t.id}
         rename={(title) => {
@@ -739,16 +856,61 @@ export function Sidebar({
       />
     );
   }
-  function renderFolder(project: Project) {
-    const all = members(project);
+  /** Puts the folder `id` before or after the folder `target`. Pinned ones stay above the others. */
+  function arrange(id: string, target: string, after: boolean) {
+    const at = (id: string) => projects.groups.findIndex((group) => groupId(group) === id);
+    configure({ projects: placeGroup(projects.groups, at(id), at(target) + Number(after)) });
+  }
+  function renderFolder(held: ProjectGroup) {
+    const all = members(held);
     if (searching && !all.length) return null;
+    const [project] = held;
+    const key = groupId(held);
+    const other = listed.find((group) => groupId(group) === folder);
+    const accepts = !!other && other !== held && isPinnedGroup(other) === isPinnedGroup(held);
+    const guest = dragging.length === 1 ? byId.get(dragging[0]) : undefined;
+    const moves = !!guest && canMove(guest) && !held.some(({ id }) => id === guest.project);
     return (
-      <div key={project.id} className="tb-section tb-group">
+      <div
+        key={key}
+        className="tb-section tb-group"
+        data-drop={marker?.id === key ? marker.side : undefined}
+        onDragOver={(e) => {
+          if (moves) {
+            e.preventDefault();
+            return highlight({ id: key, side: "into" });
+          }
+          if (!accepts) return;
+          e.preventDefault();
+          const box = e.currentTarget.getBoundingClientRect();
+          highlight({ id: key, side: e.clientY > box.top + box.height / 2 ? "after" : "before" });
+        }}
+        onDrop={(e) => {
+          if (moves) {
+            e.preventDefault();
+            endDrag();
+            return askMove(guest, project.id);
+          }
+          if (!accepts) return;
+          e.preventDefault();
+          arrange(folder!, key, marker?.side === "after");
+          endDrag();
+        }}
+      >
         <div className="row">
           <button
             className="tb-toggle"
-            aria-expanded={isOpen(project.id)}
-            onClick={() => toggle(project.id)}
+            aria-expanded={isOpen(key)}
+            onClick={() => toggle(key)}
+            data-tip={
+              held.length > 1 ? "Folders of one repository:\n" + held.map(rootOf).join("\n") : undefined
+            }
+            draggable={projectOrder === "manual"}
+            onDragStart={(e) => {
+              e.dataTransfer.effectAllowed = "move";
+              e.dataTransfer.setData("text/plain", project.name);
+              dragFolder(key);
+            }}
           >
             <ChevronRight />
             <ProjectIcon project={project} />
@@ -758,14 +920,14 @@ export function Sidebar({
           <button
             data-tip
             aria-label="Project options"
-            onClick={(e) => options(e, undefined, false, project)}
-            onContextMenu={(e) => options(e, undefined, false, project)}
+            onClick={(e) => options(e, undefined, false, held)}
+            onContextMenu={(e) => options(e, undefined, false, held)}
           >
             <Ellipsis />
           </button>
         </div>
         <div className="tb-members">
-          {all.filter(({ thread }) => thread.id === current || isOpen(project.id)).map(renderRow)}
+          {all.filter(({ thread }) => thread.id === current || isOpen(key)).map(renderRow)}
         </div>
       </div>
     );
@@ -885,6 +1047,13 @@ export function Sidebar({
         if (!(e.target instanceof HTMLInputElement)) options(e);
       }}
       onDragEnd={endDrag}
+      onDragOver={(e) => {
+        if (withFiles(e)) overFiles(e);
+      }}
+      onDragLeave={(e) => {
+        if (withFiles(e) && !e.currentTarget.contains(e.relatedTarget as Node | null))
+          highlight(undefined);
+      }}
     >
       <div className="tb-header row">
         <div className="tb-search row fill">
