@@ -3,6 +3,9 @@ const wholeDocument =
   /\[\^|^[ \t>]*\[[^\]\n]+\]:|^ {0,3}<(?:!--|\?|![A-Z]|!\[CDATA\[|(?:script|pre|style|textarea)\b)/im;
 // A number alone may be the start of an item that is still streaming in.
 const listItem = /^ {0,3}(?:[-*+]|\d{1,9}(?:[.)]|$))(?:[ \t]|$)/;
+const detailsStart = /^\s*<details\b/i;
+const detailsEnd = /^\s*<\/details\s*>|<\/details\s*>\s*$/i;
+const count = (line: string, tag: RegExp) => line.match(tag)?.length ?? 0;
 const opener = /^([ \t]*(?:(?:[-*+]|\d{1,9}[.)]|>)[ \t]*)*)(`{3,}(?!.*`)|~{3,}|\$\$|\\\[)(.*)$/;
 
 function closes(line: string, fence: { mark: string; indent: number }) {
@@ -33,6 +36,7 @@ export function splitBlocks(text: string): string[] {
   let start = 0;
   let at = 0;
   let blank = false;
+  let details = 0;
   let fence: { mark: string; indent: number } | undefined;
   for (const raw of text.split("\n")) {
     const line = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
@@ -41,11 +45,13 @@ export function splitBlocks(text: string): string[] {
     } else if (!line.trim()) blank = true;
     else {
       // Indented text and list items can still belong to the block above.
-      if (blank && at > start && !/^[ \t]/.test(line) && !listItem.test(line)) {
+      if (blank && !details && at > start && !/^[ \t]/.test(line) && !listItem.test(line)) {
         blocks.push(text.slice(start, at));
         start = at;
       }
       blank = false;
+      if (detailsStart.test(line)) details += count(line, /<details\b/gi);
+      if (detailsEnd.test(line)) details = Math.max(0, details - count(line, /<\/details\s*>/gi));
       const [, indent, mark, rest] = opener.exec(line) ?? [];
       const oneLine = mark === "$$" ? rest.includes("$$") : mark === "\\[" && rest.includes("\\]");
       if (mark && !oneLine) fence = { mark, indent: indent.length };

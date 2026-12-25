@@ -2,24 +2,34 @@ import { createContext, memo, use, useRef, useState, type ComponentProps } from 
 import Markdown, { type Components, type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Parents, RootContent } from "mdast";
+import { ChevronRight } from "lucide-react";
 import { findMentions } from "../../../../packages/protocol/mentions";
 import { pullReference } from "../../../../packages/pulls/model";
 import { ActionMenu } from "../../ui/popover";
+import { nameOf } from "../../app/state";
 import { usePreferences } from "../../settings/context";
 import { isClosed, splitBlocks } from "./blocks";
 import { CodeBlock } from "./CodeBlock";
 import { useCopy } from "./Copy";
+import { fenceTitle, shellCommand } from "./fence";
+import { remarkDetails } from "./details";
 import { Diagram } from "./Diagram";
 import { Formula } from "./Formula";
 import { GalleryContext, ImageViewer, ReplyImage, showsImage, type Gallery } from "./images";
 import { remarkMath } from "./math";
 import { MentionText } from "../MentionText";
-import { projectPath } from "./paths";
+import { mediaKind, ReplyMedia } from "./media";
+import { FileButton, FileLinks, type FileActions } from "./FileLinks";
+import { fileLink } from "./paths";
 import { tableCsv, tableHtml } from "./table";
 import { remarkWritten } from "./written";
 import "./reply.css";
 
-export type ReplyActions = { root: string; open: (path: string, line?: number) => void };
+export type ReplyActions = FileActions & {
+  root: string;
+  /** Types a command from a code block into a new terminal. Absent where there is none. */
+  runCommand?: (command: string, language: string) => void;
+};
 const ActionsContext = createContext<ReplyActions>({ root: "", open: () => {} });
 /** The Markdown a block was read from. */
 const SourceContext = createContext("");
@@ -37,10 +47,22 @@ function Pre({ node, children }: Tag<"pre">) {
   const source = useSource(node);
   const { className = "", children: content } = (children as { props: ComponentProps<"code"> }).props;
   const language = /language-(\S+)/.exec(className)?.[1] ?? "";
+  const { runCommand } = use(ActionsContext);
   const text = String(content ?? "");
-  if (/^(?:mermaid|math)$/i.test(language) && isClosed(source, node?.position?.start.column ?? 1))
+  const closed = isClosed(source, node?.position?.start.column ?? 1);
+  if (/^(?:mermaid|math)$/i.test(language) && closed)
     return language === "math" ? <Formula tex={text} display /> : <Diagram source={text} />;
-  return <CodeBlock language={language} text={text} />;
+  const [code] = node?.children ?? [];
+  const meta = code?.type === "element" ? (code.data as { meta?: string } | undefined)?.meta : undefined;
+  const command = runCommand && closed ? shellCommand(language, text) : undefined;
+  return (
+    <CodeBlock
+      language={language}
+      title={fenceTitle(meta)}
+      text={text}
+      run={command ? () => runCommand!(command, language) : undefined}
+    />
+  );
 }
 
 function Code({ node, className, children }: Tag<"code">) {
@@ -109,7 +131,7 @@ function Link(props: Tag<"a">) {
 }
 
 function LinkTarget({ children, href = "", id }: Tag<"a">) {
-  const { root, open } = use(ActionsContext);
+  const { root } = use(ActionsContext);
   const { openPullsInApp } = usePreferences();
   if (/^https?:\/\//i.test(href)) {
     const pull = openPullsInApp && pullReference(href);
@@ -144,20 +166,26 @@ function LinkTarget({ children, href = "", id }: Tag<"a">) {
         {children}
       </button>
     );
-  let raw;
-  try {
-    raw = decodeURIComponent(href);
-  } catch {
-    return <span>{children}</span>;
-  }
-  const suffix = raw.match(/:(\d+)(?::\d+)?$/);
-  const path = projectPath(suffix ? raw.slice(0, -suffix[0].length) : raw, root);
-  return path ? (
-    <button className="chat-link" onClick={() => open(path, suffix ? Number(suffix[1]) : undefined)}>
-      {children}
-    </button>
-  ) : (
-    <span>{children}</span>
+  const file = fileLink(href, root);
+  return file ? <FileButton file={file}>{children}</FileButton> : <span>{children}</span>;
+}
+
+/** An image, or the sound or video that the same syntax can name. */
+function Media({ src = "", alt = "" }: Tag<"img">) {
+  const { root } = use(ActionsContext);
+  const linked = !use(GalleryContext);
+  const kind = mediaKind(src);
+  if (!kind && showsImage(src)) return <ReplyImage key={src} src={src} alt={alt} />;
+  if (kind && linked) return alt || src;
+  const remote = /^https?:\/\//i.test(src);
+  const file = remote ? undefined : fileLink(src.replace(/#.*$/, ""), root);
+  const name = alt || (kind && nameOf(file?.named.replaceAll("\\", "/") ?? src)) || src;
+  const link = <Link href={file ? src.replace(/#.*$/, "") : src}>{name}</Link>;
+  if (!kind || !(remote || file)) return link;
+  return (
+    <ReplyMedia key={src} kind={kind} src={src} named={file?.named} name={name}>
+      {link}
+    </ReplyMedia>
   );
 }
 
@@ -166,12 +194,18 @@ const components: Components = {
   code: Code,
   table: Table,
   a: Link,
-  img: ({ src = "", alt = "" }) =>
-    showsImage(src) ? (
-      <ReplyImage key={src} src={src} alt={alt} />
-    ) : (
-      <Link href={src}>{alt || src}</Link>
-    ),
+  img: Media,
+  details: ({ open, children }) => (
+    <details className="chat-details" open={open}>
+      {children}
+    </details>
+  ),
+  summary: ({ children }) => (
+    <summary>
+      <ChevronRight />
+      <span>{children}</span>
+    </summary>
+  ),
 };
 
 /** Agents break lines in table cells with `<br>`. All other HTML stays out. */
@@ -184,7 +218,7 @@ function remarkBreaks() {
     }) as RootContent[] as typeof parent.children;
   };
 }
-const plugins = [remarkGfm, remarkMath, remarkBreaks];
+const plugins = [remarkGfm, remarkMath, remarkDetails, remarkBreaks];
 const writtenPlugins = [remarkGfm, remarkMath, remarkWritten];
 
 /** Mentions are links in the text of a sent message. */
@@ -229,7 +263,7 @@ export function ReplyMarkdown({
 }) {
   const [gallery, setGallery] = useState<Gallery | null>(null);
   return (
-    <>
+    <FileLinks actions={actions}>
       <div className={className + " chat-markdown"}>
         <ActionsContext value={actions}>
           <GalleryContext value={setGallery}>
@@ -240,6 +274,6 @@ export function ReplyMarkdown({
         </ActionsContext>
       </div>
       {gallery && <ImageViewer {...gallery} close={() => setGallery(null)} />}
-    </>
+    </FileLinks>
   );
 }

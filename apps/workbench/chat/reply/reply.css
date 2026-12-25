@@ -158,6 +158,49 @@
   text-align: start;
   overflow-wrap: anywhere;
 }
+.chat-media {
+  display: inline-grid;
+  gap: 4px;
+  width: min(480px, 100%);
+  margin-block: 4px;
+}
+.chat-media > :is(audio, video) {
+  width: 100%;
+}
+.chat-media > video {
+  aspect-ratio: 16 / 9;
+  border-radius: 6px;
+  background: #000;
+}
+.chat-media > audio {
+  height: 40px;
+}
+.chat-media > small {
+  overflow-wrap: anywhere;
+}
+.chat-agent .chat-markdown .chat-details {
+  margin-block: 8px;
+  border-block: 1px solid var(--chat-rule);
+}
+.chat-agent .chat-details > summary {
+  gap: 8px;
+  padding-block: 8px;
+  color: var(--fg);
+  font-weight: 500;
+}
+.chat-details > summary > svg {
+  flex: none;
+  color: var(--muted);
+}
+.chat-details[open] > summary > svg {
+  transform: rotate(90deg);
+}
+.chat-details > summary p {
+  margin: 0;
+}
+.chat-agent .chat-markdown .chat-details > :not(summary) {
+  margin-inline-start: 22px;
+}
 .chat-visual {
   position: relative;
   margin-block: 8px;
@@ -370,4 +413,73 @@
 .chat-viewer .scroll:not(.full) > * {
   max-width: 100%;
   max-height: 100%;
+}
+.chat-code-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-family: var(--font-mono, Consolas), "SF Mono", Menlo, monospace;
+}
+/* The box around it sets how code looks and breaks. The class only adds the colors. */
+:is(.chat-code, .chat-file-text) > pre > .patch-code {
+  margin: 0;
+  white-space: inherit;
+}
+:is(.chat-code, .chat-file-text) .we-added {
+  color: var(--positive);
+}
+:is(.chat-code, .chat-file-text) .we-removed {
+  color: var(--negative);
+}
+.chat-code-chunk {
+  display: block;
+}
+.chat-file-text {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(max-content, 1fr);
+  align-content: start;
+  min-height: 0;
+  padding-block: 8px;
+  overflow: auto;
+  font:
+    12.5px/20px var(--font-mono, "Cascadia Mono"),
+    Consolas,
+    monospace;
+}
+.chat-file-text > pre {
+  margin: 0;
+  font: inherit;
+}
+.chat-file-text > pre:first-of-type {
+  position: sticky;
+  left: 0;
+  padding-inline: 16px;
+  color: var(--muted);
+  background: var(--surface);
+  text-align: end;
+  user-select: none;
+}
+.chat-file-text > pre:last-of-type {
+  position: relative;
+  padding-inline-end: 16px;
+}
+.chat-file-line {
+  position: absolute;
+  inset-inline: 0;
+  height: 1lh;
+  margin-top: 8px;
+  background: color-mix(in srgb, var(--blue) 18%, transparent);
+}
+.chat-file-image {
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  padding: 16px;
+}
+.chat-file-image img {
+  max-width: 100%;
+  max-height: 100%;
+  min-height: 0;
 }

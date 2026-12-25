@@ -43,6 +43,7 @@ import {
 } from "./projects/newProject";
 import { findFavicon, imageUrl } from "./projects/projectImage";
 import { replyImage } from "./pages/replyImage";
+import { outsideFile, replyFile } from "./pages/replyFile";
 import { mcpApps } from "./mcp/apps";
 import { framePath, frameStore } from "./pages/frames";
 import { parseProjectActions, parseProjectIcon } from "../protocol/project";
@@ -741,6 +742,10 @@ export function startHost(options: HostOptions) {
       if (!open) throw Error("This project is closed.");
       return open.workspace.existingFile(path);
     },
+    (root, file) => {
+      if (!checkouts.has(root)) throw Error("This project is closed.");
+      return outsideFile(file);
+    },
   );
   const browser = options.browser
     ? browserService({
@@ -877,6 +882,20 @@ export function startHost(options: HostOptions) {
       // They come from an address of their own, which only this computer reaches.
       if (this.device) throw Error("Previews open only in W Code on the computer itself.");
       return previews.file(at.root, path);
+    },
+    replyFile(at, named) {
+      if (this.device) throw Error("This file opens only in W Code on the computer itself.");
+      const { file, path } = replyFile(at.root, named, builtin);
+      return {
+        file,
+        ...(path !== undefined ? previews.file(at.root, path) : previews.outside(at.root, file)),
+      };
+    },
+    revealReplyFile(at, named) {
+      if (!options.revealEntry) throw Error("Reveal is only available on desktop");
+      const { file, path } = replyFile(at.root, named, builtin);
+      options.revealEntry(path !== undefined ? at.workspace.existingEntry(path) : file);
+      return true;
     },
     read: (at, path) => at.workspace.read(path),
     save: (at, path, text, version) => at.workspace.save(path, text, version),
@@ -2338,8 +2357,8 @@ export function startHost(options: HostOptions) {
     "Referrer-Policy": "same-origin",
     "Content-Security-Policy":
       "default-src 'self'; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" +
-      // Replies show images from any address, as T3 Code does.
-      "; img-src 'self' data: blob: http: https:" +
+      // Replies show images and play media from any address, as T3 Code does.
+      "; img-src 'self' data: blob: http: https:; media-src http: https:" +
       sources,
   });
   const live = { "sec-websocket-protocol": protocolHeader };
@@ -2448,7 +2467,6 @@ export function startHost(options: HostOptions) {
             (options.terminal || browser || server || sync
               ? ` ws://${host} ${server?.replace("http:", "ws:") ?? ""}`
               : "") +
-            `; media-src ${previews.origin}` +
             // Pages of agents, which can go nowhere else, previews of files, and the W Connect
             // account page. Clerk never runs here.
             `; frame-src http://${host}${framePath} ${previews.origin} ${accountOrigin ?? ""}`,

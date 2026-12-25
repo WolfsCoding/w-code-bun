@@ -118,13 +118,13 @@ export function RepositoryDiff({
   ...props
 }: Omit<ComponentProps<typeof TurnDiff>, "repo" | "revision"> & { stateAt: StateAt }) {
   const ws = useWorkspace();
-  const { repository, turn, step } = props.review;
+  const { repository, turn, step, file } = props.review;
   const prefix = prefixOf(repository);
   const { repo, revision } = stateAt(repository?.root ?? ws.root);
   if (turn !== undefined)
     return (
       <TurnDiff
-        key={JSON.stringify([thread, turn, step])}
+        key={JSON.stringify([thread, turn, step, file])}
         {...props}
         {...{ repo, revision, open, dirty, comment, thread, restored }}
       />

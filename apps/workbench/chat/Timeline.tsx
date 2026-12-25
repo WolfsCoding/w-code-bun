@@ -44,7 +44,7 @@ import { onGrown } from "./reply/grown";
 import { projectPath } from "./reply/paths";
 import { QuoteSelection } from "./reply/QuoteSelection";
 import { useQuoteSources } from "./reply/quotes";
-import { ReplyMarkdown } from "./reply/ReplyMarkdown";
+import { ReplyMarkdown, type ReplyActions } from "./reply/ReplyMarkdown";
 import { sentHere } from "./rewind";
 import { SubagentWork } from "./Subagents";
 import { handoffs } from "./switches";
@@ -71,10 +71,8 @@ import {
   workDuration,
 } from "./work";
 
-type Actions = {
-  open: (path: string, line?: number) => void;
+type Actions = ReplyActions & {
   fork: (through?: number) => void;
-  root: string;
   view: View;
   /** Called when the reply a quote is from is not in this conversation. */
   quoteMissing: () => void;

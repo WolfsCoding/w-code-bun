@@ -3,11 +3,13 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import type { PluggableList } from "unified";
 import { isClosed, splitBlocks } from "./blocks";
+import { remarkDetails } from "./details";
 import { remarkMath } from "./math";
 import { remarkWritten } from "./written";
 
-const render = (text: string, remarkPlugins = [remarkGfm, remarkMath]) =>
+const render = (text: string, remarkPlugins: PluggableList = [remarkGfm, remarkMath, remarkDetails]) =>
   renderToStaticMarkup(createElement(Markdown, { skipHtml: true, remarkPlugins, children: text }));
 const lines = (html: string) => html.replace(/\n/g, "");
 
@@ -23,6 +25,9 @@ const samples = {
   footnote: "A[^1]\n\nB\n\n[^1]: Note",
   definition: "See [the docs][d].\n\nMore\n\n[d]: https://example.com",
   html: "<!-- a\n\nb -->\n\nAfter",
+  details:
+    "Before\n\n<details>\n<summary>A</summary>\n\nOne\n\n<details>\n\nTwo\n\n</details>\n\nThree\n\n</details>\n\nAfter\n\nEnd",
+  openDetails: "Before\n\n<details>\n\nOne\n\nTwo",
   open: "Text\n\n```ts\nconst a = 1;\n\nstill code",
   windows: "One\r\n\r\n```\r\na\r\n\r\nb\r\n```\r\n\r\nTwo",
 };

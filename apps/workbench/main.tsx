@@ -80,6 +80,7 @@ import { ShareThread } from "./connect/Guests";
 import { OutsideSignIn } from "./connect/OutsideAgents";
 import { Chat, type ChatHandle } from "./chat/Chat";
 import { Announcer } from "./chat/Announcer";
+import { fenceShell } from "./chat/reply/fence";
 import { delegatesOf } from "./chat/delegates";
 import { addAttachments } from "./chat/attachments";
 import { checkAttachments, copyPicture } from "./chat/files";
@@ -1021,10 +1022,10 @@ export function Workbench({ info }: { info: Info }) {
       if (next) browser.show(false, id);
       setReviews((old) => ({ ...old, [id]: next }));
     };
-    const reviewTurn = (turn: string, step?: string) => {
+    const reviewTurn = (turn: string, step?: string, file?: string) => {
       // A page would cover the editor.
       if (isPage(panels[id])) view("Threads", false, id);
-      setReview({ scope: "unstaged", turn, step, refresh: () => refresh(root), error: report });
+      setReview({ scope: "unstaged", turn, step, file, refresh: () => refresh(root), error: report });
     };
     const reveal = () => setReveals((old) => ({ ...old, [id]: (old[id] ?? 0) + 1 }));
     const release = (path: string) => closeFile(path, root);
@@ -1393,9 +1394,9 @@ export function Workbench({ info }: { info: Info }) {
           showHere();
           own.open(path, line);
         },
-        review(turn, step) {
+        review(turn, step, file) {
           showHere();
-          own.reviewTurn(turn, step);
+          own.reviewTurn(turn, step, file);
         },
         restored: own.checkpointChanged,
         favorites: (favoriteModels) => settings.write("device", { favoriteModels }),
@@ -2116,7 +2117,17 @@ export function Workbench({ info }: { info: Info }) {
                         }
                       : undefined
                   }
-                  onReviewTurn={(turn, step) => s?.reviewTurn(turn, step)}
+                  onReviewTurn={(turn, step, file) => s?.reviewTurn(turn, step, file)}
+                  runCommand={
+                    s && terminal.profiles.length
+                      ? (command, language) =>
+                          terminal.add(undefined, fenceShell(terminal.profiles, language), undefined, {
+                            id: "chat-code-block",
+                            name: "Chat code block",
+                            command,
+                          })
+                      : undefined
+                  }
                   unsaved={(path) =>
                     !!s &&
                     Object.keys(s.files).some(

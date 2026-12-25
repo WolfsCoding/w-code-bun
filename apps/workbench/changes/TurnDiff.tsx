@@ -189,15 +189,17 @@ export function TurnDiff({
     () => new Map(files?.map((file) => [file.path, textPatch(file.path, file.before, file.after)])),
     [files],
   );
-  const entries = useMemo(
-    () =>
-      files?.map((file) => ({
+  const entries = useMemo(() => {
+    const key = (path?: string) => (ws.root.includes("\\") ? path?.toLowerCase() : path);
+    const rest = (path: string) => Number(key(path) !== key(review.file));
+    return (files ?? [])
+      .map((file) => ({
         path: file.path,
         status: statusOf(file),
         deleted: file.after === null || undefined,
-      })) ?? [],
-    [files],
-  );
+      }))
+      .sort((a, b) => rest(a.path) - rest(b.path));
+  }, [files, review.file, ws.root]);
   const shownPatches = useMemo(() => {
     const shown = new Map(patches);
     for (const { path, before, after } of files ?? [])

@@ -38,7 +38,7 @@ export type PopoutActions = {
   fork: (through?: number) => void;
   openParent: () => void;
   open: (path: string, line?: number) => void;
-  review: (turn: string, step?: string) => void;
+  review: (turn: string, step?: string, file?: string) => void;
   restored: (removed: string[]) => void;
   favorites: (models: string[]) => void;
 };

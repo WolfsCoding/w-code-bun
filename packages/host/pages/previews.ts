@@ -1,4 +1,5 @@
 import { statSync } from "node:fs";
+import { basename } from "node:path";
 import type { PreviewFile } from "../../protocol";
 
 // The types a page needs to show a file or a web page needs to load one. Any other file is bytes.
@@ -54,10 +55,21 @@ function byteRange(header: string | null, size: number) {
  * Serves workspace files to previews from an origin of its own. A file is untrusted, so a page or
  * drawing in one must not share the workbench's origin, which holds the session token. Each
  * workspace has a secret address. Only `workbench` may frame the files or read them in a script.
- * `find` checks that a workspace is still open and returns the full path of one of its files.
+ * `find` checks that a workspace is still open and returns the full path of one of its files, and
+ * `findOutside` does the same for a file elsewhere that a reply in the workspace names.
  */
-export function previewServer(workbench: () => string, find: (root: string, path: string) => string) {
-  const roots = new Map<string, string>();
+export function previewServer(
+  workbench: () => string,
+  find: (root: string, path: string) => string,
+  findOutside: (root: string, file: string) => string,
+) {
+  /** What each secret address serves: a workspace, or one file and nothing next to it. */
+  const places = new Map<string, { root: string; outside?: string }>();
+  const locate = ({ root, outside }: { root: string; outside?: string }, path: string) => {
+    if (outside === undefined) return find(root, path);
+    if (path !== basename(outside)) throw Error("Only this file is served.");
+    return findOutside(root, outside);
+  };
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -67,10 +79,10 @@ export function previewServer(workbench: () => string, find: (root: string, path
       if (req.headers.get("host") !== "127.0.0.1:" + server.port) return refuse(403);
       if (req.method !== "GET") return refuse(405);
       const [, key, encoded] = /^\/([\w-]+)\/(.+)$/.exec(pathname) ?? [];
-      const root = roots.get(key);
-      if (!root) return refuse(404);
+      const place = places.get(key);
+      if (!place) return refuse(404);
       try {
-        const file = find(root, decodeURIComponent(encoded));
+        const file = locate(place, decodeURIComponent(encoded));
         const size = statSync(file).size;
         const type = types[extension(file)] ?? "application/octet-stream";
         const headers: Record<string, string> = {
@@ -108,16 +120,19 @@ export function previewServer(workbench: () => string, find: (root: string, path
     // files of its workspace and from the web, and nothing else on this computer.
     return `sandbox allow-scripts; default-src ${base} https: data: blob: 'unsafe-inline' 'unsafe-eval'; form-action 'none'; base-uri ${base}${framed}`;
   }
+  function serve(root: string, path: string, outside?: string): PreviewFile {
+    const { size, mtimeMs } = statSync(locate({ root, outside }, path));
+    let key = [...places].find(([, at]) => at.root === root && at.outside === outside)?.[0];
+    if (!key) places.set((key = crypto.randomUUID()), { root, outside });
+    const version = `${Math.round(mtimeMs)}-${size}`;
+    const address = path.split("/").map(encodeURIComponent).join("/");
+    return { url: `${origin}/${key}/${address}?v=${version}`, size };
+  }
   return {
     origin,
-    file(root: string, path: string): PreviewFile {
-      const { size, mtimeMs } = statSync(find(root, path));
-      let key = [...roots].find(([, known]) => known === root)?.[0];
-      if (!key) roots.set((key = crypto.randomUUID()), root);
-      const version = `${Math.round(mtimeMs)}-${size}`;
-      const address = path.split("/").map(encodeURIComponent).join("/");
-      return { url: `${origin}/${key}/${address}?v=${version}`, size };
-    },
+    file: (root: string, path: string) => serve(root, path),
+    /** One file outside the workspace, at an address of its own. */
+    outside: (root: string, file: string) => serve(root, basename(file), file),
     close: () => server.stop(true),
   };
 }

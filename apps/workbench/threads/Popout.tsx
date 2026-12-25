@@ -149,7 +149,7 @@ export function Popout({ id }: { id: string }) {
                 if (!(await call("respondSecret", id, request, answer.secrets)))
                   throw Error("This request is no longer active.");
               }}
-              onReviewTurn={(turn) => ask("review", turn)}
+              onReviewTurn={(turn, step, file) => ask("review", turn, step, file)}
               onFilesRestored={(removed) => ask("restored", removed)}
               unsaved={(path) =>
                 view.unsaved.some((open) =>

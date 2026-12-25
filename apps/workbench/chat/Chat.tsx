@@ -102,6 +102,7 @@ import {
 import { PromptEditor, type PromptHandle } from "./PromptEditor";
 import { tokenBefore } from "./mentions";
 import { useMentions } from "./useMentions";
+import { lastChange } from "./reply/changed";
 import { SecretDialog, type SecretDraft } from "./SecretDialog";
 import { ariaKey, commandOf } from "../../../packages/preferences/keys";
 import { allowsProvider } from "../../../packages/policy";
@@ -167,8 +168,10 @@ type ChatProps = {
   requests: AgentRequest[];
   respond: (id: string, answer: RequestAnswer) => Promise<void>;
   delegates: DelegateActions;
-  /** Shows what the turn changed, or one of its tool calls. */
-  onReviewTurn?: (turnId: string, step?: string) => void;
+  /** Shows what the turn changed, from one of its tool calls or files on. */
+  onReviewTurn?: (turnId: string, step?: string, file?: string) => void;
+  /** Runs a command from a reply. Absent where there is no terminal to run it in. */
+  runCommand?: (command: string, language: string) => void;
   /** Whether a workspace file has unsaved editor changes. */
   unsaved?: (path: string) => boolean;
   /** Called after a rewind wrote files, with the paths it removed. */
@@ -331,9 +334,19 @@ export function Chat(props: ChatProps) {
       onReviewTurn: props.onReviewTurn
         ? (id: string, step?: string) => latest.current.onReviewTurn?.(id, step)
         : undefined,
+      openChange(path: string) {
+        const { thread, onReviewTurn } = latest.current;
+        const turn = onReviewTurn && lastChange(thread, path, ws.root);
+        return turn ? () => onReviewTurn(turn, undefined, path) : undefined;
+      },
+      desktop: info.desktop,
+      report,
+      runCommand: props.runCommand
+        ? (command: string, language: string) => latest.current.runCommand?.(command, language)
+        : undefined,
       rewind: isClosed(t) ? undefined : (index: number, edit: boolean) => void rewind(index, edit),
     }),
-    [ws.root, !!props.onReviewTurn, isClosed(t)],
+    [ws.root, !!props.onReviewTurn, !!props.runCommand, isClosed(t)],
   );
   const reuse = useCallback((text: string, before?: number) => {
     const { thread, patch } = latest.current;
@@ -468,7 +481,7 @@ export function Chat(props: ChatProps) {
   const followUp = (other: boolean) =>
     busy ? followUpAction(preferred, other, steerBlocked) : undefined;
   const steers = !t.editing && followUp(false) === "steer";
-  const sending = t.editing
+  const sending: { name: string; tip?: string } = t.editing
     ? { name: "Save queued message" }
     : sendLabel(followUp(false), steerBlocked, queued);
   function submit(other = false) {

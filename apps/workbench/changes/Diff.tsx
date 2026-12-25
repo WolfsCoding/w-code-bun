@@ -82,6 +82,8 @@ export type Review = {
   turn?: string;
   /** Starts with one tool call of the turn. */
   step?: string;
+  /** The file of the turn to show first. */
+  file?: string;
   /** The repository inside the workspace the files belong to, when it is not the workspace's own. */
   repository?: Repository;
   path?: string;
