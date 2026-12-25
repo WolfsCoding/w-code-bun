@@ -108,10 +108,10 @@ try {
   await strip.getByText(`pid ${build}`).waitFor();
   await capture("running-light");
   await page.setViewportSize({ width: 480, height: 800 });
-  await tip(page, "Threads").first().click();
+  await page.keyboard.press("Control+b");
   await capture("running-narrow");
   await page.setViewportSize({ width: 1450, height: 900 });
-  if (!(await row("Refine dark mode").isVisible())) await tip(page, "Threads").first().click();
+  if (!(await row("Refine dark mode").isVisible())) await page.keyboard.press("Control+b");
 
   // The end of one gives the agent a turn.
   await end("build");

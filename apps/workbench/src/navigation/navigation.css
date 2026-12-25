@@ -23,10 +23,10 @@
   height: 32px;
   border-radius: 4px;
 }
-.wc-titlebar :is(.wc-hamburger, .wc-fold) {
+.wc-titlebar .wc-hamburger {
   width: 38px;
 }
-.workbench :is(.wc-hamburger, .wc-fold) svg.lunicon {
+.workbench .wc-hamburger svg.lunicon {
   width: 18px;
   height: 18px;
 }

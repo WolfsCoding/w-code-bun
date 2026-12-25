@@ -215,7 +215,7 @@ try {
   await theirsLog.getByText(/^Worked/).click();
   await capture("timeline-light");
   await page.setViewportSize({ width: 480, height: 800 });
-  await page.getByRole("button", { name: "Threads", exact: true }).click();
+  await page.keyboard.press("Control+b");
   assert.ok(await view.evaluate((el) => el.scrollWidth <= el.clientWidth));
   await capture("timeline-narrow");
   await send("SAY Thanks.");

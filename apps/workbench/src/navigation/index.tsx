@@ -9,7 +9,6 @@ import {
   Insights,
   Menu as MenuIcon,
   MessagesSquare,
-  PanelLeft,
   Search,
   Settings,
   Smartphone2,
@@ -233,28 +232,17 @@ export function Titlebar({
   menus,
   projects,
   children,
-  sidebar,
 }: {
   windows: boolean;
   menus: Menu[];
   projects: ProjectActions;
   children?: ReactNode;
-  sidebar: { open: boolean; toggle: () => void };
 }) {
   return (
     <header className="wc-titlebar row">
       {windows && <span className="wc-mark" role="img" aria-label="W Code" />}
       <ApplicationMenu menus={menus} />
       <ProjectSwitcher projects={projects} />
-      <button
-        className="wc-fold"
-        data-tip
-        aria-label="Threads"
-        aria-expanded={sidebar.open}
-        onClick={sidebar.toggle}
-      >
-        <PanelLeft />
-      </button>
       {children}
       <span className="fill" />
       {windows && (

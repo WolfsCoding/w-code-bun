@@ -150,7 +150,7 @@ try {
   );
   await shot("running-light");
   await page.setViewportSize({ width: 480, height: 800 });
-  await page.getByRole("button", { name: "Threads", exact: true }).click();
+  await page.keyboard.press("Control+b");
   await output.scrollIntoViewIfNeeded();
   await shot("running-narrow");
   assert.ok(

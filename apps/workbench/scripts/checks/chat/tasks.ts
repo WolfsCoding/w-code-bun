@@ -100,7 +100,7 @@ try {
   assert.deepEqual(await states(), ["completed", "completed", "running", "pending"]);
   await shot("open-light");
   await page.setViewportSize({ width: 480, height: 800 });
-  await page.getByRole("button", { name: "Threads", exact: true }).click();
+  await page.keyboard.press("Control+b");
   assert.ok(await chat.evaluate((el) => el.scrollWidth <= el.clientWidth));
   await shot("open-narrow");
   await page.setViewportSize({ width: 1450, height: 900 });

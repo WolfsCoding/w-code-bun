@@ -88,9 +88,9 @@ try {
   await page.locator('.workbench[data-theme="light"]').waitFor();
   await shot("light");
   await page.setViewportSize({ width: 420, height: 900 });
-  await tip(page, "Threads").click();
+  await page.keyboard.press("Control+b");
   await shot("narrow");
-  await tip(page, "Threads").click();
+  await page.keyboard.press("Control+b");
   await page.setViewportSize({ width: 1450, height: 900 });
 
   await page.reload();

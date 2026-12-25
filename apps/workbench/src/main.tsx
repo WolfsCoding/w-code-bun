@@ -2354,12 +2354,7 @@ export function Workbench({ info }: { info: Info }) {
         {...attributes}
         style={{ ...style, ...paletteVars(settings.look) }}
       >
-        <Titlebar
-          windows={info.windows}
-          menus={menus}
-          projects={projectActions}
-          sidebar={{ open: left, toggle: toggleLeft }}
-        >
+        <Titlebar windows={info.windows} menus={menus} projects={projectActions}>
           {listed && s?.repo.branch && (
             <BranchSwitcher
               key={s.ws.root}

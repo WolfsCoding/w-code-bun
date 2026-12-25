@@ -343,7 +343,7 @@ try {
   await pullRow.waitFor();
   await bar.waitFor({ state: "hidden" });
   await shot("narrow-pulls");
-  await page.getByRole("button", { name: "Threads", exact: true }).click();
+  await page.keyboard.press("Control+b");
   assert.equal(await link("Issues").count(), 0);
   await link("Back").click();
   await link("Issues").click();
