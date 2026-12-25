@@ -65,7 +65,9 @@ try {
   const claudeOff = "Hooks, /goal and this project's own MCP servers are off in this mode.";
   const labels = ["Supervised", "Auto-accept edits", "Auto", "Full access"];
 
-  // A thread opens in the default mode, Full access.
+  // A new thread opens in the default mode, Full access.
+  await chat.waitFor();
+  await page.keyboard.press("Control+N");
   await trigger.waitFor();
   assert.equal((await trigger.textContent())?.trim(), "Full access");
   assert.equal(await trigger.getAttribute("aria-label"), "Permissions: Full access");
@@ -127,8 +129,14 @@ try {
   assert.equal(runs[0].input.access, "approval-required");
   assert.equal(runs[0].approvals, 1);
 
+  // With a message in the thread, the mode is in the model picker and no longer under the composer.
+  assert.equal(await trigger.count(), 0);
+  await title("Select agent and model").click();
+  await page.getByRole("button", { name: "Permissions: Supervised" }).waitFor();
+  await page.keyboard.press("Escape");
+
   // Codex, Full access: the same command runs and nothing is asked.
-  await trigger.click();
+  await page.keyboard.press("Control+Shift+A");
   await modes.nth(3).click();
   await menu.waitFor({ state: "detached" });
   await input.fill("Run the tests");
@@ -168,7 +176,6 @@ try {
   await capture("menu-keyboard");
   await page.keyboard.press("Enter");
   await menu.waitFor({ state: "detached" });
-  assert.equal((await trigger.textContent())?.trim(), "Supervised");
   assert.equal(await page.evaluate(() => document.activeElement?.ariaLabel), "Message agent");
 
   // Supervised: Claude asks before the command, with no confirmation before the send.
@@ -188,10 +195,9 @@ try {
   assert.match(supervised.args.join(" "), /--managed-settings-in-initialize/);
 
   // Full access: the same command runs and nothing is asked.
-  await trigger.click();
+  await page.keyboard.press("Control+Shift+A");
   await modes.nth(3).click();
   await menu.waitFor({ state: "detached" });
-  assert.equal((await trigger.textContent())?.trim(), "Full access");
   await input.fill("Run the tests again");
   await page.keyboard.press("Enter");
   await chat.getByText("First second", { exact: true }).nth(3).waitFor();

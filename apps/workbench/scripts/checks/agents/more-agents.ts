@@ -68,7 +68,7 @@ async function pick(provider: string, model: string, effort?: string) {
   await page.keyboard.press("Escape");
 }
 async function mode(name: string, all: string[]) {
-  await tip(page, "Permissions").click();
+  await page.keyboard.press("Control+Shift+A");
   const items = await menu.getByRole("menuitemradio").all();
   assert.deepEqual(await Promise.all(items.map((item) => item.getAttribute("aria-label"))), all);
   await menu.getByRole("menuitemradio", { name }).click();

@@ -1236,7 +1236,10 @@ export function Chat(props: ChatProps) {
               </>
             )}
           </div>
-          <div className="row chat-context" hidden={pending}>
+          <div
+            className="row chat-context"
+            hidden={pending || (!showContext && !context && t.messages.length > 0)}
+          >
             {showContext && (
               <ThreadPlace
                 {...{ thread: t, patch }}
@@ -1275,19 +1278,21 @@ export function Chat(props: ChatProps) {
                 {context.label}
               </span>
             )}
-            <button
-              className="chat-permission"
-              data-tip="Permissions"
-              aria-keyshortcuts={ariaKey("permissions")}
-              aria-label={"Permissions: " + permission.label}
-              aria-haspopup="menu"
-              aria-expanded={picker === "permissions"}
-              disabled={queued}
-              onClick={() => pick("permissions")}
-            >
-              <permission.icon aria-hidden="true" />
-              {permission.label}
-            </button>
+            {t.messages.length === 0 && (
+              <button
+                className="chat-permission"
+                data-tip="Permissions"
+                aria-keyshortcuts={ariaKey("permissions")}
+                aria-label={"Permissions: " + permission.label}
+                aria-haspopup="menu"
+                aria-expanded={picker === "permissions"}
+                disabled={queued}
+                onClick={() => pick("permissions")}
+              >
+                <permission.icon aria-hidden="true" />
+                {permission.label}
+              </button>
+            )}
           </div>
         </div>
       )}

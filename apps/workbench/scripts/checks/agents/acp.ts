@@ -76,7 +76,7 @@ try {
   }
   const menu = () => page.getByRole("menu", { name: "Permissions" });
   async function modes() {
-    await tip(page, "Permissions").click();
+    await page.keyboard.press("Control+Shift+A");
     return Promise.all(
       (await menu().getByRole("menuitemradio").all()).map((item) => item.getAttribute("aria-label")),
     );

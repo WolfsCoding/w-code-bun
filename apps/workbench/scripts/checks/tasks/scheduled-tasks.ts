@@ -8,6 +8,7 @@ import { join, resolve } from "node:path";
 import { Database } from "bun:sqlite";
 import assert from "node:assert/strict";
 import { fixture } from "@w-code/testing/fixture";
+import { tip } from "@w-code/testing/ui";
 import { createThread } from "../../../src/app/state";
 import { startHost } from "@w-code/host";
 import type { TaskClock } from "@w-code/host/tasks/tasks";
@@ -203,7 +204,9 @@ try {
     .filter({ hasText: "prompt=" + prompt })
     .waitFor();
   assert.deepEqual(turns, [{ prompt, cwd: comet, access: "auto-accept-edits", provider: "codex" }]);
-  await page.locator('[aria-label="Permissions: Auto-accept edits"]').waitFor();
+  await tip(page, "Select agent and model").click();
+  await page.getByRole("button", { name: "Permissions: Auto-accept edits" }).waitFor();
+  await page.keyboard.press("Escape");
   await shot("03-thread-dark");
   assert.deepEqual(turns, [{ prompt, cwd: comet, access: "auto-accept-edits", provider: "codex" }]);
 

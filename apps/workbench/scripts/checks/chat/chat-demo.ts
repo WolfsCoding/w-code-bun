@@ -828,7 +828,7 @@ try {
     const state: State = res.request().postDataJSON()[0];
     return state.threads.find((t) => t.id === state.current)?.access === "approval-required";
   });
-  await permissions.click();
+  await page.keyboard.press("Control+Shift+A");
   await page.getByRole("menuitemradio", { name: "Supervised", exact: true }).click();
   await switched;
   await input.fill("Review the update");
@@ -917,7 +917,7 @@ try {
     ]);
     assert.equal(await approval.locator("pre").textContent(), detail);
     assert.equal(await input.isVisible(), false);
-    assert.equal(await permissions.isVisible(), false);
+    assert.equal(await chat.locator(".chat-context").isVisible(), false);
     assert.equal(await title("Stop agent").isVisible(), true);
     assert.equal(await timer.count(), 0);
     assert.equal(await thinking.count(), 0);
@@ -2153,7 +2153,6 @@ try {
     assert.equal(await draftOf(input), keptDraft);
     assert(await input.evaluate((el) => el === document.activeElement));
     assert.equal(calls.length, questionCalls);
-    assert.equal(await chat.locator(".chat-context").isVisible(), true);
     if (prompt !== skipQuestions)
       await capture(prompt === questionsPrompt ? "questions-answered" : "questions-stopped");
   }
