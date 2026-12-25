@@ -129,7 +129,7 @@ export function useChatRuns(
       role: "user",
       text: draft.text,
       files: draft.attachments?.map(attachmentLabel),
-      ...(thread.fresh ? { fresh: true } : {}),
+      ...(thread.fresh || resume?.fresh ? { fresh: true } : {}),
       ...copies(draft),
       ran: { provider, account, model },
       turnId,

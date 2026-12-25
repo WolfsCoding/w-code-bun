@@ -1,11 +1,15 @@
 import type { Database } from "bun:sqlite";
 import { randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import type { TaskWebhook } from "../../tasks";
+import type { WebhookSignature } from "../../tasks/schedule";
 import type { WebhookRequest } from "../../tasks/template";
+import type { McpSecrets } from "../mcp/mcp";
+import { signed } from "./webhookLog";
 
 export type Answer = { status: number; message: string; retryAfter?: number };
 export const maxWebhookBody = 1024 * 1024;
 export const maxPerMinute = 60;
+const maxSigningSecret = 1000;
 
 const answer = ({ status, message, retryAfter }: Answer, headers: Record<string, string> = {}) =>
   Response.json(
@@ -15,7 +19,7 @@ const answer = ({ status, message, retryAfter }: Answer, headers: Record<string,
       headers: { ...headers, ...(retryAfter ? { "Retry-After": String(retryAfter) } : {}) },
     },
   );
-/** The body as text, or undefined when it is longer than allowed. */
+/** The body, or undefined when it is longer than allowed. */
 async function readBody(request: Request) {
   if (Number(request.headers.get("content-length")) > maxWebhookBody) return;
   const chunks: Uint8Array[] = [];
@@ -25,7 +29,7 @@ async function readBody(request: Request) {
     if (size > maxWebhookBody) return;
     chunks.push(chunk);
   }
-  return new TextDecoder().decode(Buffer.concat(chunks));
+  return Buffer.concat(chunks);
 }
 const same = (a: string, b: string) =>
   a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
@@ -33,25 +37,56 @@ const same = (a: string, b: string) =>
 /**
  * The webhook addresses of tasks and the listener that takes their requests. It is apart from the
  * workbench's own server, on loopback, and open only while a task has a webhook.
- * `deliver` gets a request once its secret, rate and size were checked.
+ * `deliver` gets a request once its secret, rate and size were checked, with what is wrong with its
+ * signature if the task asks for one. Signing secrets are in the credential store, under a random
+ * name that the table keeps.
  */
 export function webhooks(
   db: Database,
   now: () => number,
-  deliver: (task: string, request: WebhookRequest) => Answer,
+  secrets: McpSecrets,
+  signatureOf: (task: string) => WebhookSignature | undefined,
+  deliver: (task: string, request: WebhookRequest, unsigned?: string) => Answer,
 ) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS taskWebhooks(task TEXT PRIMARY KEY, secret TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS webhookPort(
       id INTEGER PRIMARY KEY CHECK(id=1), port INTEGER NOT NULL);
   `);
-  const rows = db.query<{ task: string }, []>("SELECT task FROM taskWebhooks");
-  const row = db.query<{ secret: string }, [string]>("SELECT secret FROM taskWebhooks WHERE task=?");
-  const save = db.query("INSERT OR REPLACE INTO taskWebhooks VALUES(?,?)");
+  if (!db.query("SELECT 1 FROM pragma_table_info('taskWebhooks') WHERE name='signing'").get())
+    db.exec("ALTER TABLE taskWebhooks ADD COLUMN signing TEXT");
+  type Row = { task: string; secret: string; signing: string | null };
+  const rows = db.query<Row, []>("SELECT * FROM taskWebhooks");
+  const row = db.query<Row, [string]>("SELECT * FROM taskWebhooks WHERE task=?");
+  const save = db.query(
+    "INSERT INTO taskWebhooks(task,secret) VALUES(?1,?2) ON CONFLICT(task) DO UPDATE SET secret=?2",
+  );
+  const saveSigning = db.query("UPDATE taskWebhooks SET signing=? WHERE task=?");
   const drop = db.query("DELETE FROM taskWebhooks WHERE task=?");
   const portRow = db.query<{ port: number }, []>("SELECT port FROM webhookPort");
   const renew = (task: string) => save.run(task, randomBytes(32).toString("base64url"));
   const windows = new Map<string, { since: number; count: number }>();
+  const signing = (key: string) => secrets("webhook-" + key);
+  const forget = (key?: string | null) =>
+    void (
+      key &&
+      signing(key)
+        .delete()
+        .catch(() => {})
+    );
+  /** What is wrong with the signature of a request. */
+  async function unsigned(task: string, headers: Record<string, string>, body: Uint8Array) {
+    const signature = signatureOf(task);
+    if (!signature) return;
+    const key = row.get(task)?.signing;
+    const secret = key
+      ? await signing(key)
+          .get()
+          .catch(() => null)
+      : null;
+    if (!secret) return "The signing secret of this task is gone. Enter it again.";
+    return signed(signature, secret, headers, body) ? undefined : "The signature is missing or wrong.";
+  }
 
   /** Answers one request, wherever it came from. The secret in its path is what lets it in. */
   async function handle(request: Request): Promise<Response> {
@@ -73,11 +108,12 @@ export function webhooks(
       });
     const body = await readBody(request);
     if (body === undefined) return answer({ status: 413, message: "The body is longer than 1 MiB." });
+    const headers = Object.fromEntries(request.headers);
+    const problem = await unsigned(task, headers, body);
     // The secret can be replaced while a slow body arrives.
     if (row.get(task)?.secret !== known) return answer({ status: 404, message: "Not found." });
-    return answer(
-      deliver(task, { headers: Object.fromEntries(request.headers), query: url.search.slice(1), body }),
-    );
+    const text = new TextDecoder().decode(body);
+    return answer(deliver(task, { headers, query: url.search.slice(1), body: text }, problem));
   }
 
   let server: ReturnType<typeof Bun.serve> | undefined;
@@ -107,14 +143,29 @@ export function webhooks(
     handle,
     /** Gives these tasks a webhook, and takes it from all others. */
     sync(tasks: string[]) {
-      const had = new Set(rows.all().map((item) => item.task));
+      const had = new Map(rows.all().map((item) => [item.task, item.signing]));
       for (const task of tasks) if (!had.delete(task)) renew(task);
-      for (const task of had) {
+      for (const [task, key] of had) {
         drop.run(task);
         windows.delete(task);
+        forget(key);
       }
       if (tasks.length && !server) listen();
       if (!tasks.length) this.close();
+    },
+    signs: (task: string) => !!row.get(task)?.signing,
+    /** Puts a signing secret into the credential store. Returns what `sign` gives to a task. */
+    async keep(secret: unknown) {
+      const value = typeof secret === "string" ? secret.trim() : "";
+      if (!value || value.length > maxSigningSecret) throw Error("Enter the signing secret.");
+      const key = crypto.randomUUID();
+      await signing(key).set(value);
+      return key;
+    },
+    /** Gives a task the signing secret kept as `key` in place of the one it had, or none. */
+    sign(task: string, key: string | null) {
+      forget(row.get(task)?.signing);
+      saveSigning.run(key, task);
     },
     /** Where senders reach a task. An address from outside this computer would be made here. */
     address(task: string, replace = false): TaskWebhook {

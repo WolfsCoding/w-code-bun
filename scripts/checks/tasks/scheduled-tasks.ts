@@ -201,6 +201,7 @@ try {
     .locator(".answer")
     .filter({ hasText: "prompt=" + prompt })
     .waitFor();
+  assert.deepEqual(turns, [{ prompt, cwd: comet, access: "auto-accept-edits", provider: "codex" }]);
   await page.locator('[aria-label="Permissions: Auto-accept edits"]').waitFor();
   await shot("03-thread-dark");
   assert.deepEqual(turns, [{ prompt, cwd: comet, access: "auto-accept-edits", provider: "codex" }]);

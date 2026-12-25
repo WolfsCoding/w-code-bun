@@ -5,20 +5,27 @@ import { defaultModel, type Preferences } from "../../../packages/preferences";
 import type { Methods, Thread } from "../../../packages/protocol";
 import {
   tasksUnavailable,
+  type AskStep,
+  type FlowStep,
+  type ScheduledTask,
   type StepRun,
   type TaskRun,
   type TaskSettings,
   type TaskStep,
+  type WebhookOutcome,
 } from "../../../packages/tasks";
 import {
   maxIntervalMinutes,
   maxPerHour,
+  onClock,
+  onOpened,
   wallClock,
   wallTime,
   type Schedule,
   type TimeOfDay,
+  type WebhookSignature,
 } from "../../../packages/tasks/schedule";
-import { parseFilter } from "../../../packages/tasks/template";
+import { isKey, parseFilter, type WebhookFilter } from "../../../packages/tasks/template";
 import { counted, formatLocale, t, textLocale } from "../i18n";
 import { clock, type TimeFormat } from "../app/time";
 
@@ -34,6 +41,8 @@ export type Day = { year: number; month: number; day: number };
 export const daysIn = ({ year, month }: Omit<Day, "day">) =>
   new Date(Date.UTC(year, month, 0)).getUTCDate();
 
+/** A filter as it is edited. Several values have commas between them. */
+export type FilterDraft = { path: string; op: WebhookFilter["op"]; value: string };
 /** What the dialog edits. Every kind of schedule keeps its fields, so switching kinds loses nothing. */
 export type Draft = Omit<TaskSettings, "schedule"> & {
   kind: Schedule["kind"];
@@ -43,9 +52,11 @@ export type Draft = Omit<TaskSettings, "schedule"> & {
   days: number[];
   date: Day;
   perHour: string;
-  /** The condition of a webhook: a path in the request and its values, with commas between them. */
-  only: string;
-  values: string;
+  filters: FilterDraft[];
+  signature?: WebhookSignature;
+  /** A new signing secret. A saved one is never shown. */
+  secret: string;
+  duplicateKey: string;
 };
 export type Start = Pick<TaskSettings, "project" | "provider" | "account" | "model" | "access">;
 
@@ -76,18 +87,33 @@ export function newDraft(start: Start, now: number, zone: string): Draft {
     days: [1, 2, 3, 4, 5],
     date: { year, month, day },
     perHour: "10",
-    only: "",
-    values: "",
+    filters: [],
+    secret: "",
+    duplicateKey: "",
   };
 }
-/** The step to add after `last`: the same agent, with what that one answered. */
-export const nextStep = ({ provider, account, model, access }: Omit<TaskStep, "prompt">): TaskStep => ({
+export const agentOf = ({ provider, account, model, access }: Omit<TaskStep, "prompt">) => ({
   ...{ provider, account, model, access },
+});
+/** The answers as one text with commas. What is typed stays as it is until it is saved. */
+export const choicesText = (choices: string[]) => choices.join(",");
+export const choicesOf = (text: string) => text.split(",");
+export const newQuestion = (): AskStep => ({
+  ask: "Go on with this?\n{{previous}}",
+  choices: choicesOf("Yes, No"),
+});
+/** The step to add after `last`: the same agent, with what that one answered. */
+export const nextStep = (last: Omit<TaskStep, "prompt">): TaskStep => ({
+  ...agentOf(last),
+  ...(last.retries && { retries: last.retries }),
   prompt: "Continue from this result:\n{{previous}}",
 });
 export function draftOf(task: TaskSettings, now: number, zone: string): Draft {
   const { schedule, ...rest } = task;
-  const draft: Draft = { ...newDraft(task, now, zone), ...rest, kind: schedule.kind };
+  const steps = task.steps?.map((step) =>
+    "ask" in step ? { ...step, choices: choicesOf(step.choices.join(", ")) } : step,
+  );
+  const draft: Draft = { ...newDraft(task, now, zone), ...rest, steps, kind: schedule.kind };
   if (schedule.kind === "interval") {
     const hours = schedule.minutes % 60 === 0;
     const every = String(hours ? schedule.minutes / 60 : schedule.minutes);
@@ -97,9 +123,17 @@ export function draftOf(task: TaskSettings, now: number, zone: string): Draft {
     const { year, month, day, hour, minute } = wallClock(schedule.at, zone);
     return { ...draft, date: { year, month, day }, time: { hour, minute } };
   }
-  if (schedule.kind === "webhook") {
-    const { path = "", values = [] } = schedule.only ?? {};
-    return { ...draft, perHour: String(schedule.perHour), only: path, values: values.join(", ") };
+  if (schedule.kind === "webhook" || onOpened(schedule)) {
+    const { perHour, filters = [] } = schedule;
+    const { signature, duplicateKey = "" } = schedule.kind === "webhook" ? schedule : {};
+    return {
+      ...{ ...draft, perHour: String(perHour), signature, duplicateKey },
+      filters: filters.map((filter) => ({
+        ...{ path: filter.path, op: filter.op },
+        value:
+          filter.op === "in" ? filter.values.join(", ") : filter.op === "exists" ? "" : filter.value,
+      })),
+    };
   }
   if (schedule.kind === "manual") return draft;
   return {
@@ -129,34 +163,63 @@ export function scheduleOf(draft: Draft, zone: string): Schedule | string {
         : t("Choose at least one day.");
     case "manual":
       return { kind: "manual" };
+    case "issues":
+    case "pulls":
     case "webhook": {
       const perHour = /^\d+$/.test(draft.perHour.trim()) ? +draft.perHour : 0;
       if (perHour < 1 || perHour > maxPerHour)
         return t("Enter how many runs an hour are allowed, 1 to {max}.", { max: maxPerHour });
-      const path = draft.only.trim();
-      const values = draft.values.split(",").flatMap((item) => item.trim() || []);
-      if (!path && !values.length) return { kind: "webhook", perHour };
-      const only = parseFilter({ path, values });
-      return only
-        ? { kind: "webhook", perHour, only }
-        : t("Enter a condition as a path such as body.action and up to 20 values.");
+      const filters: WebhookFilter[] = [];
+      for (const [i, { path, op, value }] of draft.filters.entries()) {
+        const values = value.split(",").flatMap((item) => item.trim() || []);
+        const filter = parseFilter({ path: path.trim(), op, value: value.trim(), values });
+        if (!filter)
+          return t("Enter a path such as body.action and a value for filter {n}.", { n: i + 1 });
+        filters.push(filter);
+      }
+      const limits = { perHour, ...(filters.length && { filters }) };
+      if (draft.kind !== "webhook") return { kind: draft.kind, ...limits };
+      const duplicateKey = draft.duplicateKey.trim();
+      if (duplicateKey && !isKey(duplicateKey))
+        return t("Enter a duplicate key that names a part of the request, such as {{body.id}}.");
+      const { signature } = draft;
+      if (signature && !/^[\w-]+$/.test(signature.header.trim()))
+        return t("Enter the header that has the signature.");
+      return {
+        ...{ kind: "webhook", ...limits },
+        ...(signature && { signature: { ...signature, header: signature.header.trim() } }),
+        ...(duplicateKey && { duplicateKey }),
+      };
     }
   }
 }
 /** The task a draft asks for, or why it cannot be saved yet. */
 export function settingsOf(draft: Draft, zone: string): TaskSettings | string {
   const { name, prompt, project, provider, account, model, access, enabled, thread, steps } = draft;
+  const { fresh, start, gate, retries } = draft;
   if (!name.trim()) return t("Enter a name.");
   if (!prompt.trim()) return t("Enter a prompt.");
   if (!project) return t("Choose a project.");
   const schedule = scheduleOf(draft, zone);
   if (typeof schedule === "string") return schedule;
-  const empty = steps?.findIndex((step) => !step.prompt.trim()) ?? -1;
-  if (empty >= 0) return t("Enter a prompt for step {n}.", { n: empty + 2 });
+  for (const [i, step] of steps?.entries() ?? [])
+    if ("ask" in step ? !step.ask.trim() : !step.prompt.trim())
+      return "ask" in step
+        ? t("Enter a question for step {n}.", { n: i + 2 })
+        : t("Enter a prompt for step {n}.", { n: i + 2 });
   return {
     ...{ name, prompt, project, provider, account, model: model.trim(), access, enabled, schedule },
-    ...(thread === undefined ? {} : { thread }),
-    ...(steps && { steps: steps.map((step) => ({ ...step, model: step.model.trim() })) }),
+    ...(thread === undefined ? {} : { thread, ...(fresh && { fresh }) }),
+    ...(start && { start }),
+    ...(gate?.trim() && onClock(schedule) && { gate }),
+    ...(steps && {
+      ...(retries && { retries }),
+      steps: steps.map((step) =>
+        "ask" in step
+          ? { ...step, choices: step.choices.flatMap((choice) => choice.trim() || []) }
+          : { ...step, model: step.model.trim() },
+      ),
+    }),
   };
 }
 /** The threads of a project that a task can continue, the latest first. Side chats are not among them. */
@@ -192,6 +255,8 @@ export function scheduleLabel(schedule: Schedule, zone: string, format?: TimeFor
       : counted(schedule.minutes / 60, "Every hour", "Every {count} hours");
   if (schedule.kind === "webhook") return t("On webhook");
   if (schedule.kind === "manual") return t("By hand");
+  if (onOpened(schedule))
+    return schedule.kind === "issues" ? t("On new issues") : t("On new pull requests");
   const time = timeLabel(schedule.time, format);
   if (schedule.kind === "daily" || schedule.days.length === 7) return t("Daily at {time}", { time });
   if (schedule.days.join() === "1,2,3,4,5") return t("Weekdays at {time}", { time });
@@ -212,9 +277,12 @@ export function relativeLabel(time: number, now: number) {
   if (minutes < 60) return t("{n} min ago", { n: minutes });
   return hours < 24 ? t("{n} h ago", { n: hours }) : t("{n} d ago", { n: days });
 }
-export const outcomes: Record<TaskRun["outcome"], string> = {
+export const outcomes: Record<TaskRun["outcome"] | StepRun["outcome"], string> = {
   waiting: "Waiting",
   running: "Running",
+  paused: "Paused",
+  retrying: "Failed",
+  asking: "Waiting for your answer",
   completed: "Completed",
   failed: "Failed",
   stopped: "Stopped",
@@ -222,10 +290,39 @@ export const outcomes: Record<TaskRun["outcome"], string> = {
   skipped: "Skipped",
 };
 export function runLabel(run: TaskRun | StepRun) {
-  if (run.outcome === "running" && "steps" in run && run.steps)
-    return t("Running step {n}", { n: run.steps.length });
+  if (run.outcome === "running" && "steps" in run && run.steps.length) {
+    const at = (outcome: StepRun["outcome"]) =>
+      run.steps.flatMap((step) => (step.outcome === outcome ? [step.step] : [])).join(", ");
+    const working = at("running");
+    if (!working && at("retrying")) return t("Waiting to try step {n} again", { n: at("retrying") });
+    // Between two steps, the last one is shown.
+    const n = working || run.steps.at(-1)!.step;
+    return run.pausing ? t("Running step {n}, then pausing", { n }) : t("Running step {n}", { n });
+  }
   return t(outcomes[run.outcome]) + (run.reason ? ": " + t(run.reason) : "");
 }
+
+/** What only the user can move on: runs that paused by themselves, and questions of any run. */
+export function needsYou(tasks: ScheduledTask[]) {
+  return tasks.flatMap((task) =>
+    task.runs.flatMap((run) => {
+      if (!("steps" in run) || (run.outcome !== "paused" && run.outcome !== "running")) return [];
+      const asking = run.steps.filter((step) => step.question);
+      const stuck = run.outcome === "paused" && !!run.reason && !asking.length;
+      return asking.length || stuck ? [{ task, run, asking }] : [];
+    }),
+  );
+}
+export type Needed = ReturnType<typeof needsYou>[number];
+
+export const deliveryLabels: Record<WebhookOutcome, string> = {
+  accepted: "Accepted",
+  filtered: "Filtered",
+  duplicate: "Duplicate",
+  unsigned: "Bad signature",
+  off: "Task off",
+  refused: "Refused",
+};
 
 export type TaskEvents = ReturnType<Methods["taskEvents"]>;
 /**

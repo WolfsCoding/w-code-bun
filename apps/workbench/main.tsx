@@ -95,6 +95,7 @@ import { useTitles } from "./chat/useTitles";
 import { useNextPrompt } from "./chat/useNextPrompt";
 import { usePullWatches } from "./pulls/usePullWatches";
 import { useAutoSettle } from "./threadbar/useAutoSettle";
+import { useRunAlerts } from "./tasks/useRunAlerts";
 import { useTaskEvents } from "./tasks/useTaskEvents";
 import { useAgentEvents } from "./agents/useAgentEvents";
 import { useLeftCommands } from "./agents/leftCommands";
@@ -870,6 +871,10 @@ export function Workbench({ info }: { info: Info }) {
       continued.filter((turn) => !shown.has(turn.id)),
       held,
     );
+  });
+  useRunAlerts(taskVersion, (message, run) => {
+    if (document.hasFocus()) notify(message);
+    else threadAlert(preferences, message, "run-" + run, () => settings.openPage("Workflows"));
   });
   useAgentEvents({ threads: state.threads, status, rootOf, set, follow, projects: relist });
   const attachSnapShot = ({ image, source }: SnapShot) =>

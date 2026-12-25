@@ -117,7 +117,7 @@ export async function worktrees(root: string): Promise<WorktreeCatalog> {
   return result;
 }
 
-async function catalog(root: string): Promise<WorktreeCatalog> {
+export async function catalog(root: string): Promise<WorktreeCatalog> {
   const [trees, refs] = await Promise.all([
     checkouts(root),
     git(root, "for-each-ref", "--format=%(refname)%00%(objectname)", "refs/heads/"),

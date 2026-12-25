@@ -31,11 +31,12 @@ await automation("webhooks", passed, async (app) => {
   await add.dialog.getByRole("button", { name: "Add task", exact: true }).click();
   await add.dialog.getByRole("alert").filter({ hasText: "1 to 60" }).waitFor();
   await add.dialog.getByLabel("Runs an hour", { exact: true }).fill("3");
-  await add.dialog.getByLabel("Condition field", { exact: true }).fill("body.action");
-  await add.dialog.getByLabel("Condition values", { exact: true }).fill("opened, reopened");
+  await add.dialog.getByRole("button", { name: "Add filter", exact: true }).click();
+  await add.dialog.getByLabel("Filter 1 path", { exact: true }).fill("body.action");
+  await add.dialog.getByLabel("Filter 1 value", { exact: true }).fill("opened, reopened");
   await add.choose("Permission mode", "Auto-accept edits");
   await shot("01-dialog-dark");
-  await add.dialog.getByLabel("Condition values", { exact: true }).scrollIntoViewIfNeeded();
+  await add.dialog.getByLabel("Filter 1 value", { exact: true }).scrollIntoViewIfNeeded();
   await shot("02-dialog-webhook-dark");
   await add.dialog.getByRole("button", { name: "Add task", exact: true }).click();
   await add.dialog.waitFor({ state: "detached" });

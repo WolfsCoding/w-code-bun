@@ -1,11 +1,18 @@
 import { expect, test } from "bun:test";
 import { defaults } from "../../../packages/preferences";
-import { tasksUnavailable, type TaskSettings } from "../../../packages/tasks";
 import {
+  tasksUnavailable,
+  type StepRun,
+  type TaskRun,
+  type TaskSettings,
+} from "../../../packages/tasks";
+import {
+  choicesOf,
   daysIn,
   draftOf,
   followTasks,
   newDraft,
+  needsYou,
   nextStep,
   relativeLabel,
   runLabel,
@@ -63,7 +70,17 @@ test("every schedule survives the dialog", () => {
     { kind: "interval", minutes: 180 },
     { kind: "once", at: at("2026-11-01T15:30:00Z") },
     { kind: "webhook", perHour: 5 },
-    { kind: "webhook", perHour: 60, only: { path: "body.action", values: ["opened", "reopened"] } },
+    { kind: "issues", perHour: 3 },
+    { kind: "pulls", perHour: 3, filters: [{ path: "body.author", op: "in", values: ["kim"] }] },
+    {
+      ...{ kind: "webhook", perHour: 60, duplicateKey: "{{headers.x-github-delivery}}" },
+      filters: [
+        { path: "body.action", op: "in", values: ["opened", "reopened"] },
+        { path: "body.ref", op: "startsWith", value: "refs/heads/" },
+        { path: "body.issue", op: "exists" },
+      ],
+      signature: { header: "x-hub-signature-256", encoding: "hex", prefix: "sha256=" },
+    },
   ];
   for (const schedule of schedules)
     expect(settingsOf(draftOf(task(schedule), now, "America/New_York"), "America/New_York")).toEqual(
@@ -73,6 +90,20 @@ test("every schedule survives the dialog", () => {
     every: "3",
     unit: "hours",
   });
+});
+
+test("a task keeps its worktree, fresh sessions and gate script in the dialog", () => {
+  const saved: TaskSettings = {
+    ...task({ kind: "interval", minutes: 5 }),
+    thread: null,
+    fresh: true,
+    start: { kind: "worktree", base: "main" },
+    gate: "git diff --quiet",
+  };
+  const draft = draftOf(saved, now, "UTC");
+  expect(settingsOf(draft, "UTC")).toMatchObject(saved);
+  // Only the clock asks a gate script.
+  expect(settingsOf({ ...draft, kind: "webhook" }, "UTC")).not.toHaveProperty("gate");
 });
 
 test("a one-off is the wall-clock time in the scheduler's time zone", () => {
@@ -100,8 +131,14 @@ test("a draft says what is missing before it is saved", () => {
     expect(settingsOf({ ...webhook, perHour }, "UTC")).toBe(
       "Enter how many runs an hour are allowed, 1 to 60.",
     );
-  for (const half of [{ only: "body.action" }, { values: "opened" }, { only: "action", values: "a" }])
-    expect(settingsOf({ ...webhook, ...half }, "UTC")).toStartWith("Enter a condition");
+  const filter = { path: "body.action", op: "in" as const, value: "opened" };
+  for (const half of [{ value: " , " }, { path: "" }, { path: "action" }])
+    expect(settingsOf({ ...webhook, filters: [filter, { ...filter, ...half }] }, "UTC")).toBe(
+      "Enter a path such as body.action and a value for filter 2.",
+    );
+  expect(settingsOf({ ...webhook, duplicateKey: "delivery" }, "UTC")).toStartWith("Enter a duplicate");
+  const signature = { header: " ", encoding: "hex" as const, prefix: "" };
+  expect(settingsOf({ ...webhook, signature }, "UTC")).toBe("Enter the header that has the signature.");
 });
 
 test("a workflow keeps its steps in the dialog, and each needs a prompt", () => {
@@ -116,6 +153,35 @@ test("a workflow keeps its steps in the dialog, and each needs a prompt", () => 
   expect(settingsOf({ ...draft, steps: [second, { ...second, prompt: " " }] }, "UTC")).toBe(
     "Enter a prompt for step 3.",
   );
+  const question = { ask: "Go on?", choices: ["Yes", "No"], together: true as const };
+  const asking = draftOf({ ...workflow, steps: [second, question] }, now, "UTC");
+  expect(settingsOf(asking, "UTC")).toEqual({ ...workflow, steps: [second, question] });
+  expect(settingsOf({ ...asking, steps: [{ ...question, ask: " " }] }, "UTC")).toBe(
+    "Enter a question for step 2.",
+  );
+  const typed = { ...question, choices: choicesOf("Yes, , Not yet,") };
+  expect(settingsOf({ ...asking, steps: [typed] }, "UTC")).toMatchObject({
+    steps: [{ choices: ["Yes", "Not yet"] }],
+  });
+});
+
+test("only questions and runs that paused by themselves need the user", () => {
+  const step = { step: 1, started: now, outcome: "asking" as const, attempt: 1 };
+  const question = { ...step, question: { text: "Go on?", choices: [] } };
+  const runs: TaskRun[] = [
+    { id: 1, started: now, outcome: "running", steps: [question] },
+    { id: 2, started: now, outcome: "paused", steps: [question], reason: "Step 1 waits." },
+    { id: 3, started: now, outcome: "paused", steps: [], reason: "Step 1: Overloaded" },
+    { id: 4, started: now, outcome: "paused", steps: [] },
+    { id: 5, started: now, outcome: "completed", steps: [] },
+  ];
+  const listed = { ...task({ kind: "manual" }), id: "a", next: null, runs };
+  const waiting = needsYou([listed]).map(({ run, asking }) => [run.id, asking.length]);
+  expect(waiting).toEqual([
+    [1, 1],
+    [2, 1],
+    [3, 0],
+  ]);
 });
 
 test("a failed call is made again and loses no run; only a host without tasks ends the listening", async () => {
@@ -183,7 +249,15 @@ test("schedules, times and runs read in plain words", () => {
   );
   const running = { started: now, outcome: "running", thread: "a" } as const;
   expect(runLabel({ id: 3, ...running })).toBe("Running");
-  expect(runLabel({ id: 4, ...running, steps: [running, running] })).toBe("Running step 2");
+  const flow = { id: 4, started: now, outcome: "running" as const };
+  const steps: StepRun[] = [1, 2].map((step) => ({ ...running, step, attempt: 1 }));
+  expect(runLabel({ ...flow, steps })).toBe("Running step 1, 2");
+  steps[0] = { ...steps[0], outcome: "completed" };
+  expect(runLabel({ ...flow, steps })).toBe("Running step 2");
+  expect(runLabel({ ...flow, steps, pausing: true })).toBe("Running step 2, then pausing");
+  const again = { ...steps[1], outcome: "retrying" as const, reason: "Overloaded", again: now };
+  expect(runLabel({ ...flow, steps: [steps[0], again] })).toBe("Waiting to try step 2 again");
+  expect(runLabel(again)).toBe("Failed: Overloaded");
   expect(label({ kind: "manual" })).toBe("By hand");
   expect(daysIn({ year: 2028, month: 2 })).toBe(29);
 });

@@ -12,7 +12,7 @@ import { roleGroups } from "../packages/themes";
 import { permissionOptions } from "../apps/workbench/chat/permissions";
 import type { Messages } from "../apps/workbench/i18n";
 import { allFields, groups, pages, searchItems, sections } from "../apps/workbench/settings/catalog";
-import { outcomes } from "../apps/workbench/tasks/model";
+import { deliveryLabels, outcomes } from "../apps/workbench/tasks/model";
 
 const root = join(import.meta.dir, "..");
 const folder = join(root, "apps/workbench/i18n/translations");
@@ -49,7 +49,7 @@ function tableTexts() {
       title,
       ...fields.map(({ label }) => label),
     ]),
-    "tasks/model.ts": Object.values(outcomes),
+    "tasks/model.ts": [...Object.values(outcomes), ...Object.values(deliveryLabels)],
     "forges/services.ts": Object.values(services).map(({ offers }) => offers),
     "preferences/snooze.ts": [
       ...snoozeDays.map((day) => day[0].toUpperCase() + day.slice(1)),

@@ -14,7 +14,7 @@ import { locate, savedSessions, sessionHomes, type SessionHomes } from "./thread
 import { findRepositories, repositories, requireRepository } from "../workspace/repositories";
 import { issueMethods } from "../issues";
 import { githubIssues } from "../issues/github";
-import type { IssueScope } from "../issues/types";
+import { issueScope, type IssueScope } from "../issues/types";
 import { terminalServer } from "./terminal/terminal";
 import { previewServer } from "./pages/previews";
 import { socketRouter } from "./system/sockets";
@@ -89,6 +89,8 @@ import { findServers } from "./mcp/mcpImport";
 import { findSkills } from "./agents/skills";
 import { forges as forgeStore, type ForgeOptions } from "../forges";
 import { threadBusy } from "../tasks";
+import { issueSource, pullSource } from "./tasks/opened";
+import { runPlace } from "./tasks/runPlace";
 import { lastEvent, scheduledTasks, type TaskClock } from "./tasks/tasks";
 import { agentApp } from "./agents/agentApp";
 import { agentTool, type AgentTool } from "./agents/agentServer";
@@ -1124,6 +1126,24 @@ export function startHost(options: HostOptions) {
     },
     busy: (thread) => jobs.has(thread),
     stop: stopThread,
+    goesOn: (thread) => !!cutShort([thread])?.length,
+    secrets: options.mcpSecrets ?? noSecrets,
+    async source({ id, root }, kind) {
+      if (kind === "pulls") return pullSource(await pullProvider(root));
+      // The team or project the user picked on the Issues page, if any.
+      const picked = store.read().issuePreferences?.sources?.[id];
+      return issueSource(await issueProvider(root, picked && issueScope(picked)));
+    },
+    place: (project, options, signal) =>
+      runPlace(project, options, signal, {
+        open: async (project, request) =>
+          (await scoped.openWorktree(await checkout(project.root), request)).root,
+        prefix: (project) => resolvePreferences(preferences.read(project.root)).branchPrefix,
+        actions: (project) => [
+          ...(project.actions ?? []),
+          ...configs.read(project.root).actions.filter((action) => action.allowed),
+        ],
+      }),
   });
   const forThreads = {
     cancel: stopThread,
@@ -1796,8 +1816,10 @@ export function startHost(options: HostOptions) {
       return !!options.customFrontend;
     },
   };
+  /** A workflow goes on by itself with the turns of its own threads. */
+  const goesOn = (threads: Thread[]) => cutShort(threads)?.filter((id) => !tasks.holds(id));
   /** The threads that go on with the turn the last close cut short. None when that is turned off. */
-  function goesOn(threads: Thread[]) {
+  function cutShort(threads: Thread[]) {
     if (!resolvePreferences(preferences.read()).continueAfterRestart) return;
     return [...checkouts.values()]
       .flatMap((at) => at.journal.cutShort())

@@ -87,7 +87,13 @@ const summary = (task: ScheduledTask) => ({
   access: task.access,
   ...(task.thread ? { continues: task.thread } : {}),
   prompt: task.prompt,
-  ...(task.steps ? { furtherSteps: task.steps.map((step) => step.prompt) } : {}),
+  ...(task.steps
+    ? {
+        furtherSteps: task.steps.map((step) =>
+          "ask" in step ? "Asks the user: " + step.ask : step.prompt,
+        ),
+      }
+    : {}),
   runs: task.runs.slice(0, 3).map((run) => ({
     started: iso(run.started),
     outcome: run.outcome,
@@ -103,11 +109,10 @@ export function taskTools(deps: Deps): AgentTool[] {
   async function find(id: string, caller: Caller) {
     const task = (await tasks.tasks()).tasks.find((item) => item.id === id);
     if (!task) throw Error("Unknown task. Use an id from list_scheduled_tasks.");
-    const wide = [task, ...(task.steps ?? [])].find((step) => !within(step.access, caller.access));
+    const modes = [task, ...(task.steps ?? [])].flatMap((step) => ("ask" in step ? [] : step.access));
+    const wide = modes.find((access) => !within(access, caller.access));
     if (wide)
-      throw Error(
-        `This thread runs in ${caller.access}, so it cannot use a task that runs in ${wide.access}.`,
-      );
+      throw Error(`This thread runs in ${caller.access}, so it cannot use a task that runs in ${wide}.`);
     if (task.thread) await at.thread(task.thread, caller);
     return task;
   }
@@ -148,7 +153,9 @@ export function taskTools(deps: Deps): AgentTool[] {
       throw Error("This thread belongs to another project.");
     if (continueThread && before?.steps) throw Error("A task with several steps continues no thread.");
     const project = continueThread ? caller.project : (args.project ?? before?.project);
+    const { retries, fresh, start, gate, steps }: Partial<TaskSettings> = before ?? {};
     return {
+      ...{ retries, fresh, gate, steps, start: continueThread ? undefined : start },
       name: args.name?.trim() || before?.name || prompt.trim().split("\n")[0].slice(0, 60),
       project: at.project(project, caller).id,
       prompt,
@@ -159,7 +166,6 @@ export function taskTools(deps: Deps): AgentTool[] {
       schedule,
       enabled: args.enabled ?? before?.enabled ?? true,
       ...(thread === undefined || continueThread === false ? {} : { thread }),
-      ...(before?.steps ? { steps: before.steps } : {}),
     };
   }
 

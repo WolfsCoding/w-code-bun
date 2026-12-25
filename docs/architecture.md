@@ -2,27 +2,27 @@
 
 The desktop and browser entry points share a web client and a Bun host. All runtime code is TypeScript, apart from the Windows helper of SnapShots. The only required native shell is Electrobun. No Code - OSS checkout or separate Node server is required.
 
-| Component | Responsibility |
-| --- | --- |
-| apps/desktop | Windows controls, folder selection, trust prompts and window lifetime |
-| apps/workbench | React layout, thread navigation, per-thread workspaces, editor buffers, chat, panels and settings |
-| apps/mobile | The phone app, with its own packages and lockfile |
-| packages/protocol | Shared wire types and method signatures, with no browser runtime imports from Bun |
-| packages/host | Loopback HTTP, asset containment, SQLite, the project list, one checkout per workspace root and the cancellable job registry |
-| packages/remote | Paired devices, the gateway, the command line, the service, other machines, guests and the relay |
-| packages/workspace | File access, content version checks, search, Git status, diffs, staging, commits and pushes |
-| packages/agents | Argument validation, CLI processes, JSONL parsing and cancellation |
-| packages/browser | The pages of the [built-in browser](browser.md), their picture and input, and the tools agents use on them |
-| packages/mcp | The MCP server model and its validation, shared by the page and the host |
-| packages/editor | File buffers, text input, syntax, commands, search, undo and group state |
-| packages/policy | What an administrator decided: reading, checking and applying it |
-| packages/themes | Theme library, color derivation, and theme file import and export |
-| packages/extensions | Bundled contributions and validation of local prompt manifests |
-| packages/snapshots | SnapShots: shared types and prompt text, and the Windows helper that takes the pictures |
-| packages/devices | Android emulators and phones through adb, iOS simulators through simctl, and the device tools for agents |
-| scripts | Build, start and release commands. `web.ts` is the local browser entry point without the desktop shell |
-| scripts/checks | Runs of the built app in a real browser or window, one folder per area. Start them from the repository root |
-| scripts/fixtures | Made-up projects, services and agents for the checks and tests |
+| Component           | Responsibility                                                                                                               |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| apps/desktop        | Windows controls, folder selection, trust prompts and window lifetime                                                        |
+| apps/workbench      | React layout, thread navigation, per-thread workspaces, editor buffers, chat, panels and settings                            |
+| apps/mobile         | The phone app, with its own packages and lockfile                                                                            |
+| packages/protocol   | Shared wire types and method signatures, with no browser runtime imports from Bun                                            |
+| packages/host       | Loopback HTTP, asset containment, SQLite, the project list, one checkout per workspace root and the cancellable job registry |
+| packages/remote     | Paired devices, the gateway, the command line, the service, other machines, guests and the relay                             |
+| packages/workspace  | File access, content version checks, search, Git status, diffs, staging, commits and pushes                                  |
+| packages/agents     | Argument validation, CLI processes, JSONL parsing and cancellation                                                           |
+| packages/browser    | The pages of the [built-in browser](browser.md), their picture and input, and the tools agents use on them                   |
+| packages/mcp        | The MCP server model and its validation, shared by the page and the host                                                     |
+| packages/editor     | File buffers, text input, syntax, commands, search, undo and group state                                                     |
+| packages/policy     | What an administrator decided: reading, checking and applying it                                                             |
+| packages/themes     | Theme library, color derivation, and theme file import and export                                                            |
+| packages/extensions | Bundled contributions and validation of local prompt manifests                                                               |
+| packages/snapshots  | SnapShots: shared types and prompt text, and the Windows helper that takes the pictures                                      |
+| packages/devices    | Android emulators and phones through adb, iOS simulators through simctl, and the device tools for agents                     |
+| scripts             | Build, start and release commands. `web.ts` is the local browser entry point without the desktop shell                       |
+| scripts/checks      | Runs of the built app in a real browser or window, one folder per area. Start them from the repository root                  |
+| scripts/fixtures    | Made-up projects, services and agents for the checks and tests                                                               |
 
 ## Projects, threads and workspaces
 
@@ -188,19 +188,20 @@ A picture stays in memory until the page takes it with `snapShots(seen)`, a long
 Emulators that W Code starts have no window of their own. They are turned off when devices are turned off or the app closes, and the adb server too if W Code started it. What was running before stays. The app can exit right after its window closed, so these last commands are started at once and detached.
 
 `deviceTools(devices)` returns the tools for agents. They are offered only with **Agents can use devices** on, and each works only on the device its own thread shows. Acting on an emulator has the effect `app`, and acting on a phone `outside`, because it holds someone's own data and accounts. A phone is never turned off.
+
 ## Remote access
 
 The host the desktop app starts listens on loopback, with a token only its own window gets. Remote access adds a second listener, the gateway. It is off until the user turns it on or connects over SSH, WSL or a relay, and it never accepts the window's token. Whoever holds a device session can run commands as the user, because a device has the terminal and the agents. The rules below exist to decide who gets one.
 
 ### Who can connect
 
-| Who | How it signs in | What it may do |
-| --- | --- | --- |
-| The app's own window | A token made at start, in the URL fragment. Loopback listener only | Everything |
-| The `w-code` command | A token in `host.json` in the profile, readable by the user only, gone when the host stops. Loopback listener only, and never from a web page | Status, codes, devices, network, opening a project, stopping the host. `window` returns the window's address, so this token is worth as much as the window's |
-| A paired device: a browser, the mobile app, or W Code on another machine | A device session from a one-time code | Everything the workbench does, terminals included. It cannot create codes, list or revoke other devices, change network access, share threads, or use this computer's connections to other machines. Methods in `localOnly` in `packages/remote/policy.ts` are refused, and native dialogs never open for it |
-| A guest | A guest session from a link for one thread | Read that thread. With **Allow messages**, propose a message, which runs only when the owner sends it. A guest session is not a device session: it is checked by other code, and no `/api/` route accepts it |
-| An agent outside the app, on this computer | A token from an OAuth sign-in the user allowed in W Code | The tools in `packages/host/agents/outsideTools.ts` over `/mcp`: read projects and threads, and beyond **Read only** start, message and stop them. No `/api/` route accepts the token |
+| Who                                                                      | How it signs in                                                                                                                               | What it may do                                                                                                                                                                                                                                                                                               |
+| ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| The app's own window                                                     | A token made at start, in the URL fragment. Loopback listener only                                                                            | Everything                                                                                                                                                                                                                                                                                                   |
+| The `w-code` command                                                     | A token in `host.json` in the profile, readable by the user only, gone when the host stops. Loopback listener only, and never from a web page | Status, codes, devices, network, opening a project, stopping the host. `window` returns the window's address, so this token is worth as much as the window's                                                                                                                                                 |
+| A paired device: a browser, the mobile app, or W Code on another machine | A device session from a one-time code                                                                                                         | Everything the workbench does, terminals included. It cannot create codes, list or revoke other devices, change network access, share threads, or use this computer's connections to other machines. Methods in `localOnly` in `packages/remote/policy.ts` are refused, and native dialogs never open for it |
+| A guest                                                                  | A guest session from a link for one thread                                                                                                    | Read that thread. With **Allow messages**, propose a message, which runs only when the owner sends it. A guest session is not a device session: it is checked by other code, and no `/api/` route accepts it                                                                                                 |
+| An agent outside the app, on this computer                               | A token from an OAuth sign-in the user allowed in W Code                                                                                      | The tools in `packages/host/agents/outsideTools.ts` over `/mcp`: read projects and threads, and beyond **Read only** start, message and stop them. No `/api/` route accepts the token                                                                                                                        |
 
 A new protocol method is open to devices unless it is added to `localOnly`. That is safe because a device already has a shell. It is never open to guests, whose routes are written out by hand.
 
@@ -281,8 +282,8 @@ A relay lets two machines meet when neither can reach the other. The host keeps 
 
 The two ends set up their own encryption through it: X25519 with a fresh key on each side plus the host's fixed key, HKDF-SHA256 and AES-256-GCM, with a counter as nonce and an authenticated end of stream. The host's key is in the pairing link, `<relay>/pair#<code>.<host key>`, so the relay cannot pose as the host. Inside is the same gateway with the same checks.
 
-| The relay sees | The relay does not see |
-| --- | --- |
+| The relay sees                                                                       | The relay does not see                    |
+| ------------------------------------------------------------------------------------ | ----------------------------------------- |
 | The addresses of both ends, the host's key, when they connect and how much they send | Codes, sessions, threads, files, commands |
 
 It can refuse, delay or cut connections. It cannot read, change or replay them, and a connection it cuts is reset, so it does not pass for a finished one. A host proves that it owns its key, so nobody can take its place, and it needs the relay's access key to register. Neither is sent: both answer a challenge. Whoever knows a host's key can open a connection to it, and then needs a code or a session like everyone else. A browser cannot use a relay: the page would have to come from the relay, which could then change it.
@@ -299,6 +300,7 @@ The keys are 64 bytes of HKDF-SHA256, the first half for client to host and the 
 
 - A process that runs as the user can read `host.json`, the database and the credential store. Remote access does not defend against it, and nothing else in W Code does.
 - Revoking a device does not undo what it did. A device with a shell can leave other ways in.
+
 ## Scheduled tasks
 
 A scheduled task is a prompt, a project and a schedule. The host keeps tasks and their runs in SQLite and starts them itself, only while the app is open. `packages/tasks` works out the slots, and `packages/host/tasks/tasks.ts` holds the one timer. Each slot is written before its agent starts, so a restart cannot run it twice. A slot missed while the app was closed or the computer slept is recorded as skipped and not made up.
@@ -306,6 +308,12 @@ A scheduled task is a prompt, a project and a schedule. The host keeps tasks and
 A task starts a new thread for each run, or continues one thread. A continuing run uses that thread's session, workspace, model and permission mode. The host does not write saved threads. It starts the turn, `taskEvents` names it under `continued`, and the workbench adds the turn's messages while it follows it. A turn whose window is closed is merged from the journal at the next start.
 
 One thread never runs two turns. A run that finds its thread working waits, and starts after that turn and the prompts the user has queued there. Only one run of a task waits: a later slot is skipped until it has started. A waiting run does not survive a restart. A run is skipped when its thread is archived, and a settled or snoozed thread becomes active again. Deleting a thread deletes the tasks that continue it. A thread that was switched to Full access after the task was saved gets no run until the task is saved again, with the warning shown.
+
+A task can work in a worktree. `packages/host/tasks/runPlace.ts` makes one for each run, or for the thread the first run starts, on a new branch named after the task and the day. The run is recorded as waiting first, so a restart does not make a second one. Setup actions of the project then run in it without a window. Those a message would wait for have to succeed, and the others end with the run. A worktree whose run never started is taken back. All steps of a workflow run share one.
+
+With **fresh** a task posts in one thread and starts a new provider session for every run, as `/clear` does.
+
+A gate script is one command line that `scripts.ts` runs before a run on the clock, in Command Prompt on Windows and `/bin/sh` elsewhere, for at most a minute. Any exit code but 0 skips the run. Consecutive skips share one row, so they do not push real runs off the list. Run now does not ask it.
 
 ### Webhooks
 
@@ -315,15 +323,33 @@ The listener takes POST requests, up to 60 a minute and 1 MiB per webhook. The s
 
 The payload is untrusted. The prompt names the parts it wants as `{{body.title}}`, `{{headers.name}}` or `{{query.name}}`. Each value is framed by tags with a random name, characters that a CLI could read as a file, skill or command are defused, and the agent is told that the text is data. This lowers the risk of injected instructions and does not remove it, so the dialog warns about it next to the permission mode.
 
+A webhook can also ask for a signature: the HMAC-SHA256 of the raw body in a header the user names. The signing secret is in the credential store under a random name, and neither the page nor `saveTask` returns it. A request passes only if every filter does, then its duplicate key is compared. That key is a template such as `{{headers.x-github-delivery}}`. Its hash is kept for seven days with the run it started, and a run that never started frees it, so the sender can deliver again.
+
+`packages/host/tasks/webhookLog.ts` keeps the last 30 requests that started a run and the last 30 that did not, for each task whose URL they knew. Credentials in headers and the query are replaced before they are saved. A body is kept as sent, cut at 64 KB, so it can hold sensitive text. Removing the task removes them.
+
 `startHost` returns `webhook(request)`, which answers a request that reached this computer another way. It runs the same checks as the listener. Whatever carries requests from outside should pass them there, keep the path and leave the listener on loopback. `address` in `webhooks.ts` is the one place that writes the origin of an address.
+
+### New issues and pull requests
+
+A task can also start on each issue or pull request that is opened in its project. `packages/host/tasks/opened.ts` asks the service of the project's origin once a minute, or the tracker picked on the Issues page, through the same `IssueProvider` and `PullProvider` as those pages. It only reads. After a failure it waits five minutes, and the page shows the reason.
+
+Services number what is opened, so saving a task notes the highest number there is and only higher ones count. `openedItems` also keeps the last 200 numbers a task has dealt with, because a list can show an item later than one opened after it. What was opened while W Code was closed or tasks were paused is found by the next look. Switching a task off and on starts the count anew.
+
+A new item goes the way of a webhook request, with its fields as `{{body.title}}`, `{{body.text}}` and so on, so filters, the limit of runs an hour, one run at a time and the untrusted framing are the same. An item over the limit stays unknown until a later look has room for it. One whose run was still waiting when W Code closed starts again.
 
 ### Workflows
 
-A workflow is a task with 2 to 10 steps, so schedules, webhooks, the pause and the history are those of tasks. It can also run only by hand. Each step has a prompt, provider, model and permission mode of its own, and starts a new thread through the host like any run. The next step starts when the one before it completed. A step that fails or is stopped ends the run. There are no loops, and a workflow never overlaps itself.
+A workflow is a task with 2 to 10 steps, so schedules, webhooks, the pause and the history are those of tasks. It can also run only by hand. Each step has a prompt, provider, model and permission mode of its own, and starts a new thread through the host like any run. A step marked `together` starts with the one before it, and the step after such a group starts when all of the group completed. Steps of a group share one folder. There are no loops, and a schedule or webhook never starts a run while another one of the workflow works.
 
-A prompt takes the last message of the step before as `{{previous}}`, and that of any earlier step as `{{steps.1}}`. A result is cut at 20,000 characters and a filled prompt may have 100,000. Results stand in tags with a random name. If a webhook started the run, they count as untrusted like the request itself.
+A prompt takes the last message of the step before as `{{previous}}`, or those of all steps of the group before, and that of any earlier step as `{{steps.1}}`. A result is cut at 20,000 characters and a filled prompt may have 100,000. Results stand in tags with a random name. If a webhook started the run, they count as untrusted like the request itself.
 
-`packages/host/tasks/taskSteps.ts` keeps each step with its thread, outcome and result, and `stepResult(run, step)` reads one. The project, its folder and the provider are checked again before every step. `stopTask(id)` stops the running turn, starts no further step and drops the runs that wait. Pausing or editing a workflow does not change a run that has started. Removing it keeps the current turn and starts no other. After a restart the run is marked as interrupted and does not go on.
+`packages/host/tasks/taskSteps.ts` keeps each step with its thread, outcome and result, and `stepResult(run, step)` reads one. The project, its folder and the provider are checked again before every step. `stopTask(id)` stops the running turn, starts no further step and drops the runs that wait. Switching a workflow off or editing it does not change a run that has started. Removing it keeps the current turn and starts no other.
+
+`packages/host/tasks/workflows.ts` moves runs from step to step. What a run works with, a copy of its task included, is in `workflowRuns`, and `advance` reads there what comes next. A failed step is tried again in a new thread, up to three times, after 5, 20 and 80 minutes. When it still fails, or was stopped in its thread, the run pauses until the user resumes or ends it. Steps of its group still work to their end first. A paused run holds up no other. A pause the user asks for takes effect once the current step is done.
+
+A step can also be a question. It starts no agent and its result is the answer that `answerRun(run, step, answer)` takes from the user, so later steps treat it like any other. The run pauses until then. The workbench lists questions and runs that paused by themselves above the workflows, and tells the user about each one once.
+
+A run also outlives a restart. The turn that was cut short goes on in its thread under the same rules as any other thread, and the workbench leaves that thread to the host. If it cannot go on, or the preference is off, the run pauses.
 
 ## Boundaries for future work
 

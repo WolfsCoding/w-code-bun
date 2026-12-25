@@ -102,7 +102,15 @@ test("each kind of schedule needs its own time", async () => {
 test("a change keeps every field it does not name, also those only Settings can make", async () => {
   const webhook = { kind: "webhook", perHour: 4 } as const;
   const steps = [{ prompt: "Then", provider: "claude" as const, model: "", access: "auto" as const }];
-  const { call, all } = setup(task("a", { schedule: webhook, steps, account: "work" }));
+  const daily = { kind: "daily" as const, time: { hour: 9, minute: 0 } };
+  const guarded = { schedule: daily, gate: "test -f go", start: { kind: "worktree" as const } };
+  const asking = { ...guarded, steps: [{ ask: "Go on?", choices: ["Yes"] }], retries: 2 };
+  const { call, all } = setup(
+    task("a", { schedule: webhook, steps, account: "work" }),
+    task("b", asking),
+  );
+  await call("schedule_task", { task: "b", name: "Renamed" });
+  expect(all()[1]).toMatchObject({ ...asking, name: "Renamed" });
   await call("schedule_task", { task: "a", enabled: false });
   expect(all()[0]).toMatchObject({ schedule: webhook, steps, account: "work", enabled: false });
   expect(call("schedule_task", { task: "a", continueThread: true })).rejects.toThrow("several steps");

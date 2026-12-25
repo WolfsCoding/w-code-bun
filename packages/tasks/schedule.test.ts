@@ -186,6 +186,8 @@ test("only a whole schedule of one kind is accepted", () => {
     { kind: "weekly", time: nine, days: [] },
     { kind: "weekly", time: nine, days: [7] },
     { kind: "monthly", time: nine },
+    { kind: "issues" },
+    { kind: "pulls", perHour: 5, filters: [{ path: "title", op: "exists" }] },
   ])
     expect(parseSchedule(bad)).toBeUndefined();
   expect(

@@ -1,10 +1,12 @@
 // Browser-safe: the workbench imports this file directly.
 // The model follows T3 Code's scheduledTasks/Schedule.ts.
 
-import { parseFilter, type WebhookFilter } from "./template";
+import { isKey, maxFilters, parseFilter, type WebhookFilter } from "./template";
 
 /** A wall-clock time in the user's time zone. */
 export type TimeOfDay = { hour: number; minute: number };
+/** Where a request carries the HMAC-SHA256 of its body, and how it is written there. */
+export type WebhookSignature = { header: string; encoding: "hex" | "base64"; prefix: string };
 /** What starts a scheduled task. Weekdays count from Sunday as 0. */
 export type Schedule =
   | { kind: "once"; at: number }
@@ -12,9 +14,20 @@ export type Schedule =
   | { kind: "daily"; time: TimeOfDay }
   | { kind: "weekly"; time: TimeOfDay; days: number[] }
   /** Requests to an address of its own start it, up to `perHour` runs. */
-  | { kind: "webhook"; perHour: number; only?: WebhookFilter }
+  | {
+      kind: "webhook";
+      perHour: number;
+      /** All of them have to hold. */
+      filters?: WebhookFilter[];
+      signature?: WebhookSignature;
+      /** A template such as `{{headers.x-github-delivery}}`. Requests that fill it alike start one run. */
+      duplicateKey?: string;
+    }
+  | OpenedSchedule
   /** Only the user starts it. */
   | { kind: "manual" };
+/** Each new issue or pull request of the project starts it, up to `perHour` runs. */
+export type OpenedSchedule = { kind: "issues" | "pulls"; perHour: number; filters?: WebhookFilter[] };
 
 export const maxPerHour = 60;
 export const minIntervalMinutes = 1;
@@ -31,18 +44,43 @@ function parseTime(value: unknown): TimeOfDay | undefined {
   const { hour, minute } = (value ?? {}) as Partial<Record<keyof TimeOfDay, unknown>>;
   return whole(hour, 0, 23) && whole(minute, 0, 59) ? { hour, minute } : undefined;
 }
+function parseSignature(value: unknown): WebhookSignature | undefined {
+  const { header, encoding, prefix = "" } = (value ?? {}) as Record<string, unknown>;
+  if (typeof header !== "string" || !/^[\w-]{1,100}$/.test(header)) return;
+  if (typeof prefix !== "string" || prefix.length > 50) return;
+  return encoding === "hex" || encoding === "base64" ? { header, encoding, prefix } : undefined;
+}
+function parseLimits(input: Record<string, unknown>) {
+  const { perHour, only, filters = only === undefined ? [] : [only] } = input;
+  if (!whole(perHour, 1, maxPerHour) || !Array.isArray(filters) || filters.length > maxFilters) return;
+  const parsed = filters.flatMap((filter) => parseFilter(filter) ?? []);
+  if (parsed.length < filters.length) return;
+  return { perHour, ...(parsed.length && { filters: parsed }) };
+}
+function parseWebhook(input: Record<string, unknown>): Schedule | undefined {
+  const limits = parseLimits(input);
+  const { duplicateKey } = input;
+  const signature = parseSignature(input.signature);
+  if (!limits || (input.signature !== undefined && !signature)) return;
+  if (duplicateKey !== undefined && (typeof duplicateKey !== "string" || !isKey(duplicateKey))) return;
+  return {
+    ...{ kind: "webhook", ...limits },
+    ...(signature && { signature }),
+    ...(duplicateKey !== undefined && { duplicateKey }),
+  };
+}
 /** The schedule in `value`, with its weekdays in order. Undefined when it is not one. */
 export function parseSchedule(value: unknown): Schedule | undefined {
   if (!value || typeof value !== "object") return;
-  const { kind, at, minutes, time, days, perHour, only } = value as Record<string, unknown>;
+  const { kind, at, minutes, time, days } = value as Record<string, unknown>;
   if (kind === "once") return whole(at, 0, 8.64e15) ? { kind, at } : undefined;
   if (kind === "interval")
     return whole(minutes, minIntervalMinutes, maxIntervalMinutes) ? { kind, minutes } : undefined;
   if (kind === "manual") return { kind };
-  if (kind === "webhook") {
-    const filter = parseFilter(only);
-    if (!whole(perHour, 1, maxPerHour) || (only !== undefined && !filter)) return;
-    return { kind, perHour, ...(filter && { only: filter }) };
+  if (kind === "webhook") return parseWebhook(value as Record<string, unknown>);
+  if (kind === "issues" || kind === "pulls") {
+    const limits = parseLimits(value as Record<string, unknown>);
+    return limits && { kind, ...limits };
   }
   const parsed = parseTime(time);
   if (!parsed) return;
@@ -51,6 +89,12 @@ export function parseSchedule(value: unknown): Schedule | undefined {
   if (!days.every((day) => whole(day, 0, 6))) return;
   return { kind, time: parsed, days: [...new Set<number>(days)].sort((a, b) => a - b) };
 }
+type Kind = Pick<Schedule, "kind">;
+export const onOpened = <T extends Kind>(schedule: T): schedule is T & Pick<OpenedSchedule, "kind"> =>
+  schedule.kind === "issues" || schedule.kind === "pulls";
+/** Whether time starts its runs, rather than the user or something that happened. */
+export const onClock = (schedule: Kind) =>
+  schedule.kind !== "webhook" && schedule.kind !== "manual" && !onOpened(schedule);
 /** Whether two parsed schedules ask for the same runs. */
 export const sameSchedule = (a: Schedule, b: Schedule) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -100,7 +144,7 @@ export function wallTime(wall: Wall, zone: string) {
 export function nextRun(schedule: Schedule, after: number, zone: string): number | null {
   if (schedule.kind === "once") return schedule.at > after ? schedule.at : null;
   if (schedule.kind === "interval") return after + schedule.minutes * MINUTE;
-  if (schedule.kind === "webhook" || schedule.kind === "manual") return null;
+  if (schedule.kind === "webhook" || schedule.kind === "manual" || onOpened(schedule)) return null;
   const from = wallClock(after, zone);
   for (let offset = 0; offset <= 7; offset++) {
     const date = new Date(Date.UTC(from.year, from.month - 1, from.day + offset));
