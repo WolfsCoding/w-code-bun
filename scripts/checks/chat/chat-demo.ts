@@ -845,7 +845,7 @@ try {
   console.log("Question geometry", JSON.stringify(questionCard));
   assert.deepEqual(
     [questionCard.x, questionCard.y, questionCard.width, questionCard.height].map(Math.round),
-    [1010, 569, 482, 206],
+    [1001, 570, 484, 206],
   );
   await capture("question");
   const skip = questions.getByRole("button", { name: "Skip" });
@@ -1673,7 +1673,7 @@ try {
   const declineBox = (await decline.boundingBox())!;
   assert.deepEqual(
     [card.x, Math.round(card.y), card.width, Math.round(card.height)],
-    [1010, 1253, 482, 138],
+    [1001, 1254, 484, 138],
   );
   assert.equal(acceptBox.x - card.x, 15);
   assert.equal(declineBox.x - acceptBox.x - acceptBox.width, 8);

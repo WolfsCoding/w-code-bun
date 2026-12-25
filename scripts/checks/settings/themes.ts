@@ -5,6 +5,7 @@ import { chromium } from "playwright";
 import { startHost } from "../../../packages/host";
 import { library, parseColor } from "../../../packages/themes";
 import { fixture } from "../../fixtures/fixture";
+import { promptIn } from "../../fixtures/terminalPage";
 
 // Run after build:web. WCB_THEME_SHOTS=<folder> also saves screenshots.
 const project = await fixture();
@@ -39,7 +40,7 @@ try {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   page.setDefaultTimeout(5000);
-  const prompt = page.locator(".term-session .xterm-rows").filter({ hasText: "orbit>" });
+  const prompt = page.locator(".term-session .xterm-rows").filter({ hasText: promptIn("orbit") });
   await page.goto(host.url);
   await page.locator(".we-input").first().waitFor();
   await page

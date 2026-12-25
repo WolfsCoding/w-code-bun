@@ -410,7 +410,7 @@ export async function verifyNavigation(page: Page, native = false) {
     assert.equal((await button("Maximize").boundingBox())?.width, 46);
   } else {
     assert.equal(await page.locator(".wc-window-controls").count(), 0);
-    assert.equal((await page.locator(".wc-hamburger svg").boundingBox())?.x, 14);
+    assert.equal((await page.locator(".wc-hamburger svg").boundingBox())?.x, 16);
   }
   // The title bar names the projects in scope.
   await page

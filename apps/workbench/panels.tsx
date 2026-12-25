@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { RefreshCw, Search, FlaskConical, Braces, ScanEye, Eraser } from "lucide-react";
 import { available, parseExtension, type Extension } from "../../packages/extensions";
+import type { FileGroups } from "../../packages/preferences/fileGroups";
 import type { Info, State, Repo, Thread } from "../../packages/protocol";
 import type { PullLink } from "../../packages/pulls/model";
 import { SearchView } from "./search";
@@ -33,6 +34,10 @@ type Props = GlobalProps & {
   open: (path: string, line?: number, column?: number, length?: number) => void;
   explorer: ExplorerActions;
   toggleHiddenFiles: () => void;
+  toggleIgnoredFiles: () => void;
+  hiddenPaths: string[];
+  setHidden: (path: string, hidden: boolean) => void;
+  setFileGroups: (groups: FileGroups) => void;
   repo: Repo;
   refresh: () => Promise<void>;
   stateAt: StateAt;
@@ -165,6 +170,10 @@ export function Panels(props: Props) {
         refresh={refresh}
         actions={props.explorer}
         toggleHidden={props.toggleHiddenFiles}
+        toggleIgnored={props.toggleIgnoredFiles}
+        hiddenPaths={props.hiddenPaths}
+        setHidden={props.setHidden}
+        setGroups={props.setFileGroups}
         error={props.error}
       />
     );

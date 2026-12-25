@@ -17,7 +17,7 @@ bun install --frozen-lockfile
 bun run start
 ```
 
-The app opens with the projects you added before. Pass a folder to add it and start there, for example `bun run start "C:\code\orbit"`. `bun run build` puts a Windows development build in `build/dev-win-x64/WCodeBun-dev`. Keep its `bin` and `Resources` directories together.
+The app opens with the projects you added before, and its window where you closed it. Pass a folder to add it and start there, for example `bun run start "C:\code\orbit"`. `bun run build` puts a Windows development build in `build/dev-win-x64/WCodeBun-dev`. Keep its `bin` and `Resources` directories together.
 
 For browser development, `bun run web` starts the same workbench with a loopback-only host and separate storage. It takes the same optional folder. Open the private URL printed in your terminal. Anyone who obtains that URL can run commands as your user. Use one browser tab at a time. This mode is for local use.
 
@@ -147,6 +147,8 @@ In a single-file Git preview, use **Ctrl+Left/Right** to move by word or **Page 
 
 Git previews are read-only. **Ctrl+S** is blocked while a preview is open. Close the preview to return to the source selection and save any edits. For a single text file, the footer shows indentation from the staged version or the working file being compared. Working files also show their encoding and line endings.
 
+The Explorer nests related files, such as `bun.lock` under `package.json`. Click the arrow to see them. **Settings → General** holds the patterns, which work like those of VS Code. Right-click one or more selected files and choose **New group** to show them together. A group is sorted by name among the files, and one named like a file, such as `setup.ts`, gets that file's icon. Groups only change the list, not the files on disk. Both apply to every project: a group holds the same paths in each of them.
+
 Search covers the folder of the selected thread. It includes unsaved text from files open in any thread of that folder when the file is readable and under the 1 MiB limit. Unsaved matches are computed in the workbench. Use the arrow keys to select a result and Enter to reveal the match. Filters accept comma-separated globs, such as `src/**/*.{ts,tsx}, docs`. By default Search honors `.gitignore` and `.ignore` and skips common dependency and build folders. Results are limited to 500 matching lines, 100 per file and 10,000 occurrences. Narrow a truncated search before replacing all.
 
 Replace previews edits and supports regular expression captures such as `$1`. Click a highlight or use the arrow keys to select a match, then choose **Replace occurrence**. On lines with multiple matches, the counter cycles through them. File and project actions ask for confirmation.
@@ -211,7 +213,7 @@ Working diffs hide leading and trailing whitespace changes and line ending chang
 
 The status bar shows the line and column in a single-file diff when the modified line is available. Click the modified text to change that position. Staging a hunk keeps the current viewport in place for full-context working tree previews. Staged previews omit the working file’s encoding, line endings and indentation because the index can differ from disk. Close the preview to see the source editor’s position again.
 
-Right-click a tab to pin it or use More Editor Actions to join split groups. Each thread remembers its groups, tabs, active file, selection and scroll position. Edits and undo history are shared across views of the same file. Undo history lasts until the last tab for the file closes or the app reloads.
+Right-click a tab to close it, the others, those to its right, the saved ones or all of them, or to pin it, split it or copy its path. Pinned tabs only close one by one. More Editor Actions joins split groups. Each thread remembers its groups, tabs, active file, selection and scroll position. Edits and undo history are shared across views of the same file. Undo history lasts until the last tab for the file closes or the app reloads.
 
 ## Automate
 

@@ -167,6 +167,8 @@ try {
     .getByText("Agent changed this file", { exact: false })
     .first()
     .waitFor();
+  // The Explorer of the next thread starts with the folders that are open here.
+  await page.locator('.explorer:visible [data-item-path="src/project.ts"]').waitFor();
   // A new thread starts with the chat alone, also when a file was opened in the last unused one.
   const tabs = page.locator(".tab");
   assert((await tabs.count()) > 0);

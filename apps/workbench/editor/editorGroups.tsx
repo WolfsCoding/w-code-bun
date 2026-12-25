@@ -13,12 +13,15 @@ import {
 } from "lucide-react";
 import { Editor, FindSession, type EditorProps, type FindOptions } from "../../../packages/editor";
 import { groupsOf, type GroupAction, type EditorGroup } from "../../../packages/editor/groups";
-import { commandOf } from "../../../packages/preferences/keys";
+import { commandOf, shownKey } from "../../../packages/preferences/keys";
 import type { Thread, State, Repo } from "../../../packages/protocol";
+import { absolute } from "../explorer/paths";
 import { FileIcon } from "../panels";
 import { FilePreview } from "../previews/FilePreview";
 import { hasSource, previewOf, showsPreview } from "../previews/kinds";
 import { nameOf, positionLabel } from "../app/state";
+import { ActionMenu, type MenuItem } from "../ui/popover";
+import { shortcutText } from "../ui/shortcut";
 import "./editorGroups.css";
 
 type Props = {
@@ -41,7 +44,8 @@ type Props = {
   /** Changes files other than the one in the editor, for a rename. */
   editFiles: NonNullable<EditorProps["onEdits"]>;
   save: () => void;
-  close: (path: string, group: string) => void;
+  close: (paths: string[], group: string) => void;
+  report: (error: unknown) => void;
   cursor: (text: string) => void;
   togglePanel: () => void;
   children: ReactNode;
@@ -82,6 +86,7 @@ function GroupView({
   editFiles,
   save,
   close,
+  report,
   cursor,
   togglePanel,
   children,
@@ -91,7 +96,8 @@ function GroupView({
   const input = useRef<HTMLDivElement>(null);
   const strip = useRef<HTMLDivElement>(null);
   const wasFocused = useRef(focused);
-  const [menu, setMenu] = useState<string | null>(null);
+  const [more, showMore] = useState(false);
+  const [tabMenu, setTabMenu] = useState<{ path: string; anchor: { x: number; y: number } }>();
   // A file can take a while to load. Whoever moved on to another field by then keeps typing there.
   const openedFrom = useMemo(() => document.activeElement, [thread.id, active]);
   const takesFocus = () => {
@@ -122,8 +128,8 @@ function GroupView({
     strip.current?.querySelector(".tab.active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [active, pinned]);
   useLayoutEffect(() => {
-    if (menu === null) return;
-    const dismiss = () => setMenu(null);
+    if (!more) return;
+    const dismiss = () => showMore(false);
     const escape = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         dismiss();
@@ -136,7 +142,46 @@ function GroupView({
       document.removeEventListener("pointerdown", dismiss);
       document.removeEventListener("keydown", escape);
     };
-  }, [menu]);
+  }, [more]);
+  function tabItems(path: string): MenuItem[] {
+    const copy = (text: string) => void navigator.clipboard.writeText(text).catch(report);
+    // Pinned tabs only close one by one.
+    const closing = (label: string, among: string[]): MenuItem => {
+      const paths = among.filter((tab) => !pinned.includes(tab));
+      return { label, action: () => close(paths, id), disabled: !paths.length };
+    };
+    const others = tabs.filter((tab) => tab !== path);
+    const saved = tabs.filter((tab) => !dirty(tab));
+    return [
+      {
+        label: "Close",
+        action: () => close([path], id),
+        hint: shortcutText(shownKey("closeEditor")),
+      },
+      closing("Close others", others),
+      closing("Close to the right", tabs.slice(tabs.indexOf(path) + 1)),
+      closing("Close saved", saved),
+      closing("Close all", tabs),
+      {
+        label: pinned.includes(path) ? "Unpin tab" : "Pin tab",
+        action: () => dispatch({ type: "pin", id, path }),
+        separatorBefore: true,
+      },
+      {
+        label: "Split right",
+        action: () => {
+          dispatch({ type: "open", id, path });
+          split();
+        },
+      },
+      {
+        label: "Copy path",
+        action: () => copy(absolute(workspace, path)),
+        separatorBefore: true,
+      },
+      { label: "Copy relative path", action: () => copy(path) },
+    ];
+  }
   return (
     <section
       className="we-group"
@@ -167,12 +212,13 @@ function GroupView({
                 onMouseDown={(e) => {
                   if (e.button === 1) {
                     e.preventDefault();
-                    close(path, id);
+                    close([path], id);
                   }
                 }}
                 onContextMenu={(e) => {
                   e.preventDefault();
-                  setMenu(path);
+                  const box = e.currentTarget.getBoundingClientRect();
+                  setTabMenu({ path, anchor: { x: box.left, y: box.bottom } });
                 }}
               >
                 <button
@@ -187,7 +233,7 @@ function GroupView({
                 <button
                   data-tip
                   aria-label={(pin ? "Unpin " : "Close ") + name}
-                  onClick={() => (pin ? dispatch({ type: "pin", id, path }) : close(path, id))}
+                  onClick={() => (pin ? dispatch({ type: "pin", id, path }) : close([path], id))}
                 >
                   {pin ? <Pin /> : dirty(path) ? <i className="dot" /> : <X />}
                   {pin && dirty(path) && <i className="dot" />}
@@ -215,29 +261,37 @@ function GroupView({
           data-tip
           aria-label="More Editor Actions"
           onPointerDown={(e) => e.stopPropagation()}
-          aria-expanded={menu !== null}
-          onClick={() => setMenu(menu === null ? active : null)}
+          aria-expanded={more}
+          onClick={() => showMore(!more)}
         >
           <Ellipsis />
         </button>
       </nav>
-      {menu !== null && (
+      {tabMenu && (
+        <ActionMenu
+          anchor={tabMenu.anchor}
+          label={"Actions for " + nameOf(tabMenu.path)}
+          items={tabItems(tabMenu.path)}
+          onClose={() => setTabMenu(undefined)}
+        />
+      )}
+      {more && (
         <div
           className="we-actions"
           role="group"
           aria-label="Editor actions"
           onPointerDown={(e) => e.stopPropagation()}
-          onClick={() => setMenu(null)}
+          onClick={() => showMore(false)}
         >
-          {menu && (
+          {active && (
             <>
-              <button autoFocus onClick={() => dispatch({ type: "pin", id, path: menu })}>
-                {pinned.includes(menu) ? <PinOff /> : <Pin />}
-                {pinned.includes(menu) ? "Unpin tab" : "Pin tab"}
+              <button autoFocus onClick={() => dispatch({ type: "pin", id, path: active })}>
+                {pinned.includes(active) ? <PinOff /> : <Pin />}
+                {pinned.includes(active) ? "Unpin tab" : "Pin tab"}
               </button>
-              <button onClick={() => close(menu, id)}>
+              <button onClick={() => close([active], id)}>
                 <X />
-                Close {nameOf(menu)}
+                Close {nameOf(active)}
               </button>
             </>
           )}
@@ -313,7 +367,7 @@ function GroupView({
         ) : active ? (
           <div className="welcome">
             {failed || "Opening file…"}
-            {failed && <button onClick={() => close(active, id)}>Close tab</button>}
+            {failed && <button onClick={() => close([active], id)}>Close tab</button>}
           </div>
         ) : (
           children
@@ -345,7 +399,7 @@ export function EditorGroups(props: Props) {
             id,
             path: tabs[(tabs.indexOf(active) + step + tabs.length) % tabs.length],
           });
-        else if (command === "closeEditor" && active) close(active, id);
+        else if (command === "closeEditor" && active) close([active], id);
         else if (groups[index]) {
           dispatch({ type: "focus", id: groups[index].id });
           e.currentTarget.querySelectorAll("textarea")[index]?.focus({ preventScroll: true });

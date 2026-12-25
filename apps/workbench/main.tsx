@@ -265,6 +265,13 @@ export function Workbench({ info }: { info: Info }) {
   });
   const toggleHiddenFiles = () =>
     settings.write("device", { showHiddenFiles: !preferences.showHiddenFiles });
+  const toggleIgnoredFiles = () =>
+    settings.write("device", { showIgnoredFiles: !preferences.showIgnoredFiles });
+  function setHidden(path: string, hidden: boolean) {
+    const paths = preferences.hiddenPaths.filter((other) => other !== path);
+    if (hidden) paths.push(path);
+    settings.write("project", { hiddenPaths: paths.length ? paths : null });
+  }
   const rootOf = (thread: Home) =>
     thread.worktree ?? projects.find((project) => project.id === thread.project)?.root;
   function patch(p: Partial<Thread> | ((thread: Thread) => Partial<Thread>), id = at) {
@@ -1024,43 +1031,53 @@ export function Workbench({ info }: { info: Info }) {
       dispatch({ type: "open", id: group, path });
       if (source.active !== path) dispatch({ type: "close", id: group, path: source.active });
     }
-    function closeTab(path: string, group: string, force = false) {
-      const anotherGroup = groupsOf(thread).some((g) => g.id !== group && g.tabs.includes(path));
-      const shared = anotherGroup || peers.some((x) => x.id !== id && x.tabs.includes(path));
-      if (dirty(path) && !force && !anotherGroup) {
+    function closeTabs(paths: string[], group: string, force = false) {
+      const anotherGroup = (path: string) =>
+        groupsOf(thread).some((g) => g.id !== group && g.tabs.includes(path));
+      const shared = (path: string) =>
+        anotherGroup(path) || peers.some((x) => x.id !== id && x.tabs.includes(path));
+      const unsaved = paths.filter((path) => dirty(path) && !anotherGroup(path));
+      if (unsaved.length && !force) {
+        const one = unsaved.length === 1;
         show({
-          title: "Save changes to " + nameOf(path) + "?",
+          title: "Save changes to " + (one ? nameOf(unsaved[0]) : unsaved.length + " files") + "?",
           description:
             "Discarding changes to " +
-            path +
+            unsaved.join(", ") +
             " removes your edits" +
-            (shared ? " in all threads." : "."),
+            (unsaved.some(shared) ? " in all threads." : "."),
           cancelLabel: "Keep editing",
           confirmLabel: "Discard edits",
           destructive: true,
           onConfirm: () => {
-            if (shared) update((b) => ({ ...b, [path]: { ...b[path], text: b[path].saved } }));
-            closeTab(path, group, true);
+            for (const path of unsaved.filter(shared))
+              update((b) => ({ ...b, [path]: { ...b[path], text: b[path].saved } }));
+            closeTabs(paths, group, true);
           },
           secondary: [
             "Save and close",
             async () => {
-              await saveBuffer(path, group);
+              for (const path of unsaved) await saveBuffer(path, group);
+              closeTabs(
+                paths.filter((path) => !unsaved.includes(path)),
+                group,
+                true,
+              );
             },
           ],
         });
         return;
       }
-      dispatch({ type: "close", id: group, path });
-      if (!shared) {
-        update((b) => {
-          const next = { ...b };
-          delete next[path];
-          return next;
-        });
-        setTimeout(() => release(path), 0);
-      }
+      for (const path of paths) dispatch({ type: "close", id: group, path });
+      const closed = paths.filter((path) => !shared(path));
+      update((b) => {
+        const next = { ...b };
+        for (const path of closed) delete next[path];
+        return next;
+      });
+      setTimeout(() => closed.forEach(release), 0);
     }
+    const closeTab = (path: string, group: string, force = false) => closeTabs([path], group, force);
     function edit(text: string, path = active) {
       if (thread.preview === path) patch({ preview: undefined }, id);
       update((b) => ({ ...b, [path]: { ...b[path], text } }));
@@ -1237,6 +1254,7 @@ export function Workbench({ info }: { info: Info }) {
       open,
       openToSide,
       closeTab,
+      closeTabs,
       edit,
       renameFiles,
       applySearchEdits,
@@ -1766,7 +1784,8 @@ export function Workbench({ info }: { info: Info }) {
         }}
         onPointerMove={(e) => {
           if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
-          const value = index === 0 ? e.clientX - 44 : innerWidth - e.clientX - 42;
+          // --pane-inset and half the gap, so the pointer holds the divider's middle.
+          const value = (index === 0 ? e.clientX : innerWidth - e.clientX) - 55;
           const width = Math.min(innerWidth * 0.48, Math.max(index === 0 ? 195 : 300, value));
           if (index === 1 && s && !preferences.sharedPanelWidth) return patch({ panelWidth: width });
           const next = widths.slice();
@@ -1915,7 +1934,8 @@ export function Workbench({ info }: { info: Info }) {
                   editFiles={s.renameFiles}
                   save={s.save}
                   {...{ state, errors, cursor }}
-                  close={s.closeTab}
+                  close={s.closeTabs}
+                  report={report}
                   togglePanel={() => rightPane(!right)}
                 >
                   <div className="welcome">
@@ -2102,6 +2122,10 @@ export function Workbench({ info }: { info: Info }) {
                         activate={owner.activate}
                         explorer={owner.explorer}
                         toggleHiddenFiles={toggleHiddenFiles}
+                        toggleIgnoredFiles={toggleIgnoredFiles}
+                        hiddenPaths={settings.preferencesOf(owner.ws.project).hiddenPaths}
+                        setHidden={setHidden}
+                        setFileGroups={(fileGroups) => settings.write("device", { fileGroups })}
                         devices={{
                           state: deviceState,
                           enable: (agentDevices) =>

@@ -86,7 +86,7 @@
 .pane.side-chat {
   flex: none;
   width: min(400px, 30vw);
-  margin-left: 4px;
+  margin-left: var(--pane-gap);
 }
 .side-chat .agent-chat .chat-head > svg.lucide {
   flex: none;
@@ -182,7 +182,7 @@
 }
 .workbench.th-popout > main {
   flex: 1;
-  margin: 4px;
+  margin: var(--pane-gap);
 }
 .th-snooze-mode {
   display: flex;
@@ -273,10 +273,10 @@
   .pane.side-chat {
     position: absolute;
     top: 0;
-    right: 44px;
+    right: var(--pane-inset);
     bottom: 0;
     z-index: 8;
-    width: min(400px, 100% - 88px);
+    width: min(400px, 100% - 2 * var(--pane-inset));
     box-shadow: 0 6px 15px var(--shadow);
   }
 }

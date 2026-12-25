@@ -6,12 +6,9 @@
     13px var(--font-ui, "Segoe UI"),
     sans-serif;
   letter-spacing: normal;
-  padding-left: 4px;
+  padding-left: var(--pane-gap);
   /* WebView2 moves the window itself. A WM_NCLBUTTONDOWN posted from the host does not start a move. */
   app-region: drag;
-}
-.wc-titlebar:has(.wc-window-controls) {
-  padding: 0;
 }
 .wc-mark {
   flex: none;
@@ -288,7 +285,7 @@ html.wc-maximized .workbench [data-window-action="maximize"] {
   padding: 1px 4px;
   width: 40px;
   flex: none;
-  margin: 0 -2px 0 2px;
+  margin-left: var(--pane-gap);
   overflow-y: auto;
   scrollbar-width: none;
 }
@@ -312,7 +309,7 @@ html.wc-maximized .workbench [data-window-action="maximize"] {
   background: #47494d;
 }
 .wc-thread-tools.wc-pages {
-  margin: 0 2px 0 -2px;
+  margin: 0 var(--pane-gap) 0 0;
 }
 .workbench .wc-pages svg.lucide {
   width: 19px;
