@@ -1,30 +1,20 @@
 // The commands and tables for settings, permissions and rotation are adapted from T3 Code's
 // DeviceActions.ts. See NOTICE.md.
-import { spawn } from "node:child_process";
-import { closeSync, existsSync, openSync, readFileSync } from "node:fs";
-import { connect } from "node:net";
-import { join } from "node:path";
 import type { DeviceAction, DeviceDetail, DeviceKey, DevicePermission, TextSize } from ".";
-import { need, reason, type Driver, type Found, type Listing, type Run } from "./run";
+import { need, reason, type Driver, type Found, type Listing, type Machine, type Tools } from "./run";
+import { openScrcpy } from "./scrcpy";
+import { drag, shareSession } from "./session";
 
-export type Host = { env: Record<string, string | undefined>; platform: NodeJS.Platform; run: Run };
+type Host = {
+  machine: Machine;
+  /** The server of scrcpy. Without it a screen comes in pictures. */
+  scrcpy?: string;
+};
 
 export const elsewhere =
   "Connect a phone with USB debugging on, or create a virtual device in Android Studio's Device Manager, then refresh.";
 const noTools =
   "Android tools were not found. Install Android Studio for emulators, or the Android SDK Platform-Tools for a phone, then refresh. Set ANDROID_HOME if the SDK is in a folder of its own.";
-
-function findTool({ env, platform }: Host, folder: string, name: string) {
-  const usual =
-    platform === "win32"
-      ? env.LOCALAPPDATA && join(env.LOCALAPPDATA, "Android/Sdk")
-      : env.HOME && join(env.HOME, platform === "darwin" ? "Library/Android/sdk" : "Android/Sdk");
-  for (const sdk of [env.ANDROID_HOME, env.ANDROID_SDK_ROOT, usual]) {
-    const file = sdk && join(sdk, folder, platform === "win32" ? name + ".exe" : name);
-    if (file && existsSync(file)) return file;
-  }
-  return Bun.which(name, { PATH: env.PATH ?? env.Path ?? "" }) ?? undefined;
-}
 
 /** `adb shell` joins its arguments, and the shell on the device splits them again. */
 const word = (value: string) =>
@@ -122,8 +112,16 @@ export function readTree(xml: string, width: number, height: number) {
   return lines.slice(0, 400).join("\n");
 }
 
-function driver(run: Run, adb: string, serial: string, emulator: boolean): Driver {
+function driver({ machine, scrcpy }: Host, adb: string, serial: string, emulator: boolean): Driver {
+  const { run } = machine;
   let size: { width: number; height: number } | undefined;
+  const live = shareSession(async () => {
+    if (!scrcpy) throw Error("This copy of W Code has no video helper.");
+    const session = await openScrcpy(machine, [adb, "-s", serial], scrcpy);
+    // The device can be turned meanwhile, and nobody looks at pictures then.
+    void session.ended.then(() => (size = undefined));
+    return session;
+  });
   const send = (args: string[]) => need(run, [adb, "-s", serial, ...args]);
   const line = async (command: string) => {
     try {
@@ -168,21 +166,32 @@ function driver(run: Run, adb: string, serial: string, emulator: boolean): Drive
     return send(["emu", "sensor", "set", "acceleration", gravity[turn]]);
   }
   async function act(action: DeviceAction): Promise<unknown> {
+    const session = await live.current();
     switch (action.type) {
+      case "touch":
+        if (!session) throw Error("The live picture ended. Try again.");
+        return session.touch(action.phase, action.x, action.y);
       case "tap":
+        if (session) return drag(session.touch, action, action, 50);
         return shell("input", "tap", ...(await point(action.x, action.y)));
       case "longPress": {
+        if (session) return drag(session.touch, action, action, 700);
         const at = await point(action.x, action.y);
         return shell("input", "swipe", ...at, ...at, "700");
       }
       case "swipe": {
+        if (session) return drag(session.touch, action, { x: action.toX, y: action.toY }, action.ms);
         const from = await point(action.x, action.y);
         const to = await point(action.toX, action.toY);
         return shell("input", "swipe", ...from, ...to, String(Math.round(action.ms)));
       }
       case "text":
-        return line(typing(action.text));
+        if (session) return session.text(action.text);
+        if (/^[\x20-\x7e\n]*$/.test(action.text)) return line(typing(action.text));
+        // `adb shell input text` crashes on anything else.
+        return live.during((session) => session.text(action.text));
       case "key":
+        if (session) return session.key(keyCodes[action.key]);
         return shell("input", "keyevent", String(keyCodes[action.key]));
       case "rotate":
         return rotate(action.to);
@@ -253,6 +262,7 @@ function driver(run: Run, adb: string, serial: string, emulator: boolean): Drive
   }
   return {
     screenshot,
+    watch: live.watch,
     act,
     detail,
     async tree() {
@@ -262,29 +272,19 @@ function driver(run: Run, adb: string, serial: string, emulator: boolean): Drive
       return readTree(xml, size!.width, size!.height);
     },
     stop: (options) => need(run, [adb, "-s", serial, "emu", "kill"], options),
+    close: live.close,
   };
 }
 
-const listening = (port: number) =>
-  new Promise<boolean>((resolve) => {
-    const socket = connect(port, "127.0.0.1");
-    const done = (up: boolean) => {
-      socket.destroy();
-      resolve(up);
-    };
-    socket.once("connect", () => done(true));
-    socket.once("error", () => done(false));
-    socket.setTimeout(1000, () => done(false));
-  });
-
-export function android(host: Host, log: string) {
-  const { env, run } = host;
+export function android(host: Host) {
+  const { run, adbRuns, launch } = host.machine;
   const drivers = new Map<string, Driver>();
   let server: { adb: string; ours: boolean } | undefined;
+  let emulator: string | undefined;
 
   async function startServer(adb: string) {
     if (server) return;
-    const ours = !(await listening(Number(env.ANDROID_ADB_SERVER_PORT) || 5037));
+    const ours = !(await adbRuns());
     server = { adb, ours };
     if (!ours) return;
     const output = await run([adb, "start-server"], { timeout: 30000 });
@@ -295,7 +295,7 @@ export function android(host: Host, log: string) {
   }
   function drive(adb: string, serial: string, emulator: boolean) {
     let found = drivers.get(serial);
-    if (!found) drivers.set(serial, (found = driver(run, adb, serial, emulator)));
+    if (!found) drivers.set(serial, (found = driver(host, adb, serial, emulator)));
     return found;
   }
   async function connected(adb: string, serial: string, state: string, model?: string): Promise<Found> {
@@ -324,6 +324,7 @@ export function android(host: Host, log: string) {
       name: name?.replaceAll("_", " ") || serial,
       version: version ? "Android " + version : "Android",
       physical: !emulator,
+      usable: true,
       driver: drive(adb, serial, emulator),
       ...(ready
         ? { state: "running" }
@@ -341,9 +342,8 @@ export function android(host: Host, log: string) {
     };
   }
   return {
-    async list(): Promise<Listing> {
-      const adb = findTool(host, "platform-tools", "adb");
-      const emulator = findTool(host, "emulator", "emulator");
+    async list({ adb, ...tools }: Tools): Promise<Listing> {
+      emulator = tools.emulator;
       if (!adb) return { devices: [], missing: noTools };
       await startServer(adb);
       const [listed, avds] = await Promise.all([
@@ -366,6 +366,7 @@ export function android(host: Host, log: string) {
             name: name.replaceAll("_", " "),
             version: "Android",
             physical: false,
+            usable: true,
             state: "stopped",
           });
       return { devices, ...(devices.length ? {} : { missing: elsewhere }) };
@@ -375,35 +376,18 @@ export function android(host: Host, log: string) {
      * list yet. `ended` hears why it closed by itself.
      */
     boot(id: string, ended: (reason: string) => void) {
-      const emulator = findTool(host, "emulator", "emulator");
       if (!emulator) throw Error("The Android Emulator was not found.");
-      const file = openSync(log, "w");
-      const child = spawn(
-        emulator,
-        ["-avd", id.slice(4), "-no-window", "-no-boot-anim"],
-        // Detached, so it can save its state while W Code closes.
-        {
-          detached: true,
-          windowsHide: true,
-          stdio: ["ignore", file, file],
-          env: env as NodeJS.ProcessEnv,
-        },
-      );
-      closeSync(file);
-      child.unref();
-      const stopped = () => {
-        const lines = readFileSync(log, "utf8").trim().split(/\r?\n/);
+      return launch([emulator, "-avd", id.slice(4), "-no-window", "-no-boot-anim"], (log) => {
+        const lines = log.trim().split(/\r?\n/);
         const said = lines.findLast((line) => /PANIC|FATAL|ERROR/i.test(line)) ?? lines.at(-1);
         ended("The emulator closed before it started. " + (said?.slice(0, 300) ?? ""));
-      };
-      child.once("error", stopped);
-      child.once("exit", stopped);
-      return () => void child.kill();
+      });
     },
     /** Stops the adb server, unless it ran before W Code needed it. */
     async close() {
       const last = server;
       server = undefined;
+      for (const { close } of drivers.values()) close?.();
       drivers.clear();
       if (last?.ours) await run([last.adb, "kill-server"], { leaving: true });
     },

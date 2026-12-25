@@ -121,6 +121,7 @@ export type Field = Base &
     | { kind: "rowLayout"; id: "sidebarRowLayout" }
     | { kind: "shell"; id: "terminalShell" }
     | { kind: "shells"; id: "terminalShells" }
+    | { kind: "deviceMachines"; id: "deviceMachines" }
     | { kind: "model"; id: "defaultProvider" }
     | { kind: "textModel"; id: "textProvider" }
     | { kind: "guideModel"; id: "guideProvider" }
@@ -158,6 +159,15 @@ export const pages: Partial<Record<Page, Section[]>> = {
           description:
             "Agents can start, see and control devices as far as the thread's permission mode allows. It counts from the next message.",
           terms: "android ios simulator emulator phone adb",
+          when: ({ preferences }) => preferences.devices,
+        },
+        {
+          kind: "deviceMachines",
+          id: "deviceMachines",
+          title: "Devices on other machines",
+          description:
+            "Lists the emulators, simulators and phones of a Mac or Linux machine next to your own. W Code uses your SSH login, which has to work without a password prompt, and the tools that machine has.",
+          terms: "ssh remote host mac mini android ios simulator emulator phone adb",
           when: ({ preferences }) => preferences.devices,
         },
       ],

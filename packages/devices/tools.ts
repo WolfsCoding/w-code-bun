@@ -1,12 +1,5 @@
 // Tool names and wording follow T3 Code's device toolkit. See NOTICE.md.
-import {
-  deviceKeys,
-  orientations,
-  touches,
-  type DeviceAction,
-  type DeviceKey,
-  type Orientation,
-} from ".";
+import { deviceKeys, orientations, type DeviceAction, type DeviceKey, type Orientation } from ".";
 import type { Devices } from "./host";
 
 type Field = { description?: string } & (
@@ -80,11 +73,11 @@ function toAction(args: Args): DeviceAction {
   }
 }
 
-/** Lets agents use the devices. Each works on the device its own thread shows. */
+/** Lets agents use the devices. Each works on the devices its own thread has open. */
 export function deviceTools(devices: Devices): DeviceTool[] {
   function opened(args: Args, { thread }: Caller) {
     const id = String(args.device ?? "");
-    if (devices.state().open[thread]?.id !== id)
+    if (!devices.state().open[thread]?.tabs.some((tab) => tab.id === id))
       throw Error("This device is not open in your thread. Call device_open first.");
     return id;
   }
@@ -98,21 +91,28 @@ export function deviceTools(devices: Devices): DeviceTool[] {
     {
       name: "device_list",
       description:
-        "List the Android emulators and phones and the iOS simulators of this computer, and the one your thread shows.",
+        "List the Android emulators and phones and the iOS simulators of this computer and of the machines the user added, which ones your thread has open and which one it shows.",
       fields: {},
       required: [],
       effect: "read",
       offered,
       async run(_, { thread }) {
         await devices.look();
-        const { devices: list, missing, open } = devices.state();
-        return { devices: list, missing, open: open[thread]?.id ?? null };
+        const { devices: list, missing, machines, open } = devices.state();
+        const { tabs = [], shown = null } = open[thread] ?? {};
+        return {
+          devices: list,
+          missing,
+          ...(machines.length && { machines }),
+          open: tabs.map((tab) => tab.id),
+          shown,
+        };
       },
     },
     {
       name: "device_open",
       description:
-        "Show a device in your thread, beside the chat, so that you and the user see it. Starts an emulator that is off, which can take a minute. Needed before the other device tools.",
+        "Show a device in your thread, beside the chat, so that you and the user see it. Starts an emulator that is off, which can take a minute. Needed before the other device tools. Several devices can be open, each in its own tab; the one opened last is shown.",
       fields: { device },
       required: ["device"],
       effect,
@@ -125,7 +125,7 @@ export function deviceTools(devices: Devices): DeviceTool[] {
     },
     {
       name: "device_screenshot",
-      description: "Get a picture of the screen of the open device.",
+      description: "Get a picture of the screen of an open device.",
       fields: { device },
       required: ["device"],
       effect: "read",
@@ -138,7 +138,7 @@ export function deviceTools(devices: Devices): DeviceTool[] {
     {
       name: "device_snapshot",
       description:
-        "List what is on the screen of the open Android device as text: the position of each element's center, its kind, text and id. Prefer it over a picture to find where to tap.",
+        "List what is on the screen of an open Android device as text: the position of each element's center, its kind, text and id. Prefer it over a picture to find where to tap.",
       fields: { device },
       required: ["device"],
       effect: "read",
@@ -150,7 +150,7 @@ export function deviceTools(devices: Devices): DeviceTool[] {
     {
       name: "device_act",
       description:
-        "Use the open device. Positions are thousandths of the screen: 0,0 is the top left and 1000,1000 the bottom right, as device_snapshot gives them. iOS simulators take no touches, text or keys.",
+        "Use an open device. Positions are thousandths of the screen: 0,0 is the top left and 1000,1000 the bottom right, as device_snapshot gives them. A device that is not `usable` takes no touches, text, keys or turns.",
       fields: {
         device,
         action: { type: "string", enum: actions },
@@ -170,13 +170,6 @@ export function deviceTools(devices: Devices): DeviceTool[] {
       async run(args, caller, signal) {
         const id = opened(args, caller);
         const action = toAction(args);
-        const platform = devices.find(id)?.platform;
-        if (
-          platform &&
-          !touches(platform) &&
-          ["tap", "longPress", "swipe", "text", "key"].includes(action.type)
-        )
-          throw Error("Xcode's tools send no touches or keys to a simulator.");
         signal.throwIfAborted();
         await devices.act(id, action);
         return "Done.";
@@ -193,7 +186,7 @@ export function deviceTools(devices: Devices): DeviceTool[] {
       async run(args, caller) {
         const id = opened(args, caller);
         if (args.turn_off === true) await devices.methods.stopDevices([id]);
-        else await devices.closeDevice(caller.thread);
+        else await devices.closeDevice(caller.thread, id);
         return "Closed.";
       },
     },

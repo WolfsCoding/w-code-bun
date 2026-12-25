@@ -86,7 +86,8 @@ export function createGateway(deps: GatewayDeps) {
   }
   /** Ends a stream when its device is revoked. */
   function tracked(response: Response, device: Device) {
-    if (!response.body || response.headers.get("content-type") !== "application/x-ndjson")
+    const type = response.headers.get("content-type") ?? "";
+    if (!response.body || !["application/x-ndjson", "application/octet-stream"].includes(type))
       return response;
     const reader = response.body.getReader();
     const open = streams.get(device.id) ?? new Set();

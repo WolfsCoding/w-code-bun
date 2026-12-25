@@ -2,6 +2,7 @@ import type { CustomModel } from "../agents/ownModels";
 import { heldAccess } from "../agents/providers";
 import type { BranchNaming } from "../agents/textPrompts";
 import type { Scheme, SearchEngine } from "../browser/types";
+import type { DeviceMachine } from "../devices";
 import type { Thread } from "../protocol";
 import type { ThreadStart } from "../protocol/worktree";
 import { managedValues, withinLimits, type Policy } from "../policy";
@@ -131,6 +132,8 @@ export type Preferences = {
   snapShotFlash: boolean;
   devices: boolean;
   agentDevices: boolean;
+  /** Machines whose devices are listed next to those of this computer. */
+  deviceMachines: DeviceMachine[];
   streaming: "live" | "paragraph" | "turn";
   textProvider: "thread" | TextProvider | TextApiId;
   codexTextModel: string;
@@ -275,6 +278,7 @@ export const defaults: Preferences = {
   snapShotFlash: true,
   devices: false,
   agentDevices: false,
+  deviceMachines: [],
   streaming: "live",
   textProvider: "thread",
   codexTextModel: "",

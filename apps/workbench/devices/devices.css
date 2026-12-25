@@ -40,12 +40,18 @@
     font-weight: 550;
     color: var(--muted);
   }
+  & .devices-address {
+    font-weight: 400;
+  }
   & p {
     margin: 0;
     color: var(--muted);
   }
   & > .row {
     gap: 8px;
+  }
+  & p + .devices-item {
+    margin-top: 8px;
   }
 }
 .devices-item {
@@ -92,9 +98,8 @@
   padding: 10px;
   color: var(--muted);
   text-align: center;
-  outline: none;
 
-  & img {
+  & canvas {
     min-height: 0;
     max-width: 100%;
     max-height: 100%;
@@ -102,9 +107,19 @@
     box-shadow: 0 0 0 1px var(--input-edge);
     touch-action: none;
   }
-  &:focus-visible img,
-  &:focus img {
+  &:focus-within canvas {
     box-shadow: 0 0 0 2px var(--blue);
+  }
+  /* An input method shows its choices where this is. */
+  & textarea {
+    position: fixed;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    border: none;
+    opacity: 0;
+    resize: none;
+    pointer-events: none;
   }
   & p {
     flex: none;

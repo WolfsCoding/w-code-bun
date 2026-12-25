@@ -6,21 +6,30 @@ export type Device = {
   name: string;
   version: string;
   physical: boolean;
+  /** Whether it takes touches and typing. */
+  usable: boolean;
+  /** The other machine it is on. The device's id ends with it too. */
+  machine?: string;
   state: "running" | "starting" | "stopping" | "stopped" | "unavailable";
   /** Why the device is unavailable. */
   note?: string;
 };
+/** Another machine whose devices are listed too. The id is how ssh reaches it. */
+export type DeviceMachine = { id: string; name: string };
 export type DeviceState = {
   version: number;
   enabled: boolean;
   /** The first look for devices is over. */
   listed: boolean;
   devices: Device[];
-  /** Why a platform has no devices here. A platform that works is left out. */
+  /** Why a platform has no devices here, or what it lacks. A platform that works is left out. */
   missing: { platform: DevicePlatform; reason: string }[];
-  /** The device each thread shows, and whether its agent opened it. */
-  open: Record<string, { id: string; agent: boolean }>;
+  /** The other machines, with why one has no devices or what it lacks. */
+  machines: (DeviceMachine & { listed: boolean; problem?: string })[];
+  open: Record<string, OpenDevices>;
 };
+/** The devices a thread has open. Without a `shown` one it shows the list, to open another. */
+export type OpenDevices = { tabs: { id: string; agent: boolean }[]; shown?: string };
 
 export const deviceKeys = [
   "home",
@@ -55,9 +64,12 @@ export const permissions = {
 };
 export type DevicePermission = keyof typeof permissions;
 
+export type TouchPhase = "down" | "move" | "up";
 /** Positions are thousandths of the screen's width and height, so no picture size matters. */
 export type DeviceAction =
   | { type: "tap" | "longPress"; x: number; y: number }
+  /** One moment of a finger on a live picture. */
+  | { type: "touch"; phase: TouchPhase; x: number; y: number }
   | { type: "swipe"; x: number; y: number; toX: number; toY: number; ms: number }
   | { type: "text"; text: string }
   | { type: "key"; key: DeviceKey }
@@ -78,22 +90,52 @@ export type DeviceDetail = {
   network?: boolean;
 };
 
-/** What the page asks the host for. The picture of the screen comes from `/api/deviceFrame`. */
+/**
+ * What the page asks the host for. `/api/deviceVideo` sends the screen as it changes, and
+ * `/api/deviceFrame` one picture of it.
+ */
 export type DeviceMethods = {
   /** Answers once something changed after version `seen`. */
   devices: (seen: number) => DeviceState;
   refreshDevices: () => boolean;
   /** Shows the device in the thread, and starts it first when it is off. */
   openDevice: (thread: string, id: string) => boolean;
-  /** Takes the device out of the thread. It stays on. */
-  closeDevice: (thread: string) => boolean;
+  /** Shows the list in the thread. What it has open stays open. */
+  listDevices: (thread: string) => boolean;
+  /** Takes the device out of the thread, or all of them. They stay on. */
+  closeDevice: (thread: string, id?: string) => boolean;
   /** Turns emulators and simulators off. */
   stopDevices: (ids: string[]) => boolean;
   deviceAction: (id: string, action: DeviceAction) => boolean;
   deviceDetail: (id: string) => DeviceDetail;
+  /** Reaches a machine over SSH and says what it has for devices. */
+  testDeviceMachine: (id: string) => string;
 };
 
-export const touches = (platform: DevicePlatform) => platform === "android";
+/**
+ * What a part of live video is: H.264 with start codes that goes on or begins anew, or one byte with
+ * the quarter turns clockwise that put the pictures after it upright.
+ */
+export const videoChunks = { delta: 0, key: 1, turns: 2 } as const;
+export const maxDeviceMachines = 10;
+export const validMachineName = (value: unknown): value is string =>
+  typeof value === "string" && /^[^\0-\x1f\x7f]{1,40}$/.test(value) && value === value.trim();
+/** `user@host`, `host:port` or a name from the SSH config. It never reads as an option of ssh. */
+export const validMachineTarget = (value: unknown): value is string =>
+  typeof value === "string" && /^(?:\w[\w.-]*@)?\w[\w.-]{0,200}(?::\d{1,5})?$/.test(value);
+export const validMachines = (value: unknown): value is DeviceMachine[] =>
+  Array.isArray(value) &&
+  value.length <= maxDeviceMachines &&
+  value.every(
+    (item: Partial<Record<keyof DeviceMachine, unknown>> | null) =>
+      !!item &&
+      typeof item === "object" &&
+      Object.keys(item).sort().join() === "id,name" &&
+      validMachineTarget(item.id) &&
+      validMachineName(item.name),
+  ) &&
+  new Set(value.map((item) => item.id)).size === value.length;
+
 export const maxDeviceText = 2000;
 const appId = /^[A-Za-z][\w-]*(\.[\w-]+)+$/;
 const link = /^[A-Za-z][A-Za-z0-9+.-]*:[^\s\0-\x1f\x7f]+$/;
@@ -105,20 +147,22 @@ export function actionProblem(action: DeviceAction): string | undefined {
   switch (action?.type) {
     case "tap":
     case "longPress":
+    case "touch":
     case "swipe": {
       const points = action.type === "swipe" ? [action.toX, action.toY] : [];
       if (![action.x, action.y, ...points].every((value) => within(value, 0, 1000)))
         return "Give positions from 0 to 1000.";
       if (action.type === "swipe" && !within(action.ms, 1, 10000)) return "Invalid swipe duration";
+      if (action.type === "touch" && !["down", "move", "up"].includes(action.phase))
+        return "Unknown touch";
       return;
     }
     case "text":
       if (typeof action.text !== "string" || !action.text) return "Give the text to type.";
       if (action.text.length > maxDeviceText) return "Type up to 2000 characters at a time.";
-      // `adb shell input text` crashes on anything else.
-      if (/[^\x20-\x7e\n]/.test(action.text))
-        return "Only letters without accents, digits and common symbols can be typed on a device.";
-      return;
+      return /[\0-\x08\x0b-\x1f\x7f]/.test(action.text) || !action.text.isWellFormed()
+        ? "The text has characters that cannot be typed."
+        : undefined;
     case "key":
       return deviceKeys.includes(action.key) ? undefined : "Unknown key";
     case "rotate":

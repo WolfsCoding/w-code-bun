@@ -19,6 +19,7 @@ import {
 } from "../../preferences";
 import { isLocked, type Policy } from "../../policy";
 import { validFileGroups } from "../../preferences/fileGroups";
+import { validMachines } from "../../devices";
 import { validBindings } from "../../preferences/keymap";
 import { validShellName, validShells } from "../../preferences/shells";
 import { languages, type Language } from "../../preferences/languages";
@@ -167,6 +168,8 @@ export function validPreference(key: keyof Preferences, value: unknown) {
       return validShells(value);
     case "sidebarRowLayout":
       return validRowLayout(value);
+    case "deviceMachines":
+      return validMachines(value);
     case "snoozePresets":
       return validSnoozePresets(value);
     case "bindings":

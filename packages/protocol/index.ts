@@ -1102,10 +1102,12 @@ export type Methods = {
   devices: DeviceMethods["devices"];
   refreshDevices: DeviceMethods["refreshDevices"];
   openDevice: DeviceMethods["openDevice"];
+  listDevices: DeviceMethods["listDevices"];
   closeDevice: DeviceMethods["closeDevice"];
   stopDevices: DeviceMethods["stopDevices"];
   deviceAction: DeviceMethods["deviceAction"];
   deviceDetail: DeviceMethods["deviceDetail"];
+  testDeviceMachine: DeviceMethods["testDeviceMachine"];
   /** `thread` names the window of that thread. Without it the title is the main window's. */
   windowTitle: (title: string, thread?: string) => boolean;
   /** Puts a count on the app's taskbar button. `picture` is the badge as a PNG in Base64. */

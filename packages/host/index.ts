@@ -737,7 +737,11 @@ export function startHost(options: HostOptions) {
     }
   }
   const devices =
-    options.devices ?? createDevices({ log: join(dirname(options.database), "emulator.log") });
+    options.devices ??
+    createDevices({
+      log: join(dirname(options.database), "emulator.log"),
+      scrcpy: join(assets, "scrcpy-server"),
+    });
   function configureCapture() {
     const settings = resolvePreferences(preferences.read(), "device");
     options.snapShots?.configure(settings);
@@ -2479,6 +2483,10 @@ export function startHost(options: HostOptions) {
         headers: { "Content-Type": "image/png", "Cache-Control": "no-store" },
       });
     if (method === "browserDownload" && browser && !device) return browser.download(args[0]);
+    if (method === "deviceVideo")
+      return new Response(await devices.video(args[0]), {
+        headers: { "Content-Type": "application/octet-stream", "Cache-Control": "no-store" },
+      });
     if (Object.hasOwn(scoped, method)) {
       const [root, ...rest] = args;
       const at = await checkout(root);
