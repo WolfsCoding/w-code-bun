@@ -12,13 +12,14 @@ import type {
 } from "../../../packages/protocol";
 import { appendReplyText, appendSteer, CONTINUE_PROMPT } from "../../../packages/protocol/transcript";
 import { plainMentions } from "../../../packages/protocol/mentions";
+import { wouldEndCommands } from "../../../packages/protocol/background";
 import { threadBusy } from "../../../packages/tasks";
 import { call, run } from "../app/api";
 import { isClosed, promptFor, titleSeed } from "../app/state";
 import { sidePrompt, sideRun } from "../threads/sideChats";
 import { attachedFolders, attachmentLabel, attachmentPrompt } from "./attachments";
 import { expandMentions } from "./mentions";
-import { completedText } from "./work";
+import { completedText, waitingForCommand } from "./work";
 import { afterLimit, resumeTime, type LimitRules } from "./limitStop";
 import { enqueue, nextQueued, removeQueued } from "./queue";
 import { threadEffort, threadModel } from "./models";
@@ -231,7 +232,9 @@ export function useChatRuns(
                   ? "Thinking"
                   : status === "compacting" || status === "contextCompaction"
                     ? "Compacting context…"
-                    : "Working…",
+                    : status === "waiting"
+                      ? waitingForCommand
+                      : "Working…",
               );
           }
           if (event.type === "context")
@@ -293,11 +296,28 @@ export function useChatRuns(
       else advance.current.add(id);
     } catch (e) {
       failure = e instanceof Error ? e.message : String(e);
-      refused = !resume && failure === threadBusy;
+      refused = !resume && [threadBusy, wouldEndCommands].includes(failure);
     } finally {
       const finishedAt = timing?.finishedAt ?? Date.now();
+      if (failure === wouldEndCommands) {
+        report(failure);
+        // Everything is as it was before the message, which is back in the composer or the queue.
+        const { fresh, sessionId, forkSession, resumeSessionAt, folders } = thread;
+        patch(
+          (t) => ({
+            ...{ fresh, sessionId, forkSession, resumeSessionAt, folders },
+            ...(from === "draft" && !t.draft
+              ? { draft: draft.text, attachments: draft.attachments ?? [] }
+              : from === "app"
+                ? {}
+                : { ...enqueue(t, draft, true), queueHeld: true }),
+            messages: t.messages.filter((m) => m.turnId !== turnId),
+          }),
+          id,
+        );
+      }
       // A scheduled task took the thread first. The message waits for that turn as a follow-up.
-      if (refused)
+      else if (refused)
         patch(
           (t) => ({
             ...(from === "app" ? {} : enqueue(t, draft, true)),

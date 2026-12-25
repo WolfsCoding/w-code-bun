@@ -132,7 +132,7 @@ const text = (value: string, isError = false) => ({
  */
 export function agentServer(version = "0.1.0") {
   const tools = new Map<string, AgentTool>();
-  const runs = new Map<string, Caller>();
+  const runs = new Map<string, Caller | Promise<Caller | undefined>>();
   const offered = (caller: Caller) =>
     [...tools.values()].filter((tool) => tool.offered?.(caller) ?? true);
 
@@ -239,23 +239,40 @@ export function agentServer(version = "0.1.0") {
       }
     },
     /** Lets one run in. `origin` is the address of this host. */
-    admit(caller: Caller, origin: string): { server: ReadyServer; end: () => void } {
+    admit(caller: Caller, origin: string) {
       const token = crypto.randomUUID() + crypto.randomUUID().replaceAll("-", "");
-      const over = new AbortController();
-      runs.set(token, { ...caller, signal: AbortSignal.any([caller.signal, over.signal]) });
-      return {
-        server: {
-          name: appServer,
-          app: true,
-          transport: {
-            type: "http",
-            url: origin + "/mcp",
-            headers: [{ name: "Authorization", value: "Bearer " + token, sensitive: true }],
-          },
+      let over: AbortController;
+      let next: PromiseWithResolvers<Caller | undefined> | undefined;
+      const enter = (caller: Caller) => {
+        over = new AbortController();
+        const bound = { ...caller, signal: AbortSignal.any([caller.signal, over.signal]) };
+        runs.set(token, bound);
+        next?.resolve(bound);
+        next = undefined;
+      };
+      enter(caller);
+      const server: ReadyServer = {
+        name: appServer,
+        app: true,
+        transport: {
+          type: "http",
+          url: origin + "/mcp",
+          headers: [{ name: "Authorization", value: "Bearer " + token, sensitive: true }],
         },
+      };
+      return {
+        server,
+        /** Between two turns of one process. A call then waits for the next `enter`. */
+        rest() {
+          over.abort();
+          next ??= Promise.withResolvers();
+          runs.set(token, next.promise);
+        },
+        enter,
         end() {
           runs.delete(token);
           over.abort();
+          next?.resolve(undefined);
         },
       };
     },
@@ -263,7 +280,7 @@ export function agentServer(version = "0.1.0") {
       // The CLIs send no Origin. A page in a browser always does.
       if (request.headers.get("origin") !== null) return new Response(null, { status: 403 });
       const token = /^Bearer (\S+)$/.exec(request.headers.get("authorization") ?? "")?.[1];
-      const caller = token === undefined ? undefined : runs.get(token);
+      const caller = token === undefined ? undefined : await runs.get(token);
       if (!caller) return new Response(null, { status: 401 });
       if (request.method !== "POST") return new Response(null, { status: 405 });
       const message = (await request.json().catch(() => undefined)) as Message | undefined;

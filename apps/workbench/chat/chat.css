@@ -1165,6 +1165,25 @@ a.chat-mention:hover {
   font: inherit;
   user-select: text;
 }
+.chat-commands strong {
+  flex: none;
+  font-weight: 500;
+}
+.chat-commands .row > .row {
+  padding-inline: 6px;
+}
+.chat-commands .chat-queue-note {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.chat-commands pre {
+  max-height: 160px;
+  overflow: auto;
+  font-family: var(--font-mono, Consolas, monospace);
+}
+.chat-commands p {
+  margin: 2px 6px 4px;
+}
 .chat-subagent-request {
   margin-bottom: 8px;
 }

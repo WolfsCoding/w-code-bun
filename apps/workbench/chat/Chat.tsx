@@ -53,6 +53,7 @@ import {
   rewound,
 } from "./rewind";
 import { Timeline } from "./Timeline";
+import { BackgroundCommands } from "./BackgroundCommands";
 import { Banner } from "./Banner";
 import { EffortGlyph, Logo, Permissions, Queue, Request } from "./Controls";
 import { LimitNotice } from "./LimitNotice";
@@ -68,6 +69,7 @@ import { useSuggestions } from "./composer";
 import { commandBlock, isClear, isCommand, type Suggestion } from "./commands";
 import { useAgentCommands } from "./useAgentCommands";
 import { contextOf } from "./context";
+import { waitingForCommand } from "./work";
 import { addAttachments, detectSecret } from "./attachments";
 import { recall, sentPrompts, type Recalled } from "./history";
 import { StashMenu, stashLimit } from "./Stash";
@@ -398,8 +400,10 @@ export function Chat(props: ChatProps) {
     return true;
   }
   const steerBlocked = steerBlock(t, { attachments: t.attachments, text: t.draft });
+  // An agent that only waits for a command reads a message at once.
+  const preferred = busy === waitingForCommand ? "steer" : preferences.followUpBehavior;
   const followUp = (other: boolean) =>
-    busy ? followUpAction(preferences.followUpBehavior, other, steerBlocked) : undefined;
+    busy ? followUpAction(preferred, other, steerBlocked) : undefined;
   const steers = followUp(false) === "steer";
   const sending = sendLabel(followUp(false), steerBlocked, queued);
   function submit(other = false) {
@@ -674,6 +678,7 @@ export function Chat(props: ChatProps) {
           )}
           {!busy && !trouble && <LimitNotice thread={t} patch={patch} resume={props.resume} />}
           <Subagents thread={t} status={status} delegates={props.delegates} />
+          <BackgroundCommands thread={t.id} report={report} />
           <Watching t={t} stop={() => patch({ watching: undefined })} />
           <Queue t={t} patch={patch} busy={!!busy} disabled={!!trouble} sendNow={startQueued} />
           {request && <Request key={request.id} request={request} respond={respond} />}

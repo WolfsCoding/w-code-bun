@@ -1,6 +1,7 @@
 import { claudeStep, type ToolStep } from "./activity";
 import type { RunAccess } from "./access";
 import { claudeModels } from "./catalog";
+import { claudeCommands } from "./claudeCommands";
 import { initialize, modeHook, POLICY_FLAGS, projectSetup, type ProjectSetup } from "./claudeSetup";
 import { claudeCli } from "./clis";
 import { claudeMessage } from "./media";
@@ -13,6 +14,7 @@ import type {
   CommandScope,
   Emit,
   LimitHit,
+  NextTurn,
   RunInput,
   Subagent,
 } from "./provider";
@@ -46,8 +48,8 @@ const TOOLS = [
   "TaskOutput",
   "ToolSearch",
 ];
-// W Code Bun has no plan mode, makes the worktrees itself, and ends the process with the turn,
-// so nothing would be left to wake up.
+// W Code Bun has no plan mode and makes the worktrees itself. It lets go of the process once no
+// command of it runs, so nothing would be left to wake up.
 const UNFIT_TOOLS = [
   "EnterPlanMode",
   "ExitPlanMode",
@@ -143,6 +145,7 @@ type Frame = {
   description?: string;
   prompt?: string;
   summary?: string;
+  patch?: { is_backgrounded?: boolean };
   tasks?: { task_id: string; task_type?: string }[];
   rate_limit_info?: RateLimit;
 };
@@ -251,6 +254,9 @@ function reader(send: Emit) {
           ...(frame.prompt || frame.description ? { task: frame.prompt || frame.description } : {}),
         });
       }
+      case "task_updated":
+        if (frame.task_id && frame.patch?.is_backgrounded) background.add(frame.task_id);
+        return;
       case "task_notification":
         if (!frame.task_id || !agents.has(frame.task_id)) return;
         return agent(frame.task_id, {
@@ -312,8 +318,27 @@ function reader(send: Emit) {
   });
 }
 
-// Claude reads the report of a background agent in a turn it starts by itself. It has this long.
+// Claude reads the report of a background agent, and the end of a command, in a turn it starts by
+// itself. It has this long.
 const GRACE = 5000;
+// A command that runs this long while a message waits goes to the background. As in T3 Code.
+const STEER_GRACE = 3000;
+
+/** A turn of the host. Claude can work through several of its own in one. */
+type Turn = {
+  input: NextTurn;
+  emit: Emit;
+  claude: ReturnType<typeof reader>;
+  /** Whether Claude still reads messages, and whether it finished the last one it has. */
+  reading: boolean;
+  resting: boolean;
+  completed: boolean;
+  /** Whether something the turn waits for ended since Claude last began a turn. */
+  waited: boolean;
+  /** The messages sent into the turn that Claude has not echoed yet, oldest first. */
+  unechoed: string[];
+  over: PromiseWithResolvers<void>;
+};
 
 async function run(input: RunInput, emit: Emit, launch: Launch) {
   // cmd.exe would act on these characters in the arguments of a shim.
@@ -322,132 +347,257 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
   const prompt = claudeMessage(input.prompt, input.images);
   const project = await projectSetup(input.cwd, envOf(launch).CLAUDE_CONFIG_DIR);
   const plain = buildArgs(input, project);
-  const mcp = input.mcp && (await prepareServers(input, plain, input.mcp));
+  const { background } = input;
+  // The process can outlive the turn, and each turn can stop it.
+  const life = new AbortController();
+  const kill = () => life.abort();
+  input.signal.addEventListener("abort", kill, { once: true });
+  if (input.signal.aborted) kill();
+  let turn: Turn | undefined;
+  const mcp =
+    input.mcp &&
+    (await prepareServers({ ...input, signal: life.signal }, plain, {
+      ...input.mcp,
+      called: input.mcp.called && ((call) => turn?.input.called?.(call)),
+    }));
+  let cli: ReturnType<typeof startCli>;
   try {
     // The user's own arguments go last, where one without its value can take none of these.
-    const cli = startCli(commandLine(launch, [...(mcp?.args ?? plain), ...(launch.args ?? [])]), {
+    cli = startCli(commandLine(launch, [...(mcp?.args ?? plain), ...(launch.args ?? [])]), {
       cwd: input.cwd,
       env: { ...launch.env, ...mcp?.env },
-      signal: input.signal,
+      signal: life.signal,
     });
-    const claude = reader(emit);
-    // Whether Claude still reads messages, and whether it finished the last one it has.
-    let reading = true;
-    let resting = false;
-    let completed = false;
-    let grace: ReturnType<typeof setTimeout> | undefined;
-    // The messages sent into the turn that Claude has not echoed yet, oldest first.
-    const unechoed: string[] = [];
-    const background = new Set<string>();
-
-    const respond = (request_id: string, response: object) =>
-      cli.write(
-        JSON.stringify({
-          type: "control_response",
-          response: { subtype: "success", request_id, response },
-        }) + "\n",
-      );
-    const answer = async (frame: ControlRequest) => {
-      const { subtype, input: asked } = frame.request;
-      if (subtype === "hook_callback") return respond(frame.request_id, modeHook(asked));
-      if (subtype !== "can_use_tool")
-        return cli.write(
-          JSON.stringify({
-            type: "control_response",
-            response: {
-              subtype: "error",
-              request_id: frame.request_id,
-              error: "Not supported by W Code Bun",
-            },
-          }) + "\n",
-        );
-      const response = await permission(frame, input);
-      if (cli.child.exitCode !== null || input.signal.aborted || !reading) return;
-      await respond(frame.request_id, response);
-    };
-    const finish = () => {
-      clearTimeout(grace);
-      if (!reading) return;
-      reading = false;
-      input.steering?.();
-      void cli.end();
-      if (claude.error) return;
-      completed = true;
-      emit({ type: "status", value: "done" });
-    };
-    /** Ends the run once Claude rests and will not go on by itself. */
-    const settle = () => {
-      clearTimeout(grace);
-      if (!resting) return;
-      if (claude.error) return finish();
-      // Claude Code 2.1.355 reports queued_turn_count 0 even before it answers a message in a
-      // turn of its own. The missing echo is what tells.
-      if (unechoed.length || background.size) return;
-      if (!waited) return finish();
-      grace = setTimeout(finish, GRACE);
-    };
-    // Whether a background agent ended since Claude last began a turn.
-    let waited = false;
-
-    try {
-      if (input.access !== "read-only") void cli.write(initialize(input, project));
-      void cli.write(prompt);
-      input.steering?.((text, images) => {
-        if (!reading || cli.child.exitCode !== null || input.signal.aborted) return false;
-        const uuid = crypto.randomUUID();
-        void cli.write(claudeMessage(text, images, uuid));
-        unechoed.push(uuid);
-        clearTimeout(grace);
-        return true;
-      });
-      await cli.read((raw) => {
-        const frame = raw as Frame;
-        if (frame.type === "control_request")
-          return void answer(raw as ControlRequest).catch(() => {
-            claude.error = "Unable to reply to Claude";
-            cli.stop();
-          });
-        if (mcp?.frame(raw, (line) => reading && void cli.write(line))) return;
-        // Claude echoes a message in the turn that takes it. Several taken together share the
-        // echo of the newest.
-        if (frame.type === "user" && frame.isReplay && frame.uuid)
-          unechoed.splice(0, unechoed.indexOf(frame.uuid) + 1);
-        if (frame.type === "system" && frame.subtype === "init") {
-          resting = waited = false;
-          clearTimeout(grace);
-        }
-        if (frame.type === "system" && frame.subtype === "background_tasks_changed") {
-          const before = background.size;
-          background.clear();
-          for (const { task_id, task_type } of frame.tasks ?? [])
-            if (task_type === "local_agent") background.add(task_id);
-          waited ||= background.size < before;
-          settle();
-        }
-        claude.read(frame);
-        if (frame.type === "result") {
-          resting = true;
-          settle();
-        }
-      });
-      const failure = await cli.failure("claude");
-      input.signal.throwIfAborted();
-      if (claude.error) {
-        const [limit] = claude.limits.values();
-        if (limit) emit({ type: "limit", value: limit });
-        throw new Error(claude.error);
-      }
-      if (failure) throw failure;
-      if (!completed) throw Error("Agent exited without a completion event. Check CLI compatibility.");
-    } finally {
-      clearTimeout(grace);
-      reading = false;
-      input.steering?.();
-      cli.close();
-    }
-  } finally {
+  } catch (error) {
     await mcp?.clean();
+    throw error;
   }
+  const commands = claudeCommands();
+  let agents = new Set<string>();
+  // The frames of a turn Claude began by itself, until the host takes it.
+  let early: object[] = [];
+  let gone = false;
+  let killed = false;
+  let grace: ReturnType<typeof setTimeout> | undefined;
+  let mover: ReturnType<typeof setTimeout> | undefined;
+
+  const send = (frame: object) => cli.write(JSON.stringify(frame) + "\n");
+  const request = (request: object) =>
+    void send({ type: "control_request", request_id: crypto.randomUUID(), request });
+  const respond = (request_id: string, response: object) =>
+    send({ type: "control_response", response: { subtype: "success", request_id, response } });
+  const answer = async (frame: ControlRequest, now?: Turn) => {
+    const { subtype, input: asked } = frame.request;
+    if (subtype === "hook_callback") return respond(frame.request_id, modeHook(asked));
+    if (subtype !== "can_use_tool" || !now)
+      return send({
+        type: "control_response",
+        response: {
+          subtype: "error",
+          request_id: frame.request_id,
+          error: "Not supported by W Code Bun",
+        },
+      });
+    const response = await permission(frame, { ...input, ask: now.input.ask });
+    if (cli.child.exitCode !== null || now.input.signal.aborted || !now.reading) return;
+    await respond(frame.request_id, response);
+  };
+  /** The process takes no further turn. */
+  const leave = () => {
+    if (gone) return;
+    gone = true;
+    clearTimeout(grace);
+    background?.ended();
+  };
+  /** Settles the promise of a turn. */
+  const conclude = ({ input, emit, claude, completed, over }: Turn, failure?: Error) => {
+    input.steering?.();
+    input.signal.removeEventListener("abort", kill);
+    if (input.signal.aborted) return over.reject(Error("Aborted"));
+    if (claude.error) {
+      const [limit] = claude.limits.values();
+      if (limit) emit({ type: "limit", value: limit });
+      return over.reject(Error(claude.error));
+    }
+    if (failure && !killed) return over.reject(failure);
+    if (!completed)
+      return over.reject(Error("Agent exited without a completion event. Check CLI compatibility."));
+    over.resolve();
+  };
+  const finish = (now: Turn) => {
+    clearTimeout(grace);
+    clearTimeout(mover);
+    if (!now.reading) return;
+    now.reading = false;
+    now.input.steering?.();
+    // A command that ended still wakes Claude, unless it read of that in this turn.
+    const stays = background && (commands.running().length > 0 || commands.news() !== undefined);
+    if (!stays) {
+      // Claude Code would wait for its commands after the end of its input.
+      if (commands.running().length) {
+        killed = true;
+        // Bun loses the end of the output when the process is stopped right where it is read.
+        setTimeout(kill);
+      } else void cli.end();
+    }
+    if (!now.claude.error) {
+      now.completed = true;
+      now.emit({ type: "status", value: "done" });
+    }
+    if (!stays) return;
+    turn = undefined;
+    background.rests();
+    idle();
+    conclude(now);
+  };
+  /** Ends the turn once Claude rests and will not go on by itself. */
+  const settle = (now: Turn) => {
+    clearTimeout(grace);
+    if (!now.resting) return;
+    if (now.claude.error) return finish(now);
+    // Claude Code 2.1.355 reports queued_turn_count 0 even before it answers a message in a
+    // turn of its own. The missing echo is what tells.
+    if (now.unechoed.length || agents.size) return;
+    if (commands.running().some(({ id }) => background?.awaits(id)))
+      return now.emit({ type: "status", value: "waiting" });
+    if (!now.waited) return finish(now);
+    grace = setTimeout(() => finish(now), GRACE);
+  };
+  /** Ends a process between two turns once none of its commands runs. */
+  const idle = () => {
+    clearTimeout(grace);
+    if (turn || early.length || gone || commands.running().length) return;
+    const end = () => {
+      leave();
+      void cli.end();
+    };
+    if (commands.news() === undefined) end();
+    else grace = setTimeout(end, GRACE);
+  };
+  /** Moves what holds up a waiting message to the background. Claude reads it then. */
+  const unblock = () => {
+    clearTimeout(mover);
+    const blocking = turn?.unechoed.length ? commands.blocking() : [];
+    if (!blocking.length) return;
+    const now = Date.now();
+    for (const { id, since } of blocking)
+      if (now - since >= STEER_GRACE) request({ subtype: "background_tasks", tool_use_id: id });
+    // Claude Code refuses while it only shows the call and has not registered its task.
+    const next = Math.min(...blocking.map(({ since }) => since)) + STEER_GRACE - now;
+    mover = setTimeout(unblock, next > 0 ? next : 1000);
+  };
+  const begin = (input: NextTurn, emit: Emit): Turn => {
+    const now: Turn = {
+      ...{ input, emit, claude: reader(emit), unechoed: [], over: Promise.withResolvers<void>() },
+      ...{ reading: true, resting: false, completed: false, waited: false },
+    };
+    turn = now;
+    input.signal.addEventListener("abort", kill, { once: true });
+    if (input.signal.aborted) kill();
+    input.steering?.((text, images) => {
+      if (!now.reading || cli.child.exitCode !== null || input.signal.aborted) return false;
+      say(now, text, images);
+      return true;
+    });
+    return now;
+  };
+  /** Sends a message that Claude will echo. */
+  const say = (now: Turn, text: string, images?: string[]) => {
+    const uuid = crypto.randomUUID();
+    void cli.write(claudeMessage(text, images, uuid));
+    now.unechoed.push(uuid);
+    clearTimeout(grace);
+    unblock();
+  };
+  const take = (now: Turn, raw: object) => {
+    const frame = raw as Frame;
+    if (frame.type === "control_request")
+      return void answer(raw as ControlRequest, now).catch(() => {
+        now.claude.error = "Unable to reply to Claude";
+        cli.stop();
+      });
+    if (mcp?.frame(raw, (line) => now.reading && void cli.write(line))) return;
+    // Claude echoes a message in the turn that takes it. Several taken together share the
+    // echo of the newest.
+    if (frame.type === "user" && frame.isReplay && frame.uuid)
+      now.unechoed.splice(0, now.unechoed.indexOf(frame.uuid) + 1);
+    if (frame.type === "system" && frame.subtype === "init") {
+      now.resting = now.waited = false;
+      clearTimeout(grace);
+    }
+    now.claude.read(frame);
+    if (frame.type === "result") now.resting = true;
+    if (frame.type === "result" || frame.subtype === "background_tasks_changed") settle(now);
+  };
+  const handle = (raw: object) => {
+    const frame = raw as Frame;
+    const news = commands.news();
+    const awaited = commands.running().filter(({ id }) => background?.awaits(id)).length;
+    if (commands.read(raw)) background?.changed(commands.running());
+    if (frame.type === "system" && frame.subtype === "background_tasks_changed") {
+      const before = agents.size;
+      agents = new Set(
+        frame.tasks?.flatMap((task) => (task.task_type === "local_agent" ? task.task_id : [])),
+      );
+      const left = commands.running().filter(({ id }) => background?.awaits(id)).length;
+      const told = left < awaited && commands.news() !== undefined;
+      if (turn && (told || agents.size < before)) turn.waited = true;
+    }
+    if (turn) {
+      take(turn, raw);
+      if (frame.type === "assistant") unblock();
+    } else if (gone) return;
+    else if (early.length) early.push(raw);
+    else if (frame.type === "system" && frame.subtype === "init") {
+      clearTimeout(grace);
+      early.push(raw);
+      background?.woke(news ?? "A command reported something new.");
+    } else if (frame.type === "control_request") void answer(raw as ControlRequest);
+    else if (frame.subtype === "background_tasks_changed") idle();
+  };
+
+  const first = begin(
+    {
+      ...{ signal: input.signal, ask: input.ask, steering: input.steering },
+      called: input.mcp?.called,
+    },
+    emit,
+  );
+  background?.opened({
+    run(next, emit) {
+      if (gone || turn)
+        return Promise.reject(Error("The agent's process ended. Send the message again."));
+      const now = begin(next, emit);
+      if (next.prompt !== undefined) say(now, next.prompt, next.images);
+      const frames = early;
+      early = [];
+      for (const frame of frames) take(now, frame);
+      return now.over.promise;
+    },
+    stop: (task_id) => request({ subtype: "stop_task", task_id }),
+    output: (id) => commands.output(id),
+    close: kill,
+  });
+  if (input.access !== "read-only") void cli.write(initialize(input, project));
+  void cli.write(prompt);
+  void (async () => {
+    let failure: Error | undefined;
+    try {
+      await cli.read(handle);
+      failure = await cli.failure("claude");
+    } catch (error) {
+      failure = error as Error;
+      cli.stop();
+    }
+    clearTimeout(grace);
+    clearTimeout(mover);
+    if (turn) turn.reading = false;
+    cli.close();
+    await mcp?.clean().catch(() => {});
+    leave();
+    if (turn) conclude(turn, failure);
+  })();
+  return first.over.promise;
 }
 
 // Commands that change what the composer sets, only concern Claude's own terminal, need the

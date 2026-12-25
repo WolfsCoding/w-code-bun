@@ -1,15 +1,24 @@
 import type { RunAccess } from "./access";
-import { codexStep, type CodexItem } from "./activity";
+import { codexStep } from "./activity";
 import { connect, type Json } from "./appServer";
 import { codexModels } from "./catalog";
 import { codexCli } from "./clis";
+import { codexCommands, endOf, type CodexCommand, type CommandItem } from "./codexCommands";
 import { allowRules, type ConfigLayer } from "./codexRules";
 import { codexWindows } from "./limits";
 import { checkImages, isUrl } from "./media";
 import { prepareServers } from "./mcp";
 import { commandLine, envOf, type Launch } from "./launch";
 import { checkTokens, startCli } from "./process";
-import type { AgentCommand, AgentProvider, CommandScope, Emit, RunInput, Subagent } from "./provider";
+import type {
+  AgentCommand,
+  AgentProvider,
+  CommandScope,
+  Emit,
+  NextTurn,
+  RunInput,
+  Subagent,
+} from "./provider";
 import type { AgentQuestion } from "./requests";
 import { codexTotal, type TokenUsage } from "./usage";
 
@@ -128,11 +137,12 @@ export function approvalForm(schema: unknown) {
   return content;
 }
 
-type Item = CodexItem & { phase?: string; receiverThreadIds?: string[]; prompt?: string | null };
+type Item = CommandItem & { phase?: string; receiverThreadIds?: string[] };
 type TurnError = { message: string; codexErrorInfo?: unknown };
 type Goal = { objective: string; status: string };
 type Params = Json & {
   threadId?: string;
+  turnId?: string;
   itemId?: string;
   delta?: string;
   item?: Item;
@@ -150,29 +160,50 @@ const GRACE = 5000;
 /** The user's own settings go first, so that the ones a mode depends on have the last word. */
 const withOwn = ({ args: own = [] }: Launch, [server, ...args]: string[]) => [server, ...own, ...args];
 
-async function run(input: RunInput, emit: Emit, launch: Launch) {
-  const { ask, access, signal } = input;
+/** A turn of the host. Codex can work through several of its own in one. */
+type Turn = {
+  input: NextTurn;
+  emit: Emit;
+  over: PromiseWithResolvers<void>;
+  said: boolean;
+  /** Whether a message was sent, and whether another is on its way or a goal follows it. */
+  started: boolean;
+  starting: boolean;
+  /** Whether it stays open for a command, and whether one it stayed open for ended. */
+  waiting: boolean;
+  waited: boolean;
+  /** Whether a subagent ended while Codex rested. It then reads the report in a turn of its own. */
+  reported: boolean;
+  error?: TurnError;
+  usage?: TokenUsage;
+};
+
+async function run(input: RunInput, emitFirst: Emit, launch: Launch) {
+  const { access, background } = input;
   checkImages(input.images ?? []);
-  const mcp = input.mcp && (await prepareServers(input, buildArgs(input), input.mcp, envOf(launch)));
-  // Stop is handled here, so that Codex can save the turn and pause its goal first.
-  const kill = new AbortController();
+  // The process can outlive the turn, and each turn can stop it. Stop is handled here, so that
+  // Codex can save the turn and pause its goal first.
+  const life = new AbortController();
+  let now: Turn | undefined;
+  const mcp =
+    input.mcp &&
+    (await prepareServers(
+      { ...input, signal: life.signal },
+      buildArgs(input),
+      { ...input.mcp, called: input.mcp.called && ((call) => now?.input.called?.(call)) },
+      envOf(launch),
+    ));
+  input.signal.throwIfAborted();
   const cli = startCli(commandLine(launch, withOwn(launch, mcp?.args ?? buildArgs(input))), {
     cwd: input.cwd,
     env: { ...launch.env, ...mcp?.env },
-    signal: kill.signal,
+    signal: life.signal,
   });
 
   let thread = input.sessionId ?? "";
   let turn: string | undefined;
   let goal: Goal | undefined;
-  let error: TurnError | undefined;
-  let usage: TokenUsage | undefined;
-  let said = false;
-  // Whether the user's turn was sent, and whether a goal is about to be switched on after it.
-  let started = false;
-  let starting = false;
-  // Whether a subagent ended while Codex rested. It then reads the report in a turn of its own.
-  let reported = false;
+  let gone = false;
   let grace: ReturnType<typeof setTimeout> | undefined;
   // Turns that ended, or that Codex started by itself on load.
   const past = new Set<string>();
@@ -181,12 +212,15 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
   const thinking = new Set<string>();
   const edits = new Map<string, Item>();
   const agents = new Map<string, Subagent>();
-  const over = Promise.withResolvers<void>();
-  over.promise.catch(() => {});
+  const commands = codexCommands();
+  // The commands that ended and that Codex has not been told of.
+  let news: ReturnType<typeof endOf>[] = [];
 
+  const emit: Emit = (event) => now?.emit(event);
   const say = (text: string, extra: { startsMessage?: true; commentary?: true } = {}) => {
-    emit({ type: "text", value: (extra.startsMessage && said ? "\n\n" : "") + text, ...extra });
-    said = true;
+    if (!now) return;
+    emit({ type: "text", value: (extra.startsMessage && now.said ? "\n\n" : "") + text, ...extra });
+    now.said = true;
   };
   const notice = (text: string) => say(text, { startsMessage: true });
   const agent = (id: string, changes: Partial<Subagent>) => {
@@ -195,15 +229,65 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
     agents.set(id, next);
     if (JSON.stringify(known) !== JSON.stringify(next)) emit({ type: "subagent", value: next });
   };
-  /** Ends the run once Codex rests and will not go on by itself. */
+  /** Ends the turn once Codex rests and will not go on by itself. */
   const settle = () => {
     clearTimeout(grace);
-    if (turn || !started || starting) return;
+    if (!now || turn || !now.started || now.starting) return;
+    const { error, over, waited, reported } = now;
     if (error) return over.reject(Error(error.message));
     if ([...agents.values()].some((item) => item.status === "running")) return;
+    if (waited) return void proceed(now, tell()).catch(over.reject);
+    now.waiting = commands.running().some(({ id }) => background?.awaits(id));
+    if (now.waiting) return emit({ type: "status", value: "waiting" });
     if (goal?.status !== "active" && !reported) return over.resolve();
     grace = setTimeout(over.resolve, GRACE);
   };
+  /** What Codex was not told yet. */
+  const tell = () => {
+    if (now) now.waited = false;
+    const text = news.map((end) => end.text).join("\n\n");
+    news = [];
+    return text;
+  };
+  const listed = () => background?.changed(commands.running());
+  /** Closes the process between two turns once nothing is left to stay for. */
+  const idle = () => {
+    if (!now && !gone && !commands.running().length && !news.length) void close();
+  };
+  /** Called for a command that is no longer among `commands`. */
+  function ended(id: string, { item, stopped, turn, thread: owner }: CodexCommand, known: boolean) {
+    const awaited = !!background?.awaits(id);
+    // A turn that still ran by then has read the end itself.
+    if (!stopped && owner === thread && (awaited || (known && past.has(turn)))) {
+      news.push(endOf(item));
+      if (now) now.waited ||= awaited;
+      else if (news.length === 1) background?.woke(news[0].title);
+    }
+    listed();
+    settle();
+    idle();
+  }
+  /**
+   * Drops the commands of a thread that Codex no longer runs. It can end a turn without a word on
+   * one whose shell is gone, see openai/codex#53488.
+   */
+  async function check(owner: string) {
+    const ids = commands.ids(owner);
+    if (!ids.length) return;
+    const running = new Set<string>();
+    let cursor: string | null = null;
+    do {
+      const page = (await call("thread/backgroundTerminals/list", { threadId: owner, cursor }).catch(
+        () => ({}),
+      )) as { data?: { processId: string }[]; nextCursor?: string | null };
+      for (const { processId } of page.data ?? []) running.add(processId);
+      cursor = page.nextCursor ?? null;
+    } while (cursor);
+    for (const id of ids) {
+      const command = running.has(id) ? undefined : commands.take(id);
+      if (command) ended(id, command, false);
+    }
+  }
 
   function step(params: Params, completed: boolean) {
     const item = params.item!;
@@ -259,31 +343,39 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
           if (!mine) return params.threadId ? agent(params.threadId, { status: "running" }) : undefined;
           if (past.has(id)) return;
           clearTimeout(grace);
-          reported = false;
+          if (now) now.reported = now.waiting = false;
           turn = id;
           return emit({ type: "status", value: "running" });
         }
         case "turn/completed": {
           const { id, status, error: failure } = params.turn!;
+          if (params.threadId && commands.leave(params.threadId)) listed();
           if (!mine) {
-            reported ||= !turn;
+            if (now) now.reported ||= !turn;
             if (params.threadId)
               agent(params.threadId, {
                 status: status === "failed" || status === "completed" ? status : "interrupted",
               });
-            return settle();
+          } else {
+            if (past.has(id)) return;
+            past.add(id);
+            turn = undefined;
+            if (status === "failed" && now) now.error = failure ?? { message: "Codex turn failed" };
           }
-          if (past.has(id)) return;
-          past.add(id);
-          turn = undefined;
-          if (status === "failed") error = failure ?? { message: "Codex turn failed" };
-          return settle();
+          return void check(params.threadId ?? "").then(settle);
         }
         case "item/started":
+          if (commands.started(params, params.item!)) listed();
           return step(params, false);
-        case "item/completed":
-          step(params, true);
-          return mcp?.completed(params.item!);
+        case "item/completed": {
+          const command = commands.take(params.item!.processId, params.item);
+          if (!command?.closed) step(params, true);
+          mcp?.completed(params.item!);
+          if (command) ended(params.item!.processId!, { ...command, item: params.item! }, true);
+          return;
+        }
+        case "item/commandExecution/outputDelta":
+          return commands.wrote(params.itemId, params.delta);
         case "item/agentMessage/delta": {
           if (!mine || !params.delta || !params.itemId) return;
           const first = !spoken.has(params.itemId);
@@ -295,13 +387,13 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
         }
         case "thread/tokenUsage/updated": {
           // A resumed session first says what it held before this run.
-          if (!mine || !started) return;
+          if (!mine || !now?.started) return;
           const { total, last, modelContextWindow } = params.tokenUsage as {
             total: Json;
             last: { totalTokens: number };
             modelContextWindow?: number | null;
           };
-          usage = codexTotal(total) ?? usage;
+          now.usage = codexTotal(total) ?? now.usage;
           const window = modelContextWindow ? { window: modelContextWindow } : {};
           return emit({ type: "context", value: { used: last.totalTokens, ...window } });
         }
@@ -319,6 +411,7 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
     async request(method, raw) {
       const params = raw as Params;
       const id = String(params.approvalId ?? params.itemId ?? crypto.randomUUID());
+      const { ask, signal = life.signal } = now?.input ?? {};
       const allowed = async (name: string, detail: string) =>
         !!ask &&
         !signal.aborted &&
@@ -400,32 +493,40 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
   server.closed
     .then(async () => {
       const failure = await cli.failure("codex");
-      over.reject(failure ?? Error("Agent exited without a completion event. Check CLI compatibility."));
+      throw failure ?? Error("Agent exited without a completion event. Check CLI compatibility.");
     })
-    .catch(over.reject);
+    .catch((failure) => {
+      commands.clear();
+      news = [];
+      if (now) now.over.reject(failure);
+      else if (!gone) void close();
+    });
 
-  const stop = async () => {
-    // Codex carries an active goal on by itself. The user stopped it, so the goal waits for them.
-    // An app that is closing leaves the goal active for its next start.
-    if (signal.reason !== "closing")
-      await Promise.race([
-        Promise.all([
-          goal?.status === "active" && call("thread/goal/set", { threadId: thread, status: "paused" }),
-          turn && call("turn/interrupt", { threadId: thread, turnId: turn }),
-        ]).catch(() => {}),
-        Bun.sleep(1000),
-      ]);
-    over.reject(Error("Aborted"));
-    kill.abort();
+  /** The process takes no further turn. */
+  const leave = () => {
+    if (gone) return;
+    gone = true;
+    commands.clear();
+    background?.ended();
   };
-  signal.addEventListener("abort", stop, { once: true });
+  async function close() {
+    // Between two turns the next one starts a process of its own right away.
+    if (!now) leave();
+    // The app server saves the session, ends its commands and leaves when its input ends.
+    void cli.end();
+    await Promise.race([cli.child.exited, Bun.sleep(1500)]);
+    cli.stop();
+    cli.close();
+    await mcp?.clean();
+    leave();
+  }
 
   /** Asks about the user's allow rules, which the app server applies in every mode. */
   async function checkRules(layers: ConfigLayer[]) {
     if (access === "full-access") return;
     const rules = (await allowRules(layers)).filter((rule) => !acceptedRules.has(rule));
     if (!rules.length) return;
-    const reply = await ask?.({
+    const reply = await input.ask?.({
       id: crypto.randomUUID(),
       name: "Codex rules",
       detail:
@@ -439,15 +540,41 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
     for (const rule of rules) acceptedRules.add(rule);
   }
 
-  async function work() {
+  const permissions = permissionsFor(input);
+  const model = input.model ? { model: input.model } : {};
+  const setGoal = async (changes: Json) => {
+    goal = (await call("thread/goal/set", { threadId: thread, ...changes })).goal as Goal;
+  };
+  /** Starts a turn of Codex. */
+  async function begin(now: Turn, text: string, extra: Json[] = [], images = now.input.images ?? []) {
+    now.started = true;
+    now.waiting = false;
+    const { turn: begun } = await call("turn/start", {
+      threadId: thread,
+      cwd: input.cwd,
+      input: [{ type: "text", text, text_elements: [] }, ...extra, ...images.map(imageItem)],
+      ...permissions,
+      ...model,
+      ...(input.effort ? { effort: input.effort } : {}),
+    });
+    const { id } = begun as { id: string };
+    if (!past.has(id)) turn = id;
+  }
+  /** Starts a further one after Codex rested. */
+  async function proceed(now: Turn, text: string, images: string[] = []) {
+    now.starting = true;
+    await begin(now, text, [], images).finally(() => (now.starting = false));
+    settle();
+  }
+
+  /** Opens the session. True when a goal was at work in it, which is paused for now. */
+  async function load() {
     await server.open();
     const { config, layers } = (await call("config/read", { cwd: input.cwd, includeLayers: true })) as {
       config?: Config;
       layers?: ConfigLayer[] | null;
     };
     await checkRules(layers ?? []);
-    const permissions = permissionsFor(input);
-    const model = input.model ? { model: input.model } : {};
     // Codex goes on with an active goal as soon as it loads a thread, and trusts a project it is
     // started in with a sandbox that can write. So it loads read-only, and the turn sets the rest.
     const load = {
@@ -467,58 +594,43 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
       : await call("thread/start", load);
     thread = (loaded.thread as { id: string }).id;
     emit({ type: "session", value: thread });
+    if (!input.sessionId) return false;
+    // A Codex without goals refuses the question.
+    const saved = await call("thread/goal/get", { threadId: thread }).catch((): Json => ({}));
+    goal = (saved.goal ?? undefined) as Goal | undefined;
+    if (goal?.status !== "active") return false;
+    await setGoal({ status: "paused" });
+    if (turn) {
+      past.add(turn);
+      await call("turn/interrupt", { threadId: thread, turnId: turn }).catch(() => {});
+      turn = undefined;
+    }
+    return true;
+  }
 
-    const setGoal = async (changes: Json) => {
-      goal = (await call("thread/goal/set", { threadId: thread, ...changes })).goal as Goal;
-    };
-    const begin = async (text: string, extra: Json[] = []) => {
-      started = true;
-      const { turn: begun } = await call("turn/start", {
-        threadId: thread,
-        cwd: input.cwd,
-        input: [
-          { type: "text", text, text_elements: [] },
-          ...extra,
-          ...(input.images ?? []).map(imageItem),
-        ],
-        ...permissions,
-        ...model,
-        ...(input.effort ? { effort: input.effort } : {}),
-      });
-      const { id } = begun as { id: string };
-      if (!past.has(id)) turn = id;
-    };
+  /** Works through one message. `resumed` says that a paused goal goes on with it. */
+  async function work(now: Turn, { empty = false, resumed = false } = {}) {
+    const { over } = now;
     // The goal is paused until the turn runs, so that Codex starts none of its own before it.
     const pursue = async (text: string, extra?: Json[]) => {
-      starting = true;
-      await begin(text, extra);
-      if (!error && goal?.status === "paused") await setGoal({ status: "active" });
-      starting = false;
+      now.starting = true;
+      await begin(now, text, extra);
+      if (!now.error && goal?.status === "paused") await setGoal({ status: "active" });
+      now.starting = false;
       settle();
       return over.promise;
     };
-
-    let resumed = false;
-    if (input.sessionId) {
-      // A Codex without goals refuses the question.
-      const saved = await call("thread/goal/get", { threadId: thread }).catch((): Json => ({}));
-      goal = (saved.goal ?? undefined) as Goal | undefined;
-      if (goal?.status === "active") {
-        resumed = true;
-        await setGoal({ status: "paused" });
-        if (turn) {
-          past.add(turn);
-          await call("turn/interrupt", { threadId: thread, turnId: turn }).catch(() => {});
-          turn = undefined;
-        }
-      }
+    const { prompt } = now.input;
+    if (prompt === undefined) {
+      await begin(now, tell());
+      return over.promise;
     }
 
-    const [, command, words = ""] = /^\/([\w:.-]+)(?:\s+([\s\S]*))?$/.exec(input.prompt.trim()) ?? [];
+    const [, command, words = ""] = /^\/([\w:.-]+)(?:\s+([\s\S]*))?$/.exec(prompt.trim()) ?? [];
     const rest = words.trim();
     if (command === "compact") {
-      if (!input.sessionId) return notice("There is nothing to compact yet.");
-      started = true;
+      if (empty) return notice("There is nothing to compact yet.");
+      now.started = true;
       await call("thread/compact/start", { threadId: thread });
       await over.promise;
       return notice("Compacted the conversation.");
@@ -540,64 +652,137 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
       return pursue(again ? "Continue working towards the goal." : objective);
     }
     const skill = command && (await listSkills(call, input.cwd)).find((entry) => entry.name === command);
-    const text = skill ? `$${skill.name} ${rest}`.trim() : input.prompt;
-    const extra = skill ? [{ type: "skill", name: skill.name, path: skill.path }] : [];
+    const text = skill ? `$${skill.name} ${rest}`.trim() : prompt;
+    const extra: Json[] = skill ? [{ type: "skill", name: skill.name, path: skill.path }] : [];
+    const missed = tell();
+    if (missed) extra.push({ type: "text", text: missed, text_elements: [] });
     if (resumed) return pursue(text, extra);
-    await begin(text, extra);
+    await begin(now, text, extra);
     return over.promise;
   }
 
-  input.steering?.(async (text, images = []) => {
-    if (!turn || signal.aborted) return false;
-    checkImages(images);
-    const content = [{ type: "text", text, text_elements: [] }, ...images.map(imageItem)];
-    // Codex refuses when the turn just ended or is one that takes no messages.
-    return call("turn/steer", { threadId: thread, expectedTurnId: turn, input: content }).then(
-      () => true,
-      () => false,
-    );
-  });
-  const report = () => {
-    if (usage) emit({ type: "usage", value: usage });
-    usage = undefined;
-  };
-  try {
-    if (signal.aborted) await stop();
-    // `over` fails the run from outside of `work`. Its success is for `work` to act on.
-    await Promise.race([work(), over.promise.then(() => new Promise<never>(() => {}))]);
-    signal.throwIfAborted();
-    report();
-    emit({ type: "status", value: "done" });
-  } catch (failure) {
-    report();
-    // Read through a function, or TypeScript keeps the type from before the callbacks ran.
-    const cause = (() => error)();
-    if (cause?.codexErrorInfo === "usageLimitExceeded" && !signal.aborted) {
-      const limits = await Promise.race([
-        call("account/rateLimits/read", {}).catch((): Json => ({})),
-        Bun.sleep(5000).then((): Json => ({})),
-      ]);
-      const full = codexWindows(limits).find((window) => window.usedPercent >= 100);
-      emit({
-        type: "limit",
-        value: {
-          ...(full ? { window: full.label } : {}),
-          ...(full?.resetsAt ? { resetsAt: full.resetsAt } : {}),
-        },
-      });
+  /** Lets Codex go on without a turn while a command of it runs or waits to be told of. */
+  function rest() {
+    // Codex would carry on with an active goal by itself.
+    const stays = background && !gone && goal?.status !== "active";
+    if (!stays || !(commands.running().length || news.length)) return false;
+    for (const [, command] of commands.left()) {
+      if (command.closed) continue;
+      command.closed = true;
+      const { item, output, thread } = command;
+      step({ threadId: thread, item: { ...item, aggregatedOutput: output } }, true);
     }
-    throw failure;
-  } finally {
-    clearTimeout(grace);
-    input.steering?.();
-    signal.removeEventListener("abort", stop);
-    // The app server saves the session and leaves when its input ends.
-    void cli.end();
-    await Promise.race([cli.child.exited, Bun.sleep(1500)]);
-    cli.stop();
-    cli.close();
-    await mcp?.clean();
+    now = undefined;
+    background.rests();
+    if (news.length) background.woke(news.map((end) => end.title).join("\n"));
+    return true;
   }
+
+  async function through(next: NextTurn, emit: Emit, job: (now: Turn) => Promise<void>) {
+    if (gone || now) throw Error("The agent's process ended. Send the message again.");
+    const { signal } = next;
+    const over = Promise.withResolvers<void>();
+    over.promise.catch(() => {});
+    const current: Turn = {
+      ...{ input: next, emit, over, said: false, started: false, starting: false },
+      ...{ waiting: false, waited: false, reported: false },
+    };
+    now = current;
+    const stop = async () => {
+      // Codex carries an active goal on by itself. The user stopped it, so the goal waits for them.
+      // An app that is closing leaves the goal active for its next start.
+      if (signal.reason !== "closing")
+        await Promise.race([
+          Promise.all([
+            goal?.status === "active" && call("thread/goal/set", { threadId: thread, status: "paused" }),
+            turn && call("turn/interrupt", { threadId: thread, turnId: turn }),
+          ]).catch(() => {}),
+          Bun.sleep(1000),
+        ]);
+      over.reject(Error("Aborted"));
+      life.abort();
+    };
+    signal.addEventListener("abort", stop, { once: true });
+    next.steering?.(async (text, images = []) => {
+      if (signal.aborted) return false;
+      checkImages(images);
+      if (!turn)
+        return (
+          current.waiting &&
+          proceed(current, text, images).then(
+            () => true,
+            () => false,
+          )
+        );
+      const content = [{ type: "text", text, text_elements: [] }, ...images.map(imageItem)];
+      // Codex refuses when the turn just ended or is one that takes no messages.
+      return call("turn/steer", { threadId: thread, expectedTurnId: turn, input: content }).then(
+        () => true,
+        () => false,
+      );
+    });
+    const report = () => {
+      if (current.usage) emit({ type: "usage", value: current.usage });
+      current.usage = undefined;
+    };
+    try {
+      if (signal.aborted) await stop();
+      // `over` fails the run from outside of `job`. Its success is for `job` to act on.
+      await Promise.race([job(current), over.promise.then(() => new Promise<never>(() => {}))]);
+      signal.throwIfAborted();
+      report();
+      emit({ type: "status", value: "done" });
+    } catch (failure) {
+      report();
+      if (current.error?.codexErrorInfo === "usageLimitExceeded" && !signal.aborted) {
+        const limits = await Promise.race([
+          call("account/rateLimits/read", {}).catch((): Json => ({})),
+          Bun.sleep(5000).then((): Json => ({})),
+        ]);
+        const full = codexWindows(limits).find((window) => window.usedPercent >= 100);
+        emit({
+          type: "limit",
+          value: {
+            ...(full ? { window: full.label } : {}),
+            ...(full?.resetsAt ? { resetsAt: full.resetsAt } : {}),
+          },
+        });
+      }
+      throw failure;
+    } finally {
+      clearTimeout(grace);
+      next.steering?.();
+      signal.removeEventListener("abort", stop);
+      if (signal.aborted || !rest()) {
+        await close();
+        now = undefined;
+      }
+    }
+  }
+
+  background?.opened({
+    run: (next, emit) =>
+      through(next, emit, (now) => {
+        emit({ type: "session", value: thread });
+        checkImages(next.images ?? []);
+        return work(now);
+      }),
+    stop(id) {
+      const command = commands.get(id);
+      if (!command) return;
+      command.stopped = true;
+      const owner = command.thread;
+      void call("thread/backgroundTerminals/terminate", { threadId: owner, processId: id })
+        .catch((): Json => ({}))
+        .then(({ terminated }) => (terminated ? undefined : check(owner)));
+    },
+    output: async (id) => commands.get(id)?.output ?? "",
+    close: () => life.abort(),
+  });
+  const { signal, prompt, images, ask, steering } = input;
+  await through({ signal, prompt, images, ask, steering, called: input.mcp?.called }, emitFirst, (now) =>
+    load().then((resumed) => work(now, { empty: !input.sessionId, resumed })),
+  );
 }
 
 type Skill = {

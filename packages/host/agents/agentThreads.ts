@@ -21,7 +21,7 @@ type Deps = {
    * Starts a turn as the workbench does. `claim` runs in the transaction that records the turn,
    * so a new thread and its first turn are saved together or not at all.
    */
-  run: (job: Job, claim?: () => void) => Promise<Response>;
+  run: (job: Job, claim?: () => void, wake?: boolean) => Promise<Response>;
   running: (thread: string) => boolean;
   steer: (thread: string, message: SteerMessage) => Promise<boolean>;
   cancel: (thread: string) => void;
@@ -99,16 +99,17 @@ export function agentThreads(db: Database, deps: Deps) {
 
   /**
    * Starts a turn with `prompt` and returns once it runs. A `created` thread is saved with it. A
-   * `task` is a turn whose result goes to another agent.
+   * `task` is a turn whose result goes to another agent. A `wake` is one the agent of the thread
+   * already began, so it counts to no limit.
    */
   async function start(
     thread: Thread,
     prompt: string,
     from: string,
-    { created = false, task = false } = {},
+    { created = false, task = false, wake = false } = {},
   ) {
     if (closed) throw Error("Workspace closed");
-    if (working.size >= maxAgentRuns)
+    if (working.size >= maxAgentRuns && !wake)
       throw Error(
         `Agents already started ${maxAgentRuns} runs that still work. Wait for one to finish.`,
       );
@@ -134,12 +135,16 @@ export function agentThreads(db: Database, deps: Deps) {
       userText: prompt,
       prepareWorkspace: !thread.messages.length && !sessionId,
     };
-    working.set(turnId, task);
+    if (!wake) working.set(turnId, task);
     let response;
     try {
-      response = await deps.run(job, () => {
-        if (created) saveSeed.run(id, project, JSON.stringify(thread));
-      });
+      response = await deps.run(
+        job,
+        () => {
+          if (created) saveSeed.run(id, project, JSON.stringify(thread));
+        },
+        wake,
+      );
     } catch (error) {
       working.delete(turnId);
       throw error;
