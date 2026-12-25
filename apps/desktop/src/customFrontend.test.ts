@@ -175,7 +175,7 @@ test("a dev server's address shows its page, and the page returns when the same 
     const code = await client.text();
     expect(code).toContain(dev.url.replace("http", "ws") + "/_bun/hmr");
     expect(code).not.toContain('"/_bun/hmr"');
-    for (const path of ["/inter.woff2", "/claude.svg"])
+    for (const path of ["/inter.woff2", "/claude.svg", "/i18n/de.json"])
       expect((await fetch(host.origin + path)).status).toBe(200);
     expect((await fetch(host.origin + "/..%2fpackage.json")).status).toBe(404);
 
