@@ -23,8 +23,8 @@ export const TurnContext = createContext<
       id: string;
       turnId: string;
       openSubagent: (step: string) => void;
-      /** Shows the diff of a file of the project, once the turn is over. */
-      diffOf: (path: string) => (() => void) | undefined;
+      /** Shows what a step changed in a file of the project, once the turn is over. */
+      diffOf: (path: string, step: string) => (() => void) | undefined;
     }
   | undefined
 >(undefined);

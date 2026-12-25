@@ -768,6 +768,7 @@ export function startHost(options: HostOptions) {
     turns: (at, thread) => at.journal.turns(thread),
     turnEvents: (at, thread, turn, after) => at.journal.turnEvents(thread, turn, after),
     turnChanges: (at, thread, turn) => at.journal.turnChanges(thread, turn),
+    turnPatches: (at, thread, turn) => at.journal.turnPatches(thread, turn),
     previewCheckpoint(at, ...args) {
       at.validate();
       return at.journal.previewCheckpoint(...args);
@@ -972,7 +973,8 @@ export function startHost(options: HostOptions) {
     cancelPullText: (_, thread) => texts.cancel("pull", thread),
     pulls: async (at, filters, after) => (await pullProvider(at.root)).list(filters, after),
     pull: async (at, ref) => (await pullProvider(at.root)).detail(ref),
-    pullFiles: async (at, ref, page) => (await pullProvider(at.root)).files(ref, page),
+    pullFiles: async (at, ref, page, commit) => (await pullProvider(at.root)).files(ref, page, commit),
+    pullCommits: async (at, ref) => (await (await pullProvider(at.root)).commits?.(ref)) ?? [],
     pullViewed: async (at, ref) => (await pullProvider(at.root)).viewed(ref),
     pullOptions: async (at, search) => (await pullProvider(at.root)).options(search),
     async pullAction(at, ref, action) {
@@ -1800,7 +1802,7 @@ export function startHost(options: HostOptions) {
           turn.append(event);
           // Recorded for rewinds only, so a live stream still equals its replay.
           if (event.type === "cursor") messageRecorded = true;
-          else send(event);
+          else if (event.type !== "patches") send(event);
           if (event.type === "approval" || event.type === "input") alertPhones("asks");
         };
         // A thread rebuilt from the journal then still hides what came before from the agent.

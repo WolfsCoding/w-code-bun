@@ -6,6 +6,7 @@ import type { Launch } from "./launch";
 import type { ServersForTurn } from "./mcp";
 import type { Provider } from "./providers";
 import type { AgentReply, AgentRequest } from "./requests";
+import type { StepPatches } from "./stepPatches";
 import type { TokenUsage } from "./usage";
 
 /** How full the model's context window is after its last answer, in tokens. */
@@ -44,6 +45,8 @@ export type AgentEvent =
    * pages that show the command get it. It is no part of the turn.
    */
   | { type: "output"; step: string; value: string; whole?: true }
+  /** What a finished tool call changed. The journal keeps it, and pages ask for it. */
+  | { type: "patches"; value: StepPatches }
   | { type: "approval" | "input"; value: AgentRequest }
   /** `held` is what a rewound session had used before the turn, when `value` is its total. */
   | { type: "usage"; value: TokenUsage; held?: TokenUsage }

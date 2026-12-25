@@ -2,6 +2,7 @@ import type { Workspace } from "../workspace";
 import type {
   NewPull,
   PullAction,
+  PullCommit,
   PullDetail,
   PullDraft,
   PullFile,
@@ -29,7 +30,9 @@ export type PullProvider = {
   list(filters: PullFilters, after: string | null): Promise<PullPage>;
   detail(ref: PullRef): Promise<PullDetail>;
   /** Pages count from 1. A page with fewer than 30 files is the last one. */
-  files(ref: PullRef, page: number): Promise<PullFile[]>;
+  files(ref: PullRef, page: number, commit?: string): Promise<PullFile[]>;
+  /** The oldest first. Left out where the files of a single commit cannot be read. */
+  commits?(ref: PullRef): Promise<PullCommit[]>;
   viewed(ref: PullRef): Promise<ViewedFiles>;
   /**
    * Every write to an existing pull request. It runs only after the user asked for it, and when

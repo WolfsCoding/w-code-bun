@@ -147,7 +147,7 @@ export function whitespacePreview(rows: Row[], split: boolean, show: boolean) {
         right = next[b];
       for (const line of [left, right]) if (line.change) hunks.set(line.change.hunk, true);
       whitespace ||= left.text !== right.text;
-      const context = { sign: " ", old: a + 1, next: b + 1 };
+      const context = { sign: " ", old: left.old, next: right.next };
       const row = {
         left: { ...context, text: split ? left.text : right.text },
         right: split ? { ...context, text: right.text } : undefined,
@@ -189,6 +189,42 @@ export function whitespacePreview(rows: Row[], split: boolean, show: boolean) {
   // line endings can differ.
   const hidden = whitespace ? "Whitespace" : extra ? undefined : "Line ending";
   return { rows: result, whitespace, plain: !changes.length, hunks, hidden };
+}
+
+/**
+ * The same for a patch that has only a few lines around each change. A hunk whose changes are all
+ * hidden is left out, unless `keep` wants it.
+ */
+export function hunkPreviews(rows: Row[], split: boolean, keep?: (hunk: Row[]) => boolean) {
+  const shown: Row[] = [];
+  const hunks = new Map<number, boolean>();
+  let found = false,
+    whitespace = false,
+    plain = true,
+    unnamed = false;
+  for (let start = 0; start < rows.length;) {
+    let end = start + 1;
+    while (end < rows.length && rows[end].hunkIndex === undefined) end++;
+    const [header, ...lines] = rows.slice(start, end);
+    start = end;
+    const view = whitespacePreview(lines, split, false);
+    if (!view) {
+      shown.push(header, ...lines);
+      plain = false;
+      continue;
+    }
+    found = true;
+    whitespace ||= view.whitespace;
+    unnamed ||= !view.hidden;
+    for (const [hunk, hidden] of view.hunks) hunks.set(hunk, hidden);
+    plain &&= view.plain;
+    // The header has the control of its hunk.
+    const body = view.rows.map(({ left, right }) => ({ left, right }));
+    if (!view.plain || keep?.(body)) shown.push(header, ...body);
+  }
+  if (!found) return;
+  const hidden = whitespace ? "Whitespace" : unnamed ? undefined : "Line ending";
+  return { rows: shown, whitespace, plain, hunks, hidden };
 }
 
 export type Selection = { anchor: ChangePosition; hunks: Map<number, Set<number>>; count: number };

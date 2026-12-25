@@ -29,6 +29,7 @@ import {
   type PullRef,
   type PullRow,
 } from "../../../packages/pulls/model";
+import type { PreferencePatch } from "../../../packages/preferences";
 import type { State, Thread } from "../../../packages/protocol";
 import { useWorkspace } from "../app/workspace";
 import { Select } from "../ui/Select";
@@ -47,6 +48,8 @@ export type PullProps = {
   patch: (change: (thread: Thread) => Partial<Thread>, id?: string) => void;
   change: (patch: Partial<State>) => void;
   draft: (link: PullLink, prompt: string) => void;
+  /** Saves how diffs are shown. */
+  save: (patch: PreferencePatch) => void;
 };
 const sorts = [
   ["updated", "Recently updated", Clock],

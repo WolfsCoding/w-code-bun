@@ -21,6 +21,7 @@ import type {
   AgentTask,
   ContextUsage,
   LimitHit,
+  StepPatches,
   TokenUsage,
   ToolStep,
 } from "../agents";
@@ -37,6 +38,7 @@ import type { ForgeAccount, SignIn } from "../forges/services";
 import type {
   NewPull,
   PullAction,
+  PullCommit,
   PullDetail,
   PullDraft,
   PullFile,
@@ -548,6 +550,8 @@ export type WorkspaceMethods = IssueMethods & {
   turns: (thread: string) => TurnSummary[];
   turnEvents: (thread: string, turn: string, afterSequence?: number) => TurnEvent[];
   turnChanges: (thread: string, turn: string) => TurnChange[];
+  /** What each tool call of the turn changed, in order. A running turn has those that finished. */
+  turnPatches: (thread: string, turn: string) => StepPatches[];
   previewCheckpoint: (
     thread: string,
     turn: string,
@@ -660,7 +664,10 @@ export type WorkspaceMethods = IssueMethods & {
   cancelPullText: (thread: string) => boolean;
   pulls: (filters: PullFilters, after: string | null) => PullPage;
   pull: (ref: PullRef) => PullDetail;
-  pullFiles: (ref: PullRef, page: number) => PullFile[];
+  /** The files of the whole pull request, or of one of its commits. */
+  pullFiles: (ref: PullRef, page: number, commit?: string) => PullFile[];
+  /** Empty where the service cannot show single commits. */
+  pullCommits: (ref: PullRef) => PullCommit[];
   pullViewed: (ref: PullRef) => ViewedFiles;
   /** Writes to a pull request. When the service refuses, the error is its own reason. */
   pullAction: (ref: PullRef, action: PullAction) => boolean;

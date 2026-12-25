@@ -10,6 +10,7 @@ import { codexWindows } from "./limits";
 import { checkImages, isUrl } from "./media";
 import { prepareServers } from "./mcp";
 import { commandLine, envOf, type Launch } from "./launch";
+import { codexPatches } from "./stepPatches";
 import { checkTokens, startCli } from "./process";
 import type {
   AgentCommand,
@@ -335,6 +336,8 @@ async function run(input: RunInput, emitFirst: Emit, launch: Launch) {
     if (printed && printed.length > LONGEST)
       emit({ type: "output", step: value.id, value: printed, whole: true });
     emit({ type: "tool", value: child ? { ...value, agent: child } : value });
+    const files = value.changes ? codexPatches(item.changes) : [];
+    if (files.length) emit({ type: "patches", value: { step: value.id, files } });
   }
 
   const server = connect(cli, {

@@ -1,6 +1,6 @@
 import { test, expect } from "bun:test";
 import type { GitHub } from "../github";
-import { createPull, pulls, pull, pullDraft, pullFiles, viewedFiles } from "./github";
+import { createPull, pulls, pull, pullCommits, pullDraft, pullFiles, viewedFiles } from "./github";
 import { defaults, rowStatus, linkOf, samePull, pullReference } from "./model";
 
 const repository = "example/orbit";
@@ -61,6 +61,8 @@ const sample = {
         path: "src/search.ts",
         line: 12,
         diffSide: "LEFT",
+        startLine: 10,
+        startDiffSide: "LEFT",
         isResolved: true,
         isOutdated: false,
         viewerCanReply: true,
@@ -177,6 +179,7 @@ test("reviews, latest head checks, safe links and truncation markers", async () 
       path: "src/search.ts",
       side: "left",
       line: 12,
+      start: { line: 10, side: "left" },
       resolved: true,
       outdated: false,
       canReply: true,
@@ -298,6 +301,17 @@ test("changed files use the repository-relative GET, never a path supplied by a 
   ]);
   expect((await pullFiles(client, ref, 2))[0]).not.toHaveProperty("extra");
   expect(calls[0]).toEqual(["pulls/17/files", { page: "2", per_page: "30" }]);
+});
+test("lists the commits by the first line of their message and reads the files of one", async () => {
+  const sha = "a".repeat(40);
+  const listed = fixture([{ sha, commit: { message: "Add search\n\nMore words", author: {} } }]);
+  expect(await pullCommits(listed.client, ref)).toEqual([{ sha, title: "Add search" }]);
+  expect(listed.calls).toEqual([["pulls/17/commits", { page: "1", per_page: "100" }]]);
+  const { client, calls } = fixture({ files: [{ filename: "a.ts", additions: 1, deletions: 0 }] });
+  expect((await pullFiles(client, ref, 1, sha))[0].filename).toBe("a.ts");
+  expect(calls).toEqual([["commits/" + sha, { page: "1", per_page: "30" }]]);
+  await expect(pullFiles(client, ref, 1, "../pulls")).rejects.toThrow("Invalid commit");
+  expect(calls).toHaveLength(1);
 });
 
 function publishing(existing: unknown[] = []) {

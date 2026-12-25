@@ -262,7 +262,7 @@ async function prove({ name, signIn, server, cli, origin, pull, issue }: Service
       await pulls.locator(".pr-comment").filter({ hasText: pull.comment }).waitFor();
       await capture("pull-timeline");
       await page.getByText("Code", { exact: true }).click();
-      await pulls.locator(".pr-add").first().waitFor();
+      await pulls.locator('.patch-line[data-sign="+"]').first().waitFor();
       await capture("pull-code");
 
       // Create one from the Changes panel, and find it in the list.

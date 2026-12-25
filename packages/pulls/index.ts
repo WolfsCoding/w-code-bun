@@ -1,7 +1,16 @@
 import { github } from "../github";
 import { restack } from "../workspace/restack";
 import { act } from "./githubActions";
-import { createPull, pull, pullDraft, pullFiles, pullOptions, pulls, viewedFiles } from "./github";
+import {
+  createPull,
+  pull,
+  pullCommits,
+  pullDraft,
+  pullFiles,
+  pullOptions,
+  pulls,
+  viewedFiles,
+} from "./github";
 import type { PullProvider } from "./provider";
 
 /** The pull requests of a checkout whose origin is on GitHub. */
@@ -11,7 +20,8 @@ export async function githubPulls(root: string): Promise<PullProvider> {
     scope: { repository: client.repository },
     list: (filters, after) => pulls(client, filters, after),
     detail: (ref) => pull(client, ref),
-    files: (ref, page) => pullFiles(client, ref, page),
+    files: (ref, page, commit) => pullFiles(client, ref, page, commit),
+    commits: (ref) => pullCommits(client, ref),
     viewed: (ref) => viewedFiles(client, ref),
     act: (ref, action) => act(client, ref, action, (stack) => restack(root, stack)),
     options: (search) => pullOptions(client, search),

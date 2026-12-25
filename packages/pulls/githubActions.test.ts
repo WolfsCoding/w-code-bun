@@ -85,7 +85,16 @@ test("a review sends its line comments at once, for the commit they were written
     ...review,
     verdict: "request changes",
     body: "Two things.\n",
-    comments: [{ path: "src/a.ts", line: 4, side: "left", body: "Keep this" }],
+    comments: [
+      { path: "src/a.ts", line: 4, side: "left", body: "Keep this" },
+      {
+        path: "src/a.ts",
+        start: { line: 4, side: "left" },
+        line: 9,
+        side: "right",
+        body: "All of these",
+      },
+    ],
   });
   const base = { pullRequestId: "PR", commitOID: sha };
   expect(writes).toEqual([
@@ -96,7 +105,17 @@ test("a review sends its line comments at once, for the commit they were written
         ...base,
         event: "REQUEST_CHANGES",
         body: "Two things.",
-        threads: [{ path: "src/a.ts", line: 4, side: "LEFT", body: "Keep this" }],
+        threads: [
+          { path: "src/a.ts", line: 4, side: "LEFT", body: "Keep this" },
+          {
+            path: "src/a.ts",
+            line: 9,
+            side: "RIGHT",
+            startLine: 4,
+            startSide: "LEFT",
+            body: "All of these",
+          },
+        ],
       },
     ],
   ]);
@@ -105,6 +124,7 @@ test("a review sends its line comments at once, for the commit they were written
     { verdict: "comment" as const },
     { comments: [line] },
     { comments: [{ ...line, line: 1, body: "  " }] },
+    { comments: [{ ...line, line: 1, start: { line: 0, side: "right" as const } }] },
     { sha: "HEAD" },
     { verdict: "toString" as "comment" },
   ])

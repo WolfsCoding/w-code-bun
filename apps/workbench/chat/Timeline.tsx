@@ -73,7 +73,7 @@ type Actions = {
   open: (path: string, line?: number) => void;
   fork: (through?: number) => void;
   root: string;
-  onReviewTurn?: (turnId: string) => void;
+  onReviewTurn?: (turnId: string, step?: string) => void;
   rewind?: (index: number, edit: boolean) => void;
 };
 function WorkingTimer({ started }: { started?: number }) {
@@ -182,7 +182,7 @@ function Step(props: StepProps) {
       </details>
     );
   const [changed] = (step.status === "completed" && step.changes) || [];
-  const openDiff = changed && turn?.diffOf(changed.path);
+  const openDiff = changed && turn?.diffOf(changed.path, step.id);
   if (openDiff)
     return (
       <button
@@ -400,7 +400,7 @@ const Row = memo(function Row({
   rewindable: boolean;
   readOnly?: boolean;
   openSubagent: (step: string) => void;
-  openDiff?: (turnId: string, path: string) => void;
+  openDiff?: (turnId: string, step: string) => void;
   actions: Actions;
   reuse: (text: string, before?: number) => void;
 }) {
@@ -424,10 +424,10 @@ const Row = memo(function Row({
             id: thread,
             turnId,
             openSubagent: (step: string) => latest.current.openSubagent(step),
-            diffOf(path: string) {
-              const relative = reviewable && projectPath(path, root);
-              return relative ? () => latest.current.openDiff?.(turnId, relative) : undefined;
-            },
+            diffOf: (path: string, step: string) =>
+              reviewable && projectPath(path, root)
+                ? () => latest.current.openDiff?.(turnId, step)
+                : undefined,
           }
         : undefined,
     [rewindable, thread, turnId, reviewable, root],
@@ -624,7 +624,7 @@ export function Timeline({
   actions: Actions;
   reuse: (text: string, before?: number) => void;
   openSubagent: (step: string) => void;
-  openDiff?: (turnId: string, path: string) => void;
+  openDiff?: (turnId: string, step: string) => void;
   /** Set for a subagent's timeline, which has no turns of its own to go back to. */
   readOnly?: boolean;
   /** Lies over the conversation, which keeps its place meanwhile. */

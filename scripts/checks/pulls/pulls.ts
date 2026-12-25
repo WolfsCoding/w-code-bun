@@ -265,7 +265,7 @@ try {
   await page.locator(".pr-comment").first().waitFor();
   await shot("timeline");
   await text("Code").click();
-  await page.locator(".pr-add").first().waitFor();
+  await page.locator('.pr-files .patch-line[data-sign="+"]').first().waitFor();
   await shot("code");
   await text("Summary").click();
   await click("Manage in Thread");

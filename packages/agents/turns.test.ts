@@ -88,6 +88,7 @@ describe("codex", () => {
         expect(error).toBeUndefined();
         expect(asked).toHaveLength(Number(asks[access][i]));
         expect(of("tool").at(-1)?.value.status).toBe("completed");
+        expect(of("patches").map(({ value }) => value.step)).toEqual(mode === "command" ? [] : ["act"]);
         if (asked.length)
           expect(asked[0]).toMatchObject(
             mode === "command"
@@ -414,6 +415,19 @@ test("a command reports what it prints while it runs, and its whole output when 
   expect(last).toMatchObject({ id: "work", status: "completed" });
   expect(last.output).toStartWith(green);
   expect(last.output!.length).toBeLessThan(13000);
+});
+
+test("Claude's edits come with their patch, unless the edit failed", async () => {
+  const { of } = await run("claude", "edit");
+  expect(of("tool").map(({ value }) => value.id + " " + value.status)).toEqual([
+    "done running",
+    "done completed",
+    "failed running",
+    "failed failed",
+  ]);
+  expect(of("patches").map(({ value }) => value)).toMatchObject([
+    { step: "done", files: [{ path: "/w/a.ts", status: "M" }] },
+  ]);
 });
 
 test("a run reports how full the context window is", async () => {

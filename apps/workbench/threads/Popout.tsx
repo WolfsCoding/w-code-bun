@@ -137,7 +137,7 @@ export function Popout({ id }: { id: string }) {
               send={(how) => ask("send", how)}
               sendQueued={(item) => ask("sendQueued", item)}
               resume={(prompt) => ask("resume", prompt)}
-              openDiff={(turn, path) => ask("review", turn, path)}
+              openDiff={(turn, step) => ask("review", turn, step)}
               cancel={() => ask("cancel")}
               fork={(through) => ask("fork", through)}
               openParent={() => ask("openParent")}

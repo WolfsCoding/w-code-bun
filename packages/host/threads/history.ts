@@ -7,7 +7,8 @@ import {
 } from "../../protocol/transcript";
 import { savedAccess } from "../../agents/access";
 import { canResumeAt } from "../../agents/providers";
-import { changes, snapshot, type Snapshot } from "./checkpoints";
+import type { StepPatches } from "../../agents";
+import { changes, holdsCredentials, snapshot, type Snapshot } from "./checkpoints";
 import type { CutTurn } from "./continuations";
 import type { Database } from "bun:sqlite";
 import type {
@@ -31,6 +32,8 @@ type Row = Omit<TurnSummary, "account"> & {
 const accountOf = ({ account }: Pick<Row, "account">) => (account === null ? {} : { account });
 /** The first status of a turn that `/clear` made the first of a new session. */
 export const NEW_SESSION = "New session";
+/** The longest patch of one file that a tool call leaves in the journal. */
+const MAX_PATCH = 512 * 1024;
 type RecordRow = { sequence: number; time: number; payload: string };
 
 function createTables(db: Database) {
@@ -63,6 +66,9 @@ function createTables(db: Database) {
     CREATE TABLE IF NOT EXISTS checkpointModes(
       scope TEXT NOT NULL,thread TEXT NOT NULL,id TEXT NOT NULL,path TEXT NOT NULL,createMode INTEGER NOT NULL,
       PRIMARY KEY(scope,thread,id,path));
+    CREATE TABLE IF NOT EXISTS turnPatches(
+      scope TEXT NOT NULL,thread TEXT NOT NULL,id TEXT NOT NULL,step TEXT NOT NULL,files TEXT NOT NULL,
+      PRIMARY KEY(scope,thread,id,step));
     CREATE TABLE IF NOT EXISTS turnCursors(
       scope TEXT NOT NULL,thread TEXT NOT NULL,id TEXT NOT NULL,cursor TEXT NOT NULL,
       PRIMARY KEY(scope,thread,id));
@@ -86,6 +92,7 @@ export function forgetTurns(db: Database, scope: string, thread: string) {
       "restoredFiles",
       "restoreIntents",
       "checkpointModes",
+      "turnPatches",
       "turnCursors",
       "commandOutputs",
       "turns",
@@ -194,10 +201,28 @@ export function history(db: Database, scope: string, workspace: Workspace) {
   const drains = new Set<() => void>();
   const listeners = new Set<(thread: string, id: string) => void>();
   const recordCursor = db.query("INSERT OR REPLACE INTO turnCursors VALUES(?,?,?,?)");
+  const recordPatches = db.query("INSERT OR REPLACE INTO turnPatches VALUES(?,?,?,?,?)");
+  function turnPatches(thread: string, id: string): StepPatches[] {
+    return db
+      .query<{ step: string; files: string }, [string, string, string]>(
+        "SELECT step,files FROM turnPatches WHERE scope=? AND thread=? AND id=? ORDER BY rowid",
+      )
+      .all(scope, thread, id)
+      .map(({ step, files }) => ({ step, files: JSON.parse(files) }));
+  }
   function append(thread: string, id: string, event: WireEvent) {
     // Keep only the last assistant message of a turn. It is no part of the replayed activity.
     if (event.type === "cursor") {
       recordCursor.run(scope, thread, id, event.value);
+      return;
+    }
+    if (event.type === "patches") {
+      const files = event.value.files.map((file) =>
+        holdsCredentials(file.path) || (file.patch?.length ?? 0) > MAX_PATCH
+          ? { ...file, patch: null }
+          : file,
+      );
+      recordPatches.run(scope, thread, id, event.value.step, JSON.stringify(files));
       return;
     }
     const time = event.type === "end" || event.type === "error" ? event.finishedAt : undefined;
@@ -662,6 +687,7 @@ export function history(db: Database, scope: string, workspace: Workspace) {
         .map(({ account, ...turn }) => ({ ...turn, ...accountOf({ account }) }));
     },
     turnChanges,
+    turnPatches,
     previewCheckpoint(thread: string, id: string, path: string | null, target: "before" | "after") {
       return plan(thread, id, path, target).writes;
     },

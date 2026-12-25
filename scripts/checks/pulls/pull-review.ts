@@ -73,7 +73,9 @@ await pullPage(
     await thread.getByText("It is trimmed by the caller.").waitFor();
 
     // A viewed file folds, here and on GitHub.
-    const file = detail.locator("details").filter({ hasText: "src/search.test.ts" });
+    const file = detail.getByRole("article", { name: "src/search.test.ts" });
+    const folded = file.getByRole("button", { name: "src/search.test.ts", expanded: false });
+    const unfolded = file.getByRole("button", { name: "src/search.test.ts", expanded: true });
     const checkbox = (path: string) => detail.getByRole("checkbox", { name: "Viewed " + path });
     await detail.getByText("0 of 2 files viewed").waitFor();
     // The box answers at once, before GitHub does.
@@ -81,7 +83,7 @@ await pullPage(
     await checkbox("src/search.test.ts").check();
     await detail.getByText("1 of 2 files viewed").waitFor();
     await sent;
-    assert.equal(await file.getAttribute("open"), null);
+    await folded.waitFor();
     github.refuse("markFileAsViewed", "Something went wrong.");
     // The box falls back by itself, so check() would not see it stay checked.
     await checkbox("src/search.ts").click();
@@ -102,11 +104,12 @@ await pullPage(
     await detail.getByText("1 of 2 files viewed").waitFor();
     await undone;
     assert.equal(last()?.name, "unmarkFileAsViewed");
-    // GitHub takes the mark back when the file changes.
+    // GitHub takes the mark back when a push changes the file.
     github.find(283).viewed["src/search.test.ts"] = "DISMISSED";
+    github.find(283).sha = sha("b");
     await refresh();
     await file.getByText("Changed", { exact: true }).waitFor();
-    assert.notEqual(await file.getAttribute("open"), null);
+    await unfolded.waitFor();
 
     // Line comments wait for the review.
     const writes = github.writes.length;

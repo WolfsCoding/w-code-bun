@@ -66,7 +66,7 @@ export function SubagentView({
   show: (path: string[]) => void;
   actions: ComponentProps<typeof Timeline>["actions"];
   reuse: (text: string) => void;
-  openDiff?: (turnId: string, path: string) => void;
+  openDiff?: (turnId: string, step: string) => void;
 }) {
   const turn = thread.messages.findLast(
     (message) => sentHere(thread, message) && message.steps?.some((step) => step.id === path[0]),

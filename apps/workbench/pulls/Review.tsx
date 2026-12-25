@@ -1,7 +1,13 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import { CircleCheck, CircleDashed, MessageSquareDiff, X } from "lucide-react";
-import type { PullComment, PullDetail, PullThread, ReviewVerdict } from "../../../packages/pulls/model";
+import type {
+  LinePlace,
+  PullComment,
+  PullDetail,
+  PullThread,
+  ReviewVerdict,
+} from "../../../packages/pulls/model";
 import type { Act } from "./Actions";
 import { Modal } from "../ui/dialogs";
 import { Person, Signal, Time } from "./Controls";
@@ -15,6 +21,7 @@ import {
   writeDraft,
   type DraftLine,
 } from "./drafts";
+import { lineNumbers } from "./lines";
 
 export const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -55,6 +62,7 @@ export function Composer({
   draft,
   name,
   label,
+  hint,
   submit,
   send,
   cancel,
@@ -63,6 +71,7 @@ export function Composer({
   /** Where its text is kept. */
   name: string;
   label: string;
+  hint?: ReactNode;
   submit: string;
   send: (body: string) => unknown;
   /** Given when it was opened by a click, which also focuses it. */
@@ -114,6 +123,7 @@ export function Composer({
           }
         }}
       />
+      {hint}
       <Refused>{refused}</Refused>
       <div className="pr-buttons">
         {cancel && (
@@ -141,11 +151,11 @@ function Remark({ item, children }: { item: PullComment; children?: ReactNode })
     </>
   );
 }
-function Place({ path, line }: { path: string; line?: number }) {
+function Place({ path, ...lines }: { path: string; line?: number; start?: LinePlace }) {
   return (
     <code className="clip" data-tip={path}>
       {path}
-      {line && ":" + line}
+      {lines.line && ":" + lineNumbers(lines)}
     </code>
   );
 }
@@ -182,7 +192,7 @@ export function ThreadCard({
   return (
     <section
       className="pr-comment pr-thread"
-      aria-label={"Conversation on " + thread.path + (thread.line ? ":" + thread.line : "")}
+      aria-label={"Conversation on " + thread.path + (thread.line ? ":" + lineNumbers(thread) : "")}
     >
       <div className="pr-line">
         <button className="pr-text-button" aria-expanded={open} onClick={() => toggle(!open)}>
@@ -190,7 +200,7 @@ export function ThreadCard({
           {resolved ? "Resolved" : "Open"} · {comments.length + (thread.partial ? "+" : "")}{" "}
           {comments.length === 1 ? "comment" : "comments"}
         </button>
-        {located && <Place {...thread} />}
+        {located ? <Place {...thread} /> : thread.start && <span>Lines {lineNumbers(thread)}</span>}
         {thread.outdated && <span>Outdated</span>}
         <span className="fill" />
         {thread.canResolve && (
@@ -233,11 +243,11 @@ export function PendingLine({
   return (
     <section
       className="pr-comment pr-thread"
-      aria-label={"Pending comment on " + line.path + ":" + line.line}
+      aria-label={"Pending comment on " + line.path + ":" + lineNumbers(line)}
     >
       <div className="pr-line">
         <span className="pr-pending">Pending</span>
-        {located && <Place {...line} />}
+        {located ? <Place {...line} /> : line.start && <span>Lines {lineNumbers(line)}</span>}
         <span className="fill" />
         <button
           type="button"

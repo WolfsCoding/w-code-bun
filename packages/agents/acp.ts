@@ -9,6 +9,7 @@ import type { CliSetup } from "./clis";
 import { commandLine, type Launch } from "./launch";
 import { checkImages, readImage } from "./media";
 import { startCli } from "./process";
+import { acpPatches } from "./stepPatches";
 import type { AgentCommand, AgentProvider, Emit, RunInput } from "./provider";
 import { providerInfo, type Provider } from "./providers";
 import { acpUsage } from "./usage";
@@ -399,6 +400,8 @@ async function run(agent: AcpAgent, input: RunInput, emit: Emit, launch: Launch)
       const state = JSON.stringify(step);
       if (told.get(step.id) !== state) emit({ type: "tool", value: step });
       told.set(step.id, state);
+      if (step.changes)
+        emit({ type: "patches", value: { step: step.id, files: acpPatches(call.content) } });
     } else if (type === "plan") {
       const { entries = [] } = event;
       const tasks = tasksOf(entries.map(({ content, status }) => ({ text: content, status })));

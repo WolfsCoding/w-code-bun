@@ -104,8 +104,13 @@ test("a change waits for the answer, and is allowed once only", async () => {
     status: "completed",
     changes: [{ path: "src/search.ts", kind: "update" }],
   });
+  const patches = (list: typeof events) => list.filter((event) => event.type === "patches");
+  expect(patches(events)).toMatchObject([
+    { value: { step: "edit-1", files: [{ path: "src/search.ts", status: "M" }] } },
+  ]);
   const denied = run("kiro", "change it", { ask: async () => ({ allow: false }) });
   expect(await denied.text()).toBe("\nAnswered id-reject_once.");
+  expect(patches(denied.events)).toEqual([]);
   // Nobody to ask means no.
   expect(await run("kiro", "change it", { ask: undefined }).text()).toBe("\nAnswered id-reject_once.");
 });

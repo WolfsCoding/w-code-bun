@@ -287,7 +287,7 @@
   width: 11px;
   height: 11px;
 }
-.pr-detail article {
+.pr-detail > article {
   padding: 0 16px 48px;
   overflow-wrap: anywhere;
   font-size: 14px;
@@ -490,8 +490,7 @@
 .pr-markdown :is(h1, h2, h3) {
   font-size: 1.06em;
 }
-.pr-markdown a,
-.pr-hunk {
+.pr-markdown a {
   color: var(--blue);
 }
 .pr-markdown pre {
@@ -502,26 +501,82 @@
   border-radius: 4px;
   background: var(--hover);
 }
-.pr-files details {
-  padding: 8px 0;
+.pr-files {
+  --tools: 40px;
+  margin: 0 -16px;
+  font-size: 13px;
+}
+.pr-files .patch-title {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  height: var(--tools);
+  padding-left: 16px;
+  background: var(--surface);
   border-bottom: 1px solid var(--edge);
 }
-.pr-files > p {
-  margin: 12px 0 4px;
+.pr-files .patch-title > .muted {
+  min-width: 0;
   font-size: 12px;
 }
-.pr-files > p:not([class]) {
-  color: var(--muted);
+.pr-files .patch-title > .wc-select {
+  flex: 0 9 auto;
+  max-width: 260px;
 }
-.pr-files .pr-stats {
-  margin-left: 8px;
+.pr-files button[aria-pressed="true"] {
+  color: var(--blue);
+  background: var(--active);
 }
-.pr-files summary label {
-  float: right;
+/* The page scrolls, not the list. */
+.pr-files .diff-body {
+  align-items: flex-start;
+}
+.pr-files .diff-list {
+  container-type: inline-size;
+  display: block;
+}
+.pr-files .diff-tree {
+  position: sticky;
+  top: var(--tools);
+  height: min(var(--tree-height), 100vh - 160px);
+}
+.pr-files .patch-file {
+  scroll-margin-top: calc(var(--tools) - 1px);
+}
+.pr-files .patch-file-title {
+  top: calc(var(--tools) - 1px);
+  flex-wrap: nowrap;
+}
+.pr-files .patch-file-title label {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 6px;
+  padding: 0 8px;
+  font-size: 12px;
   color: var(--muted);
+}
+.pr-files > p,
+.pr-files .diff-list > p {
+  margin: 0;
+  padding: 10px 16px;
+  font-size: 12px;
+}
+.pr-files > p:not([class]),
+.pr-files .diff-list > p {
+  color: var(--muted);
+}
+.pr-files .patch-title + p + .diff-body {
+  margin-top: 0;
+}
+@container (width < 600px) {
+  .pr-files .diff-body {
+    align-items: stretch;
+  }
+  .pr-files .diff-tree {
+    position: static;
+    height: min(var(--tree-height), 260px);
+  }
 }
 .pr-guide {
   padding: 12px 0 24px;
@@ -562,10 +617,14 @@
   gap: 4px 16px;
   font-size: 12px;
 }
-.pr-guide .pr-diff {
-  padding: 4px 0;
+.pr-guide .patch-file {
+  margin: 8px 0;
   border: 1px solid var(--edge);
   border-radius: 8px;
+  overflow: clip;
+}
+.pr-guide .patch-code {
+  margin: 0;
 }
 .pr-guide-file {
   margin-bottom: 8px;
@@ -585,56 +644,6 @@
   justify-content: space-between;
   border: 1px solid var(--edge);
   border-radius: 8px;
-}
-.pr-diff {
-  container-type: inline-size;
-  margin: 8px 0;
-  font:
-    12px / 20px var(--font-mono, "Cascadia Mono"),
-    monospace;
-}
-.pr-code {
-  position: relative;
-  display: flex;
-  width: max-content;
-  min-width: 100%;
-  white-space: pre;
-}
-.pr-code.pr-hunk {
-  padding-inline: 8px;
-}
-.pr-number {
-  flex: none;
-  width: 36px;
-  padding-right: 8px;
-  text-align: right;
-  color: var(--muted);
-  user-select: none;
-}
-.workbench .pr-add-comment {
-  position: absolute;
-  left: 0;
-  width: 20px;
-  height: 20px;
-  padding: 3px;
-  border-radius: 4px;
-  color: var(--on-button, white);
-  background: var(--button);
-  opacity: 0;
-}
-.pr-code:hover .pr-add-comment,
-.workbench .pr-add-comment:focus-visible {
-  opacity: 1;
-}
-/* A long line scrolls. What was said about it stays in view. */
-.pr-diff > :is(.pr-thread, .pr-composer) {
-  position: sticky;
-  left: 8px;
-  width: calc(100cqi - 16px);
-  max-width: 720px;
-  margin: 8px;
-  font: 13px / 1.5 var(--font-ui, Inter);
-  white-space: normal;
 }
 .pr-thread .pr-line code.clip {
   max-width: 60%;
@@ -705,8 +714,12 @@
   gap: 8px;
   margin-top: 8px;
 }
-.pr-composer > .pr-refused {
+.pr-composer > :is(.pr-refused, small) {
+  display: block;
   margin: 8px 0 0;
+}
+.pr-composer > small {
+  color: var(--muted);
 }
 .pr-review {
   display: flex;
@@ -733,12 +746,6 @@
   display: flex;
   align-items: baseline;
   gap: 8px;
-}
-.pr-add {
-  background: color-mix(in srgb, var(--positive) 16%, transparent);
-}
-.pr-del {
-  background: color-mix(in srgb, var(--negative) 16%, transparent);
 }
 @container pulls (width < 760px) {
   .pulls .pr-list:has(~ .pr-detail),

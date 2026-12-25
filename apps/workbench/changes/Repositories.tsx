@@ -5,6 +5,7 @@ import { callIn } from "../app/api";
 import { Changes } from "./index";
 import type { CompareView } from "./Compare";
 import { ChangesDiff, type Review } from "./Diff";
+import { TurnDiff } from "./TurnDiff";
 import { Select } from "../ui/Select";
 import { useWorkspace, WorkspaceContext, type Workspace } from "../app/workspace";
 
@@ -112,12 +113,22 @@ export function RepositoryDiff({
   open,
   dirty,
   comment,
+  thread,
+  restored,
   ...props
-}: Omit<ComponentProps<typeof ChangesDiff>, "repo" | "revision"> & { stateAt: StateAt }) {
+}: Omit<ComponentProps<typeof TurnDiff>, "repo" | "revision"> & { stateAt: StateAt }) {
   const ws = useWorkspace();
-  const { repository } = props.review;
+  const { repository, turn, step } = props.review;
   const prefix = prefixOf(repository);
   const { repo, revision } = stateAt(repository?.root ?? ws.root);
+  if (turn !== undefined)
+    return (
+      <TurnDiff
+        key={JSON.stringify([thread, turn, step])}
+        {...props}
+        {...{ repo, revision, open, dirty, comment, thread, restored }}
+      />
+    );
   return (
     <WorkspaceContext.Provider value={repository ? workspaceIn(ws, repository) : ws}>
       <ChangesDiff
