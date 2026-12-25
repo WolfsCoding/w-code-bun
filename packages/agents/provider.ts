@@ -9,7 +9,12 @@ import type { AgentReply, AgentRequest } from "./requests";
 import type { TokenUsage } from "./usage";
 
 /** How full the model's context window is after its last answer, in tokens. */
-export type ContextUsage = { used: number; window?: number };
+export type ContextUsage = {
+  used: number;
+  window?: number;
+  /** How long the provider keeps the conversation in its cache, in milliseconds. */
+  cache?: number;
+};
 /** The allowance that ran out, where the provider names it, and when it is back. */
 export type LimitHit = { window?: string; resetsAt?: number };
 /** An agent that the thread's agent started. Its steps and text carry its `id` as `agent`. */
@@ -31,7 +36,8 @@ export type AgentEvent =
   /** A step of a subagent has `agent` set. */
   | { type: "tool"; value: ToolStep }
   | { type: "approval" | "input"; value: AgentRequest }
-  | { type: "usage"; value: TokenUsage }
+  /** `held` is what a rewound session had used before the turn, when `value` is its total. */
+  | { type: "usage"; value: TokenUsage; held?: TokenUsage }
   | { type: "context"; value: ContextUsage }
   /** The turn stopped at a usage limit. It fails right after. */
   | { type: "limit"; value: LimitHit }
@@ -95,7 +101,7 @@ export type RunInput = {
   sessionId?: string;
   /** Continue `sessionId` in a new session with its history. The session itself stays as it is. */
   forkSession?: boolean;
-  /** Claude only. Resume the session as it was after this assistant message. */
+  /** Resume the session as it was after this point: a message of Claude's, or a turn of Codex. */
   resumeSessionAt?: string;
   signal: AbortSignal;
   images?: string[];

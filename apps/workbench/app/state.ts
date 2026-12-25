@@ -60,7 +60,8 @@ export function initial(info: Info): State {
   };
 }
 
-export { promptFor, titleSeed } from "../../../packages/protocol/transcript";
+export { promptFor } from "../../../packages/protocol/handoff";
+export { titleSeed } from "../../../packages/protocol/transcript";
 export function age(time: number) {
   const min = Math.floor((Date.now() - time) / 60000);
   return min < 1

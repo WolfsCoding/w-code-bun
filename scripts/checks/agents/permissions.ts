@@ -136,6 +136,9 @@ try {
   await title("Stop agent").waitFor({ state: "detached" });
   assert.equal(runs[1].input.access, "full-access");
   assert.equal(runs[1].approvals, 0);
+  // Another mode goes on in the same session, which needs no copy of the conversation.
+  assert.equal(runs[1].input.sessionId, "thread-1");
+  assert.equal(runs[1].input.prompt, "Run the tests");
 
   // Keyboard: the shortcut opens the popup on the current mode, arrows move, Enter picks.
   await title("Select agent and model").click();
@@ -195,6 +198,8 @@ try {
   const full = runs.at(-1)!;
   assert.equal(full.input.access, "full-access");
   assert.equal(full.approvals, 0);
+  assert.ok(full.input.sessionId);
+  assert.equal(full.input.prompt, "Run the tests again");
   assert.equal(await approval.count(), 0);
   assert.match(full.args.join(" "), /--permission-mode bypassPermissions/);
   await capture("full-access-no-approval", chat);

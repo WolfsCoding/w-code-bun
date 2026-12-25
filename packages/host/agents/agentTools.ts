@@ -11,6 +11,7 @@ import type { IssueProvider } from "../../issues/provider";
 import { defaultFilters, type IssueScope } from "../../issues/types";
 import { issueWriter } from "../../issues/write";
 import type { AgentLink, Project, Thread } from "../../protocol";
+import { workOf } from "../../protocol/handoff";
 import { titleSeed } from "../../protocol/transcript";
 import { defaults as pullDefaults, linkOf } from "../../pulls/model";
 import type { PullProvider } from "../../pulls/provider";
@@ -220,9 +221,13 @@ export function agentTools(deps: Deps): AgentTool[] {
         thread: { type: "string" },
         before: { type: "integer", minimum: 0 },
         limit: { type: "integer", minimum: 1, maximum: 50 },
+        work: {
+          type: "boolean",
+          description: "Also give the commands with the end of their output, and the changed files.",
+        },
       },
       required: ["thread"],
-      async run({ thread: id, before, limit = 10 }) {
+      async run({ thread: id, before, limit = 10, work }) {
         const thread = await find(id);
         const end = Math.min(before ?? thread.messages.length, thread.messages.length);
         const first = Math.max(0, end - limit);
@@ -234,6 +239,7 @@ export function agentTools(deps: Deps): AgentTool[] {
             role: message.role,
             text: clip(message.text),
             ...(message.steps?.length ? { tools: message.steps.length } : {}),
+            ...(work && message.steps?.length ? { work: clip(workOf(message).join("\n\n")) } : {}),
             time: time(message.finishedAt ?? message.createdAt),
           })),
         };

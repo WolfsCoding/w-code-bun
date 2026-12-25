@@ -280,7 +280,7 @@ const say = (text: string, input_tokens: number) =>
     uuid: crypto.randomUUID(),
     message: {
       model: "claude-test-1",
-      usage: tokens(input_tokens),
+      usage: { ...tokens(input_tokens), cache_creation: { ephemeral_1h_input_tokens: 5 } },
       content: [{ type: "text", text }],
     },
   });
@@ -333,6 +333,12 @@ if (mode === "agents") {
   finish(1200);
   // Like Claude, stay until the client ends the input.
   while (!(await lines.next()).done);
+  process.exit(0);
+}
+if (mode === "loose") {
+  system("init", { session_id: "sess-1", permissionMode: args[args.indexOf("--model") + 1] });
+  say("Working", 10);
+  finish(10);
   process.exit(0);
 }
 if (mode === "compact") {
@@ -467,6 +473,7 @@ if (mode === "requests" || mode === "command") {
   const unprompted =
     flag("--permission-mode") === "bypassPermissions" ||
     (!command && flag("--permission-mode") === "acceptEdits");
+  out({ type: "system", subtype: "init", session_id: "sess-1" });
   out({
     type: "assistant",
     message: { content: [{ type: "tool_use", id: "edit", name, input }] },
@@ -478,7 +485,10 @@ if (mode === "requests" || mode === "command") {
       request_id: "edit-1",
       request: { subtype: "can_use_tool", tool_name: name, input },
     });
-    const response = JSON.parse((await lines.next()).value).response;
+    let frame = JSON.parse((await lines.next()).value);
+    // The app asks how its MCP servers are doing.
+    while (frame.type === "control_request") frame = JSON.parse((await lines.next()).value);
+    const { response } = frame;
     if (response.request_id !== "edit-1") throw Error("Wrong request id");
     denied = response.response.behavior !== "allow";
   }

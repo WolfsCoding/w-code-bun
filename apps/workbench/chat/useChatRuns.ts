@@ -28,9 +28,9 @@ import { liveModels } from "./useModels";
 type Patch = (changes: Partial<Thread> | ((t: Thread) => Partial<Thread>), id?: string) => void;
 /**
  * What the composer asks for. While a turn runs, a plain send joins the queue and a steer
- * goes into that turn.
+ * goes into that turn. "compact" shortens the agent's session first, and the message follows.
  */
-export type SendMode = "send" | "steer";
+export type SendMode = "send" | "steer" | "compact";
 /** What the user answers a request with. Secrets go to the host alone, by name. */
 export type RequestAnswer = AgentReply | { secrets: Record<string, string> };
 
@@ -107,8 +107,7 @@ export function useChatRuns(
     // Two pages can both send the next queued message. With its id the second joins the first.
     const turnId = resume?.id ?? (from === "queue" ? draft.id : crypto.randomUUID());
     const access = resume?.access ?? thread.access;
-    const kept = access === thread.access && !thread.fresh;
-    const own = { ...thread, sessionId: kept ? thread.sessionId : undefined };
+    const own = { ...thread, sessionId: thread.fresh ? undefined : thread.sessionId };
     const { sessionId, forkSession, resumeSessionAt, messages } =
       thread.side && !thread.fresh
         ? sideRun(
@@ -116,7 +115,9 @@ export function useChatRuns(
             state.threads.find((t) => t.id === thread.parent),
           )
         : own;
-    const prompt = promptFor({ ...thread, sessionId, messages }, draftPrompt(draft));
+    // A side chat without a session sends its parent's messages first.
+    const source = (thread.side && thread.parent) || id;
+    const prompt = promptFor({ ...thread, id: source, sessionId, messages }, draftPrompt(draft));
     const attached = [...new Set([...(thread.folders ?? []), ...attachedFolders(draft)])];
     const folders = attached.length ? attached : undefined;
     const now = resume?.started ?? Date.now();
@@ -126,6 +127,7 @@ export function useChatRuns(
       files: draft.attachments?.map(attachmentLabel),
       ...(thread.fresh ? { fresh: true } : {}),
       ...copies(draft),
+      ran: { provider, account, model },
       turnId,
       createdAt: now,
     };
@@ -174,6 +176,7 @@ export function useChatRuns(
           messages: [...t.messages.filter((m) => m.turnId !== turnId), user, assistant],
           folders,
           fresh: undefined,
+          left: undefined,
           sessionId,
           forkSession: sessionId ? forkSession : undefined,
           // A rewind point belongs to the session it was recorded in.
@@ -240,11 +243,7 @@ export function useChatRuns(
           if (event.type === "context")
             reply((m) => ({ ...m, context: { ...m.context, ...event.value } }));
           if (event.type === "limit") limit = event.value;
-          if (
-            event.type === "session" &&
-            access === thread.access &&
-            (!resume || accountId(resume) === accountId(thread))
-          )
+          if (event.type === "session" && (!resume || accountId(resume) === accountId(thread)))
             patch(
               (t) => ({
                 sessionId: event.value,
@@ -421,8 +420,10 @@ export function useChatRuns(
       void steer(t.id, draft);
       return;
     }
-    if (active.current.has(t.id) || t.queue?.length) {
+    const idle = !active.current.has(t.id) && !t.queue?.length;
+    if (!idle || how === "compact") {
       patch((prev) => ({ ...enqueue(prev, draft), draft: "", attachments: [] }), t.id);
+      if (idle) void launch(t, { id: crypto.randomUUID(), text: "/compact" }, "app");
       return;
     }
     void launch(t, draft);

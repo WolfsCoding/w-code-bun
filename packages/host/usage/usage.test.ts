@@ -265,6 +265,12 @@ test("a forked Codex session does not count what its original had used", () => {
     output: 10,
   });
   expect(ledger.spent("fresh", { input: 50, output: 5 })).toEqual({ input: 50, output: 5 });
+  // Codex stops counting the turns that a rewind took out of the session.
+  const held = { input: 300, output: 30 };
+  expect(ledger.spent("original", { input: 340, output: 34 }, "original", held)).toEqual({
+    input: 40,
+    output: 4,
+  });
 });
 
 test("a turn's usage is recorded with its model and outlives its thread", async () => {

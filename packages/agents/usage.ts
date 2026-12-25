@@ -56,6 +56,13 @@ export function claudeUsage(raw: Counts, model?: string): TokenUsage | undefined
   });
 }
 
+/** How long Claude keeps what this request put into its cache, in milliseconds. */
+export function claudeCache(raw: Counts) {
+  const written = raw?.cache_creation as Counts;
+  if (count(written?.ephemeral_1h_input_tokens)) return 60 * 60_000;
+  if (count(written?.ephemeral_5m_input_tokens)) return 5 * 60_000;
+}
+
 /** What a Codex session used so far, as its app server counts it. */
 export const codexTotal = (raw: Record<string, unknown>) =>
   codexUsage({

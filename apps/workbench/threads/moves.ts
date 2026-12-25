@@ -12,6 +12,7 @@ export function movedTo(thread: Thread, project: string, from: string): Partial<
     sessionId: undefined,
     forkSession: undefined,
     resumeSessionAt: undefined,
+    left: undefined,
     watching: undefined,
     tabs: [],
     active: "",

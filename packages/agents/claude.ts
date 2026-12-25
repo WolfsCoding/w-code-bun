@@ -19,7 +19,7 @@ import type {
   Subagent,
 } from "./provider";
 import { permission, CLAUDE_COMMAND_TOOLS, type ControlRequest } from "./requests";
-import { addUsage, claudeUsage, type TokenUsage } from "./usage";
+import { addUsage, claudeCache, claudeUsage, type TokenUsage } from "./usage";
 
 const MODE: Record<RunAccess, string> = {
   "read-only": "manual",
@@ -28,6 +28,8 @@ const MODE: Record<RunAccess, string> = {
   auto: "auto",
   "full-access": "bypassPermissions",
 };
+// From the strictest to the loosest. Claude reports "manual" as "default".
+const LOOSER = ["manual", "acceptEdits", "auto", "bypassPermissions"];
 const READ_TOOLS = ["Read", "Grep", "Glob", "LS"];
 // Below Full access Claude gets the tools the modes were checked with, and no others.
 const TOOLS = [
@@ -115,6 +117,7 @@ type Frame = {
   type?: string;
   subtype?: string;
   session_id?: string;
+  permissionMode?: string;
   uuid?: string;
   isReplay?: boolean;
   parent_tool_use_id?: string | null;
@@ -219,7 +222,8 @@ function reader(send: Emit) {
     if (!counts?.input) return;
     model = frame.message?.model ?? model;
     used = counts.input + counts.output;
-    send({ type: "context", value: { used } });
+    const cache = claudeCache(frame.message?.usage);
+    send({ type: "context", value: { used, ...(cache ? { cache } : {}) } });
   }
 
   function system(frame: Frame) {
@@ -378,6 +382,7 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
   let early: object[] = [];
   let gone = false;
   let killed = false;
+  let refused = false;
   let grace: ReturnType<typeof setTimeout> | undefined;
   let mover: ReturnType<typeof setTimeout> | undefined;
 
@@ -522,6 +527,12 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
     if (frame.type === "user" && frame.isReplay && frame.uuid)
       now.unechoed.splice(0, now.unechoed.indexOf(frame.uuid) + 1);
     if (frame.type === "system" && frame.subtype === "init") {
+      // A resumed session must not bring back a looser mode of an earlier turn.
+      if (LOOSER.indexOf(frame.permissionMode ?? "") > LOOSER.indexOf(MODE[input.access])) {
+        now.claude.error = "Claude did not take the thread's permission mode, so it was stopped.";
+        refused = true;
+        return cli.stop();
+      }
       now.resting = now.waited = false;
       clearTimeout(grace);
     }
@@ -530,6 +541,7 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
     if (frame.type === "result" || frame.subtype === "background_tasks_changed") settle(now);
   };
   const handle = (raw: object) => {
+    if (refused) return;
     const frame = raw as Frame;
     const news = commands.news();
     const awaited = commands.running().filter(({ id }) => background?.awaits(id)).length;

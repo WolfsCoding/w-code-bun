@@ -144,9 +144,16 @@ test("a started thread runs in the caller's checkout and is handed over until it
     { id: thread, title: "Write the notes", agent: "thread", project: root },
   ]);
   expect(seen.activeTurns).toHaveLength(1);
+  started.emit({
+    type: "tool",
+    value: { id: "s", name: "Command", detail: "bun test", output: "3 pass", status: "completed" },
+  });
   started.end("Notes written.");
   const read = await answer(caller, "read_thread", { thread });
   expect(read.messages[0]).toMatchObject({ role: "user", text: "Write the notes\nin full" });
+  expect(read.messages[1]).not.toHaveProperty("work");
+  const { messages } = await answer(caller, "read_thread", { thread, work: true });
+  expect(messages[1].work).toBe("command (completed): bun test\n3 pass");
 
   // A host that stops before the page saved it still has the thread.
   caller.end();

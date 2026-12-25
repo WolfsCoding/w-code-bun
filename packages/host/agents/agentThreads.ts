@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import type { AgentTurn, Job, Message, Project, SteerMessage, Thread, WireEvent } from "../../protocol";
-import { appendReplyText, completedText, promptFor, type ReplyText } from "../../protocol/transcript";
+import { promptFor } from "../../protocol/handoff";
+import { appendReplyText, completedText, type ReplyText } from "../../protocol/transcript";
 
 export type Outcome = "completed" | "failed" | "stopped";
 export type Ending = { outcome: Outcome; text: string; error?: string };

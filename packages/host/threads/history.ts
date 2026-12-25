@@ -6,12 +6,14 @@ import {
   type ReplyText,
 } from "../../protocol/transcript";
 import { savedAccess } from "../../agents/access";
+import { canResumeAt } from "../../agents/providers";
 import { changes, snapshot, type Snapshot } from "./checkpoints";
 import type { CutTurn } from "./continuations";
 import type { Database } from "bun:sqlite";
 import type {
   Job,
   Message,
+  Provider,
   Thread,
   TurnEvent,
   TurnChange,
@@ -463,6 +465,7 @@ export function history(db: Database, scope: string, workspace: Workspace) {
           role: "user",
           turnId: turn.id,
           text: turn.userText,
+          ran: { provider: turn.provider, ...accountOf(turn), model: thread.model },
           ...(fresh ? { fresh } : {}),
         });
         delete thread.fresh;
@@ -507,8 +510,7 @@ export function history(db: Database, scope: string, workspace: Workspace) {
       if (
         turn.session &&
         thread.provider === turn.provider &&
-        (thread.account ?? null) === turn.account &&
-        thread.access === turn.access
+        (thread.account ?? null) === turn.account
       ) {
         if (thread.sessionId !== turn.session) thread.forkSession = undefined;
         thread.sessionId = turn.session;
@@ -556,10 +558,10 @@ export function history(db: Database, scope: string, workspace: Workspace) {
   // Only the newest kept turn can name the message to resume at. An older cursor
   // would also drop every kept turn after it from the provider history.
   const sessionHead = db.query<
-    { session: string | null; status: string; cursor: string | null },
+    { provider: Provider; session: string | null; status: string; cursor: string | null },
     [string, string]
   >(
-    `SELECT t.session,t.status,c.cursor FROM turns t LEFT JOIN turnCursors c USING(scope,thread,id)
+    `SELECT t.provider,t.session,t.status,c.cursor FROM turns t LEFT JOIN turnCursors c USING(scope,thread,id)
       WHERE t.scope=? AND t.thread=? AND t.status!='rolled_back'
       ORDER BY t.started DESC,t.rowid DESC LIMIT 1`,
   );
@@ -760,9 +762,9 @@ export function history(db: Database, scope: string, workspace: Workspace) {
       const head = expected?.sessionId === undefined ? null : sessionHead.get(scope, thread);
       return {
         removed: [...result].filter(([, text]) => text === null).map(([path]) => path),
-        // The last message of a stopped or failed turn can be an unanswered tool call
-        // or an error reply. The session file is not read here to find an earlier one.
-        ...(head?.cursor && head.status === "completed" && head.session === expected?.sessionId
+        ...(head?.cursor &&
+        head.session === expected?.sessionId &&
+        canResumeAt(head.provider, head.status)
           ? { resumeSessionAt: head.cursor }
           : {}),
       };

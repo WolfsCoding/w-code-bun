@@ -21,6 +21,7 @@ import {
   type Tab,
 } from "./models";
 import { permissionOptions } from "./permissions";
+import { switchTo } from "./switches";
 import { loadModels, useLiveModels } from "./useModels";
 import type { ModelPick } from "../threads/severalModels";
 
@@ -126,14 +127,12 @@ export function ModelPicker(props: {
       choice = all.find((item) => keyOf(item) === last) ?? choice;
     }
     props.setSeveral?.([]);
-    const access = heldAccess(choice.provider, t.access);
     patch({
       provider: choice.provider,
       account: choice.account,
       model: choice.id,
-      access,
-      // A session belongs to the account that started it, with the permissions it started with.
-      ...((accountId(choice) !== accountId(t) || access !== t.access) && { sessionId: undefined }),
+      access: heldAccess(choice.provider, t.access),
+      ...switchTo(t, choice),
       ...(t.effort &&
         !effortsOf(choice).some((level) => level.id === t.effort) && { effort: undefined }),
     });

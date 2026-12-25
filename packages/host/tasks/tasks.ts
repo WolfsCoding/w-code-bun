@@ -2,7 +2,7 @@ import { providerNames, type Found } from "../../agents/providers";
 import type { Database } from "bun:sqlite";
 import { statSync } from "node:fs";
 import type { ActiveTurn, Job, Project, Thread, WireEvent } from "../../protocol";
-import { promptFor } from "../../protocol/transcript";
+import { promptFor } from "../../protocol/handoff";
 import {
   parseTask,
   tasksUnavailable,

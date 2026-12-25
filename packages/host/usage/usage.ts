@@ -53,9 +53,10 @@ export function usageLedger(db: Database, frontend = "") {
       .get(session);
   /**
    * What a turn used, from the total its Codex session reports. A session forked from `source`
-   * starts at the total of that one.
+   * starts at the total of that one. A rewound session says itself what it `held` before the turn.
    */
-  function spent(session: string, total: TokenUsage, source = session) {
+  function spent(session: string, total: TokenUsage, source = session, held?: TokenUsage) {
+    if (held) return since(held, total);
     const last = lastTotal(session) ?? lastTotal(source);
     return since(last ? JSON.parse(last.total) : undefined, total);
   }

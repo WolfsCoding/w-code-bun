@@ -117,6 +117,23 @@
   width: 13px;
   height: 13px;
 }
+.chat-handoff,
+.chat-handoff-end {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 2px 6px;
+  min-width: 0;
+}
+.chat-handoff-end {
+  flex-wrap: nowrap;
+  color: var(--fg);
+}
+.chat-handoff-end .provider {
+  width: 13px;
+  height: 13px;
+}
 .chat-log .chat-user {
   display: flex;
   flex-direction: column;
@@ -770,6 +787,20 @@ a.chat-mention:hover {
   font-weight: 550;
   white-space: nowrap;
   min-width: 0;
+}
+.agent-chat .compose-tools .chat-compact {
+  flex: none;
+  padding-inline: 8px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.agent-chat .compose-tools .chat-compact[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+  color: var(--fg);
+}
+.chat-compact small {
+  font-size: inherit;
+  color: var(--chat-muted);
 }
 .agent-chat .model img {
   width: 14px;
@@ -1558,6 +1589,7 @@ a.chat-mention:hover {
 }
 @container (max-width:390px) {
   .agent-chat .chat-local,
+  .chat-compact span,
   .chat-effort {
     display: none;
   }

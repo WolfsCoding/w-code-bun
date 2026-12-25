@@ -4,6 +4,7 @@ import { connect, type Json } from "./appServer";
 import { codexModels } from "./catalog";
 import { codexCli } from "./clis";
 import { codexCommands, endOf, type CodexCommand, type CommandItem } from "./codexCommands";
+import { rewindsInPlace, rewindTo } from "./codexRewind";
 import { allowRules, type ConfigLayer } from "./codexRules";
 import { codexWindows } from "./limits";
 import { checkImages, isUrl } from "./media";
@@ -176,6 +177,8 @@ type Turn = {
   reported: boolean;
   error?: TurnError;
   usage?: TokenUsage;
+  /** What a rewound session had used before the turn. Codex counts the removed turns no more. */
+  held?: TokenUsage;
 };
 
 async function run(input: RunInput, emitFirst: Emit, launch: Launch) {
@@ -204,6 +207,7 @@ async function run(input: RunInput, emitFirst: Emit, launch: Launch) {
   let turn: string | undefined;
   let goal: Goal | undefined;
   let gone = false;
+  let rewound = !!input.resumeSessionAt;
   let grace: ReturnType<typeof setTimeout> | undefined;
   // Turns that ended, or that Codex started by itself on load.
   const past = new Set<string>();
@@ -345,6 +349,7 @@ async function run(input: RunInput, emitFirst: Emit, launch: Launch) {
           clearTimeout(grace);
           if (now) now.reported = now.waiting = false;
           turn = id;
+          if (now?.started) emit({ type: "cursor", value: id });
           return emit({ type: "status", value: "running" });
         }
         case "turn/completed": {
@@ -390,9 +395,15 @@ async function run(input: RunInput, emitFirst: Emit, launch: Launch) {
           if (!mine || !now?.started) return;
           const { total, last, modelContextWindow } = params.tokenUsage as {
             total: Json;
-            last: { totalTokens: number };
+            last: { totalTokens: number } & Record<string, number>;
             modelContextWindow?: number | null;
           };
+          if (rewound)
+            now.held ??= codexTotal(
+              Object.fromEntries(
+                Object.entries(last).map(([part, tokens]) => [part, Number(total[part]) - tokens]),
+              ),
+            );
           now.usage = codexTotal(total) ?? now.usage;
           const window = modelContextWindow ? { window: modelContextWindow } : {};
           return emit({ type: "context", value: { used: last.totalTokens, ...window } });
@@ -585,10 +596,13 @@ async function run(input: RunInput, emitFirst: Emit, launch: Launch) {
       config: threadConfig(config ?? {}, input),
       ...model,
     };
-    const loaded = input.sessionId
-      ? await call(input.forkSession ? "thread/fork" : "thread/resume", {
-          threadId: input.sessionId,
+    const { sessionId, resumeSessionAt: kept } = input;
+    const copies = input.forkSession || (sessionId && kept && !(await rewindsInPlace(call, sessionId)));
+    const loaded = sessionId
+      ? await call(copies ? "thread/fork" : "thread/resume", {
+          threadId: sessionId,
           excludeTurns: true,
+          ...(copies && kept ? { lastTurnId: kept } : {}),
           ...load,
         })
       : await call("thread/start", load);
@@ -598,14 +612,15 @@ async function run(input: RunInput, emitFirst: Emit, launch: Launch) {
     // A Codex without goals refuses the question.
     const saved = await call("thread/goal/get", { threadId: thread }).catch((): Json => ({}));
     goal = (saved.goal ?? undefined) as Goal | undefined;
-    if (goal?.status !== "active") return false;
-    await setGoal({ status: "paused" });
-    if (turn) {
+    const active = goal?.status === "active";
+    if (active) await setGoal({ status: "paused" });
+    if (active && turn) {
       past.add(turn);
       await call("turn/interrupt", { threadId: thread, turnId: turn }).catch(() => {});
       turn = undefined;
     }
-    return true;
+    if (kept) await rewindTo(call, thread, kept);
+    return active;
   }
 
   /** Works through one message. `resumed` says that a paused goal goes on with it. */
@@ -722,8 +737,10 @@ async function run(input: RunInput, emitFirst: Emit, launch: Launch) {
       );
     });
     const report = () => {
-      if (current.usage) emit({ type: "usage", value: current.usage });
+      const { usage, held } = current;
+      if (usage) emit({ type: "usage", value: usage, ...(held ? { held } : {}) });
       current.usage = undefined;
+      rewound = false;
     };
     try {
       if (signal.aborted) await stop();

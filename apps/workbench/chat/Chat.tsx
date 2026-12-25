@@ -25,6 +25,7 @@ import {
   KeyRound,
   MessageSquare,
   ListPlus,
+  Minimize2,
   Monitor,
   Paperclip,
   Redo2,
@@ -68,6 +69,7 @@ import { enterIntent, followUpAction, otherShortcut, sendLabel, steerBlock } fro
 import { useSuggestions } from "./composer";
 import { commandBlock, isClear, isCommand, type Suggestion } from "./commands";
 import { useAgentCommands } from "./useAgentCommands";
+import { isCompact, useStaleContext } from "./compaction";
 import { contextOf } from "./context";
 import { waitingForCommand } from "./work";
 import { addAttachments, detectSecret } from "./attachments";
@@ -236,10 +238,10 @@ export function Chat(props: ChatProps) {
       const changes = await Promise.all(target.turns.map((id) => ws.call("turnChanges", thread.id, id)));
       const files = restorablePaths(changes.flat());
       const kept: WireEvent[] = [];
-      for (let after = 0; keptSession(thread) && target.kept?.status === "completed";) {
+      for (let after = 0; keptSession(thread) && target.kept;) {
         const page = await ws.call("turnEvents", thread.id, target.kept.id, after);
         for (const { event } of page)
-          if (event.type === "session" || event.type === "end") kept.push(event);
+          if (["session", "end", "error"].includes(event.type)) kept.push(event);
         if (page.length < 500) break;
         after = page.at(-1)!.sequence;
       }
@@ -332,6 +334,7 @@ export function Chat(props: ChatProps) {
   const note = pathNote(attachments, t.provider);
   const permission = permissionModes[t.access];
   const context = contextOf(t);
+  const stale = useStaleContext(t, preferences.compactIdleThreads && !queued && !pending);
   const live = useLiveModels();
   useEffect(() => {
     if (!trouble) loadModels(t);
@@ -423,6 +426,7 @@ export function Chat(props: ChatProps) {
     const blocked = isCommand(t.draft) && !queued && commandBlock(t);
     if (blocked) return warn(blocked);
     if (several.length) return void startSeveral();
+    if (stale && !t.keepHistory && !isCompact(t.draft)) return send("compact");
     send(followUp(other) === "steer" ? "steer" : "send");
   }
   /** The next message then starts a new session. */
@@ -901,6 +905,23 @@ export function Chat(props: ChatProps) {
                 </span>
               )}
               <span className="fill" />
+              {stale && (
+                <button
+                  className="chat-compact"
+                  aria-pressed={!t.keepHistory}
+                  aria-label={`Compact ${stale} tokens of history before sending`}
+                  data-tip={
+                    t.keepHistory
+                      ? `Next send keeps all ${stale} tokens. Click to compact first`
+                      : `Next send compacts ${stale} tokens first. Click to keep full history`
+                  }
+                  onClick={() => patch({ keepHistory: !t.keepHistory })}
+                >
+                  <Minimize2 />
+                  <span>{t.keepHistory ? "Keep" : "Compact"}</span>
+                  <small>{stale}</small>
+                </button>
+              )}
               <button
                 data-tip="Select agent and model"
                 aria-expanded={picker === "model"}
