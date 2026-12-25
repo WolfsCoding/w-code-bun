@@ -13,6 +13,7 @@ import {
   dropWorktree,
   fetchRemote,
   resolveWorktree,
+  worktreeBranches,
   worktreePaths,
   worktrees,
   worktreeStart,
@@ -906,6 +907,7 @@ export function startHost(options: HostOptions) {
       return at.workspace.searchContents(query, at.search.signal);
     },
     git: (at) => at.workspace.git(),
+    worktreeBranches: (at) => worktreeBranches(at.root),
     async worktrees(at, thread) {
       if (!worktreeSupport) throw Error("Worktrees require the built-in workbench.");
       const catalog = await worktrees(at.root);

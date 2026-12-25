@@ -658,6 +658,8 @@ export type WorkspaceMethods = IssueMethods & {
   worktrees: (thread?: string) => WorktreeCatalog;
   /** Null where no worktree can be made: without Git, or before the first commit. */
   worktreeStart: () => WorktreeStart | null;
+  /** The branch each checkout of this repository has open, by its root. Reads no file states. */
+  worktreeBranches: () => Record<string, string>;
   /** Returns the root of the checkout, for a thread to name as its `worktree`. */
   openWorktree: (request: WorktreeRequest) => { root: string; draft?: string };
   /** What removing a worktree would delete. Changes nothing. */

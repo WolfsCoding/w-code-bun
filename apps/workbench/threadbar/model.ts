@@ -3,6 +3,7 @@ import type { Project, State, Thread } from "../../../packages/protocol";
 import type { SnoozePreset } from "../../../packages/preferences/snooze";
 import { isUserStop } from "../chat/work";
 import type { TimeFormat } from "../app/time";
+import type { MessageHit, MessageHits } from "../palette/messages";
 import { joinPinned } from "./groups";
 import { placement } from "../../../packages/protocol/placement";
 
@@ -45,6 +46,8 @@ export type Edit = Partial<
 export type Row = ReturnType<typeof describe> & {
   /** Shown below the thread whose task it works on. */
   nested?: boolean;
+  /** The message a search found it by, when nothing else about it matched. */
+  hit?: MessageHit;
 };
 
 // Linked pull requests arrive from the optional forge integration.
@@ -158,12 +161,13 @@ export function projectRows(
   prefs: RowPreferences,
   query: string,
   now: number,
+  hits?: MessageHits,
 ) {
   const needle = query.trim().toLowerCase();
   const separateWorking = !prefs.folders && prefs.workingSection !== false;
   const buckets = new Map<Section, Row[]>(sections.map((section) => [section, []]));
   for (const t of threads) {
-    const row = describe(t, status[t.id], separateWorking, now);
+    const row: Row = describe(t, status[t.id], separateWorking, now);
     if (
       needle &&
       !linkedPull(t)
@@ -172,7 +176,8 @@ export function projectRows(
       ![names[t.project] ?? "", t.title, t.provider, t.model, row.section, row.label, t.draft].some(
         (value) => value.toLowerCase().includes(needle),
       ) &&
-      !t.messages.some((m) => m.text.toLowerCase().includes(needle))
+      !t.messages.some((m) => m.role === "error" && m.text.toLowerCase().includes(needle)) &&
+      !(row.hit = hits?.get(t.id))
     )
       continue;
     buckets.get(row.section)!.push(row);

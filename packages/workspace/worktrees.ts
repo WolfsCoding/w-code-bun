@@ -98,6 +98,9 @@ export async function checkouts(root: string) {
 export const worktreePaths = async (root: string) =>
   (await checkouts(root)).filter((tree) => !tree.unavailable).map((tree) => tree.path);
 
+export const worktreeBranches = async (root: string) =>
+  Object.fromEntries((await checkouts(root)).map((tree) => [tree.path, tree.branch]));
+
 export async function worktrees(root: string): Promise<WorktreeCatalog> {
   const common = await repository(root);
   const result = await catalog(root);

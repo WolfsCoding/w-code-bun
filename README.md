@@ -164,6 +164,8 @@ In a single-file Git preview, use **Ctrl+Left/Right** to move by word or **Page 
 
 Git previews are read-only. **Ctrl+S** is blocked while a preview is open. Close the preview to return to the source selection and save any edits. For a single text file, the footer shows indentation from the staged version or the working file being compared. Working files also show their encoding and line endings.
 
+**Ctrl+Shift+P** finds commands, threads, projects, settings and themes. A thread is found by its title, branch, pull request, issue, project or the text of its messages. A match in a message shows the text around it, and opening it jumps to that place. Start with `>` for commands only, and put words in double quotes to find them exactly as written. The sidebar search shows matches in messages the same way.
+
 The Explorer nests related files, such as `bun.lock` under `package.json`. Click the arrow to see them. **Settings → General** holds the patterns, which work like those of VS Code. Right-click one or more selected files and choose **New group** to show them together. A group is sorted by name among the files, and one named like a file, such as `setup.ts`, gets that file's icon. Groups only change the list, not the files on disk. Both apply to every project: a group holds the same paths in each of them.
 
 Search covers the folder of the selected thread. It includes unsaved text from files open in any thread of that folder when the file is readable and under the 1 MiB limit. Unsaved matches are computed in the workbench. Use the arrow keys to select a result and Enter to reveal the match. Filters accept comma-separated globs, such as `src/**/*.{ts,tsx}, docs`. By default Search honors `.gitignore` and `.ignore` and skips common dependency and build folders. Results are limited to 500 matching lines, 100 per file and 10,000 occurrences. Narrow a truncated search before replacing all.
@@ -174,7 +176,7 @@ For files with unsaved edits, Replace updates the editor buffer. Use Undo in eac
 
 | Shortcut                | Action                                                        |
 | ----------------------- | ------------------------------------------------------------- |
-| Ctrl+Shift+P / Ctrl+P   | Commands / go to file                                         |
+| Ctrl+Shift+P / Ctrl+P   | Commands, threads, projects and settings / go to file         |
 | Ctrl+N                  | New thread                                                    |
 | Ctrl+B                  | Toggle thread list                                            |
 | Ctrl+Shift+E / F / X    | Explorer / search / extensions                                |

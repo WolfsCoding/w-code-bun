@@ -236,6 +236,21 @@
   font-weight: 500;
   flex: 1;
 }
+.tb-excerpt {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  color: var(--tb-secondary);
+  font-size: 12px;
+  line-height: 16px;
+}
+.tb-excerpt mark {
+  background: none;
+  color: var(--fg);
+  font-weight: 600;
+}
 .tb-recede:not(.current) .tb-title {
   font-weight: 400;
 }

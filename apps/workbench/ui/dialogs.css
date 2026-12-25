@@ -242,6 +242,34 @@
 .wc-results [aria-selected="true"] {
   background: var(--active);
 }
+.wc-heading {
+  padding: 8px 10px 4px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.wc-heading:first-child {
+  padding-top: 0;
+}
+/* Going up to the first row of a section shows its heading too. */
+.wc-heading + .wc-pick-row {
+  scroll-margin-top: 28px;
+}
+.wc-headed .wc-pick-row .clip > small {
+  display: block;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+  opacity: 1;
+}
+.wc-headed .wc-pick-row > small {
+  flex: none;
+  color: var(--muted);
+  opacity: 1;
+}
 .wc-palette [role="status"] {
   text-align: center;
   padding: 22px;

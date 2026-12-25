@@ -69,6 +69,10 @@ test("a checkout is another workspace of the same host with its own files, Git s
     expect(await text(root)).toBe("root only");
     expect(await call(host, "git", [opened.root])).toMatchObject({ branch: "w/tags" });
     expect(await call(host, "git", [root])).toMatchObject({ branch: "main" });
+    expect(await call(host, "worktreeBranches", [root])).toMatchObject({
+      [root]: "main",
+      [opened.root]: "w/tags",
+    });
     expect(git("rev-parse", "w/tags")).toBe(git("rev-parse", "release"));
     expect(git("rev-parse", "w/tags")).not.toBe(git("rev-parse", "main"));
 

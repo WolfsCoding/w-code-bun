@@ -762,6 +762,7 @@ export function Timeline({
       </div>
       {!children && (
         <Find
+          thread={thread.id}
           log={log}
           messages={thread.messages}
           busy={busy}
