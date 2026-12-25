@@ -11,6 +11,7 @@ import { usePreferences } from "../settings/context";
 import { terminalTheme } from "../themes/palette";
 import type { Tab } from "./layout";
 import { addLinks, type OpenFile } from "./linkProvider";
+import { drawPathPrompt } from "./pathPrompt";
 
 /** The socket broke or another page took the shell, which the host may still run. */
 const mayRun = (code: number) => code === terminalTaken || code === 1006;
@@ -56,10 +57,13 @@ export function Session({
     const term = new Terminal({
       fontFamily,
       fontSize,
-      lineHeight: 1.15,
+      lineHeight: 1.3,
       scrollback: 5000,
       theme: terminalTheme(look),
+      minimumContrastRatio: 4.5,
       cursorBlink: true,
+      cursorStyle: "underline",
+      cursorInactiveStyle: "underline",
       allowProposedApi: false,
       windowsPty: windows ? { backend: "conpty" } : undefined,
     });
@@ -67,6 +71,7 @@ export function Session({
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.open(element);
+    drawPathPrompt(term);
     addLinks(term, tab.cwd, (...place) => openFile.current(...place));
     // Let the browser dispatch paste to xterm, instead of sending ^V to ConPTY.
     term.attachCustomKeyEventHandler((e) => !(windows && e.ctrlKey && commandOf(e) === "pasteTerminal"));

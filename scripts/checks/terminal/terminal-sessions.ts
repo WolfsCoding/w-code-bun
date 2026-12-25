@@ -1,6 +1,6 @@
 import { chromium } from "playwright";
 import { fixture } from "../../fixtures/fixture";
-import { terminalPage } from "../../fixtures/terminalPage";
+import { promptIn, terminalPage } from "../../fixtures/terminalPage";
 import { tip } from "../../fixtures/ui";
 import { startHost } from "../../../packages/host";
 import { join, resolve } from "node:path";
@@ -32,25 +32,26 @@ try {
     .getByRole("navigation", { name: "Thread Tools" })
     .getByRole("button", { name: "Thread Terminal", exact: true })
     .click();
-  await output("orbit>");
+  await output(promptIn("orbit"));
   await command(
     "$kept = 'first'; Write-Host ('co' + 'lored') -ForegroundColor Red; 1..60 | % { \"line $_\" }",
   );
   await output("line 60");
   await press("Control+d");
-  await output("orbit>", 2);
+  // The first shell's prompt may wrap in its narrower pane.
+  await output("❯", 2);
   await command("$kept = 'second'; 'split' + 'shell'");
   await output("splitshell");
   await press("Control+n");
   await tab("Local (3)").waitFor();
-  await output("orbit>", 2);
+  await output("❯", 2);
   await command("$kept = 'third'; 'hidden' + 'tab'");
   await output("hiddentab");
   await tab("Local (2)").click();
   await output("splitshell");
   await thread("Add keyboard shortcuts").click();
   await press("Control+j");
-  await output("orbit>");
+  await output(promptIn("orbit"));
   await command('1..40 | % { Start-Sleep -Milliseconds 100; "tick $_" }');
   await output("tick 2");
   // Wait for the arrangement to reach the host.
@@ -89,7 +90,7 @@ try {
   await output("last words");
   await page.getByText("Process exited with code 3").waitFor();
   await page.getByRole("button", { name: "Relaunch" }).click();
-  await output("orbit>", 1);
+  await output(promptIn("orbit"), 1);
 
   // A second window takes the shells over, and the first can take them back.
   const other = await context.newPage();

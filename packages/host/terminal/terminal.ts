@@ -78,12 +78,12 @@ export function terminalServer(
 ) {
   let found: Shell[] | undefined;
   const shells = () => (found ??= foundShells());
-  function command(profile: string) {
+  function command(profile: string): Shell {
     const known = shells().find((shell) => shell.name === profile);
-    if (known) return known.argv;
+    if (known) return known;
     const own = custom().find((shell) => shell.name === profile);
     if (!own) throw new ShellError("This shell is no longer in Settings");
-    return [own.path, ...(splitArgs(own.args) ?? [])];
+    return { name: profile, argv: [own.path, ...(splitArgs(own.args) ?? [])] };
   }
   const clients = new Set<Socket>();
   const sessions = new Map<string, Session>();
@@ -113,7 +113,10 @@ export function terminalServer(
     if (!validId(id) || !validId(thread) || !validSize(cols, rows)) throw Error();
     if (run !== undefined && (typeof run !== "string" || !run.trim())) throw Error();
     const shell = command(profile);
-    const argv = run === undefined ? shell : runner(profile, shell, run);
+    const argv =
+      run === undefined
+        ? [...shell.argv, ...(shell.interactive ?? [])]
+        : runner(profile, shell.argv, run);
     const env = typeof cwd === "string" && open(cwd);
     if (!env || realpathSync(cwd) !== cwd) throw Error("Workspace root changed");
     const previous = sessions.get(id);

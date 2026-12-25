@@ -74,7 +74,19 @@ test("the readings of one place are kept together, apart from other places", () 
   ]);
 });
 test("Windows prompts name their folder", () => {
-  expect(promptFolder("PS C:\\code\\my app> bun test")).toBe("C:\\code\\my app");
-  expect(promptFolder("C:\\code>dir")).toBe("C:\\code");
-  expect(promptFolder("error C:\\code> x")).toBeUndefined();
+  expect(promptFolder("PS C:\\code\\my app> bun test", root)).toBe("C:\\code\\my app");
+  expect(promptFolder("C:\\code>dir", root)).toBe("C:\\code");
+  expect(promptFolder("error C:\\code> x", root)).toBeUndefined();
+});
+test.each([
+  [["C:"], "C:\\"],
+  [["C:", "code", "my app"], "C:\\code\\my app\\"],
+  [["\\\\host", "share"], "\\\\host\\share\\"],
+  [["…", "My Code", "orbit"], root],
+  [["…", "orbit", "src"], root + "\\src"],
+  [["…", "src", "deep"], root + "\\src\\deep"],
+  [["src"], root + "\\src"],
+  [["…-name"], root],
+])("the chips %p name their folder", (chips, folder) => {
+  expect(promptFolder(`\ue0b6 ${chips.join(" \ue0b0 ")} \ue0b4 ❯ bun test`, root)).toBe(folder);
 });

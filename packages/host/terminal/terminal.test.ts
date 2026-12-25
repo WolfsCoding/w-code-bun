@@ -159,7 +159,7 @@ test.if(windows)(
       const client = connect();
       expect(await client.opened).toBeTrue();
       client.open();
-      await until(() => client.output().includes("orbit>"));
+      await until(() => client.output().includes("❯"));
       client.send({ type: "resize", cols: 110, rows: 18 });
       client.send({
         type: "input",
@@ -197,7 +197,7 @@ test.if(windows)(
     const first = connect();
     expect(await first.opened).toBeTrue();
     first.open();
-    await until(() => first.output().includes("orbit>"));
+    await until(() => first.output().includes("❯"));
     first.send(print("'be' + 'fore=' + $PID + ';'"));
     const pattern = /before=(\d+);/;
     await until(() => pattern.test(first.output()));
@@ -270,7 +270,7 @@ test.if(windows)(
     const relaunched = connect();
     expect(await relaunched.opened).toBeTrue();
     relaunched.open({ id });
-    await until(() => relaunched.output().includes("orbit>"));
+    await until(() => relaunched.output().includes("❯"));
     expect(relaunched.output()).not.toMatch(pattern);
     expect(await (await api("endTerminal", [id])).json()).toBeTrue();
     expect(await relaunched.closed).toBe(1001);
@@ -284,7 +284,7 @@ test.if(windows)(
     const first = connect();
     expect(await first.opened).toBeTrue();
     first.open();
-    await until(() => first.output().includes("orbit>"));
+    await until(() => first.output().includes("❯"));
     first.send({ type: "input", data: "1..3000 | % { \"row $_ end\" }; 'finished=' + $PID + ';'\r" });
     await until(() => first.output().includes("row 200 end"));
     const second = connect();
@@ -355,18 +355,18 @@ test.if(windows)(
     const folder = resolve(project.profile, "atlas");
     await mkdir(folder);
     const added = await (await api("addProject", [folder])).json();
-    const shell = async (cwd: string, prompt: string) => {
+    const shell = async (cwd: string) => {
       const client = connect();
       expect(await client.opened).toBeTrue();
       client.open({ cwd });
-      await until(() => client.output().includes(prompt));
+      await until(() => client.output().includes("❯"));
       client.send({ type: "input", data: 'Write-Output ("shell={0};end" -f $PID)\r' });
       const pattern = /shell=(\d+);end/;
       await until(() => pattern.test(client.output()));
       return { client, pid: Number(pattern.exec(client.output())![1]) };
     };
-    const kept = await shell(root, "orbit>");
-    const removed = await shell(added.project.root, "atlas>");
+    const kept = await shell(root);
+    const removed = await shell(added.project.root);
     expect(await (await api("removeProject", [added.project.id])).json()).toBeTrue();
     expect(await removed.client.closed).toBe(1001);
     await until(() => !running(removed.pid));

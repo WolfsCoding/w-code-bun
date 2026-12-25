@@ -40,12 +40,12 @@ function lineAt(term: Terminal, row: number) {
   return { text: text.trimEnd(), cells };
 }
 /** The folder the shell was in when it printed a row, as far as its prompt tells. */
-function folderAt(term: Terminal, row: number) {
+function folderAt(term: Terminal, row: number, root: string) {
   const buffer = term.buffer.active;
   for (let y = row; y >= 0 && y > row - 1000; y--) {
     const line = buffer.getLine(y);
     if (!line || line.isWrapped) continue;
-    const folder = promptFolder(lineAt(term, y).text);
+    const folder = promptFolder(lineAt(term, y).text, root);
     if (folder) return folder;
   }
 }
@@ -56,7 +56,7 @@ export function addLinks(term: Terminal, root: string, open: OpenFile) {
   const hover = () => (element.title = hint);
   const leave = () => element.removeAttribute("title");
   const locate = (texts: string[], row: number) => {
-    const folder = folderAt(term, row);
+    const folder = folderAt(term, row, root);
     return callIn(root, "locateFiles", texts, folder ? [folder] : []);
   };
   term.registerLinkProvider({

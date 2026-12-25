@@ -268,7 +268,7 @@ export function TerminalPanel({
         onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
         onPointerMove={(e) => {
           if (e.currentTarget.hasPointerCapture(e.pointerId))
-            resize(e.currentTarget.getBoundingClientRect().top + 2 - e.clientY);
+            resize(e.currentTarget.getBoundingClientRect().top + 3 - e.clientY);
         }}
       />
       {Array.from(terminal.drawers, ([id, state]) => (

@@ -116,7 +116,19 @@ export function groupLinks(links: LinkMatch[]) {
   return groups.map((group) => links.filter((link) => group.links.includes(link)));
 }
 
-/** The folder a Windows shell prompt shows, or undefined when the line is no prompt. */
-export function promptFolder(text: string) {
+/**
+ * The folder a Windows shell prompt shows, or undefined when the line is no prompt. The path
+ * prompt drops folders from the front to stay short, and those are taken from `root`.
+ */
+export function promptFolder(text: string, root: string) {
+  const chips = /^\ue0b6 (.+?) \ue0b4 ❯/.exec(text)?.[1].split(" \ue0b0 ");
+  if (chips) {
+    if (/^(?:[A-Za-z]:|\\\\.+)$/.test(chips[0])) return chips.join("\\") + "\\";
+    const shown = chips.filter((chip) => !chip.startsWith("…"));
+    const parts = root.split(/[\\/]+/);
+    let shared = shown.length;
+    while (shown.slice(0, shared).join("\\") !== parts.slice(parts.length - shared).join("\\")) shared--;
+    return [...parts, ...shown.slice(shared)].join("\\");
+  }
   return /^(?:PS )?((?:[A-Za-z]:\\|\\\\)[^<>|"*?\r\n]*)>/.exec(text)?.[1];
 }

@@ -1,6 +1,6 @@
 import { chromium } from "playwright";
 import { fixture } from "../../fixtures/fixture";
-import { terminalPage } from "../../fixtures/terminalPage";
+import { promptIn, terminalPage } from "../../fixtures/terminalPage";
 import { startHost } from "../../../packages/host";
 import { join, resolve } from "node:path";
 import { mkdir, rm } from "node:fs/promises";
@@ -50,7 +50,7 @@ try {
   await page.goto(host.url);
   await activeTab("search.ts");
   await page.keyboard.press("Control+j");
-  await output("orbit>");
+  await output(promptIn("orbit"));
   await command(
     "Clear-Host; 'src/project.ts:1:18 - error TS1005'; 'at run (' + $PWD + '\\src\\search.ts:12:3)'",
   );
@@ -77,7 +77,7 @@ try {
   // A name is read from the folder the prompt shows, and may hold spaces.
   await focusTerminal();
   await command("cd docs; Clear-Host");
-  await output("docs>");
+  await output(promptIn("docs"));
   await command("'\"my notes.md\", line 3'");
   await output("line 3\n");
   await follow("my notes.md");

@@ -1,7 +1,9 @@
 import { lstatSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
+import { pathPrompt } from "./pathPrompt";
 
-export type Shell = { name: string; argv: string[] };
+/** `interactive` holds the arguments that only a shell without a command to run takes. */
+export type Shell = { name: string; argv: string[]; interactive?: string[] };
 type Environment = Record<string, string | undefined>;
 
 // `existsSync` misses the links that apps from the Microsoft Store put in WindowsApps.
@@ -35,10 +37,12 @@ export function foundShells(
   // Never search the project directory for a shell or load a project-supplied profile.
   const system = join(env.SystemRoot || "C:\\Windows", "System32");
   const powershell = ["-NoLogo", "-NoProfile"];
-  const shells = [
+  const interactive = ["-NoExit", "-Command", pathPrompt];
+  const shells: Shell[] = [
     {
       name: "PowerShell",
       argv: [join(system, "WindowsPowerShell", "v1.0", "powershell.exe"), ...powershell],
+      interactive,
     },
     { name: "Command Prompt", argv: [join(system, "cmd.exe"), "/d"] },
   ];
@@ -48,7 +52,7 @@ export function foundShells(
     ...programs.map((folder) => join(folder, "PowerShell", "7", "pwsh.exe")),
     ...local.map((folder) => join(folder, "Microsoft", "WindowsApps", "pwsh.exe")),
   ].find(has);
-  if (pwsh) shells.push({ name: "PowerShell 7", argv: [pwsh, ...powershell] });
+  if (pwsh) shells.push({ name: "PowerShell 7", argv: [pwsh, ...powershell], interactive });
   const bash = [...programs, ...local.map((folder) => join(folder, "Programs"))]
     .map((folder) => join(folder, "Git", "bin", "bash.exe"))
     .find(has);

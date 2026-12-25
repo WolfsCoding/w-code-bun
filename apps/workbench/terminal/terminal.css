@@ -60,41 +60,45 @@ main.term-layout {
   position: relative;
   min-width: 0;
   max-height: calc(100vh - 172px);
-  padding-top: 4px;
+  padding-top: var(--pane-gap);
 }
 .term-resize,
 .term-sash {
   position: absolute;
   touch-action: none;
   border-radius: 3px;
+  background-clip: content-box;
   transition: background-color 0.2s 0.15s;
 }
 .term-resize {
   inset: 0 0 auto;
-  height: 4px;
+  height: var(--pane-gap);
+  padding: 1px 0;
   cursor: row-resize;
 }
 .term-sash {
   top: 0;
   bottom: 0;
-  right: -4px;
-  width: 4px;
+  right: calc(-1 * var(--pane-gap));
+  width: var(--pane-gap);
+  padding: 0 1px;
   cursor: col-resize;
 }
 .term-splits[data-stacked="true"] .term-sash {
-  inset: auto 0 -4px;
+  inset: auto 0 calc(-1 * var(--pane-gap));
   width: auto;
-  height: 4px;
+  height: var(--pane-gap);
+  padding: 1px 0;
   cursor: row-resize;
 }
 .term-panel :is(.term-resize, .term-sash):is(:hover, :active, :focus-visible) {
-  background: var(--blue);
+  background-color: var(--blue);
   outline: none;
 }
 .term-splits:not([hidden]) {
   display: flex;
   height: 100%;
-  gap: 4px;
+  gap: var(--pane-gap);
   overflow: auto;
 }
 .term-splits[data-stacked="true"] {
@@ -109,13 +113,15 @@ main.term-layout {
   position: absolute;
   inset: 0;
   background: var(--surface);
-  border: 1px solid var(--border);
   border-radius: 8px;
   container-type: inline-size;
 }
 .term-header {
   padding: 0 8px;
   font-size: 14px;
+}
+.workbench[data-theme="midnight"] .term-header {
+  border-color: var(--bg);
 }
 .term-header > strong {
   margin: 0 18px 0 4px;
@@ -210,9 +216,42 @@ main.term-layout {
 }
 .term-screen {
   position: absolute;
-  inset: 7px 2px 3px 12px;
+  inset: 7px 2px 3px 9px;
   letter-spacing: normal;
   line-height: normal;
+}
+/* The borders keep the chips of two prompts in a row apart. The outline hides what a scaled
+   display leaves of the chips beyond them. */
+.term-chips {
+  position: absolute;
+  left: 0;
+  border-block: 1px solid var(--surface);
+  outline: 1px solid var(--surface);
+  pointer-events: none;
+}
+.term-chips i {
+  position: absolute;
+  inset-block: 0;
+  left: calc(100% * var(--at) / var(--cells));
+  width: calc(100% / var(--cells));
+  background: var(--surface);
+}
+/* Each shape reaches into its chip, since the text drifts from the cells by up to a pixel. */
+.term-chips i::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 0 -2px;
+  background: currentColor;
+}
+.term-chips [data-shape="start"]::before {
+  inset: 0 -2px 0 0;
+  border-radius: 100% 0 0 100% / 50%;
+}
+.term-chips [data-shape="arrow"]::before {
+  clip-path: polygon(0 0, 2px 0, 100% 50%, 2px 100%, 0 100%);
+}
+.term-chips [data-shape="end"]::before {
+  border-radius: 0 100% 100% 0 / 50%;
 }
 .term-screen .xterm {
   height: 100%;

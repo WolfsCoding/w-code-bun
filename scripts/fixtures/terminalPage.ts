@@ -1,5 +1,8 @@
 import type { Page } from "playwright";
 
+/** The end of the PowerShell prompt in a folder. */
+export const promptIn = (folder: string) => `${folder} \ue0b4 ❯`;
+
 /** Types into the terminals of a workbench page and reads what they show. */
 export function terminalPage(current: () => Page) {
   const command = async (line: string) => {

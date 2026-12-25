@@ -1,5 +1,6 @@
 import { chromium, type Page } from "playwright";
 import { fixture } from "../../fixtures/fixture";
+import { promptIn } from "../../fixtures/terminalPage";
 import { tip } from "../../fixtures/ui";
 import { startHost } from "../../../packages/host";
 import { resolve, join } from "node:path";
@@ -21,7 +22,7 @@ export async function verifyTerminal(page: Page, shots?: string) {
     const tools = await rail.boundingBox();
     assert.ok(drawer && chat && sidebar && tools);
     assert.equal(!!editor, withEditor);
-    assert.equal(drawer.x, sidebar.x + sidebar.width + 4);
+    assert.equal(drawer.x, sidebar.x + sidebar.width + 6);
     assert.equal(drawer.x, (editor ?? chat).x, "Terminal starts at the left edge of the work area");
     assert.equal(drawer.x + drawer.width, chat.x + chat.width);
     assert.equal(chat.y + chat.height, drawer.y);
@@ -56,7 +57,7 @@ export async function verifyTerminal(page: Page, shots?: string) {
   await toggle.click();
   await input.waitFor();
   assert.equal(await toggle.getAttribute("aria-expanded"), "true");
-  await output("orbit>");
+  await output(promptIn("orbit"));
   await command('function prompt { "PS orbit> " }; $answer = 42; Clear-Host');
   await output("PS orbit>");
   await command("Get-ChildItem src -Name");
@@ -88,7 +89,7 @@ export async function verifyTerminal(page: Page, shots?: string) {
   await input.waitFor();
   await press("Control+n");
   await title("Close Local (2)").waitFor();
-  await output("orbit>");
+  await output(promptIn("orbit"));
   await command('function prompt { "PS orbit> " }; $answer = 9; Clear-Host');
   await output("PS orbit>");
   await command("Write-Output ($answer * 100)");
@@ -99,7 +100,7 @@ export async function verifyTerminal(page: Page, shots?: string) {
   await terminal.waitFor({ state: "hidden" });
   assert.equal(await toggle.getAttribute("aria-expanded"), "false");
   await press("Control+j");
-  await output("orbit>");
+  await output(promptIn("orbit"));
   await command('function prompt { "PS orbit> " }; Clear-Host');
   await output("PS orbit>");
   await command("Write-Output (11 + 222)");
@@ -116,7 +117,7 @@ export async function verifyTerminal(page: Page, shots?: string) {
   assert.ok(!(await shell.innerText()).includes("233"));
   await press("Control+d");
   await title("Close Local (3)").waitFor();
-  await output("\\orbit>");
+  await output(promptIn("orbit"));
   await command('function prompt { "PS orbit> " }; Clear-Host');
   await page.waitForFunction(
     () =>

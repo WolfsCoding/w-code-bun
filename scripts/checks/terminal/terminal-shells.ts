@@ -1,6 +1,6 @@
 import { chromium } from "playwright";
 import { fixture } from "../../fixtures/fixture";
-import { terminalPage } from "../../fixtures/terminalPage";
+import { promptIn, terminalPage } from "../../fixtures/terminalPage";
 import { startHost } from "../../../packages/host";
 import { foundShells } from "../../../packages/host/terminal/shells";
 import { join, resolve } from "node:path";
@@ -93,7 +93,7 @@ try {
   await page.getByText("This shell is no longer in Settings").waitFor();
   await capture("removed");
   await button("New Terminal").click();
-  await output("orbit>");
+  await output(promptIn("orbit"));
   assert(!(await screens()).join().includes("hello"));
   assert.deepEqual(errors, []);
   console.log("Verified the default shell, a shell from Settings and Git Bash");
