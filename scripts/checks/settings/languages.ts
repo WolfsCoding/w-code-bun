@@ -49,6 +49,8 @@ const untranslated = [
       .join("|")}|Cursor Origin)$`,
   ),
   /^(Antigravity|Kiro|fx|OpenCode|Grok Build|plugin:skill)$/,
+  // Themes to search for.
+  /^(Dracula|Catppuccin|Nord|Tokyo Night)$/,
   /^(Ctrl|Shift|Alt|Tab|Enter|Escape|Space|Backspace|Delete|Home|End|Page ?(Up|Down)|F\d+|[A-Z])$/i,
   new RegExp(`^(${Object.values(languages).join("|")})$`),
   // Condition names, model ids, paths, fonts, licenses and the initials of a project.

@@ -9,7 +9,7 @@ import { promptIn } from "../../fixtures/terminalPage";
 
 // Run after build:web. WCB_THEME_SHOTS=<folder> also saves screenshots.
 const project = await fixture();
-const host = startHost({ ...project, assets: resolve("dist"), terminal: true });
+const host = startHost({ ...project, assets: resolve("dist"), terminal: true, run: async () => {} });
 const browser = await chromium.launch();
 const shots = process.env.WCB_THEME_SHOTS;
 if (shots) await mkdir(shots, { recursive: true });
@@ -266,6 +266,8 @@ try {
   );
 } finally {
   await browser.close();
-  host.close();
-  await rm(project.profile, { recursive: true, force: true });
+  await host.close();
+  // The shell works in this folder until it is gone.
+  await Bun.sleep(700);
+  await rm(project.profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }

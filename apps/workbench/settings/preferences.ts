@@ -10,7 +10,7 @@ import {
 } from "../../../packages/preferences";
 import { isLocked, type Policy } from "../../../packages/policy";
 import { resolveLook, themeFor, type Look } from "../../../packages/themes";
-import { call } from "../app/api";
+import { call, hostChanges } from "../app/api";
 import { reloadModels } from "../chat/useModels";
 import { t } from "../i18n";
 import type { Page } from "./catalog";
@@ -105,7 +105,7 @@ export function useSettings(
   const look = preview ?? resolved;
   const theme = look.base;
   useEffect(() => {
-    // Another window on this profile can change preferences while this one is inactive.
+    // Another window, or an agent, can change preferences too.
     let active = true;
     async function refresh() {
       const before = saved.current;
@@ -120,9 +120,11 @@ export function useSettings(
       }
     }
     window.addEventListener("focus", refresh);
+    hostChanges.addEventListener("change", refresh);
     return () => {
       active = false;
       window.removeEventListener("focus", refresh);
+      hostChanges.removeEventListener("change", refresh);
     };
   }, []);
   useEffect(() => {

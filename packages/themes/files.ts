@@ -35,12 +35,12 @@ function hexEntries<K extends string>(value: unknown, keys: readonly K[]) {
 }
 
 // VS Code themes are JSON with comments and trailing commas. Strings are matched first so
-// neither can start inside one.
-function parseJsonc(source: string): unknown {
+// neither can start inside one. What never ends runs to the end, so no file takes long to read.
+export function parseJsonc(source: string): unknown {
   const plain = source
     .replace(/^\uFEFF/, "")
-    .replace(/("(?:\\.|[^"\\])*")|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g, "$1")
-    .replace(/("(?:\\.|[^"\\])*")|,(?=\s*[}\]])/g, "$1");
+    .replace(/("(?:\\[\s\S]|[^"\\])*(?:"|\\?$))|\/\/[^\r\n]*|\/\*[\s\S]*?(?:\*\/|$)/g, "$1")
+    .replace(/("(?:\\[\s\S]|[^"\\])*(?:"|\\?$))|,(?=\s*[}\]])/g, "$1");
   try {
     return JSON.parse(plain);
   } catch {
@@ -65,7 +65,7 @@ function titled(value: unknown) {
 }
 
 // Many VS Code themes are named only by their extension and file.
-function titleOf(fileName: string) {
+export function titleOf(fileName: string) {
   const words = fileName
     .replace(/(-color-theme)?\.jsonc?$/i, "")
     .replace(/[-_\s]+/g, " ")
@@ -205,7 +205,7 @@ function tokenColors(value: unknown, canvas: Rgb) {
 }
 
 // Adapted from T3 Code apps/web/src/vscodeThemeImport.ts.
-function parseVsCode(value: Json): Pick<ThemeEntry, Appearance> & { name?: string } {
+export function parseVsCode(value: Json): Pick<ThemeEntry, Appearance> & { name?: string } {
   const source = isRecord(value.colors) ? value.colors : {};
   const over = (base: Rgb, ...keys: string[]) => {
     for (const key of keys) {

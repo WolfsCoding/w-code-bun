@@ -830,6 +830,13 @@ export type Methods = {
   preferences: (
     ...args: [] | [scope: Scope, patch: PreferencePatch, project?: string]
   ) => PreferenceSnapshot;
+  /** Extensions with color themes on Open VSX. */
+  searchThemes: (
+    query: string,
+    sort: import("../themes/openVsx").ThemeSort,
+  ) => import("../themes/openVsx").ThemeExtension[];
+  /** Downloads one of them and reads the colors of its themes. */
+  extensionThemes: (id: string, version: string) => import("../themes/files").ImportedTheme[];
   projects: () => Project[];
   /**
    * Without a path the host asks for a folder, and so it does for every custom frontend when it

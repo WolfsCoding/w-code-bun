@@ -29,7 +29,6 @@ const pulls = [
   },
   { ...fakePull(281, "Group projects by activity"), state: "MERGED" as const },
 ];
-// The issues as gap-issues sends them, which says what can be written.
 const written: unknown[] = [];
 const minutes = (count: number) => new Date(Date.now() - count * 60_000).toISOString();
 const comment = (id: string, author: string, ago: number, body: string) => ({
