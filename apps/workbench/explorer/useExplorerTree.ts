@@ -1,14 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useFileTree, useFileTreeSearch } from "@pierre/trees/react";
 import type { GitStatus, GitStatusEntry, FileTreeVisibleRow } from "@pierre/trees";
 import type { ExplorerEntry, Repo } from "../../../packages/protocol";
 import { useWorkspace } from "../app/workspace";
-import { W_PIERRE_ICONS } from "./icons";
-import { PIERRE_TREE_UNSAFE_CSS } from "./theme";
-
-export const treePath = (e: ExplorerEntry) => e.path + (e.directory ? "/" : "");
-export const bare = (path: string) => path.replace(/\/$/, "");
-export const parent = (path: string) => path.slice(0, path.lastIndexOf("/") + 1);
+import { arrange, compareRows, iconName, type Arrange, type PlacedRow } from "./arrange";
+import { fileIcon, folderIcon } from "./icons";
+import { bare, parent, treePath, within } from "./paths";
+import { PIERRE_TREE_ICONS, PIERRE_TREE_UNSAFE_CSS } from "./theme";
 
 function gitStatus(status: string): GitStatus {
   if (status === "??") return "untracked";
@@ -36,11 +34,17 @@ export function useExplorerTree(
   open: (path: string) => void,
   repo: Repo,
   showHidden: boolean,
+  showIgnored: boolean,
+  hiddenPaths: string[],
+  arrangement: Arrange,
 ) {
   const ws = useWorkspace();
   const storage = "wcode.explorer." + root;
   const [expanded] = useState(() => new Set(restored(storage)));
   const [listings] = useState(() => new Map<string, ExplorerEntry[]>());
+  // Only the main tree has groups and nested files. `moved` leads from a file to its row there.
+  const [placed] = useState(() => new Map<string, PlacedRow>());
+  const [moved] = useState(() => new Map<string, string>());
   const [loading] = useState(() => new Map<string, Promise<void>>());
   const [errors] = useState(() => new Map<string, string>());
   const [, redraw] = useState(0);
@@ -61,38 +65,72 @@ export function useExplorerTree(
   const dragging = useRef<readonly string[]>([]);
   const selected = useRef("");
   const follow = useRef("");
-  const latest = useRef({ open, active, showHidden });
+  const chosenKey = hiddenPaths.join("\n");
+  const chosen = useMemo(() => new Set(hiddenPaths), [chosenKey]);
+  const statuses = useMemo<GitStatusEntry[]>(
+    () => repo.changes.map(({ path, status }) => ({ path, status: gitStatus(status) })),
+    [repo],
+  );
+  // The tree keeps the first render's callbacks, so they read the current values here.
+  const latest = useRef({ open, active, showHidden, showIgnored, chosen, arrangement, statuses });
   const [folderChanges] = useState(() => new Map<string, GitStatus>());
-  latest.current = { open, active, showHidden };
+  latest.current = { open, active, showHidden, showIgnored, chosen, arrangement, statuses };
   const searching = Boolean(query.trim());
   const options = {
     paths: [],
     density: "compact",
-    itemHeight: 26,
+    itemHeight: 32,
     initialExpansion: "closed",
     flattenEmptyDirectories: true,
-    icons: W_PIERRE_ICONS,
+    icons: PIERRE_TREE_ICONS,
     unsafeCSS: PIERRE_TREE_UNSAFE_CSS,
     dragAndDrop: { canDrop: () => false },
     search: false,
     fileTreeSearchMode: "hide-non-matches",
-    getRowAttributes: (row: FileTreeVisibleRow) => ({
-      "data-folder-change": folderChanges.get(row.path),
-    }),
+    getRowAttributes(row: FileTreeVisibleRow) {
+      const at = placed.get(row.path);
+      const file = iconName(at) ?? (row.kind === "file" ? row.path : undefined);
+      const folder = at ? undefined : folderIcon(bare(row.path), row.isExpanded);
+      return {
+        "data-folder-change": at?.kind === "file" ? undefined : folderChanges.get(row.path),
+        // A group without a file name has the icon of a group.
+        "data-file-icon": file ? fileIcon(file) : folder,
+      };
+    },
     onSelectionChange(paths: readonly string[]) {
-      const path = paths.at(-1);
+      const { path } = resolve(paths.at(-1) ?? "");
       if (syncing.current || dragging.current.length || !path || path.endsWith("/")) return;
       selected.current = latest.current.active === path ? "" : path;
       latest.current.open(path);
     },
   } as const;
 
+  /** What a row stands for on disk. A group stands for the folder it is in. */
+  function resolve(row: string): { path: string; group?: string; parent?: boolean } {
+    const at = placed.get(row);
+    if (!at) return { path: row };
+    return at.kind === "group" ? { path: at.folder, group: at.name } : at;
+  }
+  const rowOf = (path: string) => moved.get(path) ?? path;
+  function shown(entry: ExplorerEntry) {
+    const { showHidden, showIgnored, chosen } = latest.current;
+    const hidden = entry.name.startsWith(".") || within(chosen, entry.path);
+    return (showHidden || !hidden) && (showIgnored || !entry.ignored);
+  }
+  /** What is greyed out: ignored entries and those hidden by hand. */
+  const dimmed = () =>
+    [...listings.values()]
+      .flat()
+      .filter((e) => e.ignored || latest.current.chosen.has(e.path))
+      .map(treePath);
+
   const { model } = useFileTree({
     ...options,
+    sort: compareRows(placed),
     onExpandedChange(path, isOpen) {
       if (isOpen) {
         expanded.add(path);
-        void load(path, 16);
+        if (!placed.has(path)) void load(path, 16);
       } else {
         expanded.delete(path);
         expandAll.current = false;
@@ -106,24 +144,66 @@ export function useExplorerTree(
   const { model: results } = useFileTree(options);
   const matches = useFileTreeSearch(results);
   const tree = searching ? results : model;
-  useEffect(() => {
+  function paintChanges() {
+    const rows = latest.current.statuses.map((entry) => ({ ...entry, path: rowOf(entry.path) }));
     folderChanges.clear();
-    const statuses: GitStatusEntry[] = repo.changes.map(({ path, status }) => ({
-      path,
-      status: gitStatus(status),
-    }));
-    for (const { path, status } of statuses) {
+    for (const { path, status } of rows) {
       for (let dir = parent(path); dir; dir = parent(bare(dir))) {
         const old = folderChanges.get(dir);
         folderChanges.set(dir, old && old !== status ? "modified" : status);
       }
     }
-    results.setGitStatus(statuses);
-    const ignored: GitStatusEntry[] = [];
-    for (const entries of listings.values())
-      for (const e of entries) if (e.ignored) ignored.push({ path: treePath(e), status: "ignored" });
-    model.setGitStatus([...statuses, ...ignored]);
-  }, [repo]);
+    model.setGitStatus([
+      ...rows,
+      ...dimmed().map((path) => ({ path: rowOf(path), status: "ignored" as const })),
+    ]);
+  }
+
+  /** Shows the entries of a folder that was read. Returns the groups and nesting files in it. */
+  function place(dir: string) {
+    const direct = (path: string) => parent(bare(path)) === dir;
+    let changed = false;
+    for (const [path, row] of moved) {
+      if (!direct(path)) continue;
+      moved.delete(path);
+      placed.delete(row);
+      changed = true;
+    }
+    for (const [path, row] of placed)
+      if (row.kind === "group" && row.folder === dir) placed.delete(path);
+    const { children, placed: rows } = arrange(dir, listings.get(dir) ?? [], latest.current.arrangement);
+    for (const [path, row] of rows) {
+      placed.set(path, row);
+      if (row.kind === "file") moved.set(row.path, path);
+    }
+    for (const [at, paths] of children) model.replaceChildren(at || null, { paths });
+    if (changed || rows.size) paintChanges();
+    return [...children.keys()].slice(1);
+  }
+  useEffect(() => {
+    if (!listings.size) return;
+    const focused = resolve(model.getFocusedPath() ?? "").path;
+    syncing.current = true;
+    try {
+      for (const dir of listings.keys()) if (!dir || model.getItem(dir)) place(dir);
+      model.setExpandedPaths([...expanded]);
+      if (active) model.getItem(rowOf(active))?.select();
+      if (model.getItem(rowOf(focused))) model.focusPath(rowOf(focused));
+    } finally {
+      syncing.current = false;
+    }
+    redraw((v) => v + 1);
+  }, [arrangement]);
+  useEffect(paintChanges, [statuses, dimmed().join("\n")]);
+  useEffect(() => results.setGitStatus(statuses), [statuses]);
+  useEffect(() => {
+    const paths = model.getSelectedPaths();
+    if (paths.includes(rowOf(active))) return;
+    syncing.current = true;
+    for (const path of paths) model.getItem(path)?.deselect();
+    if (active) model.getItem(rowOf(active))?.select();
+    syncing.current = false;
+  }, [active]);
 
   function remember() {
     try {
@@ -139,45 +219,38 @@ export function useExplorerTree(
     const running = loading.get(dir);
     if (running) return running;
     if (!force && listings.has(dir)) return Promise.resolve();
-    const request = ws.call("explore", bare(dir))
+    const request = ws
+      .call("explore", bare(dir))
       .then((listed) => {
-        if (loading.get(dir) !== request || (dir && !model.getItem(dir))) return;
-        // The tree keeps the first render's callbacks, so read the current choice.
-        const entries = latest.current.showHidden
-          ? listed
-          : listed.filter((e) => !e.name.startsWith("."));
-        const paths = entries.map(treePath);
-        const current = new Set(paths);
-        const previouslyIgnored: string[] = [];
+        // After a refresh, whoever waits for this folder waits for the newer request.
+        if (loading.get(dir) !== request) return loading.get(dir);
+        if (dir && !model.getItem(dir)) return;
+        const entries = listed.filter(shown);
+        const current = new Set(entries.map(treePath));
         for (const previous of listings.get(dir) ?? []) {
           const path = treePath(previous);
-          if (previous.ignored) previouslyIgnored.push(path);
           if (!previous.directory || current.has(path)) continue;
-          for (const cache of [listings, loading, errors, expanded])
+          for (const cache of [listings, placed, moved, loading, errors, expanded])
             for (const key of cache.keys()) if (key.startsWith(path)) cache.delete(key);
         }
         listings.set(dir, entries);
         errors.delete(dir);
         syncing.current = true;
         try {
-          model.replaceChildren(dir || null, { paths });
-          model.applyGitStatusPatch({
-            remove: previouslyIgnored,
-            set: entries.filter((e) => e.ignored).map((e) => ({ path: treePath(e), status: "ignored" })),
-          });
+          const folders = place(dir);
           const opening = entries.filter(
             (e) =>
-              e.directory && !e.ignored && (expandAll.current || (chain > 0 && entries.length === 1)),
+              e.directory && ((expandAll.current && !e.ignored) || (chain > 0 && entries.length === 1)),
           );
           for (const entry of opening) expanded.add(treePath(entry));
-          if (opening.length || entries.some((e) => e.directory && expanded.has(treePath(e))))
+          if ([...folders, ...current].some((path) => path.endsWith("/") && expanded.has(path)))
             model.setExpandedPaths([...expanded]);
           for (const entry of entries) {
             const path = treePath(entry);
             if (entry.directory && expanded.has(path)) void load(path, Math.max(0, chain - 1));
           }
-          if (follow.current && model.getItem(follow.current))
-            model.scrollToPath(follow.current, { focus: false, offset: "center" });
+          if (follow.current && model.getItem(rowOf(follow.current)))
+            model.scrollToPath(rowOf(follow.current), { focus: false, offset: "center" });
         } finally {
           syncing.current = false;
         }
@@ -206,7 +279,7 @@ export function useExplorerTree(
     return () => {
       loading.clear();
     };
-  }, [revision, showHidden]);
+  }, [revision, showHidden, showIgnored, chosenKey]);
 
   // The split editor dispatches tab clicks directly. Clicking the current tab leaves
   // both the active path and the workbench open() counter unchanged.
@@ -243,14 +316,17 @@ export function useExplorerTree(
         await load(path);
       }
       if (cancelled) return;
+      const row = rowOf(active);
       syncing.current = true;
       try {
+        for (let at = parent(bare(row)); placed.has(at); at = parent(bare(at))) expanded.add(at);
+        if (row !== active) model.setExpandedPaths([...expanded]);
         for (const path of model.getSelectedPaths()) model.getItem(path)?.deselect();
-        const item = active && model.getItem(active);
+        const item = active && model.getItem(row);
         if (item) {
           item.select();
-          model.focusPath(active);
-          model.scrollToPath(active, { focus: false, offset: "center" });
+          model.focusPath(row);
+          model.scrollToPath(row, { focus: false, offset: "center" });
         }
       } finally {
         syncing.current = false;
@@ -271,11 +347,12 @@ export function useExplorerTree(
     if (!value) return;
     let live = true;
     const timer = setTimeout(() => {
-      void ws.call("findPaths", value, showHidden)
+      void ws
+        .call("findPaths", value, showHidden)
         .then(({ entries, truncated }) => {
           if (!live) return;
-          const paths = new Set(entries.map(treePath));
-          for (const items of listings.values()) for (const e of items) paths.add(treePath(e));
+          const known = [...entries, ...[...listings.values()].flat()];
+          const paths = new Set(known.filter(shown).map(treePath));
           syncing.current = true;
           try {
             results.closeSearch();
@@ -297,7 +374,7 @@ export function useExplorerTree(
       live = false;
       clearTimeout(timer);
     };
-  }, [query, revision, showHidden]);
+  }, [query, revision, showHidden, showIgnored, chosenKey]);
 
   const directories = [...listings.values()].flatMap((entries) =>
     entries.filter((e) => e.directory && !e.ignored).map(treePath),
@@ -306,8 +383,8 @@ export function useExplorerTree(
     expandAll.current || (directories.length > 0 && directories.every((p) => expanded.has(p)));
   function toggleAll() {
     expandAll.current = !collapse;
-    expanded.clear();
-    if (!collapse) for (const path of directories) expanded.add(path);
+    if (collapse) expanded.clear();
+    else for (const path of directories) expanded.add(path);
     model.setExpandedPaths([...expanded]);
     if (!collapse) for (const path of directories) void load(path);
     remember();
@@ -315,6 +392,20 @@ export function useExplorerTree(
 
   return {
     tree,
+    resolve,
+    filesIn: (group: string) =>
+      Array.from(placed).flatMap(([row, at]) =>
+        at.kind === "file" && row.startsWith(group) ? [at.path] : [],
+      ),
+    /** Selects and shows one file, for a row the tree would open like a folder. */
+    pick(row: string) {
+      syncing.current = true;
+      for (const path of tree.getSelectedPaths()) tree.getItem(path)?.deselect();
+      tree.getItem(row)?.select();
+      syncing.current = false;
+    },
+    /** Opens a group as soon as it is there. */
+    expand: (row: string) => void expanded.add(row),
     query,
     setQuery,
     searching,

@@ -1,7 +1,7 @@
 import { updateGroups } from "../../../packages/editor/groups";
 import type { ExplorerOperation, Thread } from "../../../packages/protocol";
 
-export type PathChange = Exclude<ExplorerOperation, { kind: "mkdir" }>;
+export type PathChange = Extract<ExplorerOperation, { directory: boolean }>;
 export function contains(parent: string, path: string, windows: boolean) {
   const name = windows ? path.toLowerCase() : path;
   const root = windows ? parent.toLowerCase() : parent;

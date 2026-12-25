@@ -14,16 +14,28 @@ import {
   Trash2,
   ExternalLink,
   FileText,
+  Square,
+  SquareCheck,
   AtSign,
+  Layers,
+  Ungroup,
   X,
   type LucideIcon,
 } from "lucide-react";
 import { useWorkspace, type Workspace } from "../app/workspace";
+import {
+  group,
+  groupOf,
+  renameGroup,
+  ungroup,
+  validGroupName,
+  type FileGroups,
+} from "../../../packages/preferences/fileGroups";
 import { shownKey } from "../../../packages/preferences/keys";
 import { usePreferences } from "../settings/context";
 import { shortcutText } from "../ui/shortcut";
 import type { Info } from "../../../packages/protocol";
-import { bare, parent } from "./useExplorerTree";
+import { absolute, bare, parent } from "./paths";
 import { mention, type PathChange } from "./tabs";
 
 export type ExplorerActions = {
@@ -35,7 +47,10 @@ export type ExplorerActions = {
   revealId: number;
 };
 export type Action =
-  | { kind: "menu"; path: string; x: number; y: number }
+  /** `files` are the ones to group. On a group, `path` is the folder it is in. */
+  | { kind: "menu"; path: string; files: string[]; group?: string; x: number; y: number }
+  | { kind: "New group"; path: string; files: string[] }
+  | { kind: "Rename group"; path: string; group: string }
   | { kind: "New file" | "New folder" | "Rename" | "Delete" | "Open preview"; path: string };
 type Props = {
   action: Action;
@@ -43,10 +58,15 @@ type Props = {
   info: Info;
   actions: ExplorerActions;
   toggleHidden: () => void;
+  toggleIgnored: () => void;
+  /** Hides the entry or shows it again. Missing when a hidden folder decides that. */
+  hide?: { hidden: boolean; toggle: () => void };
+  /** Saves the groups of all projects. `name` is the one to show open. */
+  setGroups: (groups: FileGroups, name?: string) => void;
   refresh: () => void;
   error: (e: unknown) => void;
 };
-type Item = [LucideIcon, string, () => void, string?];
+type Item = [LucideIcon, string, () => void, hint?: string, checked?: boolean];
 async function download(ws: Workspace, path: string) {
   const { text } = await ws.call("read", path);
   const link = document.createElement("a");
@@ -55,18 +75,32 @@ async function download(ws: Workspace, path: string) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
-export function Actions({ action, show, info, actions, toggleHidden, refresh, error }: Props) {
+export function Actions({
+  action,
+  show,
+  info,
+  actions,
+  toggleHidden,
+  toggleIgnored,
+  hide,
+  setGroups,
+  refresh,
+  error,
+}: Props) {
   const ws = useWorkspace();
   const preferences = usePreferences();
   const box = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const { kind, path } = action;
-  const name = bare(path);
+  const { fileGroups } = preferences;
+  const ownGroup = "group" in action ? action.group : undefined;
+  const naming = kind === "New group" || kind === "Rename group";
+  const name = ownGroup === undefined ? bare(path) : "";
   const folder = !name || path.endsWith("/");
   const [failure, setFailure] = useState("");
   const [busy, setBusy] = useState(false);
   const [text, setText] = useState<string>();
-  const initial = kind === "Rename" ? name : folder ? path : parent(path);
+  const initial = naming ? (ownGroup ?? "") : kind === "Rename" ? name : folder ? path : parent(path);
   useLayoutEffect(() => {
     const dialog = box.current!;
     dialog.showModal();
@@ -110,21 +144,52 @@ export function Actions({ action, show, info, actions, toggleHidden, refresh, er
     [FilePlus2, "New file", () => show({ kind: "New file", path })],
     [FolderPlus, "New folder", () => show({ kind: "New folder", path })],
     null,
-    [
-      preferences.showHiddenFiles ? EyeOff : Eye,
-      preferences.showHiddenFiles ? "Hide hidden files" : "Show hidden files",
+  );
+  if (ownGroup !== undefined) {
+    const { [ownGroup]: _, ...others } = fileGroups;
+    items.push(
+      [Pencil, "Rename group", () => show({ kind: "Rename group", path, group: ownGroup }), "F2"],
+      [Ungroup, "Ungroup", () => setGroups(others)],
+      null,
+    );
+  } else if (action.kind === "menu" && action.files.length) {
+    const { files } = action;
+    const groups = new Set(files.map((file) => groupOf(fileGroups, file)));
+    const label = files.length > 1 ? `New group from ${files.length} files` : "New group";
+    items.push([Layers, label, () => show({ kind: "New group", path, files })]);
+    for (const target of Object.keys(fileGroups).sort())
+      if (groups.size > 1 || !groups.has(target))
+        items.push([
+          Layers,
+          "Move to group " + target,
+          () => setGroups(group(fileGroups, target, files), target),
+        ]);
+    if (groups.size > 1 || !groups.has(undefined))
+      items.push([Ungroup, "Remove from group", () => setGroups(ungroup(fileGroups, files))]);
+    items.push(null);
+  }
+  if (hide) items.push([hide.hidden ? Eye : EyeOff, hide.hidden ? "Unhide" : "Hide", hide.toggle], null);
+  const checkbox = (checked: boolean, label: string, toggle: () => void, hint?: string): Item => [
+    checked ? SquareCheck : Square,
+    label,
+    toggle,
+    hint,
+    checked,
+  ];
+  items.push(
+    checkbox(
+      preferences.showHiddenFiles,
+      "Show hidden files",
       toggleHidden,
       shortcutText(shownKey("hiddenFiles")),
-    ],
+    ),
+    checkbox(preferences.showIgnoredFiles, "Show git-ignored files", toggleIgnored),
   );
   if (name) {
     const copy = (value: string) => void navigator.clipboard.writeText(value).catch(error);
-    const absolute =
-      ws.root.replace(/[\\/]$/, "") +
-      (ws.root.includes("\\") ? "\\" + name.replaceAll("/", "\\") : "/" + name);
     items.push(
       null,
-      [Copy, "Copy path", () => copy(absolute)],
+      [Copy, "Copy path", () => copy(absolute(ws.root, name))],
       [Clipboard, "Copy relative path", () => copy(name)],
       [AtSign, "Copy mention", () => copy(mention(name))],
       [MessageSquarePlus, "Add to chat", () => actions.mention(mention(name))],
@@ -137,11 +202,20 @@ export function Actions({ action, show, info, actions, toggleHidden, refresh, er
   async function submit() {
     if (busy) return;
     setBusy(true);
-    setFailure("");
     try {
       const value = input.current?.value ?? "";
+      if (action.kind === "New group" || action.kind === "Rename group") {
+        const to = value.trim();
+        if (!validGroupName(to)) throw Error("Use up to 60 characters without a slash.");
+        const groups =
+          action.kind === "New group"
+            ? group(fileGroups, to, action.files)
+            : renameGroup(fileGroups, action.group, to);
+        setGroups(groups, to);
+        return show(null);
+      }
       if (kind === "New file") {
-        await ws.call("save", value, "", null);
+        await ws.call("changeEntry", { kind: "create", path: value });
         actions.open(value);
       } else if (kind === "New folder") {
         await ws.call("changeEntry", { kind: "mkdir", path: value });
@@ -151,12 +225,12 @@ export function Actions({ action, show, info, actions, toggleHidden, refresh, er
       } else if (kind === "Delete") {
         await actions.mutate({ kind: "delete", path: name, directory: folder });
       }
-      refresh();
-      show(null);
     } catch (e) {
-      setBusy(false);
-      setFailure(e instanceof Error ? e.message : String(e));
+      error(e);
     }
+    // A failed delete can still have removed part of a folder.
+    refresh();
+    show(null);
   }
 
   const menu = action.kind === "menu";
@@ -198,11 +272,12 @@ export function Actions({ action, show, info, actions, toggleHidden, refresh, er
         >
           {items.map((item, i) => {
             if (!item) return <div key={i} className="rule" />;
-            const [Icon, label, run, hint] = item;
+            const [Icon, label, run, hint, checked] = item;
             return (
               <button
                 key={label}
-                role="menuitem"
+                role={checked === undefined ? "menuitem" : "menuitemcheckbox"}
+                aria-checked={checked}
                 className="item"
                 onClick={() => {
                   show(null);
@@ -252,15 +327,15 @@ export function Actions({ action, show, info, actions, toggleHidden, refresh, er
             <h2>{kind === "Delete" ? "Delete " + (folder ? "folder" : "file") + "?" : kind}</h2>
             {kind === "Delete" ? (
               <p>
-                This will permanently delete <b>{name}</b>.{" "}
-                {folder && "Only empty folders can be deleted."}
+                This will permanently delete <b>{name}</b>
+                {folder && " and everything in it, including hidden files"}.
               </p>
             ) : (
               <label>
-                Path relative to {ws.name}
+                {naming ? "Group name, shown in every project" : "Path relative to " + ws.name}
                 <input
                   ref={input}
-                  aria-label="Workspace path"
+                  aria-label={naming ? "Group name" : "Workspace path"}
                   defaultValue={initial}
                   spellCheck={false}
                   required
@@ -268,7 +343,6 @@ export function Actions({ action, show, info, actions, toggleHidden, refresh, er
                 />
               </label>
             )}
-            {failure && <p role="alert">{failure}</p>}
           </div>
           <div className="wc-confirm-actions">
             <button type="button" disabled={busy} onClick={() => show(null)}>
@@ -279,7 +353,7 @@ export function Actions({ action, show, info, actions, toggleHidden, refresh, er
               className={kind === "Delete" ? "wc-danger" : "wc-primary"}
               disabled={busy}
             >
-              {kind.startsWith("New") ? "Create" : kind}
+              {kind.startsWith("New") ? "Create" : kind === "Rename group" ? "Rename" : kind}
             </button>
           </div>
         </form>

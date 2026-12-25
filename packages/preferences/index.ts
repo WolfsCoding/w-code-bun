@@ -8,8 +8,10 @@ import {
   type CustomThemePatch,
   type CustomThemes,
 } from "../themes";
+import type { FileGroups } from "./fileGroups";
 import type { Bindings } from "./keymap";
 import type { Language } from "./languages";
+import { defaultNesting } from "./nesting";
 import type { OwnPrices } from "./prices";
 import type { SnoozePreset } from "./snooze";
 import type { CustomShell } from "./shells";
@@ -41,6 +43,13 @@ export type Preferences = {
   notificationMode: "off" | "notifications" | "sound" | "notifications-and-sound";
   hiddenNavigationEntries: string[];
   showHiddenFiles: boolean;
+  showIgnoredFiles: boolean;
+  /** What was hidden by hand in the Explorer, as paths in the project's folder. */
+  hiddenPaths: string[];
+  fileNesting: boolean;
+  /** One parent per line, such as "*.ts: ${capture}.js". */
+  fileNestingPatterns: string;
+  fileGroups: FileGroups;
   projectGrouping: boolean;
   projectOrder: "updated_at" | "created_at" | "manual";
   workingSection: boolean;
@@ -152,12 +161,17 @@ export const defaults: Preferences = {
   codeFont: "",
   fontSize: 13,
   terminalFont: "",
-  terminalFontSize: 14,
+  terminalFontSize: 12,
   fontSmoothing: true,
   wordWrap: false,
   notificationMode: "off",
   hiddenNavigationEntries: [],
   showHiddenFiles: true,
+  showIgnoredFiles: true,
+  hiddenPaths: [],
+  fileNesting: true,
+  fileNestingPatterns: defaultNesting,
+  fileGroups: {},
   projectGrouping: true,
   projectOrder: "updated_at",
   workingSection: true,
@@ -299,6 +313,7 @@ export const projectKeys = new Set<keyof Preferences>([
   "worktreeCleanupMerged",
   "branchPrefix",
   "disabledSkills",
+  "hiddenPaths",
   "bindings",
 ]);
 /** Small, fast models for titles and other short texts, as T3 Code picks them. */

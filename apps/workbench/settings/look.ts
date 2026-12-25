@@ -7,11 +7,11 @@ const chatWidths = { comfortable: "672px", wide: "1024px", full: "100%" };
 const family = (font: string, fallback: string) => (font ? `"${font}", ${fallback}` : undefined);
 
 export function terminalFont(p: Preferences) {
-  const mono = '"Cascadia Mono", Consolas, monospace';
+  const mono = 'Consolas, "Cascadia Mono", monospace';
   const font = p.separateFonts ? p.terminalFont : p.codeFont;
   return {
     fontFamily: family(font, mono) ?? mono,
-    fontSize: p.separateFonts ? p.terminalFontSize : p.fontSize + 1,
+    fontSize: p.separateFonts ? p.terminalFontSize : p.fontSize,
   };
 }
 

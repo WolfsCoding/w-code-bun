@@ -13,7 +13,7 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(sandbox, { recursive: true, force: true }));
 
-test("rename moves subtrees without replacing existing entries, deletion is nonrecursive", async () => {
+test("rename moves subtrees without replacing existing entries, deletion takes the whole folder", async () => {
   await ws.changeEntry({ kind: "mkdir", path: "src" });
   await ws.save("src/a.txt", "source", null);
   await ws.save("b.txt", "other", null);
@@ -23,11 +23,53 @@ test("rename moves subtrees without replacing existing entries, deletion is nonr
   expect((await ws.read("b.txt")).text).toBe("other");
   await ws.changeEntry({ kind: "rename", path: "src", directory: true, to: "lib" });
   expect((await ws.read("lib/a.txt")).text).toBe("source");
-  await expect(ws.changeEntry({ kind: "delete", path: "lib", directory: true })).rejects.toThrow();
   await expect(ws.changeEntry({ kind: "delete", path: "lib/a.txt", directory: true })).rejects.toThrow();
-  await ws.changeEntry({ kind: "delete", path: "lib/a.txt", directory: false });
+  await expect(ws.changeEntry({ kind: "delete", path: "lib", directory: false })).rejects.toThrow();
+  await ws.save("lib/deep/.hidden", "", null);
   await ws.changeEntry({ kind: "delete", path: "lib", directory: true });
   expect(await ws.list()).toEqual([{ path: "b.txt", name: "b.txt", directory: false }]);
+});
+
+test("a failed change says what went wrong without the system's error", async () => {
+  await ws.changeEntry({ kind: "create", path: "new/a.txt" });
+  await ws.save("b.txt", "kept", null);
+  const failure = (op: Parameters<typeof ws.changeEntry>[0]) =>
+    ws.changeEntry(op).then(
+      () => "",
+      (error) => error.message,
+    );
+  const rename = { kind: "rename", path: "b.txt", directory: false } as const;
+  expect(await failure({ kind: "create", path: "b.txt" })).toBe(
+    "Could not create b.txt. It already exists.",
+  );
+  expect((await ws.read("b.txt")).text).toBe("kept");
+  expect(await failure({ kind: "mkdir", path: "new" })).toBe("Could not create new. It already exists.");
+  expect(await failure({ kind: "mkdir", path: "none/x" })).toBe(
+    "Could not create none/x. The folder to put it in does not exist.",
+  );
+  expect(await failure({ ...rename, to: "none/x" })).toBe(
+    "Could not rename b.txt. The folder to put it in does not exist.",
+  );
+  expect(await failure({ ...rename, to: "new/a.txt" })).toBe(
+    "Could not rename b.txt. new/a.txt already exists.",
+  );
+  expect(await failure({ ...rename, to: "x".repeat(300) })).toBe(
+    "Could not rename b.txt. The name is too long or has characters that are not allowed.",
+  );
+  expect(await failure({ kind: "delete", path: "gone", directory: false })).toBe(
+    "Could not delete gone. It changed on disk. Refresh and try again.",
+  );
+});
+
+test("deleting a folder removes links in it and keeps what they point at", async () => {
+  const outside = join(sandbox, "outside");
+  mkdirSync(outside);
+  writeFileSync(join(outside, "kept.txt"), "kept");
+  await ws.save("lib/a.txt", "", null);
+  symlinkSync(outside, join(root, "lib/link"), process.platform === "win32" ? "junction" : "dir");
+  await ws.changeEntry({ kind: "delete", path: "lib", directory: true });
+  expect(existsSync(join(root, "lib"))).toBeFalse();
+  expect(existsSync(join(outside, "kept.txt"))).toBeTrue();
 });
 
 test("rejects workspace root, traversal, junctions, streams and metadata on both sides", async () => {

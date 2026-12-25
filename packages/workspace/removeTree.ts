@@ -71,7 +71,7 @@ export async function deleteTree(root: string) {
 /** Node reports a junction as a link, but a mounted volume as a plain folder. */
 async function insist(folder: string) {
   if (relative(await realpath(folder), folder) !== "")
-    throw Error(`${folder} leads outside the worktree. Nothing was deleted from there.`);
+    throw Error(`${folder} leads somewhere else. Nothing was deleted from there.`);
 }
 
 /** Runs `visit` on every item and on the items it returns, a few at a time. */

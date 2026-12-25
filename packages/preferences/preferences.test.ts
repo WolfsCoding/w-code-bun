@@ -138,6 +138,7 @@ test("the host refuses values no control can produce", () => {
     { textProvider: "gemini" },
     { claudeTextModel: "--resume" },
     { commitInstructions: "x".repeat(4001) },
+    { fileGroups: { "a/b": ["x"] } },
   ];
   for (const patch of wrong)
     expect(() => prefs.update("device", patch), JSON.stringify(patch)).toThrow();

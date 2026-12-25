@@ -348,6 +348,7 @@ export type GitAction = { revision: string } & (
 );
 export type ExplorerEntry = Entry & { ignored?: boolean };
 export type ExplorerOperation =
+  | { kind: "create"; path: string }
   | { kind: "mkdir"; path: string }
   | { kind: "rename"; path: string; to: string; directory: boolean }
   | { kind: "delete"; path: string; directory: boolean };

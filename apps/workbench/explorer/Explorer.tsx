@@ -1,10 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { Files, CopyMinus, FilePlus2, FolderPlus, RotateCw, Maximize, Minimize, X } from "lucide-react";
 import { FileTree } from "@pierre/trees/react";
 import { ariaKey, commandOf } from "../../../packages/preferences/keys";
+import type { FileGroups } from "../../../packages/preferences/fileGroups";
+import { nestingRules } from "../../../packages/preferences/nesting";
 import type { Info, Repo, Theme } from "../../../packages/protocol";
 import { Actions, type Action, type ExplorerActions } from "./Actions";
-import { bare, useExplorerTree } from "./useExplorerTree";
+import { groupPath } from "./arrange";
+import { bare, parent, within } from "./paths";
+import { useExplorerTree } from "./useExplorerTree";
 import { mention } from "./tabs";
 import { pierreTreeStyle, titleClippedPierreTreeRow } from "./theme";
 import { useWorkspace } from "../app/workspace";
@@ -22,6 +26,10 @@ type Props = {
   error: (e: unknown) => void;
   actions: ExplorerActions;
   toggleHidden: () => void;
+  toggleIgnored: () => void;
+  hiddenPaths: string[];
+  setHidden: (path: string, hidden: boolean) => void;
+  setGroups: (groups: FileGroups) => void;
 };
 
 function row(event: Event) {
@@ -42,10 +50,19 @@ export function Explorer({
   error,
   actions,
   toggleHidden,
+  toggleIgnored,
+  hiddenPaths,
+  setHidden,
+  setGroups,
   repo,
 }: Props) {
   const ws = useWorkspace();
-  const { showHiddenFiles } = usePreferences();
+  const { showHiddenFiles, showIgnoredFiles, fileNesting, fileNestingPatterns, fileGroups } =
+    usePreferences();
+  const arrangement = useMemo(
+    () => ({ rules: fileNesting ? nestingRules(fileNestingPatterns) : [], groups: fileGroups }),
+    [fileNesting, fileNestingPatterns, JSON.stringify(fileGroups)],
+  );
   const [action, show] = useState<Action | null>(null);
   const [maximized, maximize] = useState(false);
   const [editing, edit] = useState(false);
@@ -59,6 +76,9 @@ export function Explorer({
     actions.preview,
     repo,
     showHiddenFiles,
+    showIgnoredFiles,
+    hiddenPaths,
+    arrangement,
   );
   const { tree, query, setQuery, searching, finding } = state;
   function focusTree() {
@@ -71,11 +91,84 @@ export function Explorer({
     if (visible && state.ready && !editing) focusTree();
   }, [visible, state.ready]);
   function selected() {
-    return tree.getSelectedPaths().at(-1) || "";
+    return state.resolve(tree.getSelectedPaths().at(-1) || "").path;
+  }
+  function openMenu(row: string, x: number, y: number) {
+    const { path, group } = state.resolve(row);
+    const selection = tree.getSelectedPaths();
+    const files = (selection.includes(row) ? selection : [row])
+      .map((row) => state.resolve(row).path)
+      .filter((path) => path && !path.endsWith("/"));
+    show({ kind: "menu", path, group, files, x, y });
   }
   const Toggle = state.collapse ? CopyMinus : Files;
   const toggleLabel = state.collapse ? "Collapse all folders" : "Expand all folders";
   const empty = searching ? state.noMatches : state.empty;
+  function hideable(path: string) {
+    const chosen = hiddenPaths.includes(path);
+    if (!path || (!chosen && within(new Set(hiddenPaths), path))) return;
+    return { hidden: chosen, toggle: () => setHidden(path, !chosen) };
+  }
+  const treeProps: ComponentProps<typeof FileTree> = {
+    model: tree,
+    className: "explorer-tree",
+    onPointerOver: titleClippedPierreTreeRow,
+    onClickCapture(e) {
+      const node = row(e.nativeEvent);
+      const at = node?.dataset.itemPath ?? "";
+      const { path, parent } = state.resolve(at);
+      if (
+        !path ||
+        path.endsWith("/") ||
+        e.button !== 0 ||
+        e.ctrlKey ||
+        e.metaKey ||
+        e.shiftKey ||
+        e.altKey ||
+        state.dragging.current.length
+      )
+        return;
+      if (parent) {
+        // The tree would only open and close the row. That is for its arrow, the rest is the file.
+        e.stopPropagation();
+        const arrow = node!.querySelector("[data-icon-name='file-tree-icon-chevron']")!;
+        const item = tree.getItem(at);
+        if (e.detail && e.clientX >= arrow.getBoundingClientRect().left) {
+          if (item && "toggle" in item) item.toggle();
+          return;
+        }
+        state.pick(at);
+      }
+      const selection = tree.getSelectedPaths();
+      if (selection.length === 1 && selection[0] === at) {
+        if (e.detail >= 2) {
+          state.selected.current = path;
+          actions.open(path);
+        } else {
+          state.selected.current = active === path ? "" : path;
+          actions.preview(path);
+        }
+      }
+    },
+    onDragStartCapture(e) {
+      const path = row(e.nativeEvent)?.dataset.itemPath;
+      if (!path) return;
+      const selection = tree.getSelectedPaths();
+      const paths = selection.includes(path) ? selection : [path];
+      state.dragging.current = paths;
+      const dragged = paths.flatMap((p) => {
+        const { path, group } = state.resolve(p);
+        return group === undefined ? path || [] : state.filesIn(p);
+      });
+      const text = dragged.map((p) => mention(bare(p))).join(" ");
+      e.dataTransfer.setData("application/x-t3code-composer-mention", text);
+      e.dataTransfer.setData("text/plain", text);
+    },
+    onDragEnd() {
+      for (const path of state.dragging.current) tree.getItem(path)?.deselect();
+      state.dragging.current = [];
+    },
+  };
   return (
     <section
       className={"explorer" + (maximized ? " explorer-maximized" : "")}
@@ -108,7 +201,8 @@ export function Explorer({
         }
         const node = row(e.nativeEvent);
         if (!node) return;
-        const path = tree.getFocusedPath() || node.dataset.itemPath!;
+        const at = tree.getFocusedPath() || node.dataset.itemPath!;
+        const { path, group } = state.resolve(at);
         if (
           e.key === "F2" ||
           e.key === "Delete" ||
@@ -118,12 +212,10 @@ export function Explorer({
           e.preventDefault();
           e.stopPropagation();
           const rect = node.getBoundingClientRect();
-          show(
-            e.key === "F2" || e.key === "Delete"
-              ? { kind: e.key === "F2" ? "Rename" : "Delete", path }
-              : { kind: "menu", path, x: rect.left + 24, y: rect.bottom },
-          );
-        } else if (e.key === "Enter" && !path.endsWith("/")) {
+          if (e.key !== "F2" && e.key !== "Delete") openMenu(at, rect.left + 24, rect.bottom);
+          else if (group === undefined) show({ kind: e.key === "F2" ? "Rename" : "Delete", path });
+          else if (e.key === "F2") show({ kind: "Rename group", path, group });
+        } else if (e.key === "Enter" && path && !path.endsWith("/")) {
           e.stopPropagation();
           e.preventDefault();
           actions.open(path);
@@ -199,12 +291,7 @@ export function Explorer({
         onContextMenuCapture={(e) => {
           e.preventDefault();
           e.stopPropagation();
-          show({
-            kind: "menu",
-            path: row(e.nativeEvent)?.dataset.itemPath ?? "",
-            x: e.clientX,
-            y: e.clientY,
-          });
+          openMenu(row(e.nativeEvent)?.dataset.itemPath ?? "", e.clientX, e.clientY);
         }}
       >
         {(!state.ready || finding) && !state.error ? (
@@ -215,62 +302,33 @@ export function Explorer({
           <p role="status" className="muted">
             {searching
               ? "No matching files."
-              : showHiddenFiles
+              : showHiddenFiles && showIgnoredFiles
                 ? "This folder is empty."
                 : "No visible files."}
           </p>
         ) : null}
         <FileTree
-          model={tree}
           key={searching ? "search" : "files"}
           aria-label={ws.name + " files"}
-          className="explorer-tree"
+          {...treeProps}
           style={{
             ...pierreTreeStyle(theme === "light" ? "light" : "dark"),
             visibility: empty || finding ? "hidden" : "visible",
           }}
-          onPointerOver={titleClippedPierreTreeRow}
-          onClickCapture={(e) => {
-            const path = row(e.nativeEvent)?.dataset.itemPath;
-            if (
-              !path ||
-              path.endsWith("/") ||
-              e.button !== 0 ||
-              e.ctrlKey ||
-              e.metaKey ||
-              e.shiftKey ||
-              e.altKey ||
-              state.dragging.current.length
-            )
-              return;
-            if (tree.getSelectedPaths().length === 1 && selected() === path) {
-              if (e.detail >= 2) {
-                state.selected.current = path;
-                actions.open(path);
-              } else {
-                state.selected.current = active === path ? "" : path;
-                actions.preview(path);
-              }
-            }
-          }}
-          onDragStartCapture={(e) => {
-            const path = row(e.nativeEvent)?.dataset.itemPath;
-            if (!path) return;
-            const selection = tree.getSelectedPaths();
-            const paths = selection.includes(path) ? selection : [path];
-            state.dragging.current = paths;
-            const text = paths.map((p) => mention(bare(p))).join(" ");
-            e.dataTransfer.setData("application/x-t3code-composer-mention", text);
-            e.dataTransfer.setData("text/plain", text);
-          }}
-          onDragEnd={() => {
-            for (const path of state.dragging.current) tree.getItem(path)?.deselect();
-            state.dragging.current = [];
-          }}
         />
       </div>
       {action && (
-        <Actions key={action.kind} {...{ action, show, info, actions, toggleHidden, refresh, error }} />
+        <Actions
+          key={action.kind}
+          hide={"group" in action && action.group ? undefined : hideable(bare(action.path))}
+          setGroups={(groups, name) => {
+            // Files of other folders are in a group of the same name there.
+            const files = "files" in action ? action.files : [action.path];
+            if (name) for (const file of files) state.expand(groupPath(parent(file), name));
+            setGroups(groups);
+          }}
+          {...{ action, show, info, actions, toggleHidden, toggleIgnored, refresh, error }}
+        />
       )}
     </section>
   );

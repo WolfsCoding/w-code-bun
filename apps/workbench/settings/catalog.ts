@@ -99,7 +99,8 @@ type Base = {
 type Of<T> = { [K in keyof Preferences]: Preferences[K] extends T ? K : never }[keyof Preferences];
 export type FontKey = "interfaceFont" | "promptFont" | "codeFont" | "terminalFont";
 export type TextKey = "addProjectFolder" | "worktreeFolder" | "branchPrefix" | "onePasswordAccount";
-export type ProseKey = "titleInstructions" | "commitInstructions" | "pullInstructions";
+export type ProseKey =
+  "titleInstructions" | "commitInstructions" | "pullInstructions" | "fileNestingPatterns";
 export type Field = Base &
   (
     | { kind: "switch"; id: Of<boolean> }
@@ -277,6 +278,28 @@ export const pages: Partial<Record<Page, Section[]>> = {
           description:
             "Choose whether the sidebar opens at startup. Automatic follows the window width.",
           options: { auto: "Automatic", open: "Open", closed: "Closed" },
+        },
+      ],
+    },
+    {
+      title: "Explorer",
+      fields: [
+        {
+          kind: "switch",
+          id: "fileNesting",
+          title: "File nesting",
+          description: "Fold related files under one file in the Explorer, in every project.",
+          terms: "nest group explorer tree lock",
+        },
+        {
+          kind: "prose",
+          id: "fileNestingPatterns",
+          title: "Nesting patterns",
+          description:
+            "One parent file per line, then a colon and the files to nest under it, separated by commas. Takes *, ${capture}, ${basename} and ${extname}, like VS Code.",
+          terms: "nest group explorer tree glob",
+          placeholder: "package.json: bun.lock, yarn.lock",
+          when: ({ preferences }) => preferences.fileNesting,
         },
       ],
     },
@@ -485,7 +508,7 @@ export const pages: Partial<Record<Page, Section[]>> = {
           title: "Terminal font",
           description: "Terminal output and input.",
           terms: "typography family size monospace",
-          placeholder: "Cascadia Mono",
+          placeholder: monospace,
           when: separate,
         },
         {

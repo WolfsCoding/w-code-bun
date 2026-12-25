@@ -13,11 +13,11 @@
   border-radius: 8px;
   z-index: 12;
 }
-.explorer-toolbar {
-  margin-bottom: 8px;
-  padding: 0 3px 0 5px;
+.workbench .explorer .explorer-toolbar {
+  padding: 0 7px 0 6px;
   gap: 2px;
   color: var(--fg);
+  border-bottom: none;
 }
 .explorer-separator {
   height: 16px;
@@ -38,8 +38,7 @@
 }
 .explorer-toolbar input:not(:focus)::placeholder {
   color: var(--fg);
-  font-size: 12px;
-  font-weight: 550;
+  font-weight: 600;
 }
 .explorer-toolbar input {
   height: 28px;
@@ -80,6 +79,9 @@
 }
 .explorer-menu .item svg {
   color: var(--muted);
+}
+.explorer-menu .item[aria-checked="true"] svg {
+  color: var(--blue);
 }
 .explorer-menu .item:has(.lucide-trash-2) {
   color: var(--negative);

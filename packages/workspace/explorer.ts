@@ -1,6 +1,8 @@
-import { lstatSync, mkdirSync, renameSync, rmdirSync, unlinkSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import type { Entry, ExplorerEntry, ExplorerOperation } from "../protocol";
 import { checkIgnoredPaths } from "./git";
+import { deleteTree } from "./removeTree";
 
 // Don't recurse into large generated directories, including in non-Git workspaces.
 const generated = new Set([
@@ -87,25 +89,56 @@ export async function listFiles(root: string, list: (path: string) => Promise<En
   return { paths, truncated: false };
 }
 
+/** Says what failed and why, without the system's error code. */
+function failureOf(
+  op: ExplorerOperation,
+  { code, message }: NodeJS.ErrnoException,
+  target: (path: string) => string,
+) {
+  const verb = op.kind === "mkdir" ? "create" : op.kind;
+  const partly = code && op.kind === "delete" && op.directory ? "completely " : "";
+  const failed = `Could not ${partly}${verb} ${op.path}. `;
+  if (!code) return failed + message.replace(/\.?$/, ".");
+  if (code === "EEXIST") return failed + "It already exists.";
+  if (code === "EBUSY")
+    return failed + "It is in use by a terminal or another program. Close that and try again.";
+  if (code === "EPERM" || code === "EACCES")
+    return failed + "It may be in use, or you do not have permission.";
+  if (op.kind === "delete") return failed + "Something else changed it at the same time. Try again.";
+  if (code === "ENOENT" && !existsSync(dirname(target(op.kind === "rename" ? op.to : op.path))))
+    return failed + "The folder to put it in does not exist.";
+  if (code === "ENOENT" || code === "EINVAL" || code === "ENAMETOOLONG")
+    return failed + "The name is too long or has characters that are not allowed.";
+  return failed + "The system did not allow it.";
+}
+
 // All paths go through Workspace's component checks, even the destination of a move.
-// No async gap between checking the source and mutating it within this host.
-export function changeEntry(op: ExplorerOperation, target: (path: string) => string) {
-  const source = target(op.path);
-  if (op.kind === "mkdir") {
-    mkdirSync(source);
+export async function changeEntry(op: ExplorerOperation, target: (path: string) => string) {
+  try {
+    await change(op, target);
     return true;
+  } catch (error) {
+    throw Error(failureOf(op, error as NodeJS.ErrnoException, target));
   }
-  const stat = lstatSync(source);
-  if (!(stat.isFile() || stat.isDirectory()) || stat.isDirectory() !== op.directory)
-    throw Error("The entry changed on disk. Refresh and try again.");
+}
+
+// No async gap between checking the source and mutating it within this host.
+async function change(op: ExplorerOperation, target: (path: string) => string) {
+  const source = target(op.path);
+  if (op.kind === "create") {
+    mkdirSync(dirname(source), { recursive: true });
+    return writeFileSync(source, "", { flag: "wx" });
+  }
+  if (op.kind === "mkdir") return mkdirSync(source);
+  const stat = lstatSync(source, { throwIfNoEntry: false });
+  if (!stat || !(stat.isFile() || stat.isDirectory()) || stat.isDirectory() !== op.directory)
+    throw Error("It changed on disk. Refresh and try again.");
   if (op.kind === "rename") {
     const destination = target(op.to);
-    if (lstatSync(destination, { throwIfNoEntry: false })) throw Error("Destination already exists");
+    if (lstatSync(destination, { throwIfNoEntry: false })) throw Error(op.to + " already exists.");
     renameSync(source, destination);
   } else if (op.kind === "delete") {
-    // Never recursively delete an uninspected directory, including hidden metadata.
-    if (op.directory) rmdirSync(source);
+    if (op.directory) await deleteTree(source);
     else unlinkSync(source);
   } else throw Error("Unknown Explorer operation");
-  return true;
 }

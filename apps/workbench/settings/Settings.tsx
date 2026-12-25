@@ -37,6 +37,8 @@ const kept = new Set<keyof Preferences>([
   "reuseModel",
   "reuseTabs",
   "disabledSkills",
+  "hiddenPaths",
+  "fileGroups",
   "bindings",
 ]);
 const restorable = (Object.keys(defaults) as (keyof Preferences)[]).filter((key) => !kept.has(key));

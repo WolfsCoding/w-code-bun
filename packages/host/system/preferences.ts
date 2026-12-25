@@ -15,6 +15,7 @@ import {
   type StoredPreferences,
 } from "../../preferences";
 import { isLocked, type Policy } from "../../policy";
+import { validFileGroups } from "../../preferences/fileGroups";
 import { validBindings } from "../../preferences/keymap";
 import { validShellName, validShells } from "../../preferences/shells";
 import { languages, type Language } from "../../preferences/languages";
@@ -80,6 +81,14 @@ export function validPreference(key: keyof Preferences, value: unknown) {
         value.length <= 500 &&
         value.every((name) => text(name, 200) && name.trim() !== "")
       );
+    case "hiddenPaths":
+      return (
+        Array.isArray(value) &&
+        value.length <= 500 &&
+        value.every((path) => text(path, 1000) && path !== "")
+      );
+    case "fileGroups":
+      return validFileGroups(value);
     case "favoriteModels":
       return (
         Array.isArray(value) &&
@@ -117,6 +126,7 @@ export function validPreference(key: keyof Preferences, value: unknown) {
     case "commitInstructions":
     case "pullInstructions":
     case "titleInstructions":
+    case "fileNestingPatterns":
       return typeof value === "string" && value.length <= 4000 && !/[^\P{Cc}\n\t]/u.test(value);
     case "snapShotKey":
       return isGlobalKey(value);

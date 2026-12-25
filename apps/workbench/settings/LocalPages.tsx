@@ -16,6 +16,7 @@ import codeOss from "../../../licenses/code-oss.txt" with { type: "text" };
 import codicons from "../../../licenses/codicons.txt" with { type: "text" };
 import inter from "../../../licenses/inter.txt" with { type: "text" };
 import t3code from "../../../licenses/t3code.txt" with { type: "text" };
+import vscicons from "../../../licenses/vscicons.txt" with { type: "text" };
 import xterm from "../../../licenses/xterm.txt" with { type: "text" };
 import xtermFit from "../../../licenses/xterm-fit.txt" with { type: "text" };
 import { call, callIn } from "../app/api";
@@ -36,6 +37,7 @@ import { CleanupResult } from "./CleanupResult";
 const licenses = {
   "Code - OSS": codeOss,
   Codicons: codicons,
+  "Icons - Maintained": vscicons,
   Inter: inter,
   "T3 Code": t3code,
   "xterm.js": xterm,
