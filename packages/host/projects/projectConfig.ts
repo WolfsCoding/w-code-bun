@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
-import { closeSync, fstatSync, lstatSync, openSync, readFileSync } from "node:fs";
+import { closeSync, fstatSync, lstatSync, openSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
+import { within } from "./worktreeCleanup";
 import {
   configFile,
   parseProjectConfig,
@@ -65,6 +66,21 @@ export function projectConfigs(db: Database) {
           allowed: allowed.get(root, action.name)?.contents === contents(action),
         })),
       };
+    },
+    settings: (root: string) => read(root).settings,
+    /** The sparse checkout patterns for new worktrees, or undefined to check out every file. */
+    sparsePatterns(root: string) {
+      const { sparsePatterns: path } = read(root);
+      if (path === undefined) return;
+      try {
+        const file = realpathSync(join(root, path));
+        if (!within(realpathSync(root))(file)) throw Error("Outside the project");
+        return readFileSync(file, "utf8");
+      } catch {
+        throw Error(
+          `${configFile} names the sparse checkout file "${path}", which is not a file in the project.`,
+        );
+      }
     },
     /** Allows the actions exactly as the user saw them. */
     allow(root: string, actions: ProjectAction[]) {

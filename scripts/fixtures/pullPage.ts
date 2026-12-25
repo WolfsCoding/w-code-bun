@@ -16,13 +16,22 @@ const noRun: HostOptions["run"] = async () => {
 export async function pullPage(
   pulls: FakePull[],
   check: (page: PullPage) => Promise<void>,
-  { clock = false, ...options }: Pick<HostOptions, "run" | "generate"> & { clock?: boolean } = {},
+  {
+    clock = false,
+    prepare,
+    ...options
+  }: Pick<HostOptions, "run" | "generate" | "terminal"> & {
+    clock?: boolean;
+    /** Fills the repository before the app opens it. */
+    prepare?: (root: string, profile: string) => Promise<void>;
+  } = {},
 ) {
   const project = await fixture();
   const git = (...args: string[]) =>
     assert.equal(Bun.spawnSync(["git", ...args], { cwd: project.root }).exitCode, 0, args.join(" "));
   git("init", "-q", "-b", "main");
   git("remote", "add", "origin", `https://github.com/${repository}.git`);
+  await prepare?.(project.root, project.profile);
   const github = await fakeGithub(project.profile, pulls);
   const host = startHost({
     ...project,

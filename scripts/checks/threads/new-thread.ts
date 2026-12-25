@@ -199,11 +199,17 @@ try {
   // open panel closes with it and returns to the thread it belongs to.
   await tools.getByRole("button", { name: "Thread Files", exact: true }).click();
   await page.locator(".panel-view:visible").waitFor();
+  const opened = saved(
+    ({ threads, current }) =>
+      threads.find((thread) => thread.id === current)?.messages.length === 0 &&
+      threads.some((thread) => thread.title === "comet launch check"),
+  );
   await page.keyboard.press("Control+n");
   await heading("What should we build in comet?").waitFor();
   assert.equal(await bar.locator('[aria-current="true"], .tb-row.current').count(), 0);
   await unselected();
   await shot("3-new-thread");
+  await opened;
   await page.reload();
   await heading("What should we build in comet?").waitFor();
   await unselected();

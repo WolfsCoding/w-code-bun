@@ -1,3 +1,4 @@
+import type { SharedPreferences } from "../preferences";
 import { previewAddress } from "./preview";
 
 export const projectColors = [
@@ -201,9 +202,17 @@ export type ProjectConfig = {
   actions: ProjectAction[];
   /** Folders whose repositories are left out, relative to the project. */
   ignored: string[];
+  /** The image shown for the project unless the user picks an icon. */
+  icon?: string;
+  /** The file with the sparse checkout patterns of new worktrees. */
+  sparsePatterns?: string;
+  settings?: SharedPreferences;
   /** Why the file could not be used. */
   problem?: string;
 };
+
+const threadStarts = { local: "checkout", worktree: "worktree" } as const;
+const submoduleModes = ["none", "top-level", "recursive"] as const;
 
 /** Reads the text of `w.json`. The first mistake in it is thrown and nothing of it is used. */
 export function parseProjectConfig(text: string): ProjectConfig {
@@ -214,7 +223,14 @@ export function parseProjectConfig(text: string): ProjectConfig {
     throw Error("is not valid JSON.");
   }
   if (!config || typeof config !== "object" || Array.isArray(config)) throw Error("holds no settings.");
-  const { scripts = [], ignoreRepositories = [] } = config as Record<string, unknown>;
+  const {
+    scripts = [],
+    ignoreRepositories = [],
+    iconPath,
+    worktreeSparsePatternsPath: sparse,
+    defaultThreadEnvMode: start,
+    worktreeSubmodules,
+  } = config as Record<string, unknown>;
   if (!Array.isArray(scripts) || scripts.length > 50) throw Error("needs a list of up to 50 scripts.");
   const names = new Set<string>();
   const actions = scripts.map((script: unknown, index) => {
@@ -241,5 +257,26 @@ export function parseProjectConfig(text: string): ProjectConfig {
   const ignored = ignoreRepositories.map((path) =>
     path.replaceAll("\\", "/").replace(/^\.\//, "").replace(/\/+$/, ""),
   );
-  return { actions, ignored };
+  const isPath = (path: unknown): path is string =>
+    typeof path === "string" && !!path.trim() && path.length <= 1024 && !/\p{Cc}/u.test(path);
+  if (iconPath !== undefined && !(isPath(iconPath) && imageType(iconPath)))
+    throw Error("needs the path of an image in iconPath.");
+  if (sparse !== undefined && !isPath(sparse))
+    throw Error("needs the path of a file in worktreeSparsePatternsPath.");
+  if (start !== undefined && start !== "local" && start !== "worktree")
+    throw Error('needs "local" or "worktree" in defaultThreadEnvMode.');
+  const submodules = submoduleModes.find((mode) => mode === worktreeSubmodules);
+  if (worktreeSubmodules !== undefined && !submodules)
+    throw Error('needs "none", "top-level" or "recursive" in worktreeSubmodules.');
+  const settings: SharedPreferences = {
+    ...(start && { threadStart: threadStarts[start] }),
+    ...(submodules && { worktreeSubmodules: submodules }),
+  };
+  return {
+    actions,
+    ignored,
+    ...(iconPath && { icon: iconPath }),
+    ...(sparse && { sparsePatterns: sparse }),
+    ...((start || submodules) && { settings }),
+  };
 }

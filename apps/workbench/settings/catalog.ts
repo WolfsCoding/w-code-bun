@@ -100,7 +100,11 @@ type Of<T> = { [K in keyof Preferences]: Preferences[K] extends T ? K : never }[
 export type FontKey = "interfaceFont" | "promptFont" | "codeFont" | "terminalFont";
 export type TextKey = "addProjectFolder" | "worktreeFolder" | "branchPrefix" | "onePasswordAccount";
 export type ProseKey =
-  "titleInstructions" | "commitInstructions" | "pullInstructions" | "fileNestingPatterns";
+  | "titleInstructions"
+  | "commitInstructions"
+  | "pullInstructions"
+  | "branchInstructions"
+  | "fileNestingPatterns";
 export type Field = Base &
   (
     | { kind: "switch"; id: Of<boolean> }
@@ -745,6 +749,15 @@ export const pages: Partial<Record<Page, Section[]>> = {
           options: permissionLabels,
         },
         {
+          kind: "choice",
+          id: "threadStart",
+          title: "Workspace",
+          description:
+            "Where new threads work in projects with Git. A new worktree has a branch and folder of its own, so several threads can edit at once.",
+          terms: "worktree checkout branch isolated",
+          options: { checkout: "Current checkout", worktree: "New worktree" },
+        },
+        {
           kind: "switch",
           id: "reuseModel",
           title: "Reuse model and effort",
@@ -933,6 +946,29 @@ export const pages: Partial<Record<Page, Section[]>> = {
       title: "Branches",
       fields: [
         {
+          kind: "choice",
+          id: "branchNaming",
+          title: "Worktree branch naming",
+          description:
+            "How a model names new worktree branches from your first message. With a semantic prefix it picks one that fits the work, such as feat/ or fix/.",
+          terms: "worktree branch name generate",
+          options: {
+            static: "Static prefix",
+            semantic: "Semantic prefix",
+            custom: "Custom instructions",
+          },
+        },
+        {
+          kind: "prose",
+          id: "branchInstructions",
+          title: "Branch naming instructions",
+          description:
+            "Added to the prompt for branch names. The model returns the complete name, without a prefix or suffix added.",
+          terms: "worktree prompt custom",
+          placeholder: "Use w/ followed by the issue ID and a short description.",
+          when: ({ preferences }) => preferences.branchNaming === "custom",
+        },
+        {
           kind: "text",
           id: "branchPrefix",
           title: "Branch prefix",
@@ -940,6 +976,7 @@ export const pages: Partial<Record<Page, Section[]>> = {
             "Starts the name of each new worktree branch. For example, w or w/ begins with w/. Leave empty for no prefix.",
           terms: "worktree branch naming",
           placeholder: "No prefix",
+          when: ({ preferences }) => preferences.branchNaming === "static",
         },
       ],
     },

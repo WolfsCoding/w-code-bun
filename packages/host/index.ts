@@ -9,9 +9,17 @@ import { createConnect, type WindowDirectory } from "../connect";
 import { realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, isAbsolute, sep } from "node:path";
 import { Workspace } from "../workspace";
-import { fetchRemote, resolveWorktree, worktreePaths, worktrees } from "../workspace/worktrees";
+import {
+  dropWorktree,
+  fetchRemote,
+  resolveWorktree,
+  worktreePaths,
+  worktrees,
+  worktreeStart,
+} from "../workspace/worktrees";
 import { locate, savedSessions, sessionHomes, type SessionHomes } from "./threads/savedSessions";
 import { findRepositories, repositories, requireRepository } from "../workspace/repositories";
+import { addRepositories, joinable, restoreRepositories } from "../workspace/worktreeRepositories";
 import { issueMethods } from "../issues";
 import { githubIssues } from "../issues/github";
 import { issueScope, type IssueScope } from "../issues/types";
@@ -60,6 +68,8 @@ import { agentRegistry, installedAgent } from "./agents/registry";
 import { modelPrices } from "./usage/prices";
 import { generateText, TextError } from "../agents/textGeneration";
 import {
+  branchPrompt,
+  cleanBranch,
   cleanCommit,
   cleanPull,
   cleanSuggestion,
@@ -75,6 +85,7 @@ import { textWriter } from "./texts/texts";
 import { setupMark } from "./projects/setup";
 import { allowsAccess, allowsProvider, refusal, type Policy } from "../policy";
 import type { Updater } from "../update";
+import { linkOf } from "../pulls/model";
 import { pullGuides } from "./texts/guides";
 import { usageLedger } from "./usage/usage";
 import { sessionLogs } from "./usage/sessionLogs";
@@ -327,7 +338,8 @@ export function startHost(options: HostOptions) {
   const store = projectStore(db, options.frontend);
   const { policy } = options;
   const allows = (provider: Thread["provider"]) => allowsProvider(policy, provider);
-  const preferences = preferenceStore(db, store.scope, options.frontend, policy);
+  const configs = projectConfigs(db);
+  const preferences = preferenceStore(db, store.scope, options.frontend, policy, configs.settings);
   const ledger = usageLedger(db, options.frontend);
   const frames = frameStore(db);
   const logs =
@@ -569,7 +581,7 @@ export function startHost(options: HostOptions) {
     for (const holder of [...store.open().map((project) => project.id), ...worktreeOwners.keys()]) {
       const project = owner(holder);
       if (!project || !within(holder)(root)) continue;
-      const found = findRepositories(holder, configs.read(project).ignored);
+      const found = findRepositories(holder, configs.read(project).ignored, worktreeOwners.has(holder));
       if (!found.some((path) => join(holder, path) === root)) continue;
       await requireRepository(root);
       requireOpen();
@@ -672,6 +684,9 @@ export function startHost(options: HostOptions) {
     return !!job || left.close(id);
   }
   const outputs = commandOutputs();
+  /** Whether an agent works in a folder, or around it when it is a repository in a project. */
+  const working = (root: string) =>
+    [...jobs.values()].some((job) => job.root === root || job.root === repositoryHolders.get(root));
   let releaseAwake: (() => void) | undefined;
   function syncAwake() {
     const wanted = !stopping && jobs.size > 0 && resolvePreferences(preferences.read()).keepAwake;
@@ -755,9 +770,17 @@ export function startHost(options: HostOptions) {
     projects: Object.fromEntries(
       store.list().map((project) => [project.id, preferences.read(project.root).project]),
     ),
+    shared: Object.fromEntries(
+      store.list().map((project) => [project.id, configs.settings(project.root)]),
+    ),
   });
   const settingsAt = (at: Checkout) =>
     resolvePreferences(preferences.read(store.find(owner(at.root) ?? "")?.root));
+  /** What new worktrees of a checkout's project follow. */
+  const worktreeSettings = (at: Checkout) => ({
+    ...settingsAt(at),
+    sparsePatterns: configs.sparsePatterns(owner(at.root) ?? at.root),
+  });
   // Worktrees live in the built-in workbench, so only its host may remove them.
   const created = worktreeSupport
     ? worktreeCleanup(db, {
@@ -766,6 +789,8 @@ export function startHost(options: HostOptions) {
         open: store.open,
         state: store.read,
         preferences: preferences.read,
+        restoreRepositories: (project, folder, branch) =>
+          restoreRepositories(project, folder, branch, configs.read(project).ignored),
         busy(folder) {
           if ([...jobs.values()].some((job) => [job.root, ...(job.folders ?? [])].some(within(folder))))
             return "An agent is working in it. Stop it or wait until it is done.";
@@ -874,6 +899,13 @@ export function startHost(options: HostOptions) {
       }
       return { ...catalog, context: worktreeContext(thread) };
     },
+    async worktreeStart(at) {
+      const project = owner(at.root);
+      const start = worktreeSupport ? await worktreeStart(at.root) : null;
+      if (!start || !project) return start;
+      const repositories = await joinable(project, configs.read(project).ignored);
+      return { ...start, ...(repositories.length && { repositories }) };
+    },
     async openWorktree(at, request) {
       const project = owner(at.root);
       if (!worktreeSupport || !project) throw Error("Worktrees require the built-in workbench.");
@@ -881,15 +913,20 @@ export function startHost(options: HostOptions) {
       const reviewed = context && worktreeContext(context.thread);
       if (context !== undefined && (!reviewed || reviewed.text !== context.text))
         throw Error("The request changed or is unavailable. Refresh and review the context again.");
-      const root = await resolveWorktree(
-        at.root,
-        request,
-        resolvePreferences(preferences.read(store.find(project)?.root)),
-        (root, commit) => {
-          requireOpen();
-          if (request.kind === "create") created?.record(root, project, request.branch, commit);
-        },
-      );
+      const options = request.kind === "create" ? worktreeSettings(at) : undefined;
+      const root = await resolveWorktree(at.root, request, options, (root, commit) => {
+        requireOpen();
+        if (request.kind === "create") created?.record(root, project, request.branch, commit);
+      });
+      if (request.kind === "create" && request.repositories?.length)
+        try {
+          const { branch, ref } = request;
+          const { ignored } = configs.read(project);
+          await addRepositories(project, root, request.repositories, { branch, ref, ignored, options });
+        } catch (error) {
+          await dropWorktree(project, root, request.branch).catch(() => {});
+          throw error;
+        }
       requireOpen();
       created?.requireKept(root);
       if (!store.find(project)) throw Error("Unknown workspace");
@@ -935,6 +972,19 @@ export function startHost(options: HostOptions) {
       const clean = cleanTitle(title);
       if (!clean) throw new TextError("The model gave no usable title.");
       return clean;
+    },
+    async generateBranchName(at, { thread, provider, account, message }) {
+      if (typeof message !== "string" || !message.trim()) throw Error("Nothing to name it after");
+      const settings = settingsAt(at);
+      const { branchNaming: naming, branchInstructions, branchPrefix } = settings;
+      const { branch } = await texts.write({
+        ...{ kind: "branch", thread, provider, account, settings },
+        prompt: () => branchPrompt({ message, naming, instructions: branchInstructions }),
+        keys: ["branch"],
+      });
+      const name = cleanBranch(branch, naming, branchPrefix);
+      if (!name) throw new TextError("The model gave no usable name.");
+      return name;
     },
     async suggestPrompt(at, { thread, provider, account, conversation }) {
       if (typeof conversation !== "string" || !conversation.trim()) throw Error("Nothing to go by");
@@ -1016,6 +1066,30 @@ export function startHost(options: HostOptions) {
       await (await pullProvider(at.root)).act(ref, action);
       return true;
     },
+    async checkoutPull(at, ref, place) {
+      const project = owner(at.root);
+      if (place !== "worktree" && place !== "checkout") throw Error("Unknown place");
+      if (place === "worktree" && (!worktreeSupport || !project))
+        throw Error("Worktrees require the built-in workbench.");
+      const { scope, detail } = await pullProvider(at.root);
+      const pull = await detail(typeof ref === "number" ? { ...scope, number: ref } : ref);
+      const done = await at.workspace.checkoutPull({
+        ...{ pull, place, busy: working },
+        options: place === "worktree" ? worktreeSettings(at) : undefined,
+        created(root, branch, commit) {
+          requireOpen();
+          created?.record(root, project!, branch, commit);
+        },
+      });
+      requireOpen();
+      if (place === "worktree") {
+        created?.requireKept(done.root);
+        if (!store.find(project!)) throw Error("Unknown workspace");
+        if (done.root !== project) worktreeOwners.set(done.root, project!);
+        mount(done.root);
+      }
+      return { ...done, link: linkOf(pull) };
+    },
     pullGuide: async (_, url) => guides.read(url),
     writePullGuide: async (at, thread, provider, pull, account) =>
       guides.write(await pullProvider(at.root), pull, {
@@ -1024,15 +1098,19 @@ export function startHost(options: HostOptions) {
       }),
     cancelPullGuide: async (_, url) => guides.cancel(url),
     branches: (at) => at.workspace.branches(),
-    repositories: (at) => repositories(at.root, configs.read(owner(at.root) ?? at.root).ignored),
+    repositories: (at) =>
+      repositories(
+        at.root,
+        configs.read(owner(at.root) ?? at.root).ignored,
+        worktreeOwners.has(at.root),
+      ),
     compareBranch: (at, ref) => at.workspace.compareBranch(ref),
     commits: (at) => at.workspace.commits(),
     commitFiles: (at, id) => at.workspace.commitFiles(id),
     rangeDiff: (at, range, path, from) => at.workspace.rangeDiff(range, path, from),
     async branchAction(at, action) {
       const wait = () => {
-        const folders = [at.root, repositoryHolders.get(at.root)];
-        if ([...jobs.values()].some((job) => folders.includes(job.root)))
+        if (working(at.root))
           throw Error("An agent is working in this folder. Try again when it is done.");
       };
       wait();
@@ -1084,6 +1162,7 @@ export function startHost(options: HostOptions) {
       project,
       threads,
       preferences: preferences.read(project.root).project,
+      shared: configs.settings(project.root),
       recovery: recovery && { [project.root]: recovery },
       activeTurns,
     }));
@@ -1093,7 +1172,6 @@ export function startHost(options: HostOptions) {
     options.run
       ? { codex: allows("codex"), claude: allows("claude") }
       : accounts.found(await availableProviders());
-  const configs = projectConfigs(db);
   function projectRoot(id: string) {
     const project = store.find(id);
     if (!project || project.archived) throw Error("Unknown project");
@@ -1671,14 +1749,17 @@ export function startHost(options: HostOptions) {
       if (!project) throw Error("Unknown project");
       if (path !== undefined && typeof path !== "string") throw Error("Invalid path");
       const { icon } = project;
-      const relative =
-        path ?? (icon ? (icon.kind === "file" ? icon.path : undefined) : findFavicon(project.root));
-      if (!relative) return null;
-      try {
-        return await imageUrl(assetPath(project.root, relative));
-      } catch {
-        return null;
-      }
+      const image = async (relative?: string) => {
+        if (!relative) return null;
+        try {
+          return await imageUrl(assetPath(project.root, relative));
+        } catch {
+          return null;
+        }
+      };
+      if (path !== undefined || icon)
+        return image(path ?? (icon?.kind === "file" ? icon.path : undefined));
+      return (await image(configs.read(project.root).icon)) ?? image(findFavicon(project.root));
     },
     saveSecret: async (value) => secrets.save(await typed(value)),
     async init() {

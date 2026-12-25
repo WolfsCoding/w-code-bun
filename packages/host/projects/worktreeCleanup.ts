@@ -37,6 +37,8 @@ type Deps = {
   preferences: (root: string) => StoredPreferences;
   /** What runs in `folder` or below it, as a reason not to remove it. */
   busy: (folder: string) => string | undefined;
+  /** Puts back the other repositories that were in a worktree. Returns those that could not. */
+  restoreRepositories: (project: string, folder: string, branch: string) => Promise<string[]>;
   /** Lets go of a removed worktree. */
   release: (root: string) => void;
 };
@@ -268,6 +270,9 @@ export function worktreeCleanup(db: Database, { clock = systemClock, ...deps }: 
           clock.now(),
           root,
         ]);
+      const failed = await deps.restoreRepositories(home, restored, row.branch);
+      if (failed.length)
+        throw Error(`The worktree is back, but these repositories in it are not: ${failed.join(", ")}.`);
       return restored;
     },
     removed: (): RemovedWorktree[] =>

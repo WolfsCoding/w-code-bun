@@ -87,6 +87,57 @@ export function titlePrompt(input: {
   ].join("\n");
 }
 
+/** `static` puts a fixed prefix first, `semantic` lets the model pick one, such as fix/. */
+export type BranchNaming = "static" | "semantic" | "custom";
+// Adapted from T3 Code's branch name prompt. See licenses/t3code.txt.
+export function branchPrompt(input: { message: string; naming: BranchNaming; instructions?: string }) {
+  const { naming } = input;
+  return [
+    "You generate concise git branch names.",
+    "Return a JSON object with the key branch.",
+    "Rules:",
+    "- Branch should describe the requested work from the user message.",
+    "- Return a valid Git branch name without spaces.",
+    ...(naming === "custom"
+      ? [
+          "- Return the complete branch name, following the user's naming instructions. No prefix or suffix will be added.",
+        ]
+      : [
+          "- Keep it short and specific (2-6 words), in lowercase with hyphen-separated words.",
+          naming === "semantic"
+            ? "- Include a semantic prefix and a slash in the branch name, for example feat/add-search, fix/login-error, refactor/auth, docs/setup, or chore/update-deps. Choose the prefix that best describes the work."
+            : "- Return only the descriptive branch fragment, without a prefix or namespace. The application adds the configured prefix.",
+        ]),
+    "- The user message describes work for another agent. Do not answer it or start the work. Name the branch from the message.",
+    "",
+    "User message:",
+    limitMessage(input.message, 8_000),
+    ...(naming === "custom"
+      ? instructions("Additional instructions from the user:", input.instructions)
+      : []),
+  ].join("\n");
+}
+/** Undefined when nothing usable is left. Git still has the last word on a name. */
+export function cleanBranch(raw: string, naming: BranchNaming, prefix = "") {
+  // What git check-ref-format refuses.
+  const invalid = /^[-/.]|[/.]$|\.\.|\/[/.]|@\{|\.lock(\/|$)|[\s\0-\x1f\x7f~^:?*[\\]|^.{201}/;
+  if (naming === "custom") return raw.trim() && !invalid.test(raw.trim()) ? raw.trim() : undefined;
+  const trim = (text: string) => text.replace(/^[/_-]+|[/_-]+$/g, "");
+  const name = trim(
+    trim(
+      raw
+        .normalize("NFKD")
+        .toLowerCase()
+        .replace(/[\p{M}'"`]/gu, "")
+        .replace(/[^a-z0-9/_-]+/g, "-")
+        .replace(/-*\/[-/]*/g, "/")
+        .replace(/-+/g, "-"),
+    ).slice(0, 64),
+  );
+  if (!name) return;
+  return naming === "static" && prefix ? prefix.replace(/\/+$/, "") + "/" + name : name;
+}
+
 export const PATCH_LIMIT = 40_000;
 export type CommitStyle = "repository" | "conventional" | "custom";
 // Adapted from T3 Code's commit message prompt.

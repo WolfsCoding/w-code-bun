@@ -84,7 +84,7 @@ import { delegatesOf } from "./chat/delegates";
 import { addAttachments } from "./chat/attachments";
 import { checkAttachments } from "./chat/files";
 import { isPending } from "./chat/display";
-import { useChatRuns } from "./chat/useChatRuns";
+import { useChatRuns, type SendMode } from "./chat/useChatRuns";
 import { holdDraft } from "./chat/queue";
 import { firstMessage } from "./chat/titles";
 import { useSnapShots } from "./chat/useSnapShots";
@@ -124,6 +124,8 @@ import { reconcileThread } from "./explorer/tabs";
 import { call, callIn } from "./app/api";
 import { applyChanges } from "../../packages/protocol/sync";
 import { useSync } from "./app/useSync";
+import { moveTo as inFolder, startingBranch } from "./worktrees/start";
+import { useWorktreeStarts } from "./worktrees/useWorktreeStarts";
 import { Worktrees } from "./worktrees/Worktrees";
 import { IssuesPage } from "./issues/IssuesPage";
 import { issueName, type IssueRef } from "../../packages/issues/types";
@@ -137,7 +139,7 @@ import { PreferencesContext } from "./settings/context";
 import { useSettings } from "./settings/preferences";
 import { paletteVars } from "./themes/palette";
 import { threadAlert } from "./settings/notifications";
-import { freshThreadDefaults, resolvePreferences } from "../../packages/preferences";
+import { branchPrefixOf, freshThreadDefaults, resolvePreferences } from "../../packages/preferences";
 import { PolicyContext } from "./policy/Managed";
 import { chord, type Command as CommandId } from "../../packages/preferences/keymap";
 import { ariaKey, commandOf, installKeymap, setKeymap, shownKey } from "../../packages/preferences/keys";
@@ -384,11 +386,16 @@ export function Workbench({ info }: { info: Info }) {
   function newThread(home?: Home, extra?: Partial<Thread>) {
     const listed = scoped.length ? scoped : projects;
     const first = listed.find((project) => project.id !== scratch) ?? listed[0];
+    // Threads that get a worktree each do not share the selected one's.
+    const beside = (thread: Thread): Home =>
+      settings.preferencesOf(thread.project).threadStart === "worktree"
+        ? { project: thread.project }
+        : thread;
     // A sidebar that hides the selected thread's project would hide the new thread too.
     const target =
       home ??
       (workspace && listed.some((project) => project.id === selected.project)
-        ? selected
+        ? beside(selected)
         : first && { project: first.id });
     if (!target) return void addProject();
     const next = freshThread(target);
@@ -433,7 +440,7 @@ export function Workbench({ info }: { info: Info }) {
       ...{ source, picks },
       call: callIn,
       root: rootOf(source)!,
-      branchPrefix: preferences.branchPrefix,
+      branchPrefix: branchPrefixOf(preferences),
       send(next) {
         set((s) => ({ ...s, threads: [next, ...s.threads] }));
         send(next);
@@ -488,7 +495,11 @@ export function Workbench({ info }: { info: Info }) {
     else {
       const next = newThread(
         home,
-        draft === undefined ? undefined : { draft, access: "approval-required" },
+        // This checkout was picked, also where new threads get a worktree by default.
+        {
+          start: { kind: "checkout" },
+          ...(draft !== undefined && { draft, access: "approval-required" }),
+        },
       );
       if (next && created) void actionRuns.setUp(next, root);
     }
@@ -499,8 +510,9 @@ export function Workbench({ info }: { info: Info }) {
     setRepos(({ [root]: _, ...rest }) => rest);
     checkWorktree();
   }
-  function load({ project, threads, preferences: overrides, recovery, activeTurns }: AddedProject) {
-    if (overrides) settings.adopt(project.id, overrides);
+  function load(added: AddedProject) {
+    const { project, threads, preferences: overrides, recovery, activeTurns } = added;
+    if (overrides) settings.adopt(project.id, overrides, added.shared);
     // A clone can take minutes, and threads can start meanwhile.
     const known = new Set(latestState.current.threads.map((x) => x.id));
     const returned = threads.filter((x) => !known.has(x.id));
@@ -857,6 +869,15 @@ export function Workbench({ info }: { info: Info }) {
     configs,
     sendQueued,
     notify,
+  });
+  // A thread whose worktree is being set up keeps the message until that is done.
+  const deliver = (thread: Thread, how?: SendMode) =>
+    actionRuns.waiting(thread.id) ? flushSync(() => patch(holdDraft, thread.id)) : send(thread, how);
+  const worktreeStarts = useWorktreeStarts({
+    threads: state.threads,
+    preferencesOf: settings.preferencesOf,
+    setUp: (thread, root) => void actionRuns.setUp(thread, root),
+    ...{ rootOf, patch, deliver, report },
   });
   // The host starts a scheduled run and keeps its thread until a saved state holds it.
   const taskVersion = useTaskEvents(({ threads, activeTurns, continued }) => {
@@ -1218,8 +1239,33 @@ export function Workbench({ info }: { info: Info }) {
       reveal();
       return refresh(root);
     }
-    function pullDraft(link: PullLink, draft: string) {
-      start({
+    /** Checks a pull request out and opens the thread that works on it there, or a new one. */
+    async function checkoutPull(ref: PullRef | number, place: "worktree" | "checkout") {
+      if (place === "checkout" && Object.keys(files).some(dirty))
+        throw Error("Save your unsaved files first.");
+      const done = await ws.call("checkoutPull", ref, place);
+      if (place === "checkout") await checkpointChanged(done.removed);
+      const { link, branch, created, fork } = done;
+      const folder = place === "checkout" ? root : done.root;
+      const here = latestState.current.threads.find(
+        (x) =>
+          rootOf(x) === folder &&
+          !(x.settled || x.archivedAt || x.side) &&
+          x.pullRequests?.some((other) => samePull(other, link)),
+      );
+      if (here) select(here.id);
+      else {
+        const moved = folder !== root && inFolder(thread, folder);
+        const next = pullDraft(link, "", { ...moved, start: { kind: "checkout" } });
+        if (created && !fork) void actionRuns.setUp(next, folder);
+      }
+      if (!done.onHead)
+        notify(`Your branch ${branch} differs from the pull request, so it was left as it is.`);
+      else if (created && fork && configs.actionsOf(ws.project).some((x) => x.runOnWorktreeCreate))
+        notify("This code comes from a fork, so the setup actions did not run. Start them yourself.");
+    }
+    function pullDraft(link: PullLink, draft: string, change?: Partial<Thread>) {
+      const next: Thread = {
         ...createThread(thread.provider, thread),
         account: thread.account,
         access: heldAccess(thread.provider, settings.preferencesOf(thread.project).defaultAccess),
@@ -1230,7 +1276,10 @@ export function Workbench({ info }: { info: Info }) {
         title: "#" + link.number + " " + link.title,
         pullRequests: [link],
         draft,
-      });
+        ...change,
+      };
+      start(next);
+      return next;
     }
     const explorer = explorerActions({
       ws,
@@ -1275,6 +1324,7 @@ export function Workbench({ info }: { info: Info }) {
       activate,
       checkpointChanged,
       pullDraft,
+      checkoutPull,
       explorer,
       reveal,
     };
@@ -1842,6 +1892,7 @@ export function Workbench({ info }: { info: Info }) {
               changed={s.checkpointChanged}
               openChanges={() => view("Source Control")}
               newWorktree={hasWorktrees ? () => showWorktrees("new") : undefined}
+              checkoutPull={s.checkoutPull}
             />
           )}
         </Titlebar>
@@ -1895,6 +1946,8 @@ export function Workbench({ info }: { info: Info }) {
                   {...{ state, change, select, patch, thread: s.thread, sidebar }}
                   draft={s.pullDraft}
                   save={(patch) => settings.write("device", patch)}
+                  checkout={(ref, place) => s.checkoutPull(ref, place).catch(report)}
+                  worktrees={hasWorktrees}
                 />
               )}
               {browser.shown && !page && (
@@ -2038,11 +2091,9 @@ export function Workbench({ info }: { info: Info }) {
                     cancel: (id) => void call("cancel", id).catch(report),
                   }}
                   sendToModels={(picks) => sendToSeveral(chatThread, picks)}
-                  send={(how) =>
-                    actionRuns.waiting(chatThread.id)
-                      ? patch(holdDraft, chatThread.id)
-                      : send(chatThread, how)
-                  }
+                  send={(how) => worktreeStarts.begin(chatThread) || deliver(chatThread, how)}
+                  checkedOut={info.worktrees ? (s ? startingBranch(s.repo) : "") : undefined}
+                  preparing={worktreeStarts.preparing(chatThread.id)}
                   sendQueued={(item) => sendQueued(chatThread, item)}
                   resume={(prompt) => resume(chatThread, prompt)}
                   openDiff={(turn, step) => s?.reviewTurn(turn, step)}
@@ -2327,7 +2378,7 @@ export function Workbench({ info }: { info: Info }) {
             key={s.thread.id}
             thread={s.thread.id}
             open={(root, draft, created) => openWorktree(s.thread, root, draft, created)}
-            preferences={preferences}
+            preferences={{ ...preferences, branchPrefix: branchPrefixOf(preferences) }}
             startCreating={worktreesOpen === "new"}
             removal={{ project: s.ws.project, flush: save, removed: worktreeRemoved }}
             close={() => showWorktrees(false)}

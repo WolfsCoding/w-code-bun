@@ -1,6 +1,8 @@
 import type { CustomModel } from "../agents/ownModels";
 import { heldAccess } from "../agents/providers";
+import type { BranchNaming } from "../agents/textPrompts";
 import type { Thread } from "../protocol";
+import type { ThreadStart } from "../protocol/worktree";
 import { managedValues, withinLimits, type Policy } from "../policy";
 import {
   defaultTheme,
@@ -133,6 +135,11 @@ export type Preferences = {
   worktreeCleanupDays: number;
   worktreeCleanupSettledDays: number;
   worktreeCleanupMerged: boolean;
+  /** Where a thread works when nothing else is picked for it. */
+  threadStart: ThreadStart["kind"];
+  /** How the branch of a new worktree is named. The prefix belongs to `static`. */
+  branchNaming: BranchNaming;
+  branchInstructions: string;
   branchPrefix: string;
   keepAwake: boolean;
   continueAfterRestart: boolean;
@@ -259,6 +266,9 @@ export const defaults: Preferences = {
   worktreeCleanupDays: 30,
   worktreeCleanupSettledDays: 7,
   worktreeCleanupMerged: true,
+  threadStart: "checkout",
+  branchNaming: "static",
+  branchInstructions: "",
   branchPrefix: "",
   keepAwake: true,
   continueAfterRestart: true,
@@ -289,7 +299,14 @@ export const ranges = {
 } as const;
 export type NumericKey = keyof typeof ranges;
 export type Scope = "device" | "project";
-export type StoredPreferences = Record<Scope, Partial<Preferences>> & { policy?: Policy };
+/** The settings a repository can suggest in `w.json`. Every value the user chose goes first. */
+export type SharedPreferences = Partial<Pick<Preferences, "threadStart" | "worktreeSubmodules">>;
+export const sharedKeys = new Set<keyof Preferences>(["threadStart", "worktreeSubmodules"]);
+export type StoredPreferences = Record<Scope, Partial<Preferences>> & {
+  policy?: Policy;
+  /** What the project's `w.json` suggests. */
+  shared?: SharedPreferences;
+};
 // Custom themes patch by ID, so a window with an older copy cannot drop another window's theme.
 export type PreferencePatch = {
   [K in Exclude<keyof Preferences, "customThemes">]?: Preferences[K] | null;
@@ -321,6 +338,9 @@ export const projectKeys = new Set<keyof Preferences>([
   "worktreeCleanupDays",
   "worktreeCleanupSettledDays",
   "worktreeCleanupMerged",
+  "threadStart",
+  "branchNaming",
+  "branchInstructions",
   "branchPrefix",
   "disabledSkills",
   "hiddenPaths",
@@ -341,6 +361,9 @@ export const defaultModel = (
   prefs: Pick<Preferences, "codexModel" | "claudeModel">,
   provider: Thread["provider"],
 ) => (provider in modelKeys ? prefs[modelKeys[provider as keyof typeof modelKeys]] : "");
+/** The prefix of branches the app names. Otherwise the model or the user's instructions pick one. */
+export const branchPrefixOf = (prefs: Pick<Preferences, "branchNaming" | "branchPrefix">) =>
+  prefs.branchNaming === "static" ? prefs.branchPrefix : "";
 export const modelPattern = /^[\w][\w.:@/\[\]-]{0,199}$/;
 /** What `op --account` takes. It can never be read as an option. */
 export const accountPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,252}$/;
@@ -353,8 +376,9 @@ export const sameValue = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.
 export function resolvePreferences(stored: StoredPreferences, scope: Scope = "project"): Preferences {
   const { policy } = stored;
   const locked = managedValues(policy, true);
-  const device = { ...defaults, ...managedValues(policy, false), ...stored.device, ...locked };
-  if (scope === "device") return withinLimits(device, policy);
+  const chosen = { ...managedValues(policy, false), ...stored.device, ...locked };
+  if (scope === "device") return withinLimits({ ...defaults, ...chosen }, policy);
+  const device = { ...defaults, ...stored.shared, ...chosen };
   const bindings = { ...device.bindings, ...stored.project.bindings };
   return withinLimits({ ...device, ...stored.project, bindings, ...locked }, policy);
 }

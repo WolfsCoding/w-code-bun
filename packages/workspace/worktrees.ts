@@ -1,28 +1,31 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { existsSync } from "node:fs";
 import { mkdir, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, normalize, relative } from "node:path";
 import type { Worktree, WorktreeCatalog, WorktreeRequest } from "../protocol";
+import type { WorktreeStart } from "../protocol/worktree";
 import type { Preferences } from "../preferences";
 
 const execute = promisify(execFile);
 export const same = (left: string, right: string) => relative(left, right) === "";
 
 export const git = (root: string, ...args: string[]) => run(root, args);
-// Only a fetch the user turned on may reach a remote. "file" stays out of submodule
+// Only a fetch the user turned on or asked for may reach a remote. "file" stays out of submodule
 // clones, as in Git's own default for them.
+export const remoteGit = (root: string, ...args: string[]) => network(root, remotes + ":file", ...args);
 const network = (root: string, protocols: string, ...args: string[]) => run(root, args, protocols);
 const remotes = "http:https:ssh:git";
 
-async function run(root: string, args: string[], protocols = "") {
+async function run(root: string, args: string[], protocols = "", input?: string) {
   // A launch from another checkout or a Git hook must not redirect this operation.
   const env = Object.fromEntries(
     Object.entries(process.env).filter(
       ([key]) => !/^GIT_/i.test(key) || (protocols && /^GIT_SSH/i.test(key)),
     ),
   );
-  const { stdout } = await execute(
+  const work = execute(
     "git",
     [
       "--no-optional-locks",
@@ -37,7 +40,10 @@ async function run(root: string, args: string[], protocols = "") {
     {
       cwd: root,
       windowsHide: true,
-      timeout: protocols || args[1] === "add" || args[0] === "status" ? 120000 : 10000,
+      timeout:
+        protocols || args[1] === "add" || ["status", "switch", "merge", "checkout"].includes(args[0])
+          ? 120000
+          : 10000,
       maxBuffer: 8 * 1024 * 1024,
       env: {
         ...env,
@@ -49,7 +55,8 @@ async function run(root: string, args: string[], protocols = "") {
       },
     },
   );
-  return stdout;
+  if (input !== undefined) work.child.stdin?.end(input);
+  return (await work).stdout;
 }
 
 export async function repository(root: string) {
@@ -132,6 +139,21 @@ export async function catalog(root: string): Promise<WorktreeCatalog> {
   return { trees, bases };
 }
 
+/** Unlike `worktrees`, this does not look into every checkout. */
+export async function worktreeStart(root: string): Promise<WorktreeStart | null> {
+  if (!existsSync(join(root, ".git"))) return null;
+  await repository(root);
+  const { trees, bases } = await catalog(root);
+  if (!bases.length) return null;
+  const known = (name?: string) => bases.find(({ ref }) => ref === name)?.ref;
+  const current = trees.find((tree) => tree.current)?.branch;
+  return {
+    bases,
+    base: known(current) ?? known("main") ?? known("master") ?? bases[0].ref,
+    trees: trees.filter((tree) => !tree.unavailable).map(({ path, branch }) => ({ path, branch })),
+  };
+}
+
 async function verified(root: string, path: string, common: string) {
   const entry = (await checkouts(root)).find((tree) => tree.path === path && !tree.unavailable);
   if (!entry || !same(await repository(path), common))
@@ -207,7 +229,10 @@ async function worktreeParent(main: string, folder: string) {
 export type WorktreeOptions = Pick<
   Preferences,
   "worktreeFolder" | "worktreeFromRemote" | "worktreeSubmodules"
->;
+> & {
+  /** Which files a new worktree gets, in the syntax of .gitignore. */
+  sparsePatterns?: string;
+};
 export async function resolveWorktree(
   root: string,
   request: WorktreeRequest,
@@ -232,11 +257,36 @@ export async function resolveWorktree(
   // the request or branch.
   const main = await verified(root, trees[0].path, common);
   const start = (options?.worktreeFromRemote && (await remoteCommit(root, ref))) || commit;
-  const parent = await worktreeParent(main, options?.worktreeFolder ?? "");
-  const folder = join(parent, crypto.randomUUID().slice(0, 12));
   // Pin to a commit. Never reset a branch or remove partial work on failure.
-  await git(root, "worktree", "add", "-b", branch, "--", folder, start);
-  created?.(await realpath(folder), start);
+  const folder = await freshFolder(main, options);
+  return place(root, folder, common, ["-b", branch], start, options, (folder) =>
+    created?.(folder, start),
+  );
+}
+const freshFolder = async (main: string, options?: WorktreeOptions) =>
+  join(await worktreeParent(main, options?.worktreeFolder ?? ""), crypto.randomUUID().slice(0, 12));
+async function place(
+  root: string,
+  folder: string,
+  common: string,
+  flags: string[],
+  start: string,
+  options?: WorktreeOptions,
+  created?: (root: string) => void,
+) {
+  const sparse = options?.sparsePatterns;
+  if (sparse !== undefined) flags = [...flags, "--no-checkout"];
+  await git(root, "worktree", "add", ...flags, "--", folder, start);
+  created?.(await realpath(folder));
+  if (sparse !== undefined)
+    try {
+      await run(folder, ["sparse-checkout", "set", "--no-cone", "--stdin"], "", sparse);
+      await git(folder, "checkout", "--quiet");
+    } catch {
+      throw Error(
+        "The worktree was created, but its files could not be checked out with the sparse checkout patterns of the project.",
+      );
+    }
   const submodules = options?.worktreeSubmodules ?? "none";
   if (submodules !== "none")
     try {
@@ -249,6 +299,38 @@ export async function resolveWorktree(
     }
   return verified(root, folder, common);
 }
+/** A worktree on a branch that is there already and open nowhere. */
+export async function openBranch(
+  root: string,
+  branch: string,
+  options?: WorktreeOptions,
+  created?: (root: string) => void,
+) {
+  const common = await repository(root);
+  const main = await verified(root, (await checkouts(root))[0].path, common);
+  return place(root, await freshFolder(main, options), common, [], branch, options, created);
+}
+/** A worktree of another repository at a place inside a worktree, on a new branch from `base`. */
+export async function addNested(
+  root: string,
+  folder: string,
+  branch: string,
+  /** One of its branches. Without one it starts from what is checked out. */
+  base?: string,
+  options?: WorktreeOptions,
+  created?: () => void,
+) {
+  const common = await repository(root);
+  const start =
+    (base && options?.worktreeFromRemote && (await remoteCommit(root, base))) ||
+    (await git(root, "rev-parse", "--verify", base ? "refs/heads/" + base : "HEAD")).trim();
+  // The sparse checkout patterns are those of the project's own repository.
+  const own = options && { ...options, sparsePatterns: undefined };
+  return place(root, folder, common, ["-b", branch], start, own, created);
+}
+/** The same on a branch that is there already. */
+export const openNested = async (root: string, folder: string, branch: string) =>
+  place(root, folder, await repository(root), [], branch);
 /** Refuses a folder that is not the root of its checkout. */
 export const checkoutRoot = repository;
 /** A worktree on a new branch at a commit no branch here has, for work from another machine. */
@@ -260,8 +342,7 @@ export async function addWorktree(
 ) {
   const common = await repository(root);
   const main = await verified(root, (await checkouts(root))[0].path, common);
-  const parent = await worktreeParent(main, options?.worktreeFolder ?? "");
-  const folder = join(parent, crypto.randomUUID().slice(0, 12));
+  const folder = await freshFolder(main, options);
   await git(root, "worktree", "add", "-b", branch, "--", folder, commit);
   return verified(root, folder, common);
 }

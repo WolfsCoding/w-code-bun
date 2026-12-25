@@ -12,6 +12,7 @@ import {
   type Preferences,
   type PreferencePatch,
   type Scope,
+  type SharedPreferences,
   type StoredPreferences,
 } from "../../preferences";
 import { isLocked, type Policy } from "../../policy";
@@ -48,6 +49,8 @@ const choices: { [K in keyof Preferences]?: readonly Preferences[K][] } = {
   textProvider: ["thread", "codex", "claude"],
   commitStyle: ["repository", "conventional", "custom"],
   worktreeSubmodules: ["none", "top-level", "recursive"],
+  threadStart: ["checkout", "worktree"],
+  branchNaming: ["static", "semantic", "custom"],
 };
 const text = (value: unknown, limit: number): value is string =>
   typeof value === "string" && value.length <= limit && !/[\0-\x1f\x7f]/.test(value);
@@ -134,6 +137,7 @@ export function validPreference(key: keyof Preferences, value: unknown) {
       return typeof value === "string" && (!value || accountPattern.test(value));
     case "branchPrefix":
       return text(value, 100) && !/^-|\s/.test(value);
+    case "branchInstructions":
     case "commitInstructions":
     case "pullInstructions":
     case "titleInstructions":
@@ -165,6 +169,7 @@ export function preferenceStore(
   scope: (root: string) => string,
   frontend?: string,
   policy?: Policy,
+  shared?: (root: string) => SharedPreferences | undefined,
 ) {
   const device = frontend === undefined ? "device" : JSON.stringify(["custom", frontend]);
   const project = (root: string) => JSON.stringify(["project", scope(root)]);
@@ -175,6 +180,7 @@ export function preferenceStore(
   const read = (root?: string): StoredPreferences => ({
     device: stored(device),
     project: root === undefined ? {} : stored(project(root)),
+    shared: root === undefined ? undefined : shared?.(root),
     policy,
   });
   /** `root` is the folder of the project a project-scoped patch overrides. */

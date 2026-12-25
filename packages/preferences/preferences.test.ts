@@ -140,6 +140,8 @@ test("the host refuses values no control can produce", () => {
     { customModels: [{ key: "claude:next", name: "Next", other: 1 }] },
     { snoozePresets: [{ kind: "never" }] },
     { unknownSetting: true },
+    { threadStart: "elsewhere" },
+    { branchNaming: "random" },
     { textProvider: "gemini" },
     { claudeTextModel: "--resume" },
     { commitInstructions: "x".repeat(4001) },
@@ -155,8 +157,13 @@ test("the host refuses values no control can produce", () => {
     autoSettleInactive: true,
     timeFormat: "24-hour",
   });
+  prefs.update("device", { threadStart: "worktree" });
   prefs.update("project", { generateTitles: false, commitInstructions: "One\n\ttwo" }, "A");
+  prefs.update("project", { threadStart: "checkout", branchNaming: "semantic" }, "A");
+  expect(resolvePreferences(prefs.read("B")).threadStart).toBe("worktree");
   expect(resolvePreferences(prefs.read("A"))).toMatchObject({
+    threadStart: "checkout",
+    branchNaming: "semantic",
     generateTitles: false,
     commitInstructions: "One\n\ttwo",
   });

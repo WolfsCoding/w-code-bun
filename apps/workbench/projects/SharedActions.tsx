@@ -91,7 +91,20 @@ export function AllowActions({
   );
 }
 
-/** The actions of the project's `w.json`, in its settings. */
+const threadStarts = { checkout: "Current checkout", worktree: "New worktree" };
+const submodules = { none: "Skip", "top-level": "Top level only", recursive: "Recursive" };
+/** What a `w.json` sets besides actions, as a title and a value. */
+function sharedValues({ icon, sparsePatterns, settings = {} }: ProjectConfig) {
+  const { threadStart, worktreeSubmodules } = settings;
+  return [
+    ["Icon", icon],
+    ["New threads start in", threadStart && threadStarts[threadStart]],
+    ["Submodules in new worktrees", worktreeSubmodules && submodules[worktreeSubmodules]],
+    ["Sparse checkout patterns", sparsePatterns],
+  ].filter(([, value]) => value);
+}
+
+/** What the project's `w.json` shares, in its settings. */
 export function SharedActions({ project, own }: { project: string; own: ProjectAction[] }) {
   const [config, setConfig] = useState<ProjectConfig>();
   const [error, setError] = useState("");
@@ -104,7 +117,8 @@ export function SharedActions({ project, own }: { project: string; own: ProjectA
     return () => window.removeEventListener("focus", load);
   }, [project]);
   const problem = error || config?.problem;
-  if (!problem && !config?.actions.length) return null;
+  const values = config ? sharedValues(config) : [];
+  if (!problem && !config?.actions.length && !values.length) return null;
   const waiting = config?.actions.filter((action) => !action.allowed) ?? [];
   return (
     <Group title={"Shared in " + configFile}>
@@ -113,6 +127,12 @@ export function SharedActions({ project, own }: { project: string; own: ProjectA
           {problem}
         </p>
       )}
+      {values.map(([title, value]) => (
+        <div key={title} className="pref-row">
+          <h3>{title}</h3>
+          <span className="pref-unit">{value}</span>
+        </div>
+      ))}
       {config?.actions.map((action) => {
         const replaced = own.some((item) => item.name === action.name);
         return (

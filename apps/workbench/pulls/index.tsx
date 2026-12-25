@@ -50,6 +50,10 @@ export type PullProps = {
   draft: (link: PullLink, prompt: string) => void;
   /** Saves how diffs are shown. */
   save: (patch: PreferencePatch) => void;
+  /** Checks it out and opens a thread there. It reports a failure itself. */
+  checkout: (ref: PullRef, place: "worktree" | "checkout") => Promise<void>;
+  /** Whether worktrees can be made here. */
+  worktrees?: boolean;
 };
 const sorts = [
   ["updated", "Recently updated", Clock],

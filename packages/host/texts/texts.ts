@@ -22,6 +22,8 @@ type Job<Key extends string> = AccountRef & {
 const timeouts: Record<TextKind, number> = {
   title: 45_000,
   suggestion: 45_000,
+  // The thread waits for it, and has a name to fall back on.
+  branch: 15_000,
   commit: 180_000,
   pull: 180_000,
   guide: 600_000,

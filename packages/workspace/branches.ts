@@ -136,7 +136,11 @@ export async function branchAction(root: string, action: BranchAction): Promise<
     default:
       throw Error("Unknown branch action.");
   }
-  if (!before) return [];
+  return before ? removedSince(root, before) : [];
+}
+
+/** The files of a commit that a switch to another one took away. */
+export async function removedSince(root: string, before: string) {
   const removed = await git(root, [
     "diff",
     "--name-only",
@@ -175,7 +179,7 @@ function listed(paths: string[]) {
   return paths.slice(0, 3).join(", ") + more;
 }
 
-function explain(reason: string) {
+export function explain(reason: string) {
   const blocked = /would be overwritten by (?:checkout|merge):\r?\n((?:[\t ]+\S.*\r?\n?)+)/.exec(reason);
   if (blocked)
     return `Commit or undo your changes first. The other branch has its own version of ${listed(blocked[1].trim().split(/\s*\n\s*/))}.`;

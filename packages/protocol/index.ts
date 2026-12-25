@@ -3,7 +3,14 @@ import type { SearchOptions, SearchResults } from "./search";
 import type { SourceReply, SourceRequest } from "./sourceFiles";
 import type { Project, ProjectAction, ProjectConfig, ProjectIcon, ProjectPatch } from "./project";
 import type { Repository } from "./repository";
-import type { CleanupReport, RemovedWorktree, WorktreeLoss, WorktreeRemoval } from "./worktree";
+import type {
+  CleanupReport,
+  RemovedWorktree,
+  ThreadStart,
+  WorktreeLoss,
+  WorktreeRemoval,
+  WorktreeStart,
+} from "./worktree";
 import type { IssueLink, IssueMethods, IssuePreferences } from "../issues/types";
 import type { StoredPreferences, Scope, PreferencePatch, TextProvider } from "../preferences";
 import type { TaskList, TaskSettings, TaskWebhook, WebhookDelivery, WebhookDetails } from "../tasks";
@@ -49,6 +56,7 @@ import type {
   PullOptions,
   PullPage,
   PullRef,
+  CheckedOutPull,
   ViewedFiles,
 } from "../pulls/model";
 import type { ReviewGuide } from "../pulls/guide";
@@ -121,7 +129,7 @@ export type UsageRecord = TokenUsage & {
   model: string;
   time: number;
   /** Set for a call that wrote a text, such as a title. It is no turn, and `turn` its own ID. */
-  kind?: "title" | "commit" | "suggestion" | "pull" | "guide";
+  kind?: "title" | "commit" | "suggestion" | "pull" | "guide" | "branch";
 };
 export type { Repository } from "./repository";
 /**
@@ -152,6 +160,8 @@ export type Thread = {
   project: string;
   /** A checkout of the project that this thread works in instead of the project folder. */
   worktree?: string;
+  /** What the user picked for a thread without messages. Settings decide without it. */
+  start?: ThreadStart;
   /** Set when it came from another folder. The turns before `at` are recorded under the folders in `from`. */
   moved?: { at: number; from: string[] };
   title: string;
@@ -403,6 +413,8 @@ export type WorktreeRequest =
       ref: string;
       commit: string;
       context?: WorktreeCatalog["context"];
+      /** Repositories inside the project that get a worktree in it, on a branch of the same name. */
+      repositories?: string[];
     };
 export type ActiveTurn = Pick<
   TurnSummary,
@@ -433,6 +445,8 @@ export type AgentLink = { thread: string } & ({ pull: PullLink } | { issue: Issu
 /** Device preferences and the overrides of every listed project, by project id. */
 export type PreferenceSnapshot = Pick<StoredPreferences, "device"> & {
   projects: Record<string, StoredPreferences["project"]>;
+  /** What the `w.json` of each project suggests. */
+  shared?: Record<string, StoredPreferences["shared"]>;
 };
 /** A project and the saved threads that return with it. */
 export type AddedProject = {
@@ -440,6 +454,8 @@ export type AddedProject = {
   threads: Thread[];
   /** The overrides saved for this project. */
   preferences?: StoredPreferences["project"];
+  /** What its `w.json` suggests. */
+  shared?: StoredPreferences["shared"];
   recovery?: State["recovery"];
   activeTurns?: ActiveTurn[];
 };
@@ -618,6 +634,8 @@ export type WorkspaceMethods = IssueMethods & {
   searchContents: (options: SearchOptions) => SearchResults;
   git: () => Repo;
   worktrees: (thread?: string) => WorktreeCatalog;
+  /** Null where no worktree can be made: without Git, or before the first commit. */
+  worktreeStart: () => WorktreeStart | null;
   /** Returns the root of the checkout, for a thread to name as its `worktree`. */
   openWorktree: (request: WorktreeRequest) => { root: string; draft?: string };
   /** What removing a worktree would delete. Changes nothing. */
@@ -646,6 +664,13 @@ export type WorkspaceMethods = IssueMethods & {
     account?: string;
     message: string;
     previous?: string;
+  }) => string;
+  /** Names the branch of a new worktree after a thread's first message, with a one-shot model call. */
+  generateBranchName: (request: {
+    thread: string;
+    provider: Provider;
+    account?: string;
+    message: string;
   }) => string;
   /**
    * Predicts what the user sends after a reply, with a one-shot model call. Empty when nothing
@@ -684,6 +709,11 @@ export type WorkspaceMethods = IssueMethods & {
   pullViewed: (ref: PullRef) => ViewedFiles;
   /** Writes to a pull request. When the service refuses, the error is its own reason. */
   pullAction: (ref: PullRef, action: PullAction) => boolean;
+  /**
+   * Checks it out here or in a worktree. A number is one of this repository. Commits and changes
+   * that are not in it stay.
+   */
+  checkoutPull: (ref: PullRef | number, place: "worktree" | "checkout") => CheckedOutPull;
   /** The guide last written for the pull request at this address. */
   pullGuide: (url: string) => ReviewGuide | null;
   /** Writes a guide with a one-shot model call and keeps it on this computer. */

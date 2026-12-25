@@ -1,8 +1,9 @@
 // Follows T3 Code's useMultipleModelSend: one thread per model, each in a worktree of its own.
 import { heldAccess } from "../../../packages/agents/providers";
-import type { Thread, WorktreeCatalog } from "../../../packages/protocol";
+import type { Thread } from "../../../packages/protocol";
 import type { callIn } from "../app/api";
 import { createThread, titleSeed } from "../app/state";
+import { baseOf, freeBranch, pickedBase, pickedRepositories, takenBranches } from "../worktrees/start";
 
 export type ModelPick = Pick<Thread, "provider" | "account" | "model">;
 
@@ -18,21 +19,8 @@ const trimmed = (text: string) => text.replace(/^-+|-+$/g, "");
 export function branchFor(prefix: string, prompt: string, model: string, taken: string[]) {
   const subject = trimmed(words(titleSeed(prompt)).slice(0, 40));
   const folder = prefix && prefix.replace(/\/+$/, "") + "/";
-  const name = folder + [subject, trimmed(words(model))].filter(Boolean).join("-");
-  const used = new Set(taken.map((branch) => branch.toLowerCase()));
-  for (let n = 1; ; n++) {
-    const branch = n === 1 ? name : name + "-" + n;
-    if (!used.has(branch.toLowerCase())) return branch;
-  }
-}
-
-/** The branch checked out in the folder the catalog is of, which the worktrees start from. */
-export function baseOf({ trees, bases }: WorktreeCatalog) {
-  if (!bases.length) throw Error("Make a first commit before you send to several models.");
-  const branch = trees.find((tree) => tree.current)?.branch;
-  const base = bases.find(({ ref }) => ref === branch);
-  if (!base) throw Error("Check out a branch before you send to several models.");
-  return base;
+  const name = [subject, trimmed(words(model))].filter(Boolean).join("-") || "thread";
+  return freeBranch(folder + name, taken);
 }
 
 /**
@@ -52,9 +40,12 @@ export async function sendToModels(input: {
   const failed: ModelPick[] = [];
   let error: unknown;
   try {
-    const catalog = (await call(root, "git")).checkout && (await call(root, "worktrees"));
-    const base = catalog && baseOf(catalog);
-    const taken = catalog ? catalog.bases.map(({ ref }) => ref) : [];
+    const start = (await call(root, "git")).checkout && (await call(root, "worktreeStart"));
+    if (start === null)
+      throw Error("Each model needs a worktree. Open the repository root and make a first commit.");
+    const base = start && baseOf(start, pickedBase(source));
+    const taken = start ? takenBranches(start) : [];
+    const repositories = start ? pickedRepositories(source, start) : [];
     // One at a time: Git locks the repository while it adds a worktree.
     for (const pick of picks)
       try {
@@ -62,7 +53,8 @@ export async function sendToModels(input: {
         if (base) {
           const branch = branchFor(branchPrefix, draft, pick.model, taken);
           taken.push(branch);
-          worktree = (await call(root, "openWorktree", { kind: "create", branch, ...base })).root;
+          const request = { kind: "create", branch, ...base, repositories } as const;
+          worktree = (await call(root, "openWorktree", request)).root;
         }
         send({
           ...createThread(pick.provider, { project: source.project, worktree }),

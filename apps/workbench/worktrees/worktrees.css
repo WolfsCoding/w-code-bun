@@ -275,3 +275,56 @@
   flex: none;
   color: var(--fg);
 }
+.agent-chat .chat-context button.wt-place {
+  min-width: 64px;
+  flex: 0 1 auto;
+  color: inherit;
+}
+.agent-chat .chat-context .wt-place:first-child {
+  margin-left: -4px;
+}
+.agent-chat .chat-context .wt-place .lucide-chevron-down {
+  opacity: 0.7;
+}
+@container (max-width:460px) {
+  .agent-chat .chat-context .wt-place .lucide-chevron-down,
+  .wt-from {
+    display: none;
+  }
+}
+.wc-popover.tb-picker.wt-repositories {
+  width: 280px;
+  padding: 8px;
+}
+.wt-repositories p {
+  margin: 0 0 6px;
+  padding: 0 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.wt-repositories .scroll {
+  max-height: 240px;
+}
+.wt-repositories label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px;
+  border-radius: 6px;
+  color: var(--fg);
+}
+.wt-repositories label:hover {
+  background: var(--hover);
+}
+.wt-repositories input {
+  flex: none;
+  margin: 0;
+  accent-color: var(--button);
+}
+.wt-repositories .row {
+  margin-top: 6px;
+}
+.agent-chat .chat-context .wc-popover button svg.lucide {
+  width: 16px;
+  height: 16px;
+}

@@ -4,6 +4,12 @@ Open a repository root and choose **Worktrees** in the footer or **Manage Worktr
 
 **New Worktree** creates a new local branch at the displayed commit. Refresh if the base changed. Git writes a checkout under a sibling `<main project>.wc-worktrees/<random id>` directory. The original checkout, uncommitted changes and threads stay in place. Use a trusted local repository. Git checkout can use locally configured file filters.
 
+A new thread can also get one from the message box. The line under it picks the current checkout, a new worktree, or the worktree another thread used last, and the branch a new one starts from. `Thread.start` holds that choice until the first message is sent. **Settings → Threads → Workspace** decides without one, for all projects or for one. On sending, `useWorktreeStarts` keeps the message in the box, asks a small model for a branch name (`generateBranchName`), makes the worktree and then sends. If no name comes back in 15 seconds, the message itself gives one. A project without Git or without a commit uses its folder.
+
+**Settings → Worktrees → Worktree branch naming** picks who adds the prefix: the setting below it, the model (`feat/`, `fix/`), or your own instructions.
+
+Other repositories inside the project can come along, all of them unless there are more than eight. `openWorktree` takes their paths as `repositories`, and `packages/workspace/worktreeRepositories.ts` adds a worktree of each at the same path inside the new one, on a branch of the same name. It starts from the thread's base branch where the repository has it, otherwise from its own default branch. When one fails, all of them and the project's worktree go again. Submodules follow **Settings → Worktrees → Submodules**, and repositories without a commit are left out. The project's own folder has to be a repository: a plain folder has no worktree that could hold the others.
+
 Project actions with **When a worktree is created** then run in it. See [the terminal](terminal.md).
 
 Opening a worktree selects the most recent thread that works in it, or starts one. The thread belongs to the same project and names the checkout as its `worktree`, so its Explorer, Search, Source Control, terminal and agent all work there. Nothing opens a second window or host. Built-in worktree access extends to registered checkouts of the same repository. The host checks membership, canonical root and common Git directory on open, and again when a saved thread names a worktree after a restart. Custom frontends do not receive this capability. An approved build window reloads after a changed `index.html` stabilizes. Its frontend must retain the session token across reloads as in the example.
@@ -16,6 +22,8 @@ W Code only removes a folder it made. The host records each worktree it creates 
 
 The review carries a fingerprint of every name, size and time in the folder. Removal compares it again, moves the folder aside in one step, and compares once more before Git drops its record. If anything changed or something holds the folder open, it goes back. Deleting unlinks junctions and links and never follows them. A removal cut off by a crash is undone or finished at the next start.
 
+Other repositories that came along go with the worktree. The review names those with files no commit has, commits on no branch, or a merge or rebase in progress, and the cleanup rules keep such a worktree. Their branches always stay, also when the project's branch is deleted, and restoring the worktree brings back each repository that still has the branch.
+
 **Settings → Worktrees → Cleanup** can do this on its own. It is off by default. Once an hour it takes the worktrees its rules pick, and only those with nothing to lose: an ignored folder such as `node_modules` keeps a worktree too, and branches always stay. The open thread, pinned threads and threads with an unsent message keep theirs.
 
 ## Integration and verification
@@ -27,7 +35,7 @@ The picker follows W Code's `extension.ts` worktree menu and `project.ts` status
 - `Info.worktrees` gates the UI. `worktrees(thread?)` returns checkout status, local branch tips, link labels and an optional context preview for the current thread. Only `openWorktree({kind: "create", branch, ref, commit, context?})` can carry the returned `{thread, text}` pair. The host verifies it again against the saved source before creating a checkout. Existing-checkout opens accept only a path. Both return `{ root, draft? }`: the verified root of the checkout, and the reviewed request when one was copied.
 - SQLite stores the local checkout relationship. The reviewed text goes back to the workbench in the reply and becomes the draft of the new thread. No provider session, history, permissions, credentials, editor state or attachments are copied from the source thread.
 - A checkout is keyed by its canonical root, which is also the provider working directory and the scope of its turn journal.
-- Run `bun run check`, `bun test`, `bun run build:web`, then `bun scripts/checks/git/worktrees.ts`, `bun scripts/checks/git/worktree-removal.ts` and `bun scripts/checks/git/worktree-setup.ts` with an optional screenshot directory. The browser tests use disposable repositories and no provider calls.
+- Run `bun run check`, `bun test`, `bun run build:web`, then `bun scripts/checks/git/worktrees.ts`, `bun scripts/checks/git/new-worktree-thread.ts`, `bun scripts/checks/git/worktree-repositories.ts`, `bun scripts/checks/git/worktree-removal.ts` and `bun scripts/checks/git/worktree-setup.ts` with an optional screenshot directory. The browser tests use disposable repositories and no provider calls.
 
 ## Prioritized comparison
 

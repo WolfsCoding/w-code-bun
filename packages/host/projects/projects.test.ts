@@ -292,12 +292,14 @@ test("each project reads, saves and searches its own folder and keeps its own th
   const patch = { defaultProvider: "claude" } as const;
   expect(await call<PreferenceSnapshot>(host, "preferences", ["project", patch, pa.id])).toEqual({
     device: {},
+    shared: {},
     projects: { [pa.id]: patch, [pb.id]: {} },
   });
   expect(await refusal(host, "preferences", ["project", patch, "missing"])).toBe("Unknown project");
   expect(await refusal(host, "preferences", ["project", patch])).toBe("Invalid preference scope");
   expect(await call<PreferenceSnapshot>(host, "preferences", ["device", { wordWrap: true }])).toEqual({
     device: { wordWrap: true },
+    shared: {},
     projects: { [pa.id]: patch, [pb.id]: {} },
   });
 });

@@ -11,6 +11,7 @@ import {
   ranges,
   resolvePreferences,
   sameValue,
+  sharedKeys,
   textModels,
 } from "../../../packages/preferences";
 import type { Access } from "../../../packages/agents/access";
@@ -477,15 +478,26 @@ export function FieldControl({ field, controller, scope }: ControlProps & { fiel
   const decided = shownKeys.filter((key) => isDecided(policy, key));
   const keys = shownKeys.filter((key) => !decided.includes(key));
   const changed = keys.some((key) =>
-    scope === "project" ? Object.hasOwn(stored.project, key) : !sameValue(prefs[key], base[key]),
+    scope === "project" || sharedKeys.has(key)
+      ? Object.hasOwn(stored[scope], key)
+      : !sameValue(prefs[key], base[key]),
   );
+  const suggested =
+    scope === "project" &&
+    keys.some(
+      (key) =>
+        Object.hasOwn(stored.shared ?? {}, key) &&
+        !Object.hasOwn({ ...policy?.settings, ...stored.device, ...stored.project }, key),
+    );
   const update = (patch: PreferencePatch) => {
     warn("");
     controller.write(scope, patch);
   };
   const set = (value: Preferences[keyof Preferences]) => update({ [id]: value } as PreferencePatch);
   function reset() {
-    update(Object.fromEntries(keys.map((key) => [key, scope === "project" ? null : base[key]])));
+    // A saved default would still go before what a project suggests.
+    const inherits = (key: keyof Preferences) => scope === "project" || sharedKeys.has(key);
+    update(Object.fromEntries(keys.map((key) => [key, inherits(key) ? null : base[key]])));
   }
   async function select(value: string) {
     if (id === "notificationMode") {
@@ -609,6 +621,7 @@ export function FieldControl({ field, controller, scope }: ControlProps & { fiel
       description={
         <>
           {warning || t(field.description)}
+          {suggested && " " + t("The project’s w.json sets this.")}
           {policy && decided.length > 0 && <ManagedBy policy={policy} />}
         </>
       }

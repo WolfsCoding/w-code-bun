@@ -6,7 +6,10 @@ import {
   ExternalLink,
   Eye,
   FileDiff,
+  GitBranch,
+  GitFork,
   Link,
+  LoaderCircle,
   MessagesSquare,
   RefreshCw,
   Tag,
@@ -225,6 +228,56 @@ function Watch({ item, thread, patch }: { item: PullDetail } & Pick<PullProps, "
   );
 }
 
+// The menu of T3 Code's PullRequestCheckoutMenu.
+function Checkout({
+  item,
+  checkout,
+  worktrees,
+}: { item: PullDetail } & Pick<PullProps, "checkout" | "worktrees">) {
+  const [busy, setBusy] = useState(false);
+  async function run(place: "worktree" | "checkout") {
+    setBusy(true);
+    await checkout(pullRef(item), place);
+    setBusy(false);
+  }
+  const places = [
+    [
+      "worktree",
+      GitFork,
+      "In a separate worktree",
+      "Its own folder and thread. Nothing you have open moves.",
+    ],
+    ["checkout", GitBranch, "In this repository", "Switches the branch you are working in."],
+  ] as const;
+  return (
+    <Menu
+      title="Check out"
+      disabled={busy}
+      button={
+        <>
+          {busy ? <LoaderCircle className="spin" /> : <GitBranch />}
+          <span className="pr-checkout">{busy ? "Checking out…" : "Check out"}</span>
+        </>
+      }
+    >
+      {places.map(([place, Icon, label, hint]) => (
+        <button
+          key={place}
+          className="item pr-place"
+          disabled={place === "worktree" && !worktrees}
+          onClick={() => void run(place)}
+        >
+          <Icon />
+          <span>
+            {label}
+            <small>{hint}</small>
+          </span>
+        </button>
+      ))}
+    </Menu>
+  );
+}
+
 type Props = PullProps & {
   target: PullRef;
   revision: number;
@@ -334,6 +387,7 @@ export function PullInspector(props: Props) {
               {copy || <Link />}
             </button>
             <Watch item={item} thread={props.thread} patch={props.patch} />
+            <Checkout item={item} {...props} />
             <ThreadActions item={item} props={props} />
           </>
         )}

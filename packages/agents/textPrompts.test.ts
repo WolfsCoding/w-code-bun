@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
 import {
+  branchPrompt,
+  cleanBranch,
   cleanCommit,
   cleanSuggestion,
   cleanPull,
@@ -36,6 +38,25 @@ test("the title prompt holds the message, and the user's instructions replace th
   expect(own).toEndWith("Title instructions from the user:\nUse German.");
   expect(own).not.toContain("2-4 words");
   expect(own).toContain('The previous title was "The \\"old\\" one"');
+});
+
+test("a branch name is one Git takes, with the prefix of the chosen naming", () => {
+  expect(cleanBranch(' "Fix  Login\'s Érror!" ', "static", "w/")).toBe("w/fix-logins-error");
+  expect(cleanBranch("Fix/Login error.", "semantic", "w/")).toBe("fix/login-error");
+  expect(cleanBranch("/ feat // -add- / ", "semantic")).toBe("feat/add");
+  expect(cleanBranch("word-".repeat(40), "static")!.length).toBeLessThanOrEqual(64);
+  expect(cleanBranch(" JB/ORB-12_Search \n", "custom", "w/")).toBe("JB/ORB-12_Search");
+  for (const wrong of ["", "two words", "-x", "a..b", "a.lock", "a/.b", "a@{b", "a~1", "a/"])
+    expect(cleanBranch(wrong, "custom"), wrong).toBeUndefined();
+  expect(cleanBranch(" !? ", "static", "w/")).toBeUndefined();
+});
+
+test("the branch prompt says who adds the prefix", () => {
+  const input = { message: "Make search ignore case", instructions: "Use w/ first." };
+  expect(branchPrompt({ ...input, naming: "static" })).toContain("without a prefix");
+  expect(branchPrompt({ ...input, naming: "semantic" })).toContain("semantic prefix");
+  expect(branchPrompt({ ...input, naming: "semantic" })).not.toContain("Use w/ first.");
+  expect(branchPrompt({ ...input, naming: "custom" })).toEndWith("Use w/ first.");
 });
 
 test("only a suggestion with words in it is offered", () => {
