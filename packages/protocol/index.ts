@@ -39,6 +39,8 @@ import type { CliInfo, CliRun } from "../agents/clis";
 import type { Found } from "../agents/providers";
 import type { ProviderLimits, ResetCredits, ResetOutcome, UsageWindow } from "../agents/limits";
 import type { LimitSource, LimitSourceInput, SourceLimits } from "../host/usage/limitSources";
+import type { TextApi, TextApiInput } from "../host/texts/textApis";
+import type { PublishState } from "./publish";
 import type { Diagnostics, Problem } from "../diagnostics";
 import type { Storage, StoragePart } from "../host/system/storage";
 import type { ModelPrice } from "../host/usage/prices";
@@ -160,7 +162,7 @@ export type LoggedUsage = {
 /** In bytes. `failed` counts the logs that could not be read. */
 export type LogProgress = { read: number; total: number; failed: number };
 export type { ModelPrice, ProviderLimits, ResetCredits, ResetOutcome, UsageWindow };
-export type { LimitSource, LimitSourceInput, SourceLimits };
+export type { LimitSource, LimitSourceInput, SourceLimits, TextApi, TextApiInput };
 export type { Storage, StoragePart };
 export type { Project, ProjectAction, ProjectColor, ProjectIcon, ProjectPatch } from "./project";
 export type ThreadGroup = { id: string; name: string; icon?: ProjectIcon };
@@ -340,6 +342,8 @@ export type Repo = {
   changes: { path: string; status: string }[];
   checkout?: {
     revision: string;
+    /** Changes with what is staged, and not with the files on disk. */
+    index?: string;
     head: string;
     /** The branch it tracks, such as "origin/main". `ahead` and `behind` count against it. */
     upstream?: string;
@@ -779,6 +783,16 @@ export type WorkspaceMethods = IssueMethods & {
   branchAction: (action: BranchAction) => string[];
   /** Pushes the checked out branch to the same name on origin. `head` is the commit on screen. */
   push: (head: string) => boolean;
+  /** Stops the push that is running. False when there is none. */
+  cancelPush: () => boolean;
+  publishState: () => PublishState;
+  /** Starts a Git repository in a folder that is in none. Commits nothing. */
+  initGit: () => boolean;
+  /**
+   * Creates a GitHub repository for a checkout without an origin, pushes the branch to it and
+   * returns its `owner/name`. A name alone is one of the signed-in account's.
+   */
+  publishRepository: (name: string, visibility: "private" | "public") => string;
   /** What a pull request from the checked out branch would hold. Changes nothing. */
   pullDraft: (base?: string) => PullDraft;
   /** Pushes the branch and opens a pull request on GitHub. */
@@ -977,6 +991,15 @@ export type Methods = {
   removeLimitSource: (id: string) => LimitSource[];
   /** What the added sources report. Kept for a minute as `usageLimits` is. */
   sourceLimits: (fresh?: boolean) => SourceLimits[];
+  /** The text generators the user added. Never a key. */
+  textApis: () => TextApi[];
+  /** Asks a saved generator, or one that is about to be added, for its models. */
+  textApiModels: (from: string | TextApiInput) => string[];
+  /** Saves a generator once its model has answered a short message. */
+  addTextApi: (api: TextApiInput, model: string) => TextApi[];
+  setTextApiModel: (id: string, model: string) => TextApi[];
+  testTextApi: (id: string) => boolean;
+  removeTextApi: (id: string) => TextApi[];
   /** The app's own log, processes and versions. Nothing in it is private. */
   diagnostics: () => Diagnostics;
   /** Writes the last answer of `diagnostics` to a text file and shows it. Desktop only. */

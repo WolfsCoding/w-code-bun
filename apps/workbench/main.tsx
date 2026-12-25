@@ -2513,6 +2513,7 @@ export function Workbench({ info }: { info: Info }) {
                           )
                         }
                         openPull={(link) => showPulls(link, owner.thread.id)}
+                        changed={owner.checkpointChanged}
                         dirty={owner.dirty}
                         buffers={owner.files}
                         applySearchEdits={owner.applySearchEdits}

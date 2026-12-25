@@ -857,8 +857,8 @@ export const pages: Partial<Record<Page, Section[]>> = {
           id: "textProvider",
           title: "Text generation model",
           description:
-            "Writes thread titles, commit messages, pull request texts and suggested prompts, in one short call on your own account each time. Codex also sends your global AGENTS.md and keeps a few inert tools.",
-          terms: "provider codex claude small fast title commit message",
+            "Writes thread titles, commit messages, pull request texts and suggested prompts, in one short call on your own account each time. Codex also sends your global AGENTS.md and keeps a few inert tools. Text generators from Providers can write everything but review guides.",
+          terms: "provider codex claude small fast title commit message api openai anthropic openrouter",
         },
         {
           kind: "switch",
@@ -1216,6 +1216,12 @@ export const searchItems: Result[] = [
     id: "quota-add",
     title: "Quota sources",
     terms: "usage limits hub cliproxyapi http endpoint management key token accounts",
+  },
+  {
+    page: "Providers",
+    id: "text-api-add",
+    title: "Text generators",
+    terms: "api key openai anthropic openrouter ollama lm studio custom model title commit message",
   },
   {
     page: "MCP servers",

@@ -114,8 +114,69 @@
   padding: 10px 12px;
   border-top: 1px solid var(--edge);
 }
+.changes-run {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 45%;
+  overflow-y: auto;
+  padding: 10px 12px;
+  border-top: 1px solid var(--edge);
+  font-size: 12px;
+  line-height: 18px;
+}
+.changes-run ol {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.changes-run li {
+  display: flex;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.changes-run li svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-top: 2px;
+}
+.changes-run li[data-state="waiting"] {
+  color: var(--muted);
+}
+.changes-run li[data-state="done"] svg {
+  color: var(--positive);
+}
+.changes-run li[data-state="failed"] svg {
+  color: var(--negative);
+}
+.workbench .changes-run p {
+  margin: 0;
+  padding: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.changes-run .row {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.changes-init {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+.changes-init button {
+  margin: 0 12px;
+}
 /* The message and the buttons under it share one fill and one border. */
 .changes-commit textarea,
+.changes-init button,
+.changes-run button,
 .changes-buttons button,
 .changes-author input {
   --fill: color-mix(in srgb, var(--fg) 5%, transparent);
@@ -141,6 +202,8 @@
 .changes-buttons {
   gap: 6px;
 }
+.changes-init button,
+.changes-run button,
 .changes-buttons button {
   flex: none;
   padding: 0 8px;
@@ -150,7 +213,7 @@
   gap: 5px;
   border-radius: 6px;
 }
-.workbench .changes-buttons button:not(:disabled):hover {
+.workbench :is(.changes-init, .changes-run, .changes-buttons) button:not(:disabled):hover {
   background-color: color-mix(in srgb, var(--fg) 11%, transparent);
 }
 /* Dim the label, not the box, so a disabled button keeps the shared fill. */

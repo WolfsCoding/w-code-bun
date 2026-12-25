@@ -85,6 +85,8 @@ const prompts: string[] = [];
 const host = startHost({
   ...project,
   assets: resolve("dist"),
+  // Without this the host asks the installed CLIs who is signed in.
+  run: async () => {},
   generate(request) {
     prompts.push(request.prompt);
     return generateTextWith(request, [process.execPath, fake, request.provider, mode]);
@@ -127,7 +129,7 @@ try {
         const { backgroundColor, borderTopColor } = getComputedStyle(el);
         return [backgroundColor, borderTopColor];
       });
-  for (const node of [".changes-submit button", ".changes-pull", ".changes-icon"])
+  for (const node of [".changes-submit button", ".changes-icon"])
     assert.deepEqual(await fill(node), await fill(".changes-commit textarea"), node);
 
   // Work on main: there is nothing to propose until it is committed.

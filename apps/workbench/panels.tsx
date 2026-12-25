@@ -49,6 +49,7 @@ type Props = GlobalProps & {
   setReview: (review: Review | null) => void;
   linkPull: (pull: PullLink) => void;
   openPull: (pull: PullLink) => void;
+  changed: (removed: string[]) => Promise<void>;
   revision: number;
   devices: DeviceControls;
 };

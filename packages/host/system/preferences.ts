@@ -6,6 +6,7 @@ import {
   defaults,
   accountPattern,
   fontPattern,
+  isTextApi,
   modelPattern,
   projectKeys,
   ranges,
@@ -85,6 +86,7 @@ export function validPreference(key: keyof Preferences, value: unknown) {
       )
     );
   if (value === null) return true;
+  if (key === "textProvider" && isTextApi(value)) return true;
   if (choices[key]) return (choices[key] as readonly unknown[]).includes(value);
   if (key in ranges) {
     const [min, max] = ranges[key as keyof typeof ranges];

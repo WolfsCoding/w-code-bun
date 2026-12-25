@@ -122,7 +122,7 @@ export type Preferences = {
   devices: boolean;
   agentDevices: boolean;
   streaming: "live" | "paragraph" | "turn";
-  textProvider: "thread" | TextProvider;
+  textProvider: "thread" | TextProvider | TextApiId;
   codexTextModel: string;
   claudeTextModel: string;
   generateTitles: boolean;
@@ -371,6 +371,10 @@ export const textModels = {
 export type TextProvider = keyof typeof textModels;
 export const isTextProvider = (provider: Thread["provider"]): provider is TextProvider =>
   provider in textModels;
+/** A text generator the user added under Settings → Providers. */
+export type TextApiId = `api:${string}`;
+export const isTextApi = (value: unknown): value is TextApiId =>
+  typeof value === "string" && /^api:[0-9a-f-]{36}$/.test(value);
 const modelKeys = { codex: "codexModel", claude: "claudeModel" } as const;
 /** The model Settings names for new threads of a provider. Empty leaves it to the CLI. */
 export const defaultModel = (

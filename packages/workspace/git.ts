@@ -1,10 +1,18 @@
 import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { join } from "node:path";
+import { stopProcess } from "../agents/process";
 import type { GitAction, GitEntry, GitScope, Repo } from "../protocol";
 import { hunkId, isolatedHunk, selectedPatch, textHunks } from "./git-hunks";
 import { looksSecret } from "./secrets";
 
-async function gitBytes(root: string, args: string[], input?: string, allowDifferences = false) {
+async function gitBytes(
+  root: string,
+  args: string[],
+  input?: string,
+  allowDifferences = false,
+  signal?: AbortSignal,
+) {
+  signal?.throwIfAborted();
   // A host launched by Git must never inherit a different index or working tree.
   const push = args[0] === "push";
   const download = args[0] === "clone" || args[0] === "fetch";
@@ -46,19 +54,27 @@ async function gitBytes(root: string, args: string[], input?: string, allowDiffe
       maxBuffer: 4 * 1024 * 1024,
     },
   );
+  const stop = () => stopProcess(proc);
+  signal?.addEventListener("abort", stop, { once: true });
   const [out, err, code] = await Promise.all([
     new Response(proc.stdout).bytes(),
     new Response(proc.stderr).text(),
     proc.exited,
-  ]);
+  ]).finally(() => signal?.removeEventListener("abort", stop));
   if (code === 0 || (code === 1 && allowDifferences)) return out;
   if (args[0] === "status" && code === 128 && err.includes("not a git repository"))
     return new Uint8Array();
   throw new Error(err.trim() || "Git command failed");
 }
 
-export async function git(root: string, args: string[], input?: string, allowDifferences = false) {
-  return new TextDecoder().decode(await gitBytes(root, args, input, allowDifferences));
+export async function git(
+  root: string,
+  args: string[],
+  input?: string,
+  allowDifferences = false,
+  signal?: AbortSignal,
+) {
+  return new TextDecoder().decode(await gitBytes(root, args, input, allowDifferences, signal));
 }
 
 export async function ignoredPaths(root: string) {
@@ -117,6 +133,7 @@ export async function gitStatus(root: string, validate: Validate): Promise<Repo>
   if (prefix) checkout.readOnly = "Open the repository root to stage or commit changes.";
   // The porcelain record includes index blob IDs but not the contents of a modified working file.
   const revision = new Bun.CryptoHasher("sha256").update(raw);
+  const staged = new Bun.CryptoHasher("sha256");
   for (let i = 0; i < records.length; i++) {
     const row = records[i];
     if (row.startsWith("# branch.head ")) repo.branch = row.slice(14);
@@ -156,8 +173,12 @@ export async function gitStatus(root: string, validate: Validate): Promise<Repo>
     } catch (error) {
       entry.unavailable = (error as Error).message;
     }
-    if (index !== ".")
+    if (index !== ".") {
       checkout.staged.push({ ...entry, status: index, from: source?.slice(prefix.length) });
+      // The mode and blob ID in the index, without anything about the file on disk.
+      const [, , , , mode, , , blob] = row.split(" ");
+      staged.update([index, mode, blob, source, name].join(" ") + "\0");
+    }
     if (work !== ".")
       checkout.unstaged.push({
         ...entry,
@@ -166,6 +187,7 @@ export async function gitStatus(root: string, validate: Validate): Promise<Repo>
       });
   }
   checkout.revision = revision.digest("hex");
+  checkout.index = staged.digest("hex");
   for (const files of [checkout.staged, checkout.unstaged])
     files.sort((a, b) => a.path.localeCompare(b.path));
   return repo;

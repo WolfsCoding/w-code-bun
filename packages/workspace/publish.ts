@@ -1,4 +1,6 @@
 import type { GitEntry } from "../protocol";
+import type { PublishState } from "../protocol/publish";
+import { defaultBase } from "./compare";
 import { describeEntries, git, patchArgs } from "./git";
 
 const remoteHead = "refs/remotes/origin/";
@@ -15,6 +17,15 @@ export async function remoteBranches(root: string) {
     .split(/\r?\n/)
     .filter((ref) => ref && ref !== remoteHead + "HEAD")
     .map((ref) => ref.slice(remoteHead.length));
+}
+
+/** What decides where the commits of the checked out branch can go. Asks no other computer. */
+export async function publishState(root: string): Promise<Omit<PublishState, "pulls">> {
+  const [remotes, base] = await Promise.all([git(root, ["remote"]), defaultBase(root)]);
+  const origin = remotes.split(/\r?\n/).includes("origin");
+  if (!origin || !base?.startsWith(remoteHead)) return { origin, beyond: 0 };
+  const count = await git(root, ["rev-list", "--count", base + "..HEAD", "--"]).catch(() => "0");
+  return { origin, main: base.slice(remoteHead.length), beyond: Number(count) };
 }
 
 /** What the checkout adds to a branch of origin. The oldest commit comes first. */
@@ -89,7 +100,7 @@ export async function branchChanges(root: string, base: string, limit: number) {
  * Pushes the checked out branch to the same name on origin and tracks it. Never forces, and never
  * pushes tags or other branches. With `branch`, creates and switches to that branch first.
  */
-export async function pushBranch(root: string, head: string, branch?: string) {
+export async function pushBranch(root: string, head: string, branch?: string, signal?: AbortSignal) {
   let current = await currentBranch(root);
   if ((await git(root, ["rev-parse", "HEAD"])).trim() !== head)
     throw Error("The branch changed. Refresh and try again.");
@@ -106,7 +117,7 @@ export async function pushBranch(root: string, head: string, branch?: string) {
   if (!current) throw Error("Switch to a branch before pushing.");
   const ref = "refs/heads/" + current;
   try {
-    await git(root, [
+    const args = [
       "push",
       "--quiet",
       "--set-upstream",
@@ -114,8 +125,10 @@ export async function pushBranch(root: string, head: string, branch?: string) {
       "--recurse-submodules=no",
       "origin",
       ref + ":" + ref,
-    ]);
+    ];
+    await git(root, args, undefined, false, signal);
   } catch (error) {
+    if (signal?.aborted) throw Error("The push was stopped.");
     const reason = (error as Error).message;
     if (/non-fast-forward|fetch first/.test(reason))
       throw Error(`origin has commits on ${current} that you do not have. Pull them, then push again.`);

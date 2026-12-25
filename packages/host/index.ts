@@ -45,6 +45,7 @@ import {
   createRepository,
   ensureFolder,
   fullPath,
+  initRepository,
 } from "./projects/newProject";
 import { findFavicon, imageUrl } from "./projects/projectImage";
 import { replyImage } from "./pages/replyImage";
@@ -56,6 +57,7 @@ import { findRepository, github, originRepository, publishRepository, sourceCont
 import { signedUpload } from "../github/media";
 import { githubChoices, githubHosts } from "../github/accounts";
 import { githubPulls } from "../pulls";
+import { publishState } from "../workspace/publish";
 import {
   agentCommands,
   agents as adapters,
@@ -89,6 +91,7 @@ import {
   titlePrompt,
 } from "../agents/textPrompts";
 import { readStatus } from "../agents/status";
+import { textApis } from "./texts/textApis";
 import { textWriter } from "./texts/texts";
 import { setupMark } from "./projects/setup";
 import { allowsAccess, allowsProvider, refusal, type Policy } from "../policy";
@@ -395,6 +398,16 @@ export function startHost(options: HostOptions) {
   const noText = async () => {
     throw new TextError("This window cannot write text.");
   };
+  const generators =
+    options.frontend === undefined
+      ? textApis(db, options.mcpSecrets ?? noSecrets, limitsStop.signal)
+      : undefined;
+  function textGenerators() {
+    if (!generators) throw Error("Text generators require the built-in workbench.");
+    if (policy?.limits.providers)
+      throw Error(policy.organization + " limits the agents, which turns text generators off.");
+    return generators;
+  }
   const texts = textWriter(
     options.generate ?? (options.run ? noText : generateText),
     (call, usage) => {
@@ -406,6 +419,7 @@ export function startHost(options: HostOptions) {
       }
     },
     options.generate || options.run ? undefined : accounts.launch,
+    generators,
   );
   const homes = options.sessions ?? (options.run ? undefined : sessionHomes());
   const sessions = homes && savedSessions(homes);
@@ -1168,6 +1182,27 @@ export function startHost(options: HostOptions) {
       await at.workspace.push(head);
       return true;
     },
+    cancelPush: (at) => at.workspace.cancelPush(),
+    async publishState(at) {
+      const pulls = await pullProvider(at.root).then(
+        () => true,
+        () => false,
+      );
+      return { ...(await publishState(at.root)), pulls };
+    },
+    async initGit(at) {
+      if ((await at.workspace.git()).checkout)
+        throw Error("This folder is in a Git repository already.");
+      await initRepository(at.root);
+      return true;
+    },
+    async publishRepository(at, name, visibility) {
+      requireBuiltin();
+      if (typeof name !== "string") throw Error("Enter the repository as owner/name.");
+      if ((await publishState(at.root)).origin)
+        throw Error("This repository has a remote named origin already.");
+      return publishRepository(at.root, name.trim(), visibility);
+    },
     pullDraft: async (at, base) => (await pullProvider(at.root)).draft(at.workspace, base),
     createPull: async (at, input) => (await pullProvider(at.root)).create(at.workspace, input),
     async fetchRemote(at) {
@@ -1576,6 +1611,12 @@ export function startHost(options: HostOptions) {
     addLimitSource: async (source) => quotaSources().add(source),
     removeLimitSource: async (id) => quotaSources().remove(id),
     sourceLimits: (fresh) => quotaReads(fresh === true),
+    textApis: async () => textGenerators().list(),
+    textApiModels: (from) => textGenerators().models(from),
+    addTextApi: async (api, model) => textGenerators().add(api, model),
+    setTextApiModel: async (id, model) => textGenerators().setModel(id, model),
+    testTextApi: async (id) => textGenerators().test(id),
+    removeTextApi: async (id) => textGenerators().remove(id),
     diagnostics: async () => ownHealth().read(),
     saveDiagnostics: async () => ownHealth().save(),
     async pageError(problem) {
@@ -1749,7 +1790,7 @@ export function startHost(options: HostOptions) {
       requireBuiltin();
       const project = store.find(id);
       if (!project) throw Error("Unknown project");
-      return publishRepository(project.root, basename(project.root));
+      return publishRepository(project.root, basename(project.root).replace(/[^\w.-]+/g, "-"));
     },
     async findRepository(name) {
       return findRepository(name);

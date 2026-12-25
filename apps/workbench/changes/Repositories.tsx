@@ -94,6 +94,7 @@ export function RepositoryChanges(props: ChangesProps & { revision: number; stat
           thread: { ...thread, pullRequests: undefined },
           linkPull: () => {},
           openPull: openPage,
+          changed: (removed: string[]) => props.changed(removed.map((path) => prefix + path)),
           open: (path: string) => props.open(prefix + path),
           dirty: (path: string) => props.dirty(prefix + path),
           buffers: Object.fromEntries(

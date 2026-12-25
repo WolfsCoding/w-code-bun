@@ -219,16 +219,22 @@ export async function findRepository(name: unknown): Promise<RepositoryInfo> {
   };
 }
 
-/** Creates a private repository for the checkout at `root`, adds it as origin and pushes to it. */
-export async function publishRepository(root: string, name: string) {
-  const repository = (await account()) + "/" + name;
+/**
+ * Creates a repository for the checkout at `root`, adds it as origin and pushes the branch to it.
+ * A name without an owner is one of the signed-in account's.
+ */
+export async function publishRepository(root: string, name: string, visibility = "private") {
+  if (!/^([a-z0-9][a-z0-9-]*\/)?[a-z0-9_.-]+$/i.test(name) || /(^|\/)\.+$/.test(name))
+    throw Error("Enter the repository as owner/name.");
+  if (visibility !== "private" && visibility !== "public") throw Error("Choose private or public.");
+  const repository = name.includes("/") ? name : (await account()) + "/" + name;
   await execute(
     "gh",
     [
       "repo",
       "create",
       "github.com/" + repository,
-      "--private",
+      "--" + visibility,
       "--source=.",
       "--remote=origin",
       "--push",
@@ -236,7 +242,13 @@ export async function publishRepository(root: string, name: string) {
     root,
     undefined,
     120000,
-  );
+  ).catch(async (error: Error) => {
+    const origin = await originRepository(root).catch(() => null);
+    if (origin?.toLowerCase() !== repository.toLowerCase()) throw error;
+    throw Error(
+      `Created ${repository} and added it as origin, but the push did not finish. Push again.`,
+    );
+  });
   return repository;
 }
 

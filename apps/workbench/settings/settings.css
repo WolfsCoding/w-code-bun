@@ -568,6 +568,14 @@
   gap: 4px;
   max-width: 100%;
 }
+.text-api-model {
+  display: flex;
+  gap: 8px;
+}
+.workbench .text-api-model .pref-action {
+  flex: none;
+  height: 32px;
+}
 .pref-provider .pref-found {
   color: var(--positive);
 }

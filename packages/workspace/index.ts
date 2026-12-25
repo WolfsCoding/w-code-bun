@@ -356,7 +356,20 @@ export class Workspace {
     return this.changeGit(() => checkoutPull(this.target("", "directory"), checkout));
   }
   push(head: string, branch?: string) {
-    return this.changeGit(() => pushBranch(this.target("", "directory"), head, branch));
+    return this.changeGit(async () => {
+      this.pushing = new AbortController();
+      try {
+        await pushBranch(this.target("", "directory"), head, branch, this.pushing.signal);
+      } finally {
+        this.pushing = undefined;
+      }
+    });
+  }
+  private pushing?: AbortController;
+  /** Stops a push that is on its way. What the remote took already stays there. */
+  cancelPush() {
+    this.pushing?.abort();
+    return !!this.pushing;
   }
   gitAction(action: GitAction) {
     return this.changeGit(async () => {
