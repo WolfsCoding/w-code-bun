@@ -116,7 +116,7 @@ main.term-layout {
 }
 .term-header {
   padding: 0 8px;
-  font-size: 14px;
+  font-size: 13px;
 }
 .workbench[data-theme="midnight"] .term-header {
   border-color: var(--bg);
@@ -149,6 +149,11 @@ main.term-layout {
 .term-header > button {
   height: 20px;
   width: 20px;
+}
+@media (hover: hover) {
+  .term-header:not(:hover):not(:has(:focus-visible, .term-popup)) > :is(button, .term-actions) {
+    opacity: 0;
+  }
 }
 .workbench .term-header > button svg,
 .workbench .term-tab svg {
