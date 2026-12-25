@@ -36,13 +36,14 @@ function ApplicationMenu({ menus }: { menus: Menu[] }) {
   function dismiss(restore = false) {
     setActive(null);
     if (restore) {
-      if (
+      const back =
         prior.current?.isConnected &&
         prior.current !== document.body &&
         !bar.current?.contains(prior.current)
-      )
-        prior.current.focus();
-      else requestAnimationFrame(() => trigger.current?.focus());
+          ? prior
+          : trigger;
+      // The menu button and the selectors next to it take focus only once the menu is gone.
+      requestAnimationFrame(() => back.current?.focus());
     }
   }
   useLayoutEffect(() => {
@@ -168,7 +169,7 @@ function ApplicationMenu({ menus }: { menus: Menu[] }) {
           <MenuIcon />
         </button>
       ) : (
-        <>
+        <div className="wc-menu-open row">
           <div className="wc-headings row">
             {menus.map(({ label }, index) => (
               <button
@@ -206,7 +207,7 @@ function ApplicationMenu({ menus }: { menus: Menu[] }) {
               </div>
             ))}
           </div>
-        </>
+        </div>
       )}
     </div>
   );

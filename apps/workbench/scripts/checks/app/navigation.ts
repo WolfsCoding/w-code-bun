@@ -419,8 +419,17 @@ export async function verifyNavigation(page: Page, native = false) {
     .getByRole("button", { name: "All projects", exact: true })
     .waitFor();
   await shot("navigation");
+  // The open menu takes the place of the project and branch selectors. Focus returns to them.
+  const project = page.locator(".wc-project").first();
+  await project.focus();
+  await press("Alt+f");
+  await page.getByRole("menu", { name: "File" }).waitFor();
+  await project.waitFor({ state: "hidden" });
+  await press("Escape");
+  await page.waitForFunction(() => document.activeElement?.matches(".wc-project"));
   await button("Application Menu").click();
   await page.getByRole("menu", { name: "File" }).waitFor();
+  assert.equal(await page.locator(".wc-project:visible").count(), 0);
   assert.equal(await menu.getByText("New File…").count(), 0);
   // Every row leads with an icon or an empty slot of the same width.
   const icons = () =>
