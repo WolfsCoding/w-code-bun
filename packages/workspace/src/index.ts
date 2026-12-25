@@ -26,9 +26,8 @@ import {
 import { branchAction, branches } from "./branches";
 import { branchChanges, comparison, pushBranch, remoteBranches } from "./publish";
 import { checkoutPull, type PullCheckout } from "./pullCheckout";
-import { commitFiles, commits, compareBranch, rangeDiff } from "./compare";
 import { detectIndentation } from "@w-code/editor/model";
-import type { BranchAction, GitAction, GitRange, GitScope, TurnChange } from "@w-code/protocol";
+import type { BranchAction, GitAction, GitScope, TurnChange } from "@w-code/protocol";
 import { changeEntry, explorerEntries, findPaths, listFiles } from "./explorer";
 import type { ExplorerOperation } from "@w-code/protocol";
 import { locateFiles } from "./locate";
@@ -347,20 +346,6 @@ export class Workspace {
     } finally {
       this.changingGit = false;
     }
-  }
-  compareBranch(ref?: string | null) {
-    return compareBranch(this.target("", "directory"), ref);
-  }
-  commits() {
-    return commits(this.target("", "directory"));
-  }
-  commitFiles(id: string) {
-    return commitFiles(this.target("", "directory"), id);
-  }
-  rangeDiff(range: GitRange, path: string, from?: string | null) {
-    // Without a head this reads the file on disk, which must not be a link out of the folder.
-    if (!range.head) this.target(path);
-    return rangeDiff(this.target("", "directory"), range, path, from ?? undefined);
   }
   branches() {
     return branches(this.target("", "directory"));

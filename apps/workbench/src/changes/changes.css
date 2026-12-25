@@ -923,49 +923,6 @@
   flex: none;
   padding: 8px 8px 0;
 }
-.compare-views {
-  flex: none;
-  gap: 2px;
-  padding: 6px 8px 0;
-}
-.compare-views button {
-  flex: 1;
-  min-height: 26px;
-  border-radius: 6px;
-  color: var(--muted);
-}
-.compare-views button[aria-pressed="true"] {
-  background: var(--hover);
-  color: inherit;
-}
-.compare-base {
-  gap: 8px;
-  padding: 0 0 8px 6px;
-}
-.compare-base > span {
-  color: var(--muted);
-}
-.compare-file {
-  padding-left: 22px;
-}
-.compare-commit {
-  width: 100%;
-  min-height: 42px;
-  padding: 4px 8px;
-  gap: 6px;
-  border-radius: 6px;
-  text-align: left;
-}
-.compare-commit > svg {
-  flex: none;
-}
-.compare-commit > span {
-  display: grid;
-  min-width: 0;
-}
-.compare-commit small {
-  color: var(--muted);
-}
 .patch-code[data-comments] .patch-line [data-number]:not(.patch-sign) {
   cursor: pointer;
 }

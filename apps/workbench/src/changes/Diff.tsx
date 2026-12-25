@@ -27,7 +27,7 @@ import {
   X,
 } from "@w-code/icons";
 import type { PreferencePatch, Preferences } from "@w-code/preferences";
-import type { Attachment, GitEntry, GitRange, GitScope, Repo, Repository } from "@w-code/protocol";
+import type { Attachment, GitEntry, GitScope, Repo, Repository } from "@w-code/protocol";
 import { detectEol, detectIndentation } from "@w-code/editor/model";
 import { hunkId, textHunks } from "@w-code/workspace/git-hunks";
 import { useWorkspace } from "../app/workspace";
@@ -69,8 +69,6 @@ import { selectionRange, type GoToDiff } from "./keys";
 export type DiffMetadata = { indentation: string; eol?: "LF" | "CRLF" };
 export type Review = {
   scope: GitScope;
-  /** Compares these files of two commits instead, or of a commit and the disk. Nothing can be staged. */
-  range?: GitRange & { title: string; files: GitEntry[] };
   /** Shows what a turn recorded instead. Empty for the latest turn. */
   turn?: string;
   /** Starts with one tool call of the turn. */
@@ -308,7 +306,6 @@ export function FilePatch({
   aside,
   bare,
   scope = "unstaged",
-  range: { base, head } = {},
   split,
   wrapOriginal,
   wrapModified,
@@ -346,7 +343,6 @@ export function FilePatch({
     /** Leaves the title out. */
     bare?: boolean;
     scope?: GitScope;
-    range?: Partial<GitRange>;
     split: boolean;
     wrapOriginal: boolean;
     wrapModified: boolean;
@@ -369,9 +365,7 @@ export function FilePatch({
   const code = useRef<HTMLPreElement>(null);
   const { path, from, unavailable, deleted } = entry;
   const single = !!toolbar;
-  // A commit can hold another text than the file on disk.
-  const showContext =
-    single && !head && scope === "unstaged" && entry.status === "M" && !deleted && !from;
+  const showContext = single && scope === "unstaged" && entry.status === "M" && !deleted && !from;
   useEffect(() => {
     if (unavailable) return;
     let active = true;
@@ -379,12 +373,7 @@ export function FilePatch({
       ([event]) => {
         if (!event.isIntersecting || !active) return;
         observer.disconnect();
-        (given !== undefined
-          ? Promise.resolve(given)
-          : base
-            ? ws.call("rangeDiff", { base, head }, path, from)
-            : ws.call("diff", path, scope, from)
-        )
+        (given !== undefined ? Promise.resolve(given) : ws.call("diff", path, scope, from))
           .then(async (data) => {
             if (active && single && !deleted && data.includes("\n@@ ") && scope === "staged") {
               // The index can differ from both disk and the open editor buffer.
@@ -398,14 +387,7 @@ export function FilePatch({
                 })
                 .catch(() => {}); // Missing metadata must not hide an otherwise valid patch.
             }
-            if (
-              active &&
-              single &&
-              !head &&
-              !deleted &&
-              scope === "unstaged" &&
-              data.includes("\n@@ ")
-            ) {
+            if (active && single && !deleted && scope === "unstaged" && data.includes("\n@@ ")) {
               const file = await ws.call("read", path).catch(() => undefined);
               if (active && file) {
                 const indentation = detectIndentation(file.text, path);
@@ -440,19 +422,7 @@ export function FilePatch({
       observer.disconnect();
       onMetadataChange?.(null);
     };
-  }, [
-    path,
-    given,
-    scope,
-    base,
-    head,
-    from,
-    unavailable,
-    showContext,
-    single,
-    deleted,
-    onMetadataChange,
-  ]);
+  }, [path, given, scope, from, unavailable, showContext, single, deleted, onMetadataChange]);
   const parts = useMemo(() => textHunks(entry, patch), [entry, patch]);
   const show = !!whitespace?.show;
   // The notes are new with every render. Only their lines matter to the rows.
@@ -859,7 +829,7 @@ export function FilePatch({
       </div>
       {!collapsed && (
         <>
-          {dirty(path) && !head && given === undefined && (
+          {dirty(path) && given === undefined && (
             <p className="muted">Unsaved editor changes are excluded.</p>
           )}
           {!rows.length ? (
@@ -961,12 +931,11 @@ export function FilePatch({
 
 export function ChangesDiff(props: Props) {
   const [pending, setPending] = useState(false);
-  const { range } = props.review;
   // Only a different comparison gets fresh resize history and navigation.
   // Keep any pending index action across switches.
   return (
     <Comparison
-      key={JSON.stringify([props.review.scope, props.review.path, range?.base, range?.head])}
+      key={JSON.stringify([props.review.scope, props.review.path])}
       {...props}
       {...{ pending, setPending }}
     />
@@ -1002,7 +971,7 @@ function Comparison({
   const layout = useDiffLayout(list, preferences, save, review.buffer);
   const { split, wrapOriginal, wrapModified } = layout;
   const [draft, write] = useState<LineComment>();
-  const { scope, path, range } = review;
+  const { scope, path } = review;
   // FilePatch remounts after every stage. Stay on the raw patch meanwhile.
   const [raw, setRaw] = useState(false);
   const whitespace: Whitespace = {
@@ -1065,9 +1034,7 @@ function Comparison({
       setPending(false);
     }
   };
-  const files =
-    (given?.files ?? range?.files ?? repo.checkout?.[scope])?.filter((f) => !path || f.path === path) ??
-    [];
+  const files = (given?.files ?? repo.checkout?.[scope])?.filter((f) => !path || f.path === path) ?? [];
   // FilePatch remounts on every refresh, so the folds live here.
   const all = useDiffFiles(
     list,
@@ -1087,7 +1054,7 @@ function Comparison({
     else if (column) onPositionChange?.(null);
   }, [line, column, selected, onPositionChange]);
   useLayoutEffect(() => () => onPositionChange?.(null), [onPositionChange]);
-  const title = given?.title ?? range?.title ?? (scope === "staged" ? "Staged Changes" : "Working Tree");
+  const title = given?.title ?? (scope === "staged" ? "Staged Changes" : "Working Tree");
   const toolbar = (
     <>
       {layout.tools}
@@ -1131,7 +1098,7 @@ function Comparison({
                 }
                 given={given?.patches.get(entry.path)}
                 aside={given?.aside?.(entry.path)}
-                {...{ entry, scope, range, split, wrapOriginal, wrapModified, open, dirty, pending }}
+                {...{ entry, scope, split, wrapOriginal, wrapModified, open, dirty, pending }}
                 collapsed={all.folded(entry.path)}
                 collapse={(value) => all.fold(entry.path, value)}
                 {...{ draft, write, comment }}
@@ -1142,8 +1109,8 @@ function Comparison({
                 onMetadataChange={path ? onMetadataChange : undefined}
                 toolbar={path ? toolbar : undefined}
                 whitespace={whitespace}
-                title={given?.source ?? range?.title ?? (scope === "staged" ? "Index" : "Working Tree")}
-                apply={given || range || checkout?.readOnly ? undefined : apply}
+                title={given?.source ?? (scope === "staged" ? "Index" : "Working Tree")}
+                apply={given || checkout?.readOnly ? undefined : apply}
               />
             ))}
           </div>

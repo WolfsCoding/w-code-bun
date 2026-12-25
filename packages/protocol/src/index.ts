@@ -366,11 +366,6 @@ export type Repo = {
     unstaged: GitEntry[];
   };
 };
-/** Two commits, or a commit and the files on disk when `head` is absent. */
-export type GitRange = { base: string; head?: string };
-export type Commit = { id: string; short: string; author: string; time: number; subject: string };
-/** Empty without a branch to compare with. `ref` is a full name such as "refs/heads/main". */
-export type BranchComparison = { ref?: string; range?: GitRange; files: GitEntry[] };
 export type Branches = {
   local: LocalBranch[];
   /** With the remote's name, such as "origin/main". */
@@ -790,12 +785,6 @@ export type WorkspaceMethods = IssueMethods & {
    * Empty when there are none besides that one.
    */
   repositories: () => Repository[];
-  /** What the checkout adds to a branch, uncommitted changes included. Picks the base without `ref`. */
-  compareBranch: (ref?: string | null) => BranchComparison;
-  /** The latest 100 commits of the checkout. */
-  commits: () => Commit[];
-  commitFiles: (id: string) => { range: GitRange; files: GitEntry[] };
-  rangeDiff: (range: GitRange, path: string, from?: string | null) => string;
   /** Returns the files this removed from the checkout. Refused while an agent works in it. */
   branchAction: (action: BranchAction) => string[];
   /** Pushes the checked out branch to the same name on origin. `head` is the commit on screen. */

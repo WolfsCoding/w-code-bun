@@ -23,7 +23,6 @@ import { PublishDialog } from "./PublishDialog";
 import { dismissRun, publish, useRun } from "./publishRun";
 import { PullDialog } from "./Pull";
 import { RunSteps } from "./RunSteps";
-import { BranchChanges, CommitHistory, compareViews, type CompareView } from "./Compare";
 import { ConfirmDialog } from "../ui/dialogs";
 import { ActionMenu } from "../ui/popover";
 import "./changes.css";
@@ -45,8 +44,6 @@ type Props = {
   /** Closes the files that Git removed and reads the new state. */
   changed: (removed: string[]) => Promise<void>;
   error: (error: unknown) => void;
-  view: CompareView;
-  setView: (view: CompareView) => void;
 };
 const groups = ["tracked", "unversioned"] as const;
 const labels = { tracked: "Changes", unversioned: "Unversioned Files" };
@@ -94,8 +91,6 @@ export function Changes({
   changed,
   error,
   FileIcon,
-  view,
-  setView,
 }: Props) {
   const ws = useWorkspace();
   const { checkout, branch } = repo;
@@ -280,7 +275,6 @@ export function Changes({
     );
   }
   const changes = checkout && changeGroups(checkout);
-  const compared = { repo, visible, review, setReview, FileIcon, open, refresh, error };
   return (
     <div
       className={"changes fill" + (maximized ? " maximized" : "")}
@@ -338,16 +332,7 @@ export function Changes({
         </div>
       ) : (
         <>
-          <div className="compare-views row" role="group" aria-label="Compare">
-            {compareViews.map(([key, label]) => (
-              <button key={key} aria-pressed={view === key} onClick={() => setView(key)}>
-                {label}
-              </button>
-            ))}
-          </div>
-          <BranchChanges {...compared} hidden={view !== "branch"} />
-          <CommitHistory {...compared} hidden={view !== "commits"} />
-          <div className="changes-list scroll fill" hidden={view !== "uncommitted"}>
+          <div className="changes-list scroll fill">
             {checkout.readOnly && <p className="muted">{checkout.readOnly}</p>}
             {!repo.changes.length && (
               <p className="muted">{checkout.head ? "No changes." : "No commits yet."}</p>
@@ -355,17 +340,14 @@ export function Changes({
             {groups.map((group) => renderGroup(group, changes[group]))}
           </div>
           {run && <RunSteps run={run} form={() => propose(true)} close={() => dismissRun(ws.root)} />}
-          <div hidden={view !== "uncommitted"}>
-            <CommitComposer
-              {...{ thread, branch, checkout, target, start, update, pull, error }}
-              next={target && nextAction({ branch, checkout }, target, !!pull)}
-              publish={() => showPublish(true)}
-              visible={visible && view === "uncommitted"}
-              busy={working}
-              review={() => preview("staged")}
-              openPull={() => (pull ? openPull(pull) : propose(true))}
-            />
-          </div>
+          <CommitComposer
+            {...{ thread, branch, checkout, target, start, update, pull, visible, error }}
+            next={target && nextAction({ branch, checkout }, target, !!pull)}
+            publish={() => showPublish(true)}
+            busy={working}
+            review={() => preview("staged")}
+            openPull={() => (pull ? openPull(pull) : propose(true))}
+          />
           {menu && (
             <ActionMenu
               label="Git Actions"

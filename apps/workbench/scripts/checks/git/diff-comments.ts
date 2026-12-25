@@ -13,13 +13,9 @@ import { repoPath } from "@w-code/testing/repo";
 const shots = process.argv[2];
 if (shots) await mkdir(shots, { recursive: true });
 const project = await worktreeFixture();
-const { root, git } = project;
+const { root } = project;
 const write = (path: string, text: string) => Bun.write(join(root, path), text);
 const search = await Bun.file(join(root, "src/search.ts")).text();
-git("switch", "-c", "feature/tag-filter");
-await write("src/tags.ts", "export const tags = ['work', 'home'];\n");
-git("add", ".");
-git("commit", "-m", "Add project tags");
 await write("src/search.ts", search.replace("limit = 10", "limit = 20"));
 
 let ran = Promise.withResolvers<RunInput>();
@@ -95,27 +91,16 @@ try {
   await box.waitFor({ state: "detached" });
   assert.ok(await preview.isVisible());
 
-  // A line of a commit, among all of its files.
-  await panel.getByRole("button", { name: "Commits", exact: true }).click();
-  await panel.locator(".compare-commit").first().click();
-  await number("export const tags", 1).click();
-  await text.fill("Name these after the project.");
-  await button("Add to Message").click();
-
   await rail("Conversation").click();
   const chips = page.locator(".chat-file");
-  assert.deepEqual(await chips.allInnerTexts(), [
-    "src/search.ts:12 (removed)",
-    "src/search.ts:12-13",
-    "src/tags.ts:1",
-  ]);
+  assert.deepEqual(await chips.allInnerTexts(), ["src/search.ts:12 (removed)", "src/search.ts:12-13"]);
   await shot("composer");
   await page.getByLabel("Message agent").fill("Please address these.");
   await page.getByLabel("Message agent").press("Enter");
   const { prompt } = await ran.promise;
   const from = prompt.indexOf("Please address these.");
   assert.match(
-    prompt.slice(from).replace(/Diff: [0-9a-f]{7,} /, "Diff: <commit> "),
+    prompt.slice(from),
     new RegExp(
       [
         "Please address these.",
@@ -134,13 +119,6 @@ try {
         "   const term = query.trim().toLowerCase();",
         "```",
         "Read the limit from the settings.",
-        "",
-        "Comment on src/tags.ts:1",
-        "Diff: <commit> Add project tags",
-        "```diff",
-        "+export const tags = ['work', 'home'];",
-        "```",
-        "Name these after the project.",
       ]
         .join("\n")
         .replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
@@ -156,7 +134,6 @@ try {
   // A comment needs no message around it.
   ran = Promise.withResolvers();
   await rail("Source Control").click();
-  await panel.getByRole("button", { name: "Uncommitted", exact: true }).click();
   await panel.getByRole("button", { name: "Show Changes src/search.ts" }).click();
   await number("limit = 20", 12).click();
   await text.fill("Is this enough?");
@@ -167,7 +144,7 @@ try {
   assert.match(alone, /Comment on src\/search\.ts:12\n[\s\S]*Is this enough\?$/);
   assert.doesNotMatch(alone, /without additional text/);
   assert.deepEqual(errors, []);
-  console.log("Verified comments on removed lines, ranges and commits, and what the agent reads.");
+  console.log("Verified comments on removed lines and ranges, and what the agent reads.");
 } catch (error) {
   if (shots)
     await browser

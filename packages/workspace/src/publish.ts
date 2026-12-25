@@ -1,6 +1,5 @@
 import type { GitEntry } from "@w-code/protocol";
 import type { PublishState } from "@w-code/protocol/publish";
-import { defaultBase } from "./compare";
 import { describeEntries, git, patchArgs } from "./git";
 
 const remoteHead = "refs/remotes/origin/";
@@ -17,6 +16,20 @@ export async function remoteBranches(root: string) {
     .split(/\r?\n/)
     .filter((ref) => ref && ref !== remoteHead + "HEAD")
     .map((ref) => ref.slice(remoteHead.length));
+}
+
+/** The default branch of origin, as last fetched. */
+async function defaultBase(root: string) {
+  const remote = await git(root, ["symbolic-ref", "--quiet", remoteHead + "HEAD"]).catch(() => "");
+  for (const ref of [remote.trim(), remoteHead + "main", remoteHead + "master"]) {
+    const commit = ref + "^{commit}";
+    const found =
+      ref &&
+      (await git(root, ["rev-parse", "--verify", "--quiet", "--end-of-options", commit]).catch(
+        () => "",
+      ));
+    if (found) return ref;
+  }
 }
 
 /** What decides where the commits of the checked out branch can go. Asks no other computer. */

@@ -1216,10 +1216,6 @@ export function startHost(options: HostOptions) {
         worktreeOwners.has(at.root),
         trackedBy(at.root),
       ),
-    compareBranch: (at, ref) => at.workspace.compareBranch(ref),
-    commits: (at) => at.workspace.commits(),
-    commitFiles: (at, id) => at.workspace.commitFiles(id),
-    rangeDiff: (at, range, path, from) => at.workspace.rangeDiff(range, path, from),
     async branchAction(at, action) {
       const wait = () => {
         if (working(at.root))

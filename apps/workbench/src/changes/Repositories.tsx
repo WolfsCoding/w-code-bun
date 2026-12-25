@@ -3,7 +3,6 @@ import type { Repo, Repository } from "@w-code/protocol";
 import type { PullLink } from "@w-code/pulls/model";
 import { callIn } from "../app/api";
 import { Changes } from ".";
-import type { CompareView } from "./Compare";
 import { ChangesDiff, type Review } from "./Diff";
 import { TurnDiff } from "./TurnDiff";
 import { folderName } from "../projects/model";
@@ -37,7 +36,7 @@ const isAway = (repository?: Repository) => !!repository && isPath(repository.pa
 const notHere = () => Error("This file is outside the project’s folder, so it cannot be opened here.");
 const openPage = (pull: PullLink) => void window.open(pull.url, "_blank", "noopener");
 
-type ChangesProps = Omit<ComponentProps<typeof Changes>, "view" | "setView">;
+type ChangesProps = ComponentProps<typeof Changes>;
 
 /** Git Changes of one repository at a time, with a picker when the project holds several. */
 export function RepositoryChanges(props: ChangesProps & { revision: number; stateAt: StateAt }) {
@@ -45,7 +44,6 @@ export function RepositoryChanges(props: ChangesProps & { revision: number; stat
   const ws = useWorkspace();
   const [found, setFound] = useState<Repository[]>([]);
   const [chosen, choose] = useState(review?.repository?.root);
-  const [view, setView] = useState<CompareView>("uncommitted");
   const usable = found.filter((item) => !item.problem);
   const current = usable.find((item) => item.root === chosen) ?? usable[0];
   const nested = current?.path ? current : undefined;
@@ -93,7 +91,6 @@ export function RepositoryChanges(props: ChangesProps & { revision: number; stat
       <Changes
         key={root}
         {...props}
-        {...{ view, setView }}
         repo={state.repo}
         refresh={state.refresh}
         review={own}
