@@ -423,8 +423,6 @@ const Row = memo(function Row({
     m.steps?.flatMap((s) => (s.status === "completed" && s.changes) || []) ?? [],
     (change) => change.path,
   );
-  const latest = useRef({ openSubagent, openDiff });
-  latest.current = { openSubagent, openDiff };
   const { turnId } = message;
   const reviewable = !!openDiff && !!message.finishedAt;
   const recorded = useMemo(
@@ -433,14 +431,12 @@ const Row = memo(function Row({
         ? {
             id: thread,
             turnId,
-            openSubagent: (step: string) => latest.current.openSubagent(step),
+            openSubagent,
             diffOf: (path: string, step: string) =>
-              reviewable && projectPath(path, root)
-                ? () => latest.current.openDiff?.(turnId, step)
-                : undefined,
+              reviewable && projectPath(path, root) ? () => openDiff(turnId, step) : undefined,
           }
         : undefined,
-    [rewindable, thread, turnId, reviewable, root],
+    [rewindable, thread, turnId, reviewable, root, openSubagent, openDiff],
   );
   // The files of a turn sent elsewhere are recorded with the other thread or folder.
   const review =
@@ -645,6 +641,13 @@ export function Timeline({
   children?: ReactNode;
 }) {
   const { openAtLastMessage } = usePreferences();
+  const latest = useRef({ openSubagent, openDiff });
+  latest.current = { openSubagent, openDiff };
+  // A row draws again when one of its functions changes, so they stay the same ones.
+  const [opens] = useState(() => ({
+    subagent: (step: string) => latest.current.openSubagent(step),
+    diff: (turnId: string, step: string) => latest.current.openDiff?.(turnId, step),
+  }));
   const log = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   const top = useRef(0);
@@ -780,8 +783,8 @@ export function Timeline({
                 busy={row.index === thread.messages.length - 1 ? busy : undefined}
                 rewindable={sentHere(thread, row.m)}
                 readOnly={readOnly}
-                openSubagent={openSubagent}
-                openDiff={openDiff}
+                openSubagent={opens.subagent}
+                openDiff={openDiff && opens.diff}
                 actions={actions}
                 reuse={reuse}
               />
