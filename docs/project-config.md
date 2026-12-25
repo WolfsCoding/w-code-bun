@@ -43,7 +43,7 @@ Put a `w.json` in the project's folder and commit it to share actions and defaul
 | `worktreeSparsePatternsPath` | A file with sparse checkout patterns, in the syntax of `.gitignore`. New worktrees hold only the files it names. Needs Git 2.35. |
 | `ignoreRepositories` | Folders, relative to the project, that W Code does not search for repositories. |
 
-The names match T3 Code's `t3.json`. Only the file in the project's own folder counts, never one in a worktree. Your own action replaces a shared one with the same name. A file with a mistake shares nothing, and **Settings → Projects** says what is wrong with it.
+The names match T3 Code's `t3.json`. Only the file in the project's own folder counts, never one in a worktree. Your own action replaces a shared one with the same name, and **Import scripts** on the project's page in **Settings → Projects** makes a shared action your own. A file with a mistake shares nothing, and the same page says what is wrong with it.
 
 What you set yourself goes first: the project's override in Settings, then your setting for all projects, then `w.json`, then W Code's default. An icon you picked replaces `iconPath`. **Settings → Threads** and **Worktrees** say when a value comes from `w.json`, and **Reset** goes back to it.
 
@@ -51,7 +51,7 @@ The patterns are read from the project's folder, also when a worktree starts fro
 
 ## Allowing commands
 
-The file comes with the repository, so its commands are not trusted. W Code shows each command in full and asks before it runs for the first time. It asks again when the command, its triggers or its preview address change. The actions that run by themselves are asked about when a worktree is created. A settle action that is not allowed does not run and says so. **Settings → Projects → Shared in w.json** shows what is allowed and takes it back.
+The file comes with the repository, so its commands are not trusted. W Code shows each command in full and asks before it runs for the first time. It asks again when the command, its triggers or its preview address change. The actions that run by themselves are asked about when a worktree is created. A settle action that is not allowed does not run and says so. **Shared in w.json** on the project's page in **Settings → Projects** lists the commands, and **Approve** and **Revoke** there change your answer.
 
 The host keeps the answers in this profile, by project, name and exact contents. It reads the file again when you allow something and refuses if it is no longer what you saw. It also refuses links, files over 64 KB and text with invisible characters. What an allowed command starts, such as a script in `package.json`, is not checked and can change without a question.
 

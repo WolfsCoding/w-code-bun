@@ -154,7 +154,12 @@ export type MenuItem =
       separatorBefore?: boolean;
     };
 
-type MenuProps = Placement & { items: MenuItem[]; keyboard?: boolean };
+type MenuProps = Placement & {
+  items: MenuItem[];
+  /** Says what the items are for, above them. */
+  header?: ReactNode;
+  keyboard?: boolean;
+};
 
 export function ActionMenu(props: MenuProps) {
   return <MenuLevel {...props} dismiss={props.onClose} />;
@@ -162,6 +167,7 @@ export function ActionMenu(props: MenuProps) {
 
 function MenuLevel({
   items,
+  header,
   keyboard = true,
   onClose,
   dismiss,
@@ -235,6 +241,7 @@ function MenuLevel({
       onKeyDown={keys}
       initialFocus={keyboard ? "first" : nested ? "none" : "surface"}
     >
+      {header}
       {entries.map((item, index) => {
         const hasChildren = !!item.children?.length;
         return (

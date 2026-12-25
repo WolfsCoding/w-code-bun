@@ -147,10 +147,15 @@ test("the host refuses values no control can produce", () => {
     { claudeTextModel: "--resume" },
     { commitInstructions: "x".repeat(4001) },
     { fileGroups: { "a/b": ["x"] } },
+    { projectGroupingRules: { A: "path" } },
+    { defaultActions: [{ id: "a", name: "Test", icon: "test" }] },
   ];
   for (const patch of wrong)
     expect(() => prefs.update("device", patch), JSON.stringify(patch)).toThrow();
   expect(prefs.read().device).toEqual({});
+  const rules = { projectGroupingRules: { A: "repository_path" } } as const;
+  prefs.update("device", rules);
+  expect(prefs.read().device).toEqual(rules);
   prefs.update("device", { autoSettleDays: 3, timeFormat: "24-hour" });
   prefs.update("project", { autoSettleInactive: true }, "A");
   expect(resolvePreferences(prefs.read("A"))).toMatchObject({

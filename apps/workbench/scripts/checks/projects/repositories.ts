@@ -1,5 +1,5 @@
 // Run after build:web. A project folder that is no repository itself but holds two of them:
-// picking one, its diff, staging, comments, history, and leaving one out in w.json.
+// picking one, its diff, staging, comments, and leaving one out in w.json.
 // No provider or remote is contacted. Pass a folder for screenshots.
 import assert from "node:assert/strict";
 import { mkdir, rm } from "node:fs/promises";
@@ -25,9 +25,11 @@ const git = (cwd: string, ...args: string[]) => {
 };
 const api = join(root, "api");
 const web = join(root, "packages", "web");
+const away = join(project.profile, "away");
 for (const [folder, name] of [
   [api, "server"],
   [web, "page"],
+  [away, "far"],
 ]) {
   await mkdir(folder, { recursive: true });
   git(folder, "init", "-b", "main");
@@ -37,6 +39,7 @@ for (const [folder, name] of [
 }
 await Bun.write(join(api, "server.ts"), 'export const name = "api server";\n');
 await Bun.write(join(web, "page.ts"), 'export const name = "start page";\n');
+await Bun.write(join(away, "far.ts"), 'export const name = "nearer";\n');
 await Bun.write(join(web, "menu.ts"), "export const menu = [];\n");
 
 const host = startHost({ ...project, assets: repoPath("dist"), run: async () => {} });
@@ -93,16 +96,8 @@ try {
     undefined,
   );
 
-  // Its commits, and the same view after switching.
-  await panel.getByRole("button", { name: "Commits", exact: true }).click();
-  await panel.locator(".compare-commit", { hasText: "Name the start page" }).waitFor();
-  await shot("commits");
-  await choose(picker, api);
-  await panel.locator(".compare-commit", { hasText: "Add the server" }).waitFor();
-  assert.equal(await panel.locator(".compare-commit").count(), 1);
-  await panel.getByRole("button", { name: "Uncommitted", exact: true }).click();
-
   // A file opens under its path in the project.
+  await choose(picker, api);
   await panel.getByRole("button", { name: "Show Changes server.ts" }).dblclick();
   await crumbs.getByText("api", { exact: true }).waitFor();
   await rail("Conversation").click();
@@ -120,14 +115,43 @@ try {
   await rail("Settings").click();
   const settings = page.getByRole("dialog", { name: "Settings" });
   await settings.getByRole("button", { name: "Projects", exact: true }).click();
-  await settings.getByLabel("Settings for orbit", { exact: true }).click();
-  await settings.getByText("Found in the project's folder.").scrollIntoViewIfNeeded();
-  assert.ok(await settings.getByRole("heading", { name: "api", exact: true }).isVisible());
+  await settings.locator(".pj-pick", { hasText: "orbit" }).getByRole("button").first().click();
+  const heading = (name: string) => settings.getByRole("heading", { name });
+  await heading("api Git repository").scrollIntoViewIfNeeded();
+  assert.equal(await heading("web Git repository").count(), 0);
   await shot("settings");
+
+  // A repository from somewhere else joins, shows its changes, and leaves again.
+  await settings.getByRole("button", { name: "Add folder" }).click();
+  const adding = page.getByRole("dialog", { name: "Add folder" });
+  const path = adding.getByLabel("Folder path");
+  const add = adding.getByRole("button", { name: "Add folder" });
+  await adding.getByRole("button", { name: "away", exact: true }).waitFor();
+  await shot("add-folder");
+  await path.fill("nowhere");
+  assert.ok(await add.isDisabled());
+  await path.fill(away.slice(0, -2));
+  await adding.getByRole("button", { name: "away", exact: true }).click();
+  await add.click();
+  await adding.waitFor({ state: "detached" });
+  await heading("away Git repository").waitFor();
+  await shot("tracked");
+  await settings.getByRole("button", { name: "Close", exact: true }).click();
+  await panel.getByLabel("Refresh").click();
+  await choose(picker, away);
+  await panel.getByRole("button", { name: "Show Changes far.ts" }).click();
+  await preview.getByText('"nearer"').first().waitFor();
+  await shot("tracked-diff");
+  await panel.getByRole("button", { name: "Show Changes far.ts" }).dblclick();
+  await page.getByText("This file is outside the project’s folder").first().waitFor();
+  await shot("tracked-file");
+  await rail("Settings").click();
+  await settings.getByRole("button", { name: "Projects", exact: true }).click();
+  await settings.locator(".pj-pick", { hasText: "orbit" }).getByRole("button").first().click();
+  await settings.getByRole("button", { name: "Remove away from the project" }).click();
+  await heading("away Git repository").waitFor({ state: "detached" });
   assert.deepEqual(errors, []);
-  console.log(
-    "Verified picking a repository, its diff, comments, commit and history, and ignoring one.",
-  );
+  console.log("Verified picking a repository, its diff, comments and commit, and ignoring one.");
 } catch (error) {
   if (shots)
     await browser

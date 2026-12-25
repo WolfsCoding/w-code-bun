@@ -212,6 +212,9 @@ describe("buildArgs", () => {
       expect(asking).toMatchObject({ sandboxPolicy: { type }, approvalPolicy, approvalsReviewer });
       // With nobody to answer, only Auto still asks, because it has its own reviewer.
       expect(permissionsFor({ access }).approvalPolicy).toBe(access === "auto" ? "on-request" : "never");
+      // The folders the user added to the project are open to it where the project itself is.
+      const { sandboxPolicy } = permissionsFor({ access, ask, tracked: ["C:\\lib"] });
+      expect("writableRoots" in sandboxPolicy).toBe(type === "workspaceWrite");
     }
   });
 

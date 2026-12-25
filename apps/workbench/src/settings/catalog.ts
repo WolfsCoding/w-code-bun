@@ -72,6 +72,7 @@ export const groups: { label: string; hidden?: true; pages: Page[] }[] = [
 export const scoped = new Set<Page>([
   "Providers",
   "Threads",
+  "Projects",
   "Source control & issues",
   "Worktrees",
   "Hotkeys",

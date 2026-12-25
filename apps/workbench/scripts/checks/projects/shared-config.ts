@@ -104,15 +104,27 @@ try {
 
   await button("Project actions").click();
   await page.getByRole("menuitem", { name: "Edit actions…" }).click();
-  await button("Stop allowing Status").waitFor();
-  await button("Review Set up").waitFor();
-  await button("Stop allowing Status").scrollIntoViewIfNeeded();
+  await button("Revoke approval of Status").waitFor();
+  await button("Approve Set up").scrollIntoViewIfNeeded();
   await shot("settings");
-  await button("Stop allowing Status").click();
-  await button("Review Status").waitFor();
+  await button("Revoke approval of Status").click();
+  await button("Approve Status").click();
+  await button("Revoke approval of Status").waitFor();
+
+  // Imported, an action is the user's own and the menu offers what is left.
+  await button("Import scripts").click();
+  await shot("import");
+  await page.getByRole("menuitem", { name: /^Status/ }).click();
+  await button("Edit Status").waitFor();
+  await page.getByText("Your action with this name replaces it").waitFor();
+  await button("Import scripts").click();
+  await page.getByRole("menuitem", { name: /^Set up/ }).waitFor();
+  assert.equal(await page.getByRole("menuitem").count(), 1);
+  await page.keyboard.press("Escape");
   await Bun.write(join(root, "w.json"), "{");
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await page.getByText("w.json is not valid JSON.").waitFor();
+  await page.getByText("w.json is not valid JSON.").scrollIntoViewIfNeeded();
+  await page.getByText("w.json is invalid", { exact: true }).waitFor();
   await shot("problem");
   assert.deepEqual(errors, []);
   console.log(

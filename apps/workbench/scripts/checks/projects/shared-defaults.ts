@@ -109,14 +109,24 @@ try {
   await start.getByText("The project’s w.json sets this.").waitFor();
 
   await open("Projects");
-  await settings.getByRole("button", { name: "Settings for orbit" }).click();
-  await settings.getByText("Sparse checkout patterns").scrollIntoViewIfNeeded();
-  await settings.getByText(".github/sparse").waitFor();
-  await settings.getByText("Top level only").waitFor();
+  // The marker lists every place the value can come from, and the one it does come from.
+  const workspace = settings.locator("#pref-project-workspace");
+  await workspace
+    .getByLabel("Inherited from the repository’s w.json. Show where this value comes from")
+    .click();
+  const chain = page.getByRole("dialog", { name: "Where Workspace comes from" });
+  assert.deepEqual(await chain.getByRole("listitem").allInnerTexts(), [
+    "Project\nInherits",
+    "Environment\nInherits",
+    "w.json\nNew worktree",
+    "Default\nCurrent checkout",
+  ]);
+  assert.match(await chain.locator("[aria-current]").innerText(), /^w\.json/);
   await shot("shared");
+  await page.keyboard.press("Escape");
   await page.evaluate(() => document.querySelector(".workbench")!.setAttribute("data-theme", "light"));
   await page.setViewportSize({ width: 620, height: 800 });
-  await settings.getByText("Sparse checkout patterns").scrollIntoViewIfNeeded();
+  await workspace.scrollIntoViewIfNeeded();
   await shot("shared-light-narrow");
   assert.deepEqual(errors, []);
   console.log("Verified the shared icon, thread start, submodules and sparse checkout.");

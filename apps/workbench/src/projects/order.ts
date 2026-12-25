@@ -1,7 +1,8 @@
 // The orders and the groups follow T3 Code's Sidebar.logic.ts and projectGrouping.ts. See
 // licenses/t3code.txt.
-import type { Preferences } from "@w-code/preferences";
+import type { GroupingRule, Preferences } from "@w-code/preferences";
 import type { Project, Thread } from "@w-code/protocol";
+import type { ProjectRemote } from "@w-code/protocol/project";
 import { keepOrder, orderProjects } from "./model";
 
 /** When the user last wrote in a thread, or when it was made. */
@@ -34,17 +35,35 @@ export function sortProjects(
 /** One project, or several folders of the same repository. The first one names the group. */
 export type ProjectGroup = [Project, ...Project[]];
 
-/** `sorted` as groups of the projects that have the same address in `remotes`. */
+type GroupingPreferences = Pick<Preferences, "projectGrouping" | "projectGroupingRules">;
+/** How the project `id` joins others: by its own rule, or by the setting for all projects. */
+export const groupingRule = (id: string, prefs: GroupingPreferences): GroupingRule =>
+  prefs.projectGroupingRules[id] ?? (prefs.projectGrouping ? "repository" : "separate");
+
+/** What the projects that belong together have in common, by project id. */
+export const groupKeys = (
+  remotes: Readonly<Record<string, ProjectRemote>>,
+  prefs: GroupingPreferences,
+): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(remotes).flatMap(([id, { address, path }]) => {
+      const rule = groupingRule(id, prefs);
+      if (rule === "separate") return [];
+      return [[id, rule === "repository_path" && path ? address + "::" + path : address]];
+    }),
+  );
+
+/** `sorted` as groups of the projects that have the same key in `keys`. */
 export function groupProjects(
   sorted: readonly Project[],
   /** The same projects in the order they were added, so activity never renames a group. */
   added: readonly Project[],
-  remotes: Readonly<Record<string, string>>,
+  keys: Readonly<Record<string, string>>,
 ): ProjectGroup[] {
-  const groups = Map.groupBy(orderProjects(added), ({ id }) => remotes[id] ?? "id " + id);
+  const groups = Map.groupBy(orderProjects(added), ({ id }) => keys[id] ?? "id " + id);
   const taken = new Set<string>();
   return sorted.flatMap(({ id }) => {
-    const key = remotes[id] ?? "id " + id;
+    const key = keys[id] ?? "id " + id;
     const members = groups.get(key);
     if (taken.has(key) || !members) return [];
     taken.add(key);

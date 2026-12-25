@@ -65,8 +65,11 @@ const MODES: Record<RunAccess, Permissions> = {
   },
 };
 
-export function permissionsFor({ access, ask }: Pick<RunInput, "access" | "ask">): Permissions {
-  const mode = MODES[access];
+export function permissionsFor(input: Pick<RunInput, "access" | "ask" | "tracked">): Permissions {
+  const { access, ask, tracked } = input;
+  let mode = MODES[access];
+  if (tracked && mode.sandboxPolicy === workspace)
+    mode = { ...mode, sandboxPolicy: { ...workspace, writableRoots: tracked } };
   // With nobody to answer, Codex declines what it would have asked. Auto has its own reviewer.
   return ask || access === "auto" ? mode : { ...mode, approvalPolicy: "never" };
 }

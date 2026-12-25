@@ -95,9 +95,12 @@ export function Select<Value extends string>({
   onChange,
   disabled,
   className = "",
+  shown,
 }: {
   label: string;
   value: Value;
+  /** What the trigger says in place of the selected option's label. */
+  shown?: string;
   options: readonly Option<Value>[];
   onChange: (value: Value) => void;
   disabled?: boolean;
@@ -166,7 +169,7 @@ export function Select<Value extends string>({
         onClick={(e) => (anchor ? open(null) : show(e.currentTarget))}
       >
         {options[selected]?.[2]}
-        <span className="clip fill">{options[selected]?.[1] ?? value}</span>
+        <span className="clip fill">{shown ?? options[selected]?.[1] ?? value}</span>
         <ChevronDown />
       </button>
       {anchor && (

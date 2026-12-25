@@ -29,7 +29,7 @@ const PAGE = 8;
 const ADD = "add-project";
 const ALL = "all";
 
-type Row = { id: string; selected?: boolean; content: ReactNode; project?: Project };
+export type Row = { id: string; selected?: boolean; content: ReactNode; project?: Project };
 
 // A button on a row. The search field keeps the focus and has a shortcut for each of them.
 function RowAction({ run, ...rest }: { run: () => void } & ComponentProps<"button">) {
@@ -49,7 +49,7 @@ function RowAction({ run, ...rest }: { run: () => void } & ComponentProps<"butto
 }
 
 // Focus stays in the search field, which names the highlighted row with aria-activedescendant.
-function Picker(props: {
+export function Picker(props: {
   projects: ProjectActions;
   anchor: HTMLElement;
   align?: "center";
@@ -60,6 +60,8 @@ function Picker(props: {
   multiple?: boolean;
   /** Ctrl+1 to Ctrl+9 pick a row by its place. */
   jumps?: boolean;
+  /** Settings are open already, so the rows do not lead there. */
+  inSettings?: boolean;
   rows: (query: string) => Row[];
   /** The row highlighted when the popup opens. Typing highlights the first match. */
   start?: string;
@@ -75,6 +77,7 @@ function Picker(props: {
   const rows = keepOrder(props.rows(query), order);
   const togglePin = ({ id, pinned }: Project) => props.projects.update(id, { pinned: !pinned });
   function openSettings(project: Project) {
+    if (props.inSettings) return;
     flushSync(props.close);
     props.projects.settings(project.id);
   }
@@ -184,13 +187,15 @@ function Picker(props: {
               {props.jumps && i < 9 && <kbd>Ctrl+{i + 1}</kbd>}
               {row.project && (
                 <>
-                  <RowAction
-                    data-tip={"Project settings for " + row.project.name}
-                    aria-keyshortcuts="Shift+F10"
-                    run={() => openSettings(row.project!)}
-                  >
-                    <Settings />
-                  </RowAction>
+                  {!props.inSettings && (
+                    <RowAction
+                      data-tip={"Project settings for " + row.project.name}
+                      aria-keyshortcuts="Shift+F10"
+                      run={() => openSettings(row.project!)}
+                    >
+                      <Settings />
+                    </RowAction>
+                  )}
                   <RowAction
                     className="tb-pick-pin"
                     data-pinned={row.project.pinned}

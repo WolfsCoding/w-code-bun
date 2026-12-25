@@ -196,19 +196,19 @@ export function projectStore(db: Database, frontend?: string) {
     migrated,
     find,
     /** Changes what the user set on a listed project. */
-    update(id: string, patch: ProjectPatch & { archived?: boolean }) {
+    update(id: string, patch: ProjectPatch & { archived?: boolean; tracked?: string[] }) {
       const current = find(id);
       if (!current) return;
       const { id: _, root, ...kept } = current;
       const name = (patch.name ?? kept.name).trim();
-      const actions = patch.actions ?? kept.actions;
       const details: Details = {
         ...kept,
         name: name && name !== folder(root) ? name : undefined,
         icon: patch.icon === undefined ? kept.icon : (patch.icon ?? undefined),
         pinned: (patch.pinned ?? kept.pinned) || undefined,
         archived: (patch.archived ?? kept.archived) || undefined,
-        actions: actions?.length ? actions : undefined,
+        actions: patch.actions === undefined ? kept.actions : (patch.actions ?? undefined),
+        tracked: patch.tracked ? (patch.tracked.length ? patch.tracked : undefined) : kept.tracked,
         folder: root === id ? undefined : root,
       };
       const data = JSON.stringify(details);

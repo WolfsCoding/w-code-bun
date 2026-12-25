@@ -38,10 +38,12 @@ export function Group({
   title,
   hideTitle,
   action,
+  description,
   children,
 }: {
   title: string;
   hideTitle?: boolean;
+  description?: string;
   action?: ReactNode;
   children: ReactNode;
 }) {
@@ -51,41 +53,56 @@ export function Group({
         <h2>{title}</h2>
         {action}
       </div>
+      {description && <p className="pref-about">{description}</p>}
       <div className="pref-group">{children}</div>
     </section>
   );
 }
 export function Row({
   id,
+  icon,
   title,
   description,
   reset,
+  resetTip = t("Reset to default"),
+  mark,
   below,
   children,
 }: {
   id: string;
+  icon?: ReactNode;
   title: string;
   description?: ReactNode;
   reset?: () => void;
+  resetTip?: string;
+  /** Says where the value comes from, after the title. */
+  mark?: ReactNode;
   /** Wider content under the row, such as a list editor. */
   below?: ReactNode;
   children?: ReactNode;
 }) {
+  const heading = (
+    <h3>
+      {icon}
+      {title}
+      {reset && (
+        <button data-tip={resetTip} aria-label={t("Reset {title}", { title })} onClick={reset}>
+          <Undo2 />
+        </button>
+      )}
+    </h3>
+  );
   return (
     <div id={"pref-" + id} tabIndex={-1} className={below ? "pref-row pref-tall" : "pref-row"}>
       <div>
-        <h3>
-          {title}
-          {reset && (
-            <button
-              data-tip={t("Reset to default")}
-              aria-label={t("Reset {title}", { title })}
-              onClick={reset}
-            >
-              <Undo2 />
-            </button>
-          )}
-        </h3>
+        {mark ? (
+          <div className="pref-marked">
+            {heading}
+            {mark}
+          </div>
+        ) : (
+          heading
+        )}
         {description && <p>{description}</p>}
       </div>
       {children && <div className="pref-control">{children}</div>}
@@ -109,17 +126,19 @@ export function Advanced({ open: start, children }: { open: boolean; children: R
 export function Choice({
   title,
   value,
+  shown,
   options,
   select,
 }: {
   title: string;
   value: string;
+  shown?: string;
   options: Record<string, string>;
   select: (value: string) => void;
 }) {
   return (
     <div className="pref-choice">
-      <Select label={title} value={value} options={Object.entries(options)} onChange={select} />
+      <Select label={title} {...{ value, shown }} options={Object.entries(options)} onChange={select} />
     </div>
   );
 }
@@ -545,10 +564,17 @@ export function FieldControl({ field, controller, scope }: ControlProps & { fiel
   const shownKeys = fieldKeys(field);
   const decided = shownKeys.filter((key) => isDecided(policy, key));
   const keys = shownKeys.filter((key) => !decided.includes(key));
+  const members = scope === "project" ? controller.members.map(controller.storedOf) : [];
+  const mixed = members.some((member) => {
+    const other = resolvePreferences(member);
+    return shownKeys.some((key) => !sameValue(other[key], prefs[key]));
+  });
   const changed = keys.some((key) =>
-    scope === "project" || sharedKeys.has(key)
-      ? Object.hasOwn(stored[scope], key)
-      : !sameValue(prefs[key], base[key]),
+    scope === "project"
+      ? members.some((member) => Object.hasOwn(member.project, key))
+      : sharedKeys.has(key)
+        ? Object.hasOwn(stored.device, key)
+        : !sameValue(prefs[key], base[key]),
   );
   const suggested =
     scope === "project" &&
@@ -592,7 +618,8 @@ export function FieldControl({ field, controller, scope }: ControlProps & { fiel
                 .filter(([value]) => id !== "defaultAccess" || allowsAccess(policy, value as Access))
                 .map(([value, label]) => [value, t(label)]),
             )}
-            value={prefs[field.id]}
+            value={mixed ? "" : prefs[field.id]}
+            shown={mixed ? t("Mixed") : undefined}
             select={select}
           />
         );
@@ -692,6 +719,7 @@ export function FieldControl({ field, controller, scope }: ControlProps & { fiel
         <>
           {warning || t(field.description)}
           {suggested && " " + t("The project’s w.json sets this.")}
+          {mixed && " " + t("The checkouts of this project differ here.")}
           {policy && decided.length > 0 && <ManagedBy policy={policy} />}
         </>
       }

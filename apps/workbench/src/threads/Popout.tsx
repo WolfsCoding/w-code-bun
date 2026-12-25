@@ -107,13 +107,13 @@ export function Popout({ id }: { id: string }) {
   }));
   const { style, ...attributes } = appearance(preferences);
   const projects: ProjectActions = {
-    ...{ list: [view.project], groups: [], archived: [], scratch },
+    ...{ list: [view.project], groups: [], every: [], archived: [], scratch },
     ...{ setScope: nothing, choose: nothing, open: nothing, add: nothing, remove: nothing },
     ...{
       archive: never,
       restore: never,
       changeFolder: nothing,
-      update: nothing,
+      update: async () => false,
       settings: nothing,
       newThread: nothing,
     },

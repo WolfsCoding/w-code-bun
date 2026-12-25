@@ -30,6 +30,8 @@ export type ProjectActions = {
   list: Project[];
   /** The same projects, those of one repository together when the user wants that. */
   groups: ProjectGroup[];
+  /** All of them with the archived ones, grouped the same way and by name. */
+  every: ProjectGroup[];
   archived: Project[];
   /** Projects whose threads the sidebar lists. Undefined lists every project. */
   scope?: string[];
@@ -42,14 +44,15 @@ export type ProjectActions = {
   open: (id: string) => void;
   /** Opens the dialog that adds a folder, a clone or a new project. */
   add: () => void;
-  /** Takes a project off the list. Its files and its saved threads stay. */
-  remove: (id: string) => void;
+  /** Takes projects off the list after asking. Their files and saved threads stay. */
+  remove: (...ids: string[]) => void;
   /** Hides a project with its threads. Rejects while one of them runs. */
   archive: (id: string) => Promise<void>;
   restore: (id: string) => Promise<void>;
   /** Asks where the project's folder is now. */
   changeFolder: (project: Project) => void;
-  update: (id: string, patch: ProjectPatch) => void;
+  /** Reports a failure itself and returns whether the host saved the change. */
+  update: (id: string, patch: ProjectPatch) => Promise<boolean>;
   /** Opens Settings at the project's panel. */
   settings: (id: string) => void;
   /** Starts a thread in `project`, or in the selected thread's project. It joins `group`. */

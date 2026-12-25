@@ -281,10 +281,6 @@
 }
 .pj-picker-field > input {
   width: 112px;
-  height: 32px;
-  padding: 4px 10px;
-  border: 1px solid var(--input-edge);
-  border-radius: 7px;
 }
 .pj-picker-field > small {
   display: block;
@@ -302,7 +298,91 @@
   object-fit: contain;
 }
 
-/* The action editor. Its header and footer are the confirmation dialog's. */
+/* The action editor. Its frame is the wizard's. */
+.pj-editor[open] {
+  width: min(512px, 100vw - 32px);
+  max-height: calc(100dvh - 32px);
+}
+.pj-action-body {
+  display: grid;
+  gap: 16px;
+  min-height: 0;
+  padding: 4px 24px;
+  overflow-y: auto;
+  font-size: 13px;
+}
+.pj-field {
+  display: grid;
+  gap: 6px;
+}
+.pj-field > label {
+  justify-self: start;
+  font-weight: 500;
+}
+.pj-field > div {
+  display: flex;
+  gap: 8px;
+}
+.workbench .pj-field > p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+.workbench .pj-editor .pj-action-icon {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+}
+.workbench .pj-editor .pj-action-icon svg.lunicon {
+  width: 18px;
+  height: 18px;
+}
+.wc-popover.pj-action-icons {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  padding: 16px;
+}
+.workbench .pj-action-icons > button {
+  flex-direction: column;
+  gap: 8px;
+  width: auto;
+  min-width: 72px;
+  height: auto;
+  padding: 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--fg) 4%, transparent);
+  color: var(--fg);
+  font-size: 12px;
+}
+.workbench .pj-action-icons > button:hover {
+  background: var(--hover);
+}
+.workbench .pj-action-icons > button[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--blue) 60%, transparent);
+  background: color-mix(in srgb, var(--blue) 12%, transparent);
+}
+.workbench .pj-action-icons svg.lunicon {
+  width: 16px;
+  height: 16px;
+  color: inherit;
+}
+.pj-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--fg) 3%, transparent);
+}
+.pj-option[data-disabled="true"] {
+  opacity: 0.6;
+}
+/* Dialogs with the fields of the icon picker, such as a quota source's. */
 .pj-action[open] {
   width: min(480px, 92vw);
 }
@@ -312,40 +392,353 @@
 .pj-action .pj-command {
   font-family: var(--font-mono, monospace);
 }
-.pj-action [role="alert"] {
+:is(.pj-editor, .pj-action) [role="alert"] {
   margin: 0;
   color: var(--negative);
 }
+.pj-editor .wc-button[data-variant="danger"],
 .workbench .pj-action .wc-danger {
   margin-right: auto;
 }
 
 /* The Projects page of Settings. */
-.pref-row > .pj-row {
+.pref-modal .pref-action.pj-danger {
+  color: var(--negative);
+}
+.pref-modal .pref-action.pj-danger:hover {
+  border-color: color-mix(in srgb, var(--negative) 32%, transparent);
+  background: color-mix(in srgb, var(--negative) 6%, transparent);
+}
+.pref-modal .pref-row.pj-line {
+  padding-block: 8px;
+}
+.pref-row.pj-line > div:first-child {
+  flex: 1;
+}
+.pj-line code {
+  font-size: 12px;
+}
+.pj-line h3[data-offered="true"] {
+  color: var(--muted);
+}
+.pj-place {
+  display: block;
+  margin-top: 4px;
+}
+.pref-control .pj-quiet {
+  min-height: 24px;
+  padding: 2px 8px;
+  font-size: 12px;
+}
+.pj-shortcut {
+  color: var(--muted);
+  font-size: 12px;
+}
+.pref-control .pj-edit {
+  min-height: 24px;
+  width: 24px;
+  padding: 0;
+  color: var(--muted);
+  opacity: 0;
+}
+.pref-row:is(:hover, :focus-within) .pj-edit {
+  opacity: 1;
+}
+@media (pointer: coarse) {
+  .pref-control .pj-edit {
+    opacity: 1;
+  }
+}
+.pref-modal .pj-invalid :is(h3, p) {
+  color: color-mix(in srgb, #f59e0b 72%, var(--fg));
+}
+.pref-row .pj-command-text {
+  flex-basis: 100%;
+  max-height: 192px;
+  margin: 0;
+  padding: 8px 12px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--control);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+/* The Checkouts and the New threads section. */
+.pref-control .pj-rule {
+  width: 288px;
+  background: var(--control);
+  font-size: 13px;
+}
+.pj-model {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: 0;
+}
+.pj-model .pref-action {
+  max-width: 256px;
+}
+.pj-model .wc-select {
+  background: var(--control);
+  font-size: 13px;
+}
+.pj-model img.provider {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.wc-popover.pj-models {
+  --model-row: color-mix(in srgb, var(--fg) 9%, transparent);
+  width: min(360px, 100vw - 16px);
+  max-width: none;
+  padding: 0;
+  overflow: hidden;
+}
+/* The menu that adds the actions of a w.json. */
+.wc-popover.pj-import {
+  width: min(320px, 100vw - 16px);
+}
+.pj-import :is(h4, p) {
+  margin: 0;
+  padding: 4px 8px;
+  color: var(--muted);
+}
+.pj-import h4 {
+  font-size: 12px;
+  font-weight: 500;
+}
+.pj-import p {
+  padding: 0 8px 4px;
+}
+.workbench .pj-import[role="menu"] > button {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: 0 8px;
+}
+.pj-import > button span {
+  font-weight: 500;
+}
+.pj-import > button small {
+  grid-column: 2;
+  margin: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-family: var(--font-mono, Consolas), monospace;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The Add folder dialog. */
+.pj-track {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.pj-track .wc-confirm-copy {
+  flex: none;
+  padding-bottom: 12px;
+}
+.pj-track label {
+  display: grid;
+  gap: 8px;
+  margin-top: 16px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.pj-track-list {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 160px;
+  max-height: 320px;
+  padding: 0 16px 12px;
+}
+.workbench .pj-track-list > button {
+  flex: none;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 6px 8px;
+  font-weight: 400;
+}
+.pj-track-list svg {
+  color: var(--muted);
+}
+.pj-track-list > p {
+  margin: 0;
+  padding: 6px 8px;
+}
+.pref-modal .pj-hint {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--blue) 32%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--blue) 4%, transparent);
+  font-size: 14px;
 }
-.pj-row > div {
+.workbench .pj-hint > svg.lunicon {
+  flex: none;
+  color: var(--blue);
+}
+.pref-page:has(> .pj-start) {
+  min-height: 100%;
+}
+.pj-start {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  gap: 16px;
+}
+.pj-choose {
+  padding: 0 16px;
+  outline: none;
+}
+.pref-modal .pj-choose > p {
+  font-size: 14px;
+  line-height: 20px;
+}
+.pj-stack {
+  position: relative;
+  margin-bottom: 22px;
+}
+.pj-stack > * {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+}
+.pj-stack > span {
+  position: relative;
+}
+.pj-stack > i {
+  position: absolute;
+  bottom: 1px;
+  transform: translateX(-2px) rotate(-10deg) scale(0.84);
+  transform-origin: bottom left;
+}
+.pj-stack > i + i {
+  transform: translateX(2px) rotate(10deg) scale(0.84);
+  transform-origin: bottom right;
+}
+.workbench .pj-stack svg.lunicon {
+  width: 18px;
+  height: 18px;
+  color: var(--fg);
+}
+.pj-choose > .pref-action {
+  margin-top: 22px;
+}
+.pj-tag {
+  flex: none;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 16px;
+}
+.pj-tag[data-tone] {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--tag) 12%, transparent);
+  color: color-mix(in srgb, var(--tag) 72%, var(--fg));
+}
+.pj-tag[data-tone="warning"] {
+  --tag: #f59e0b;
+}
+.pj-tag[data-tone="positive"] {
+  --tag: var(--positive);
+}
+@container (width<570px) {
+  .pj-wide {
+    display: none;
+  }
+  .pref-control .pj-rule {
+    flex: 1;
+    width: auto;
+  }
+}
+/* The remove button lies over its row, next to the arrow. */
+.pj-pick {
+  position: relative;
+}
+.workbench .pj-pick > button:first-child {
+  width: 100%;
+  gap: 12px;
+  padding: 11px 16px;
+  border-radius: 0;
+  text-align: left;
+}
+.pj-pick:hover > button:first-child {
+  background: var(--hover);
+}
+.pj-pick:first-child > button:first-child {
+  border-top-left-radius: 11px;
+  border-top-right-radius: 11px;
+}
+.pj-pick:last-child > button:first-child {
+  border-bottom-left-radius: 11px;
+  border-bottom-right-radius: 11px;
+}
+.pj-pick > button > span:nth-child(2) {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: 8px;
   min-width: 0;
+  margin-right: 32px;
+}
+.pj-pick strong {
+  font-size: 14px;
+  font-weight: 500;
+}
+.pj-pick small {
+  flex: 1;
+  min-width: 64px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.pj-pick > button > svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+}
+.pj-pick > button + button {
+  position: absolute;
+  top: calc(50% - 12px);
+  right: 44px;
+  min-height: 24px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  opacity: 0;
+}
+.pj-pick:is(:hover, :focus-within) > button + button {
+  opacity: 1;
+}
+.pj-pick > button + button:hover svg {
+  color: var(--negative);
+}
+@media (pointer: coarse) {
+  .pj-pick > button + button {
+    opacity: 1;
+  }
 }
 .pj-controls {
   gap: 2px;
 }
-.pref-modal .pref-action.pj-danger {
-  color: var(--negative);
-}
 /* The dialogs opened from Settings mark focus on the box around their search field. */
 .workbench .pref-modal :is(.pj-picker-search, .wc-command-input) input:focus-visible {
   outline: none;
-}
-.pref-modal .pj-back {
-  align-self: flex-start;
-  margin-bottom: -16px;
-}
-.pref-modal .pref-action.pj-back svg {
-  width: 14px;
-  height: 14px;
 }
 /* The Add project dialog, a command palette with a submit button in its input. */
 .pj-add-body {
@@ -461,32 +854,6 @@
 }
 .workbench .pj-add .wc-command-help button:hover {
   color: var(--fg);
-}
-.pj-action .pj-options {
-  margin: 0;
-  padding: 0;
-  border: none;
-}
-.pj-action .pj-options legend {
-  padding: 0;
-}
-.pj-action .pj-option {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 0;
-  cursor: pointer;
-}
-.pj-action .pj-option[data-nested="true"] {
-  padding-left: 22px;
-}
-.pj-action .pj-option input {
-  flex: none;
-  margin: 0;
-  accent-color: var(--button);
-}
-.pj-action .pj-picker-body {
-  overflow-y: auto;
 }
 .pj-allow-list {
   display: grid;

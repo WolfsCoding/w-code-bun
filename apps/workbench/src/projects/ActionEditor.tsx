@@ -1,32 +1,73 @@
 // Follows T3 Code's projectScriptEditor.
-import { createElement, useState, type FormEvent, type KeyboardEvent } from "react";
+import { createElement, useId, useState, type FormEvent, type KeyboardEvent } from "react";
+import { X } from "@w-code/icons";
 import { chord, commandIds, commands, normalKey, rulesOf } from "@w-code/preferences/keymap";
 import type { ProjectAction } from "@w-code/protocol";
-import { actionIcons } from "@w-code/protocol/project";
-import { Modal } from "../ui/dialogs";
+import { actionIcons, type ActionIcon } from "@w-code/protocol/project";
+import { rich, t } from "../i18n";
+import { Button } from "../ui/Button";
+import { DialogButton, Modal, Popover } from "../ui/dialogs";
 import { usePreferences } from "../settings/context";
 import { shortcutText } from "../ui/shortcut";
+import { Switch } from "../ui/Switch";
+import { TextField } from "../ui/TextField";
 import { actionGlyphs } from "./ActionButtons";
 import { actionProblem, glyphLabel } from "./model";
 
-function Option({
-  label,
-  value,
-  nested,
-  update,
-}: {
-  label: string;
-  value: boolean;
-  nested?: boolean;
-  update: (value: boolean) => void;
-}) {
+function IconPicker({ icon, choose }: { icon: ActionIcon; choose: (icon: ActionIcon) => void }) {
+  const [anchor, open] = useState<HTMLElement | null>(null);
   return (
-    <label className="pj-option" data-nested={nested}>
-      <input type="checkbox" checked={value} onChange={(e) => update(e.target.checked)} />
-      {label}
-    </label>
+    <>
+      <Button
+        variant="outline"
+        className="pj-action-icon"
+        aria-label={t("Choose icon")}
+        aria-haspopup="dialog"
+        aria-expanded={!!anchor}
+        onClick={(e) => open(anchor ? null : e.currentTarget)}
+      >
+        {createElement(actionGlyphs[icon])}
+      </Button>
+      {anchor && (
+        <Popover
+          anchor={anchor}
+          align="start"
+          label={t("Choose icon")}
+          className="pj-action-icons"
+          onClose={() => open(null)}
+        >
+          {actionIcons.map((item) => (
+            <button
+              key={item}
+              type="button"
+              aria-pressed={item === icon}
+              onClick={() => {
+                choose(item);
+                open(null);
+              }}
+            >
+              {createElement(actionGlyphs[item])}
+              {t(glyphLabel(item))}
+            </button>
+          ))}
+        </Popover>
+      )}
+    </>
   );
 }
+
+type OptionProps = {
+  label: string;
+  value: boolean | undefined;
+  disabled?: boolean;
+  update: (value: boolean) => void;
+};
+const Option = ({ label, value = false, disabled, update }: OptionProps) => (
+  <label className="pj-option" data-disabled={disabled}>
+    {label}
+    <Switch label={label} checked={value} disabled={disabled} onChange={update} />
+  </label>
+);
 
 export function ActionEditor({
   action,
@@ -43,11 +84,16 @@ export function ActionEditor({
   close: () => void;
 }) {
   const preferences = usePreferences();
+  const id = useId();
   const [draft, setDraft] = useState<ProjectAction>(
     () => action ?? { id: crypto.randomUUID(), name: "", command: "", icon: "play" },
   );
   const [problem, setProblem] = useState<string>();
-  const title = action ? "Edit action" : "Add action";
+  // Another window can remove the action. Saving would then bring it back.
+  const [removed, setRemoved] = useState(false);
+  if (action && !removed && !saved.some((item) => item.id === action.id)) setRemoved(true);
+  const title = action ? t("Edit Action") : t("Add Action");
+  const preview = !!draft.previewUrl?.trim();
   function edit(patch: Partial<ProjectAction>) {
     setDraft({ ...draft, ...patch });
     setProblem(undefined);
@@ -58,63 +104,78 @@ export function ActionEditor({
     const command = commandIds.find((id) =>
       rulesOf(preferences.bindings, id).some((rule) => normalKey(rule.key) === key),
     );
-    const found = actionProblem(draft, saved, command && commands[command].title);
+    const found =
+      actionProblem(draft, saved, command && commands[command].title) ??
+      (removed ? t("Script not found.") : undefined);
     if (found) return setProblem(found);
     save(draft);
     close();
   }
   function record(e: KeyboardEvent<HTMLInputElement>) {
-    if (e.key === "Tab" || e.key === "Escape" || e.nativeEvent.isComposing) return;
+    if (e.key === "Tab" || e.nativeEvent.isComposing) return;
+    const plain = !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey;
+    if (e.key === "Escape" && plain) return;
     e.preventDefault();
     e.stopPropagation();
-    if (e.key === "Backspace" || e.key === "Delete") return edit({ shortcut: undefined });
-    const shortcut = chord(e);
-    if (!shortcut) return;
-    if (!shortcut.startsWith("Ctrl+")) return setProblem("Include Ctrl or Command in the shortcut.");
-    edit({ shortcut });
+    if ((e.key === "Backspace" || e.key === "Delete") && plain) return edit({ shortcut: undefined });
+    const shortcut = !e.getModifierState("AltGraph") && chord(e);
+    if (shortcut) edit({ shortcut });
   }
   return (
-    <Modal label={title} className="wc-confirm pj-action" dismissable={false} close={close}>
+    <Modal label={title} className="wc-wizard pj-editor" dismissable={false} close={close}>
+      <Button
+        size="icon-sm"
+        variant="muted"
+        className="wc-wizard-close"
+        aria-label={t("Close")}
+        onClick={close}
+      >
+        <X />
+      </Button>
+      <header>
+        <h2>{title}</h2>
+        <p>{t("Actions are project-scoped commands you can run from the top bar or keybindings.")}</p>
+      </header>
       <form onSubmit={submit}>
-        <div className="wc-confirm-copy">
-          <h2>{title}</h2>
-          <p>Runs in a new terminal of the thread, in the folder the thread works in.</p>
-        </div>
-        <div className="pj-picker-body">
-          <label className="pj-picker-field">
-            <span className="pj-picker-label">Name</span>
-            <input
-              type="text"
-              data-initial-focus
-              placeholder="Test"
-              autoComplete="off"
-              maxLength={100}
-              value={draft.name}
-              onChange={(e) => edit({ name: e.target.value })}
-            />
-          </label>
-          <div>
-            <p className="pj-picker-label">Icon</p>
-            <div className="pj-grid" role="group" aria-label="Action icon">
-              {actionIcons.map((icon) => (
-                <button
-                  key={icon}
-                  type="button"
-                  data-tip
-                  aria-label={glyphLabel(icon)}
-                  aria-pressed={draft.icon === icon}
-                  onClick={() => edit({ icon })}
-                >
-                  {createElement(actionGlyphs[icon])}
-                </button>
-              ))}
+        <div className="pj-action-body">
+          <div className="pj-field">
+            <label htmlFor={id + "name"}>{t("Name")}</label>
+            <div>
+              <IconPicker icon={draft.icon} choose={(icon) => edit({ icon })} />
+              <TextField
+                id={id + "name"}
+                data-initial-focus
+                placeholder={t("Test")}
+                autoComplete="off"
+                maxLength={100}
+                value={draft.name}
+                onChange={(e) => edit({ name: e.target.value })}
+              />
             </div>
           </div>
-          <label className="pj-picker-field">
-            <span className="pj-picker-label">Command</span>
-            <input
-              type="text"
-              className="pj-command"
+          <div className="pj-field">
+            <label htmlFor={id + "shortcut"}>{t("Keybinding")}</label>
+            <TextField
+              id={id + "shortcut"}
+              readOnly
+              data-recording
+              aria-describedby={id + "shortcut-hint"}
+              placeholder={t("Press shortcut")}
+              value={draft.shortcut ? shortcutText(draft.shortcut) : ""}
+              onKeyDown={record}
+            />
+            <p id={id + "shortcut-hint"}>
+              {rich(
+                "Press a shortcut. Use {key} to clear. Projects using the same action share its shortcut.",
+                { key: <code>Backspace</code> },
+              )}
+            </p>
+          </div>
+          <div className="pj-field">
+            <label htmlFor={id + "command"}>{t("Command")}</label>
+            <TextField
+              id={id + "command"}
+              code
               placeholder="bun test"
               autoComplete="off"
               spellCheck={false}
@@ -122,79 +183,61 @@ export function ActionEditor({
               value={draft.command}
               onChange={(e) => edit({ command: e.target.value })}
             />
-          </label>
-          <label className="pj-picker-field">
-            <span className="pj-picker-label">Shortcut</span>
-            <input
-              type="text"
-              readOnly
-              data-recording
-              aria-label="Shortcut"
-              placeholder="Press shortcut"
-              value={draft.shortcut ? shortcutText(draft.shortcut) : ""}
-              onKeyDown={record}
-            />
-            <small>Optional. Backspace clears it.</small>
-          </label>
-          <fieldset className="pj-options">
-            <legend className="pj-picker-label">Run by itself</legend>
-            <Option
-              label="When a worktree is created"
-              value={!!draft.runOnWorktreeCreate}
-              update={(on) => edit({ runOnWorktreeCreate: on || undefined, async: undefined })}
-            />
-            {draft.runOnWorktreeCreate && (
-              <Option
-                nested
-                label="Hold messages until it succeeds"
-                value={draft.async === false}
-                update={(on) => edit({ async: on ? false : undefined })}
-              />
-            )}
-            <Option
-              label="When the last thread in a worktree settles"
-              value={!!draft.runOnSettle}
-              update={(on) => edit({ runOnSettle: on || undefined })}
-            />
-          </fieldset>
-          <Option
-            label="Stop it when its thread settles"
-            value={!!draft.stopOnSettle}
-            update={(on) => edit({ stopOnSettle: on || undefined })}
-          />
-          <label className="pj-picker-field">
-            <span className="pj-picker-label">Preview address</span>
-            <input
-              type="text"
-              className="pj-command"
-              placeholder="http://localhost:3000"
+          </div>
+          <div className="pj-field">
+            <label htmlFor={id + "preview"}>{t("Preview URL (optional)")}</label>
+            <TextField
+              id={id + "preview"}
+              aria-describedby={id + "preview-hint"}
+              placeholder="http://localhost:5173"
               autoComplete="off"
               spellCheck={false}
               maxLength={2048}
               value={draft.previewUrl ?? ""}
               onChange={(e) => edit({ previewUrl: e.target.value || undefined })}
             />
-          </label>
-          {draft.previewUrl && (
-            <Option
-              label="Open the preview once its server answers"
-              value={!!draft.autoOpenPreview}
-              update={(on) => edit({ autoOpenPreview: on || undefined })}
-            />
-          )}
+            <p id={id + "preview-hint"}>{t("Open this URL when this action runs.")}</p>
+          </div>
+          <Option
+            label={t("Run automatically on worktree creation")}
+            value={draft.runOnWorktreeCreate}
+            update={(on) => edit({ runOnWorktreeCreate: on || undefined })}
+          />
+          <Option
+            label={t("Wait for it to finish before the agent starts")}
+            value={draft.async === false}
+            disabled={!draft.runOnWorktreeCreate}
+            update={(on) => edit({ async: on ? false : undefined })}
+          />
+          <Option
+            label={t("Run in the thread’s worktree when the thread settles")}
+            value={draft.runOnSettle}
+            update={(on) => edit({ runOnSettle: on || undefined })}
+          />
+          <Option
+            label={t("Stop this action when the thread settles")}
+            value={draft.stopOnSettle}
+            update={(on) => edit({ stopOnSettle: on || undefined })}
+          />
+          <Option
+            label={t("Open preview automatically when this action runs")}
+            value={draft.autoOpenPreview}
+            disabled={!preview}
+            update={(on) => edit({ autoOpenPreview: on || undefined })}
+          />
           {problem && <p role="alert">{problem}</p>}
         </div>
-        <div className="wc-confirm-actions">
+        <footer>
           {action && (
-            <button type="button" className="wc-danger" onClick={() => remove(action)}>
-              Delete action…
-            </button>
+            <DialogButton variant="danger" onClick={() => remove(action)}>
+              {t("Delete")}
+            </DialogButton>
           )}
-          <button type="button" onClick={close}>
-            Cancel
-          </button>
-          <button className="wc-primary">Save action</button>
-        </div>
+          <DialogButton onClick={close}>{t("Cancel")}</DialogButton>
+          <DialogButton type="submit" variant="primary">
+            {action ? t("Save changes") : t("Save action")}
+          </DialogButton>
+        </footer>
       </form>
     </Modal>
   );

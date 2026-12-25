@@ -1,6 +1,9 @@
-/** A Git repository in a project's folder. */
+/** A Git repository of a project. */
 export type Repository = {
-  /** Relative to the project's folder or worktree. Empty for the folder itself. */
+  /**
+   * Relative to the project's folder or worktree, and empty for that folder itself. A repository
+   * the user added from elsewhere has its full path.
+   */
   path: string;
   /** The workspace to call for this repository. */
   root: string;

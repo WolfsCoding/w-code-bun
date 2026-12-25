@@ -77,11 +77,12 @@ function Harness() {
           remove: (id) => {
             document.body.dataset.removed = id;
           },
+          every: [],
           archived: [],
           archive: async () => {},
           restore: async () => {},
           changeFolder: () => {},
-          update: () => {},
+          update: async () => true,
           settings: () => {},
           newThread: (project) => {
             document.body.dataset.started = project ?? "";

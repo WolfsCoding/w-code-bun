@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { findRepositories, repositories } from "./repositories";
+import { findRepositories, projectFolders, repositories } from "./repositories";
 
 let folder: string, root: string;
 function git(cwd: string, ...args: string[]) {
@@ -37,6 +37,36 @@ test("finds repositories one level down, and one more in plain folders", () => {
   write(join(root, "docs/readme.md"), "Docs\n");
   expect(findRepositories(root, [])).toEqual(["api", "packages/core", "web"]);
   expect(findRepositories(root, ["web", "packages"])).toEqual(["api"]);
+});
+
+test("names the folders of a project and suggests those of its workspace file", () => {
+  for (const path of ["shop/api", "library", "tools"]) repository(join(folder, path));
+  mkdirSync(join(folder, "notes"));
+  const workspace = {
+    folders: [
+      { path: "." },
+      { path: "api" },
+      { path: "../library" },
+      { path: "../tools", name: "Tools" },
+    ],
+  };
+  write(join(root, "broken.code-workspace"), "{");
+  write(join(root, "shop.code-workspace"), "// Shop\n" + JSON.stringify(workspace));
+  const tracked = [
+    join(folder, "library"),
+    join(folder, "notes"),
+    join(folder, "gone"),
+    join(root, "api"),
+  ];
+  expect(projectFolders(root, tracked, [])).toEqual({
+    folders: [
+      { path: join(root, "api"), name: "api", state: "git", found: true },
+      { path: join(folder, "library"), name: "library", state: "git" },
+      { path: join(folder, "notes"), name: "notes", state: "plain" },
+      { path: join(folder, "gone"), name: "gone", state: "missing" },
+    ],
+    suggested: [{ path: join(folder, "tools"), name: "Tools" }],
+  });
 });
 
 test("never follows a link or junction out of the project", () => {

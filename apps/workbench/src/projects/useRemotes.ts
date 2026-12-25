@@ -1,14 +1,14 @@
 import { useEffect, useState } from "react";
 import type { Project } from "@w-code/protocol";
+import type { ProjectRemote } from "@w-code/protocol/project";
 import { call } from "../app/api";
 
-const none = {};
-/** Where each project's repository comes from, by project id, while `wanted`. */
-export function useRemotes(projects: readonly Project[], wanted: boolean) {
-  const [remotes, set] = useState<Record<string, string>>(none);
+/** Where the repository of each of these projects comes from, by project id. */
+export function useRemotes(projects: readonly Project[]) {
+  const [remotes, set] = useState<Record<string, ProjectRemote>>({});
   const listed = projects.map(({ id }) => id).join("\n");
   useEffect(() => {
-    if (!wanted) return;
+    if (!listed) return;
     let active = true;
     // Without an answer every project stays on its own.
     call("projectRemotes").then(
@@ -18,6 +18,6 @@ export function useRemotes(projects: readonly Project[], wanted: boolean) {
     return () => {
       active = false;
     };
-  }, [listed, wanted]);
-  return wanted ? remotes : none;
+  }, [listed]);
+  return remotes;
 }

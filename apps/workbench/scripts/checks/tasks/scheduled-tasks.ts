@@ -292,8 +292,12 @@ try {
   await dialog.waitFor({ state: "detached" });
   await task("Orbit sweep").getByText("Every 15 minutes · orbit").waitFor();
   await button("Projects").click();
-  await button("Archive orbit").click();
-  await button("Restore orbit").waitFor();
+  await settings.locator(".pj-pick").getByText("orbit", { exact: true }).click();
+  const archive = settings
+    .getByLabel("Settings content")
+    .getByRole("button", { name: "Archive", exact: true });
+  await archive.click();
+  await button("Unarchive").waitFor();
   await tasksPage();
   await advance(48 * 60 + 105);
   await status("Orbit sweep", "Last run just now: Skipped: The project is archived.");
@@ -305,8 +309,8 @@ try {
   await confirm.getByRole("button", { name: "Remove task", exact: true }).click();
   await task("Orbit sweep").waitFor({ state: "detached" });
   await button("Projects").click();
-  await button("Restore orbit").click();
-  await button("Archive orbit").waitFor();
+  await button("Unarchive").click();
+  await archive.waitFor();
 
   // Tasks and their runs survive a reload. The light theme, for the screenshots.
   await theme("Light");

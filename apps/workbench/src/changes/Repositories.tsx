@@ -6,6 +6,8 @@ import { Changes } from ".";
 import type { CompareView } from "./Compare";
 import { ChangesDiff, type Review } from "./Diff";
 import { TurnDiff } from "./TurnDiff";
+import { folderName } from "../projects/model";
+import { isPath } from "../projects/paths";
 import { Select } from "../ui/Select";
 import { useWorkspace, WorkspaceContext, type Workspace } from "../app/workspace";
 
@@ -30,6 +32,9 @@ function workspaceIn(ws: Workspace, { root }: Repository): Workspace {
 const prefixOf = (repository?: Repository) => (repository?.path ? repository.path + "/" : "");
 /** The path of a reviewed file in the workspace. */
 export const reviewPath = ({ repository, path }: Review) => path && prefixOf(repository) + path;
+/** Whether the user added the repository from elsewhere. The editor only opens the workspace's files. */
+const isAway = (repository?: Repository) => !!repository && isPath(repository.path);
+const notHere = () => Error("This file is outside the project’s folder, so it cannot be opened here.");
 const openPage = (pull: PullLink) => void window.open(pull.url, "_blank", "noopener");
 
 type ChangesProps = Omit<ComponentProps<typeof Changes>, "view" | "setView">;
@@ -70,7 +75,11 @@ export function RepositoryChanges(props: ChangesProps & { revision: number; stat
             value={root}
             options={usable.map(({ path, root, branch, changes }) => [
               root,
-              [path || ws.name, branch, changes && changes + (changes === 1 ? " change" : " changes")]
+              [
+                isPath(path) ? folderName(path) : path || ws.name,
+                branch,
+                changes && changes + (changes === 1 ? " change" : " changes"),
+              ]
                 .filter(Boolean)
                 .join(" · "),
             ])}
@@ -95,7 +104,7 @@ export function RepositoryChanges(props: ChangesProps & { revision: number; stat
           linkPull: () => {},
           openPull: openPage,
           changed: (removed: string[]) => props.changed(removed.map((path) => prefix + path)),
-          open: (path: string) => props.open(prefix + path),
+          open: (path: string) => (isAway(nested) ? error(notHere()) : props.open(prefix + path)),
           dirty: (path: string) => props.dirty(prefix + path),
           buffers: Object.fromEntries(
             Object.entries(buffers)
@@ -116,8 +125,12 @@ export function RepositoryDiff({
   comment,
   thread,
   restored,
+  error,
   ...props
-}: Omit<ComponentProps<typeof TurnDiff>, "repo" | "revision"> & { stateAt: StateAt }) {
+}: Omit<ComponentProps<typeof TurnDiff>, "repo" | "revision"> & {
+  stateAt: StateAt;
+  error: (reason: unknown) => void;
+}) {
   const ws = useWorkspace();
   const { repository, turn, step, file } = props.review;
   const prefix = prefixOf(repository);
@@ -135,7 +148,7 @@ export function RepositoryDiff({
       <ChangesDiff
         {...props}
         {...{ repo, revision }}
-        open={(path, line) => open(prefix + path, line)}
+        open={(path, line) => (isAway(repository) ? error(notHere()) : open(prefix + path, line))}
         dirty={(path) => dirty(prefix + path)}
         comment={comment && ((added) => comment({ ...added, name: prefix + added.name }))}
       />

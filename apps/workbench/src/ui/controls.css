@@ -1,0 +1,187 @@
+/* T3 Code's button and the frame of its wizard, in the colors of the theme. */
+.workbench .wc-button {
+  position: relative;
+  flex: none;
+  gap: 6px;
+  width: auto;
+  height: 28px;
+  min-height: 0;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--fg);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  white-space: nowrap;
+}
+.workbench a.wc-button {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+.workbench .wc-button svg.lunicon {
+  width: 16px;
+  height: 16px;
+  margin-inline: -2px;
+}
+.workbench .wc-button[data-variant="outline"] svg.lunicon {
+  color: var(--muted);
+}
+.workbench .wc-button[data-size="xs"] {
+  height: 24px;
+  padding: 0 8px;
+  font-size: 12px;
+  line-height: 16px;
+}
+.workbench .wc-button[data-size="compact"] {
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 16px;
+}
+.workbench .wc-button[data-size="micro"] {
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 16px;
+}
+.workbench .wc-button:is([data-size="xs"], [data-size="compact"]) svg.lunicon {
+  width: 14px;
+  height: 14px;
+}
+.workbench .wc-button[data-size^="icon"] {
+  width: 28px;
+  padding: 0;
+}
+.workbench .wc-button[data-size="icon-xs"] {
+  width: 24px;
+  height: 24px;
+}
+.workbench .wc-button[data-size="icon-xs"] svg.lunicon {
+  width: 14px;
+  height: 14px;
+}
+.workbench .wc-button[data-size="icon-micro"] {
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+}
+.workbench .wc-button[data-size="icon-micro"] svg.lunicon {
+  width: 12px;
+  height: 12px;
+}
+.workbench .wc-button[data-variant="primary"] {
+  background: var(--button);
+  color: var(--on-button, white);
+}
+.workbench .wc-button[data-variant="primary"]:enabled:hover {
+  background: var(--button-hover);
+}
+.workbench .wc-button[data-variant="outline"] {
+  border-color: var(--input-edge);
+  background: var(--control, color-mix(in srgb, var(--fg) 5%, var(--bg)));
+}
+.workbench .wc-button[data-variant="outline"]:enabled:hover {
+  background: color-mix(in srgb, var(--fg) 10%, var(--bg));
+}
+.workbench .wc-button:is([data-variant="muted"], [data-variant="danger"]) {
+  color: var(--muted);
+}
+.workbench .wc-button[data-variant="muted"]:enabled:hover {
+  color: var(--fg);
+}
+.workbench .wc-button[data-variant="danger"]:enabled:hover {
+  color: var(--negative);
+}
+.workbench .wc-button:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -1px;
+}
+/* W Code's dialog button. A long label wraps, and focus paints the hover fill. */
+.workbench .wc-button[data-size="dialog"] {
+  flex-shrink: 1;
+  height: auto;
+  min-height: 30px;
+  max-width: 100%;
+  padding: 4px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.workbench .wc-button[data-size="dialog"]:disabled {
+  opacity: 0.5;
+}
+.workbench .wc-button[data-size="dialog"][aria-disabled="true"] {
+  cursor: progress;
+  opacity: 0.6;
+}
+.workbench .wc-button[data-size="dialog"]:focus {
+  outline: 1px solid var(--blue);
+  outline-offset: 1px;
+}
+.workbench .wc-button[data-size="dialog"][data-variant="outline"] {
+  border-color: color-mix(in srgb, var(--fg) 12%, transparent);
+  background: color-mix(in srgb, var(--fg) 4%, transparent);
+}
+.workbench .wc-button[data-size="dialog"][data-variant="outline"]:is(:hover, :focus) {
+  background: var(--hover);
+}
+.workbench .wc-button[data-size="dialog"][data-variant="primary"]:is(:hover, :focus) {
+  background: var(--button-hover);
+}
+.workbench .wc-button[data-size="dialog"][data-variant="danger"] {
+  border-color: color-mix(in srgb, var(--negative) 30%, transparent);
+  background: color-mix(in srgb, var(--negative) 12%, transparent);
+  color: var(--negative);
+}
+.workbench .wc-button[data-size="dialog"][data-variant="danger"]:is(:hover, :focus) {
+  background: color-mix(in srgb, var(--negative) 22%, transparent);
+}
+
+.wc-wizard[open] {
+  --ring: color-mix(in srgb, var(--fg) 6%, transparent);
+  display: flex;
+  flex-direction: column;
+  width: min(768px, 100vw - 32px);
+  height: fit-content;
+  overflow: hidden;
+}
+.workbench .wc-wizard-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+}
+.wc-wizard > header {
+  display: grid;
+  gap: 8px;
+  padding: 24px 24px 10px;
+}
+.workbench .wc-wizard > header > h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 28px;
+}
+.workbench .wc-wizard > header > p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 20px;
+}
+.wc-wizard footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  height: auto;
+  padding: 16px 24px;
+}
+.wc-wizard > form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}

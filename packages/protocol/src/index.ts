@@ -785,7 +785,10 @@ export type WorkspaceMethods = IssueMethods & {
   /** Labels and people a pull request can get. */
   pullOptions: (search: string) => PullOptions;
   branches: () => Branches;
-  /** The Git repositories in this folder and the folder's own. Empty when there are none inside it. */
+  /**
+   * The Git repositories in this folder and those added to its project, after the folder's own.
+   * Empty when there are none besides that one.
+   */
   repositories: () => Repository[];
   /** What the checkout adds to a branch, uncommitted changes included. Picks the base without `ref`. */
   compareBranch: (ref?: string | null) => BranchComparison;
@@ -873,8 +876,10 @@ export type Methods = {
   checkedOut: () => Record<string, string>;
   /** The GitHub `owner/name` of each open project that has one, by project id. */
   projectRepositories: () => Record<string, string>;
-  /** Host and path of the Git origin of each open project that has one, by project id. */
-  projectRemotes: () => Record<string, string>;
+  /** The Git origin of each project that has one, by project id. */
+  projectRemotes: () => Record<string, import("./project").ProjectRemote>;
+  /** The repositories in the project's folder and the folders the user added to it. */
+  projectFolders: (id: string) => import("./project").ProjectFolders;
   /** Creates a private GitHub repository for a new project, pushes to it and returns its name. */
   publishProject: (id: string) => string;
   /** Looks up `owner/name` on GitHub. A name alone is one of the signed-in account's. */

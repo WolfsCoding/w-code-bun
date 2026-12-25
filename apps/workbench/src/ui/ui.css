@@ -78,6 +78,56 @@ label:hover > .wc-check:enabled,
   opacity: 0.42;
   cursor: default;
 }
+.workbench .wc-switch[role] {
+  flex: none;
+  justify-content: start;
+  width: 30px;
+  height: 18px;
+  min-height: 18px;
+  padding: 2px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--fg) 26%, var(--bg));
+}
+.workbench .wc-switch[role][aria-checked="true"] {
+  background: var(--button);
+}
+.workbench .wc-switch[aria-checked="true"]:enabled:hover {
+  background: var(--button-hover);
+}
+.wc-switch > span {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px #0003;
+  transition: translate 0.15s;
+}
+.wc-switch[aria-checked="true"] > span {
+  translate: 12px;
+}
+.wc-field {
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--input-edge);
+  border-radius: 7px;
+  background: var(--control, var(--raised));
+  color: var(--fg);
+  font-size: 13px;
+  line-height: 20px;
+}
+.wc-field[data-code="true"] {
+  font-family: var(--font-mono, "Cascadia Mono"), Consolas, monospace;
+  font-size: 12px;
+}
+.workbench .wc-field:focus {
+  outline: none;
+  border-color: var(--blue);
+}
+.wc-field:disabled {
+  opacity: 0.6;
+}
 @media (prefers-reduced-motion: no-preference) {
   .wc-check {
     transition:
@@ -96,6 +146,9 @@ label:hover > .wc-check:enabled,
   }
   .wc-check::before {
     content: none;
+  }
+  .wc-switch > span {
+    background: ButtonText;
   }
 }
 .wc-select {

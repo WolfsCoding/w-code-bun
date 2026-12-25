@@ -130,6 +130,8 @@ export type RunInput = {
   images?: string[];
   /** Folders outside `cwd` that Claude's file tools may use. Codex reads them without being told. */
   folders?: string[];
+  /** Folders outside `cwd` that are part of the project, so the agent works in them too. */
+  tracked?: string[];
   ask?: (request: AgentRequest) => Promise<AgentReply>;
   /**
    * Called with a way to send the running turn a further message, and with nothing once the

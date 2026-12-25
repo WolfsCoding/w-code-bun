@@ -5,7 +5,7 @@ import { mkdir, realpath, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
 import { fixture, keepProjectOrder } from "@w-code/testing/fixture";
-import { draftOf, tip } from "@w-code/testing/ui";
+import { choose, draftOf, tip } from "@w-code/testing/ui";
 import { startHost } from "@w-code/host";
 import { repoPath } from "@w-code/testing/repo";
 
@@ -52,6 +52,10 @@ try {
   const footer = page.locator("footer");
   const dialog = page.getByRole("dialog", { name: "Settings" });
   const setting = (name: string) => dialog.getByRole("button", { name, exact: true });
+  // The list of pages has an Archive of its own.
+  const archive = dialog
+    .getByLabel("Settings content")
+    .getByRole("button", { name: "Archive", exact: true });
   const name = dialog.getByLabel("Project name", { exact: true });
   const picker = page.getByRole("dialog", { name: "Choose project icon", exact: true });
   const scopeButton = bar.getByRole("button", { name: /^Projects/ });
@@ -70,6 +74,9 @@ try {
     if (!(await dialog.isVisible())) await page.keyboard.press("Control+,");
     await setting("Projects").click();
   }
+  const row = (name: string) => dialog.locator(".pj-pick").getByText(name, { exact: true });
+  const scope = dialog.getByRole("combobox", { name: "Project scope" });
+  const everyProject = () => choose(scope, "device");
   async function closeSettings() {
     await setting("Close").click();
     await dialog.waitFor({ state: "detached" });
@@ -92,32 +99,31 @@ try {
   // The name and icon of orbit change everywhere at once.
   await openProjects();
   await shot("projects");
-  await setting("Settings for orbit").click();
+  await row("orbit").click();
   await name.fill("  ");
   await name.press("Enter");
-  await dialog.getByText("Enter a name.").waitFor();
+  await dialog.getByText("Project title cannot be empty").waitFor();
   await name.fill("Orbit Search");
   await name.press("Enter");
-  await tip(dialog, "Reset to default").first().waitFor();
-  await setting("Choose icon").click();
+  await setting("Choose a project icon").click();
   await shot("icon-picker");
   await picker.getByLabel("Search icons").fill("rocket");
   await picker.getByRole("button", { name: "Rocket", exact: true }).click();
   await picker.getByRole("button", { name: "Teal", exact: true }).click();
   await picker.getByRole("button", { name: "Save icon" }).click();
   await picker.waitFor({ state: "detached" });
-  await dialog.getByText("Rocket · teal").waitFor();
+  await dialog.getByText("rocket · teal", { exact: true }).waitFor();
   await shot("project-panel");
   // Escape closes the picker and leaves Settings open.
-  await setting("Choose icon").click();
+  await setting("Choose a project icon").click();
   await picker.getByRole("button", { name: "Emoji", exact: true }).click();
   await page.keyboard.press("Escape");
   await picker.waitFor({ state: "detached" });
   assert(await dialog.isVisible());
-  await setting("All projects").click();
+  await everyProject();
 
-  await setting("Settings for comet").click();
-  await setting("Choose file").click();
+  await row("comet").click();
+  await setting("Choose a project icon file").click();
   await page.getByRole("combobox", { name: "Choose project icon file" }).fill("badge");
   await page.getByRole("option", { name: /badge\.svg/ }).waitFor();
   await shot("icon-file");
@@ -240,52 +246,60 @@ try {
   await footer.getByRole("button", { name: "comet", exact: true }).waitFor();
   await page.getByText(/^What should we build in/).waitFor();
 
-  // The Projects page lists both, and a pin leaves its rows where they are.
+  // The Projects page lists both.
   await openProjects();
-  const listed = () => dialog.locator(".pj-row h3").allTextContents();
+  const listed = () => dialog.locator(".pj-pick strong").allTextContents();
   assert.deepEqual(await listed(), ["comet", "Orbit Search"]);
-  assert.deepEqual(await dialog.locator(".pj-row p").allTextContents(), [comet, orbit]);
-  await setting("Unpin comet").click();
-  await setting("Pin comet").waitFor();
-  await setting("Pin Orbit Search").click();
-  await setting("Unpin Orbit Search").waitFor();
-  assert.deepEqual(await listed(), ["comet", "Orbit Search"]);
-  await setting("Settings for Orbit Search").click();
-  const pin = dialog.getByRole("switch", { name: "Pin project" });
-  assert.equal(await pin.getAttribute("aria-checked"), "true");
-  await pin.click();
-  await dialog.locator('[aria-label="Pin project"][aria-checked="false"]').waitFor();
+  assert.deepEqual(await dialog.locator(".pj-pick small").allTextContents(), [comet, orbit]);
+  await row("comet").click();
+  const pin = (on: boolean) => dialog.locator(`[aria-label="Pin project"][aria-checked="${on}"]`);
+  await pin(true).click();
+  await pin(false).waitFor();
 
-  // The panel leads to the pages with overrides, with its project selected.
-  await setting("Threads").last().click();
-  assert.equal(
-    (await dialog.getByRole("combobox", { name: "Project scope" }).innerText()).trim(),
-    "Orbit Search",
-  );
+  // The project stays picked on other pages, and what is set there shows in the panel too.
+  await choose(scope, orbit);
+  await dialog.locator('[aria-label="Project name"][value="Orbit Search"]').waitFor();
+  await choose(dialog.getByRole("combobox", { name: "Default workspace" }), "worktree");
+  await setting("Reset Workspace").waitFor();
+  await setting("Overridden for this project. Show where this value comes from").click();
+  await page.getByRole("dialog", { name: "Where Workspace comes from" }).waitFor();
+  await shot("inheritance");
+  await page.keyboard.press("Escape");
+  const model = dialog.locator("#pref-project-model");
+  await model.getByRole("button", { name: "Default model: Last used" }).click();
+  const models = page.getByRole("dialog", { name: "Choose model" });
+  await models.getByRole("button", { name: "Claude Code", exact: true }).click();
+  await shot("model-picker");
+  await models.getByRole("option").first().click();
+  await model.getByRole("button", { name: /^Default model: (?!Last used)/ }).waitFor();
+  await choose(model.getByRole("combobox", { name: "Reasoning effort" }), "high");
+  await shot("new-threads");
+  await setting("Reset Model").click();
+  await model.getByRole("button", { name: "Default model: Last used" }).waitFor();
+  const start = dialog.locator("#pref-threadStart");
+  await setting("Threads").click();
+  assert.equal((await scope.innerText()).trim(), "Orbit Search");
+  await start.getByText("New worktree", { exact: true }).waitFor();
+  await setting("Reset Workspace").click();
+  await setting("Reset Workspace").waitFor({ state: "detached" });
 
-  // Resetting puts back the folder name and the automatic icon.
+  // Resetting puts back the automatic icon.
   await setting("Projects").click();
-  await setting("Settings for Orbit Search").click();
-  await setting("Reset Name").click();
   await setting("Reset Project icon").click();
   await dialog.getByText("Automatic", { exact: true }).waitFor();
-  assert.equal(await name.inputValue(), "orbit");
 
-  // Removing asks first. The name and icon return with the folder.
-  await name.fill("Orbit Search");
-  await name.press("Enter");
-  await setting("Reset Name").waitFor();
-  await setting("Remove project…").click();
+  // Removing asks first. The name returns with the folder.
+  await setting("Remove project").click();
   const confirm = page.getByRole("alertdialog");
   await confirm.getByRole("button", { name: "Cancel" }).click();
-  await setting("Remove project…").click();
+  await setting("Remove project").click();
   await confirm.getByRole("button", { name: "Remove project" }).click();
-  await setting("Settings for comet").waitFor();
+  await row("comet").waitFor();
   assert.deepEqual(await listed(), ["comet"]);
-  await setting("Add Project…").click();
+  await setting("Add project").click();
   await folder.fill(orbit);
   await folder.press("Enter");
-  await setting("Settings for Orbit Search").waitFor();
+  await row("Orbit Search").waitFor();
   await closeSettings();
 
   // Archiving waits for running threads, and says so on the page.
@@ -296,7 +310,8 @@ try {
   await page.keyboard.press("Enter");
   await page.getByText("Comparing the two folders.").waitFor();
   await openProjects();
-  await setting("Archive Orbit Search").click();
+  await row("Orbit Search").click();
+  await archive.click();
   await dialog.getByText("Stop the running threads in Orbit Search first.").waitFor();
   await closeSettings();
   await page.getByRole("button", { name: "Stop agent", exact: true }).click();
@@ -310,16 +325,17 @@ try {
 
   // An archived project leaves the sidebar, both popups and New Thread, also after a reload.
   await openProjects();
-  await setting("Settings for Orbit Search").click();
-  await setting("Archive project").click();
-  await setting("Restore project").waitFor();
+  await row("Orbit Search").click();
+  await archive.click();
+  await setting("Unarchive").waitFor();
   await shot("project-panel-archived");
-  await setting("All projects").click();
-  const archived = dialog.locator("section").filter({
-    has: page.getByRole("heading", { name: "Archived", exact: true }),
-  });
-  assert.deepEqual(await archived.locator(".pj-row h3").allTextContents(), ["Orbit Search"]);
+  await everyProject();
+  await row("Archived · " + orbit).waitFor();
   await shot("projects-archived");
+  // The other pages have nothing to set for it.
+  await row("Orbit Search").click();
+  await setting("Threads").click();
+  assert.equal((await scope.innerText()).trim(), "All projects");
   await closeSettings();
   for (const step of ["before", "after"]) {
     if (step === "after") await reload();
@@ -337,8 +353,9 @@ try {
 
   // Restoring brings back the threads, the conversation and the unsaved text.
   await openProjects();
-  await setting("Restore Orbit Search").click();
-  await archived.waitFor({ state: "detached" });
+  await row("Orbit Search").click();
+  await setting("Unarchive").click();
+  await archive.waitFor();
   await closeSettings();
   await footer.getByRole("button", { name: "comet", exact: true }).waitFor();
   assert.equal(await orbits.count(), 5);
@@ -353,7 +370,7 @@ try {
   }
 
   // An action is added in the panel, and runs in a terminal of the thread, in the thread's folder.
-  const action = page.getByRole("dialog", { name: /^(Add|Edit) action$/ });
+  const action = page.getByRole("dialog", { name: /^(Add|Edit) Action$/ });
   const field = (name: string) => action.getByLabel(name, { exact: true });
   const head = page.locator(".chat-head");
   const terminals = page.locator(".term-tabs");
@@ -371,13 +388,18 @@ try {
     await page.getByLabel("Message agent").click();
   }
   await head.getByRole("button", { name: "Add project action", exact: true }).click();
-  await setting("Add action").click();
+  await setting("Add").click();
   await action.getByRole("button", { name: "Save action" }).click();
-  await action.getByText("Enter a name.").waitFor();
+  await action.getByText("Name is required.").waitFor();
   await field("Name").fill("Where am I");
-  await action.getByRole("button", { name: "Debug", exact: true }).click();
+  await setting("Choose icon").click();
+  const icons = page.getByRole("dialog", { name: "Choose icon", exact: true });
+  await icons.getByRole("button", { name: "Play", exact: true, pressed: true }).waitFor();
+  await shot("action-icons");
+  await icons.getByRole("button", { name: "Debug", exact: true }).click();
+  await icons.waitFor({ state: "detached" });
   await field("Command").fill(command);
-  await field("Shortcut").press("Control+p");
+  await field("Keybinding").press("Control+p");
   await action.getByRole("button", { name: "Save action" }).click();
   await action.getByText("Ctrl+P is already assigned to Go to file.").waitFor();
   // The app and its text fields keep their own shortcuts.
@@ -386,19 +408,19 @@ try {
     ["Control+j", "Ctrl+J"],
     ["Control+Shift+h", "Ctrl+Shift+H"],
   ]) {
-    await field("Shortcut").press(keys);
+    await field("Keybinding").press(keys);
     await action.getByRole("button", { name: "Save action" }).click();
     await action.getByText(shown + " is built in and cannot be assigned.").waitFor();
   }
-  await field("Shortcut").press("Control+Alt+w");
+  await field("Keybinding").press("Control+Alt+w");
   await shot("action-editor");
   await action.getByRole("button", { name: "Save action" }).click();
   await action.waitFor({ state: "detached" });
   await setting("Edit Where am I").waitFor();
-  await setting("Add action").click();
+  await setting("Add").click();
   await field("Name").fill("Spare");
   await field("Command").fill("exit");
-  await field("Command").press("Enter");
+  await field("Name").press("Enter");
   await setting("Edit Spare").waitFor();
   await shot("project-actions");
   await closeSettings();
@@ -431,20 +453,21 @@ try {
   await page.keyboard.type("comet");
   await page.keyboard.press("Enter");
   await head.getByRole("button", { name: "Add project action", exact: true }).click();
-  await setting("Add action").click();
+  await setting("Add").click();
   await field("Name").fill("Here");
   await field("Command").fill(command);
-  await field("Command").press("Enter");
+  await field("Name").press("Enter");
   await setting("Edit Here").waitFor();
   await closeSettings();
   await runs(() => head.getByRole("button", { name: "Run Here", exact: true }).click(), comet);
 
-  // A shortcut saved before the editor refused it leaves the text field alone.
+  // A shortcut saved before the editor refused it, or one that types text, leaves the text field alone.
   const own = { id: "all", name: "Everything", command: "exit", icon: "play", shortcut: "Ctrl+A" };
+  const plain = { ...own, id: "plain", name: "Plain", shortcut: "N" };
   const update = await fetch(host.origin + "/api/updateProject", {
     method: "POST",
     headers: { origin: host.origin, authorization: "Bearer " + new URL(host.url).hash.slice(1) },
-    body: JSON.stringify([comet, { actions: [own] }]),
+    body: JSON.stringify([comet, { actions: [own, plain] }]),
   });
   assert(update.ok);
   await reload();
@@ -455,16 +478,52 @@ try {
   await page.keyboard.type("new");
   assert.equal(await draftOf(composer), "new");
   await composer.fill("");
+  assert.equal(await terminals.getByText("Plain", { exact: true }).count(), 0);
+  await head.getByRole("button", { name: "Run Everything", exact: true }).focus();
+  await page.keyboard.press("n");
+  await terminals.getByText("Plain", { exact: true }).waitFor();
+  await composer.click();
 
-  // Deleting asks first.
+  // Deleting asks first, and leaves the editor open until it is confirmed.
   await openProjects();
-  await setting("Settings for Orbit Search").click();
+  await row("Orbit Search").click();
   await setting("Edit Spare").click();
-  await action.getByRole("button", { name: "Delete action…" }).click();
+  await action.getByRole("button", { name: "Delete", exact: true }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Delete action" }).click();
   await setting("Edit Spare").waitFor({ state: "detached" });
   await setting("Edit Where am I").waitFor();
+
+  // A default action is in every project without actions of its own. Changing one there makes the
+  // list the project's own, and it can go back to the defaults.
+  await everyProject();
+  await setting("Add").click();
+  await field("Name").fill("Everywhere");
+  await field("Command").fill("exit");
+  await field("Name").press("Enter");
+  await setting("Edit Everywhere").waitFor();
+  await shot("default-actions");
+  // The projects with a list of their own are named, and lead to their page.
+  await dialog.getByLabel(/^Set on the environment · 2 project overrides\./).click();
+  const sources = page.getByRole("dialog", { name: "Where Default actions comes from" });
+  await shot("default-actions-overrides");
+  await sources.getByRole("button", { name: "comet", exact: true }).click();
+  await setting("Edit Everything").waitFor();
+  await everyProject();
+  await row("comet").click();
+  await setting("Edit Everything").waitFor();
+  assert.equal(await setting("Edit Everywhere").count(), 0);
+  const toDefaults = setting("Reset Add action");
+  await toDefaults.click();
+  await setting("Edit Everywhere").click();
+  await action.getByRole("button", { name: "Delete", exact: true }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Delete action" }).click();
+  await dialog.getByText("No actions configured.").waitFor();
+  await toDefaults.click();
+  await setting("Edit Everywhere").waitFor();
+  await everyProject();
+  await setting("Edit Everywhere").waitFor();
   await closeSettings();
+  await head.getByRole("button", { name: "Run Everywhere", exact: true }).waitFor();
 
   // The same pages in a light theme.
   await openProjects();
@@ -473,12 +532,12 @@ try {
   await page.locator('.workbench[data-theme="light"]').waitFor();
   await openProjects();
   await shot("light-projects");
-  await setting("Settings for Orbit Search").click();
+  await row("Orbit Search").click();
   await shot("light-project-panel");
   await setting("Edit Where am I").click();
   await shot("light-action-editor");
   await page.keyboard.press("Escape");
-  await setting("Choose icon").click();
+  await setting("Choose a project icon").click();
   await shot("light-icon-picker");
   await page.keyboard.press("Escape");
   await closeSettings();

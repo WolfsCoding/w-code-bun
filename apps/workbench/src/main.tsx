@@ -86,7 +86,7 @@ import { heldAccess } from "@w-code/agents/providers";
 import { checkAccounts, showAccounts, useAccounts } from "./agents/accounts";
 import { AddProject } from "./projects/AddProject";
 import { isFixedShortcut } from "./projects/model";
-import { groupProjects, sortProjects } from "./projects/order";
+import { groupingRule, groupKeys, groupProjects, sortProjects } from "./projects/order";
 import { useRemotes } from "./projects/useRemotes";
 import { actionGlyphs, actionItems } from "./projects/ActionButtons";
 import { ProjectIcon } from "./projects/ProjectIcon";
@@ -181,7 +181,7 @@ import { paletteVars } from "./themes/palette";
 import { playAlert, threadAlert } from "./settings/notifications";
 import { branchPrefixOf, freshThreadDefaults, resolvePreferences } from "@w-code/preferences";
 import { PolicyContext } from "./policy/Managed";
-import { chord, type Command as CommandId } from "@w-code/preferences/keymap";
+import { chord, isPlain, type Command as CommandId } from "@w-code/preferences/keymap";
 import { ariaKey, commandOf, installKeymap, setKeymap, shownKey } from "@w-code/preferences/keys";
 
 import { ActivityRail, PageLinks, Titlebar } from "./navigation";
@@ -721,18 +721,24 @@ export function Workbench({ info }: { info: Info }) {
       setBuffers(({ [project.root]: _, ...rest }) => rest);
     terminal.keep(new Set(kept.map((x) => x.id)));
   }
-  function removeProject(id: string) {
-    const project = everyProject.find((item) => item.id === id);
+  function removeProject(...ids: string[]) {
+    const removed = everyProject.filter((item) => ids.includes(item.id));
+    const [project] = removed;
     if (!project) return;
-    if (id === scratch)
+    if (removed.some(({ id }) => id === scratch))
       return notify("Threads without a project cannot be removed. Delete them instead.");
+    const several = removed.length > 1;
     show({
-      title: "Remove " + project.name + "?",
-      description:
-        "Its threads leave the sidebar. The files stay on disk, and adding the folder again brings the threads back.",
-      confirmLabel: "Remove project",
+      title: "Remove " + project.name + (several ? ` and its ${removed.length} checkouts?` : "?"),
+      description: several
+        ? "Their threads leave the sidebar. The files stay on disk, and adding a folder again brings its threads back."
+        : "Its threads leave the sidebar. The files stay on disk, and adding the folder again brings the threads back.",
+      confirmLabel: several ? "Remove all entries" : "Remove project",
       destructive: true,
-      onConfirm: () => detach(project, async () => void (await call("removeProject", id))),
+      async onConfirm() {
+        for (const item of removed)
+          await detach(item, async () => void (await call("removeProject", item.id)));
+      },
     });
   }
   async function archiveProject(id: string) {
@@ -783,8 +789,10 @@ export function Workbench({ info }: { info: Info }) {
     try {
       const next = await call("updateProject", id, patch);
       setProjects((list) => list.map((item) => (item.id === id ? next : item)));
+      return true;
     } catch (error) {
       report(error);
+      return false;
     }
   }
   const shownProjects = projects.filter(
@@ -799,12 +807,20 @@ export function Workbench({ info }: { info: Info }) {
     preferences.projectOrder,
     state.threadbar?.projects,
   );
-  const remotes = useRemotes(projects, preferences.projectGrouping);
-  const groups = groupProjects(sortedProjects, shownProjects, remotes);
+  const remotes = useRemotes(
+    everyProject.filter(({ id }) => groupingRule(id, preferences) !== "separate"),
+  );
+  const groupedBy = groupKeys(remotes, preferences);
+  const groups = groupProjects(sortedProjects, shownProjects, groupedBy);
+  const archivedProjects = everyProject.filter((project) => project.archived);
+  const listedProjects = [...shownProjects, ...archivedProjects];
   const projectActions: ProjectActions = {
     list: sortedProjects,
     groups,
-    archived: everyProject.filter((project) => project.archived),
+    every: groupProjects(listedProjects, listedProjects, groupedBy).sort(([a], [b]) =>
+      a.name.localeCompare(b.name),
+    ),
+    archived: archivedProjects,
     scope: state.projectScope?.length ? state.projectScope : undefined,
     setScope: (ids) => change({ projectScope: ids?.length ? ids : undefined }),
     choose: (ids) =>
@@ -819,7 +835,7 @@ export function Workbench({ info }: { info: Info }) {
     archive: archiveProject,
     restore: restoreProject,
     changeFolder,
-    update: (id, patch) => void updateProject(id, patch),
+    update: updateProject,
     settings: (id) => settings.openPage("Projects", id),
     newThread: (project, group) =>
       void newThread(project === undefined ? undefined : { project }, group && { group }),
@@ -1041,7 +1057,7 @@ export function Workbench({ info }: { info: Info }) {
     scratch,
     rootOf,
   });
-  const configs = useProjectConfigs(projects, workspace?.project);
+  const configs = useProjectConfigs(projects, preferences.defaultActions, workspace?.project);
   const actionRuns = useActionRuns({
     terminal,
     threads: state.threads,
@@ -2290,6 +2306,7 @@ export function Workbench({ info }: { info: Info }) {
       const action =
         !e.isComposing && actions.find((item) => item.shortcut === key && !isFixedShortcut(key));
       if (!action || inside(".xterm")) return;
+      if (isPlain(key) && inside("input, textarea, select, [contenteditable=true]")) return;
       // The tooltip is a popover too. It holds no keys and is still closing here.
       if (dialog || document.querySelector(":popover-open:not([role=tooltip])")) return;
       e.preventDefault();
@@ -2459,6 +2476,7 @@ export function Workbench({ info }: { info: Info }) {
                         review={s.review}
                         stateAt={s.stateAt}
                         open={s.open}
+                        error={report}
                         dirty={(path) =>
                           Object.keys(s.files).some(
                             (open) => s.pathKey(open) === s.pathKey(path) && s.dirty(open),
@@ -2973,6 +2991,7 @@ export function Workbench({ info }: { info: Info }) {
             remove={removeThread}
             setFolders={(folders) => change({ threadbar: { ...state.threadbar, folders } })}
             openSetup={() => showSetup(true)}
+            openImport={() => setImporting(true)}
             taskVersion={taskVersion}
             snapShotProblem={snapShotProblem}
             openThread={select}

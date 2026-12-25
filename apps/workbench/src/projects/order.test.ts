@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { Project, Thread } from "@w-code/protocol";
 import { createThread } from "../app/state";
-import { groupId, groupProjects, placeGroup, sortProjects } from "./order";
+import { groupId, groupKeys, groupProjects, placeGroup, sortProjects } from "./order";
 
 const project = (id: string, pinned?: true): Project => ({ id, root: "/" + id, name: id, pinned });
 const thread = (project: string, extra: Partial<Thread>): Thread => ({
@@ -29,6 +29,21 @@ test("orders projects by the user's last message, by their newest thread or by h
   expect(ids(sortProjects(list, threads, "updated_at"))).toEqual(["c", "b", "a", "d", "e"]);
   expect(ids(sortProjects(list, threads, "created_at"))).toEqual(["c", "a", "b", "d", "e"]);
   expect(ids(sortProjects(list, threads, "manual", ["e", "c", "a"]))).toEqual(["c", "e", "a", "b", "d"]);
+});
+
+test("a project's own rule goes before the setting for all projects", () => {
+  const address = "github.com/x/y";
+  const remotes = {
+    a: { address, path: "" },
+    b: { address, path: "web" },
+    c: { address, path: "web" },
+    d: { address, path: "" },
+  };
+  const projectGroupingRules = { a: "separate", b: "repository", c: "repository_path" } as const;
+  const keys = (projectGrouping: boolean) =>
+    groupKeys(remotes, { projectGrouping, projectGroupingRules });
+  expect(keys(true)).toEqual({ b: address, c: address + "::web", d: address });
+  expect(keys(false)).toEqual({ b: address, c: address + "::web" });
 });
 
 test("groups the folders of one repository where the first of them is, named after the first added", () => {

@@ -41,7 +41,7 @@ export type ProjectAction = {
   /** One line, typed into a new shell. */
   command: string;
   icon: ActionIcon;
-  /** A chord such as Ctrl+Alt+T. */
+  /** A chord such as Ctrl+Alt+T or F5. */
   shortcut?: string;
   /** Runs by itself in each worktree W Code makes. */
   runOnWorktreeCreate?: true;
@@ -70,16 +70,38 @@ export type Project = {
   pinned?: true;
   /** An archived project is hidden with its threads until it is restored. */
   archived?: true;
+  /** Without a list of its own, a project has the default actions from the preferences. */
   actions?: ProjectAction[];
+  /** Folders elsewhere that the user added to the project, by their full paths. */
+  tracked?: string[];
 };
+export const maxTracked = 128;
 /** An empty name puts the folder's name back, and a null icon the one found in the folder. */
 export type ProjectPatch = {
   name?: string;
   icon?: ProjectIcon | null;
   pinned?: boolean;
-  /** Replaces the whole list. */
-  actions?: ProjectAction[];
+  /** Replaces the whole list. Null puts the default actions back. */
+  actions?: ProjectAction[] | null;
+  /** The full path of a folder to add to `tracked`, or to take out. */
+  track?: string;
+  untrack?: string;
 };
+
+export type ProjectFolder = {
+  path: string;
+  name: string;
+  state: "git" | "plain" | "missing";
+  /** It is in the project's folder, so nobody had to add it. */
+  found?: true;
+};
+export type ProjectFolders = {
+  folders: ProjectFolder[];
+  /** What the project's `.code-workspace` file lists besides them. */
+  suggested: Pick<ProjectFolder, "path" | "name">[];
+};
+/** Where a project's repository comes from, and the project's folder in it, empty for all of it. */
+export type ProjectRemote = { address: string; path: string };
 
 /** The folder a new project gets, as T3 Code names it. */
 export function projectFolderName(name: string) {
@@ -140,7 +162,7 @@ export function parseProjectActions(value: unknown): ProjectAction[] | undefined
     const { id, name, command, icon, shortcut } = item as Record<string, unknown>;
     if (!line(id, 64) || !line(name, 100) || !line(command, 4096)) return;
     if (!actionIcons.includes(icon as ActionIcon) || actions.some((other) => other.id === id)) return;
-    if (shortcut !== undefined && !(line(shortcut, 40) && shortcut.startsWith("Ctrl+"))) return;
+    if (shortcut !== undefined && !line(shortcut, 40)) return;
     const options = parseActionOptions(item);
     if (!options) return;
     const action = { id, name: name.trim(), command: command.trim(), icon: icon as ActionIcon };

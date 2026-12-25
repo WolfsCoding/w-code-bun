@@ -3,7 +3,7 @@ import { heldAccess } from "@w-code/agents/providers";
 import type { BranchNaming } from "@w-code/agents/textPrompts";
 import type { Scheme, SearchEngine } from "@w-code/browser/types";
 import type { DeviceMachine } from "@w-code/devices";
-import type { Thread } from "@w-code/protocol";
+import type { ProjectAction, Thread } from "@w-code/protocol";
 import type { ThreadStart } from "@w-code/protocol/worktree";
 import { managedValues, withinLimits, type Policy } from "@w-code/policy";
 import {
@@ -21,6 +21,10 @@ import type { OwnPrices } from "./prices";
 import { defaultRowLayout, type RowLayout } from "./rowLayout";
 import type { SnoozePreset } from "./snooze";
 import type { CustomShell } from "./shells";
+
+/** How a project joins others in the sidebar. `repository_path` keeps the folders of one apart. */
+export const groupingRules = ["repository", "repository_path", "separate"] as const;
+export type GroupingRule = (typeof groupingRules)[number];
 
 export type Preferences = {
   mode: Appearance | "system";
@@ -59,6 +63,10 @@ export type Preferences = {
   fileNestingPatterns: string;
   fileGroups: FileGroups;
   projectGrouping: boolean;
+  /** Projects that do not follow `projectGrouping`, by id. */
+  projectGroupingRules: Record<string, GroupingRule>;
+  /** The actions of every project without a list of its own. */
+  defaultActions: ProjectAction[];
   projectOrder: "updated_at" | "created_at" | "manual";
   workingSection: boolean;
   sidebarRowLayout: RowLayout;
@@ -210,6 +218,8 @@ export const defaults: Preferences = {
   fileNestingPatterns: defaultNesting,
   fileGroups: {},
   projectGrouping: true,
+  projectGroupingRules: {},
+  defaultActions: [],
   projectOrder: "updated_at",
   workingSection: true,
   sidebarRowLayout: defaultRowLayout,

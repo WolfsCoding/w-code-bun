@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import {
   actionProblem,
   draftIcon,
+  checkoutNames,
   folderName,
   iconDraft,
   iconSummary,
@@ -17,8 +18,8 @@ test("an action needs a name, a command and a shortcut nothing else has", () => 
   const dev = { id: "a", name: "Dev", command: "bun dev", icon: "play", shortcut: "Ctrl+E" } as const;
   const check = { id: "b", name: "Check", command: "bun run check", icon: "test" } as const;
   expect(actionProblem(check, [dev], undefined)).toBeUndefined();
-  expect(actionProblem({ ...check, name: " " }, [dev], undefined)).toBe("Enter a name.");
-  expect(actionProblem({ ...check, command: "" }, [dev], undefined)).toBe("Enter a command.");
+  expect(actionProblem({ ...check, name: " " }, [dev], undefined)).toBe("Name is required.");
+  expect(actionProblem({ ...check, command: "" }, [dev], undefined)).toBe("Command is required.");
   expect(actionProblem({ ...check, shortcut: "Ctrl+E" }, [dev], undefined)).toBe(
     "Ctrl+E is already assigned to Dev.",
   );
@@ -48,12 +49,21 @@ test("an action cannot take a shortcut the app or a text field handles itself", 
     );
   for (const keys of ["Alt+T", "Shift+T", "R", "0", "F5"])
     expect(actionProblem({ ...action, shortcut: "Ctrl+" + keys }, [], undefined)).toBeUndefined();
+  for (const shortcut of ["Enter", "Space", "ArrowDown", "Shift+Home"])
+    expect(actionProblem({ ...action, shortcut }, [], undefined)).toMatch(/is built in/);
+  for (const shortcut of ["Alt+T", "F5", "Shift+Escape", "K"])
+    expect(actionProblem({ ...action, shortcut }, [], undefined)).toBeUndefined();
 });
 
 test("a project is named after its folder until it is given a name", () => {
   expect(folderName("C:\\code\\atlas")).toBe("atlas");
   expect(folderName("/home/me/atlas/")).toBe("atlas");
   expect(folderName("C:\\")).toBe("C:");
+  expect(checkoutNames(["/a/shop", "/b/shop", "/b/shop-two"])).toEqual([
+    "/a/shop",
+    "/b/shop",
+    "shop-two",
+  ]);
   expect(tileText("atlas")).toBe("AS");
 });
 

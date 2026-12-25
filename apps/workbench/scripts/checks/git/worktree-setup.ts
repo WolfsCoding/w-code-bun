@@ -80,17 +80,17 @@ try {
   const tabs = page.locator(".term-tabs");
   const output = (text: string) =>
     page.locator(".term-session .xterm-rows").getByText(text).filter({ visible: true }).first();
-  const editor = page.getByRole("dialog", { name: "Add action" });
+  const editor = page.getByRole("dialog", { name: "Add Action" });
 
   async function add(name: string, command: string, options: string[], preview?: string) {
-    await button("Add action").click();
+    await button("Add").click();
     await editor.getByLabel("Name", { exact: true }).fill(name);
     await editor.getByLabel("Command", { exact: true }).fill(command);
     if (preview) {
-      await editor.getByLabel("Preview address").fill("http://example.com");
+      await editor.getByLabel("Preview URL (optional)").fill("http://example.com");
       await button("Save action").click();
       await editor.getByText("Enter an HTTPS address").waitFor();
-      await editor.getByLabel("Preview address").fill(preview);
+      await editor.getByLabel("Preview URL (optional)").fill(preview);
     }
     for (const option of options) await editor.getByLabel(option, { exact: true }).check();
     await shot("action-" + name.toLowerCase().replace(" ", "-"));
@@ -112,18 +112,20 @@ try {
   await page.goto(host.url);
   await page.locator(".we-input").first().waitFor();
   await head.getByRole("button", { name: "Add project action", exact: true }).click();
-  const created = "When a worktree is created";
+  const created = "Run automatically on worktree creation";
   await add("Set up", `cd . && ${bun} "${join(profile, "setup.ts")}" "${result}"`, [
     created,
-    "Hold messages until it succeeds",
+    "Wait for it to finish before the agent starts",
   ]);
   await add(
     "Serve",
     `${bun} "${join(profile, "serve.ts")}"`,
-    ["Stop it when its thread settles", "Open the preview once its server answers"],
+    ["Stop this action when the thread settles", "Open preview automatically when this action runs"],
     address,
   );
-  await add("Clean up", "rmdir /s /q node_modules", ["When the last thread in a worktree settles"]);
+  await add("Clean up", "rmdir /s /q node_modules", [
+    "Run in the thread’s worktree when the thread settles",
+  ]);
   await shot("actions");
   await page
     .getByRole("dialog", { name: "Settings" })

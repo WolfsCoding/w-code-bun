@@ -141,19 +141,24 @@ export function useSettings(
     )
       change({ theme, fontSize: preferences.fontSize, wordWrap: preferences.wordWrap });
   }, [theme, preferences.fontSize, preferences.wordWrap]);
-  function write(scope: Scope, patch: PreferencePatch) {
-    if (scope === "project" && edited === undefined) return;
+  function write(
+    scope: Scope,
+    patch: PreferencePatch,
+    ids: readonly string[] = edited === undefined ? [] : [edited],
+  ) {
+    if (scope === "project" && !ids.length) return;
     setFailure("");
     // A theme, for example, is saved even when the policy decides which one is used.
     const open = Object.entries(patch).filter(([key]) => !isLocked(policy, key as keyof Preferences));
     if (policy && !open.length && Object.keys(patch).length)
       return report(Error(t("Managed by {organization}", { organization: policy.organization })));
     patch = Object.fromEntries(open);
-    const item: Write = { scope, patch, project: scope === "project" ? edited : undefined };
-    setSnapshot((current) => applyWrite(current, item));
+    const items: Write[] =
+      scope === "device" ? [{ scope, patch }] : ids.map((project) => ({ scope, patch, project }));
+    setSnapshot((current) => items.reduce(applyWrite, current));
     const queue = pending.current;
-    queue.push(item);
-    if (queue.length === 1) void flush();
+    queue.push(...items);
+    if (queue.length === items.length) void flush();
   }
   async function flush() {
     const queue = pending.current;
@@ -176,6 +181,10 @@ export function useSettings(
   return {
     /** What the settings dialog shows: the device values and the edited project's overrides. */
     stored,
+    /** The same for any project. */
+    storedOf: (id: string) => pair(snapshot, id, policy),
+    /** The projects whose overrides are edited together: the checkouts of the edited one. */
+    members: edited === undefined ? [] : [edited],
     preferences,
     /** The shells the host found, its default first. */
     foundShells: info.terminalProfiles ?? [],
@@ -207,10 +216,10 @@ export function useSettings(
       startAt(undefined);
       setOpen(value);
     },
-    /** The page the dialog opens with, and the project whose panel or the row it shows there. */
+    /** The page the dialog opens with, and the project it is about or the row it shows there. */
     startPage,
     openPage(page: Page, project?: string, row?: string) {
-      choose(undefined);
+      choose(project);
       startAt({ page, project, row });
       setOpen(true);
     },

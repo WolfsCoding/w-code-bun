@@ -13,6 +13,12 @@ import { shortcutText } from "../ui/shortcut";
 /** The name a project has until it is given one. */
 export const folderName = (root: string) => root.split(/[\\/]/).filter(Boolean).pop() ?? root;
 
+/** What tells the checkouts of a project apart: the folders' names, or full paths where they repeat. */
+export function checkoutNames(roots: readonly string[]) {
+  const names = roots.map(folderName);
+  return names.map((name, i) => (names.indexOf(name) === names.lastIndexOf(name) ? name : roots[i]));
+}
+
 /** The letters on the tile of a project without an icon. */
 export const tileText = (name: string) => (name[0] + name.slice(-1)).toUpperCase();
 
@@ -88,7 +94,8 @@ const fixedShortcuts = new Set([
   "Ctrl+Alt+Shift+P",
 ]);
 export const isFixedShortcut = (shortcut: string) =>
-  fixedShortcuts.has(shortcut) || shortcut.endsWith("+Enter");
+  fixedShortcuts.has(shortcut) ||
+  /(^|\+)Enter$|^(Shift\+)?(Tab|Space|Arrow\w+|Home|End|Page\w+)$/.test(shortcut);
 
 /** Why `action` cannot join `saved`. `command` is the workbench command that has its shortcut. */
 export function actionProblem(
@@ -96,8 +103,8 @@ export function actionProblem(
   saved: readonly ProjectAction[],
   command: string | undefined,
 ) {
-  if (!action.name.trim()) return "Enter a name.";
-  if (!action.command.trim()) return "Enter a command.";
+  if (!action.name.trim()) return "Name is required.";
+  if (!action.command.trim()) return "Command is required.";
   if (action.previewUrl && !previewAddress(action.previewUrl))
     return "Enter an HTTPS address, or one on this computer such as http://localhost:3000.";
   if (!action.shortcut) return;

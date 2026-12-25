@@ -99,12 +99,12 @@ try {
   await page.reload();
   assert.equal((await ask("After a reload")).cwd, moved);
 
-  // Settings name the folder and change it too.
+  // Settings name the folder too.
   await page.keyboard.press("Control+,");
   const settings = page.getByRole("dialog", { name: "Settings" });
   await settings.getByRole("button", { name: "Projects", exact: true }).click();
-  await settings.getByRole("button", { name: "Settings for orbit" }).click();
-  await settings.getByRole("button", { name: "Change folder…" }).waitFor();
+  await settings.locator(".pj-pick", { hasText: "orbit" }).getByRole("button").first().click();
+  await settings.getByLabel(`Grouping rule for ${moved} on Local`, { exact: true }).waitFor();
   await shot("settings");
   await settings.getByRole("button", { name: "Appearance", exact: true }).click();
   await settings.getByRole("button", { name: "Light", exact: true }).click();

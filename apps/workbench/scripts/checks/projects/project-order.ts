@@ -137,13 +137,80 @@ try {
   await folder("orbit").getByText("Try it in the clone").waitFor();
   assert.deepEqual(await names(), ["nova", "comet", "orbit"]);
 
-  // Kept apart, every folder is its own project again, in the same place.
+  // Settings edit both folders together, or one of them.
+  const button = (name: string) => dialog.getByRole("button", { name, exact: true });
+  const pick = async (name: string) => {
+    await page.keyboard.press("Control+,");
+    await button("Projects").click();
+    await dialog.locator(".pj-pick").getByText(name, { exact: true }).click();
+  };
+  const action = page.getByRole("dialog", { name: /^(Add|Edit) Action$/ });
+  const addAction = async (name: string) => {
+    await button("Add").click();
+    await action.getByLabel("Name", { exact: true }).fill(name);
+    await action.getByLabel("Command", { exact: true }).fill("exit");
+    await action.getByLabel("Name", { exact: true }).press("Enter");
+    await action.waitFor({ state: "detached" });
+  };
+  const checkout = dialog.getByRole("combobox", { name: "Checkout scope" });
+  const start = dialog.getByRole("combobox", { name: "Default workspace" });
+  await pick("orbit");
+  await button("Remove all entries").waitFor();
+  await shot("checkouts");
+  await addAction("Both");
+  await button("Edit Both").waitFor();
+  await choose(start, "worktree");
+  await choose(checkout, clone);
+  await button("Edit Both").waitFor();
+  await button("Remove checkout").waitFor();
+  assert.equal(await start.innerText(), "New worktree");
+  await addAction("Clone only");
+  await button("Edit Clone only").waitFor();
+  await choose(start, "checkout");
+  await shot("one-checkout");
+  await choose(checkout, "device");
+  await dialog.getByText("Different actions across checkouts").waitFor();
+  assert.equal(await start.innerText(), "Mixed");
+  await shot("mixed");
+  await button("Mixed across selected checkouts. Show where this value comes from").first().click();
+  const chains = page.getByRole("dialog", { name: "Where Workspace comes from" });
+  await shot("mixed-values");
+  await chains.locator("section", { hasText: "orbit-two" }).getByRole("button").click();
+  await chains.waitFor({ state: "detached" });
+  await dialog.getByText("Current checkout", { exact: true }).waitFor();
+  await addAction("Again");
+  await button("Reset Add action").click();
+  await dialog.getByText("No actions configured.").waitFor();
+  await button("Close").click();
+
+  // Kept apart, every folder is its own project again, in the same place. One folder can have a
+  // rule of its own, and joins the other once that has the same one.
+  const rule = async (root: string, value: string) => {
+    await page.keyboard.press("Control+,");
+    await button("Projects").click();
+    await dialog.locator(".pj-pick", { hasText: "orbit" }).first().waitFor();
+    const own = dialog.locator(".pj-pick").getByText(root, { exact: true });
+    // In a group the first folder is the one that is listed.
+    await ((await own.count()) ? own : dialog.locator(".pj-pick").getByText("orbit")).first().click();
+    await choose(dialog.getByLabel(`Grouping rule for ${root} on Local`, { exact: true }), value);
+    await button("Close").click();
+  };
+  const apart = ["nova", "comet", "orbit", "orbit-two"];
+  await rule(clone, "separate");
+  await folder("orbit-two").waitFor();
+  assert.deepEqual(await names(), apart);
   await page.keyboard.press("Control+,");
   await dialog.getByRole("button", { name: "General", exact: true }).click();
   await dialog.getByRole("switch", { name: "Project grouping" }).click();
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  assert.deepEqual(await names(), apart);
+  await rule(clone, "repository");
+  assert.deepEqual(await names(), apart);
+  await rule(orbit, "repository");
+  await folder("orbit-two").waitFor({ state: "detached" });
+  await rule(clone, "inherit");
   await folder("orbit-two").waitFor();
-  assert.deepEqual(await names(), ["nova", "comet", "orbit", "orbit-two"]);
+  assert.deepEqual(await names(), apart);
   await page.keyboard.press("Control+,");
   await dialog.getByRole("button", { name: "Appearance", exact: true }).click();
   await dialog.getByRole("button", { name: "Light", exact: true }).click();

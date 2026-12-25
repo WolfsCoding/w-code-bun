@@ -10,7 +10,7 @@ A new thread can also get one from the message box. The line under it picks the 
 
 Other repositories inside the project can come along, all of them unless there are more than eight. `openWorktree` takes their paths as `repositories`, and `packages/workspace/src/worktreeRepositories.ts` adds a worktree of each at the same path inside the new one, on a branch of the same name. It starts from the thread's base branch where the repository has it, otherwise from its own default branch. When one fails, all of them and the project's worktree go again. Submodules follow **Settings → Worktrees → Submodules**, and repositories without a commit are left out. The project's own folder has to be a repository: a plain folder has no worktree that could hold the others.
 
-Project actions with **When a worktree is created** then run in it. See [the terminal](terminal.md).
+Project actions with **Run automatically on worktree creation** then run in it. See [the terminal](terminal.md).
 
 Opening a worktree selects the most recent thread that works in it, or starts one. The thread belongs to the same project and names the checkout as its `worktree`, so its Explorer, Search, Source Control, terminal and agent all work there. Nothing opens a second window or host. Built-in worktree access extends to registered checkouts of the same repository. The host checks membership, canonical root and common Git directory on open, and again when a saved thread names a worktree after a restart. Custom frontends do not receive this capability. An approved build window reloads after a changed `index.html` stabilizes. Its frontend must retain the session token across reloads as in the example.
 

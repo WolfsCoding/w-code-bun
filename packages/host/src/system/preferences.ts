@@ -13,6 +13,7 @@ import {
   defaults,
   accountPattern,
   fontPattern,
+  groupingRules,
   isTextApi,
   modelPattern,
   projectKeys,
@@ -32,6 +33,7 @@ import { languages, type Language } from "@w-code/preferences/languages";
 import { validOwnPrices } from "@w-code/preferences/prices";
 import { validRowLayout } from "@w-code/preferences/rowLayout";
 import { validSnoozePresets } from "@w-code/preferences/snooze";
+import { parseProjectActions } from "@w-code/protocol/project";
 import { accelerator, isGlobalKey } from "@w-code/snapshots";
 import { isCustomTheme, isThemeId, maxCustomThemes } from "@w-code/themes";
 
@@ -122,6 +124,15 @@ export function validPreference(key: keyof Preferences, value: unknown) {
         value.length <= 500 &&
         value.every((path) => text(path, 1000) && path !== "")
       );
+    case "projectGroupingRules":
+      return (
+        !!value &&
+        typeof value === "object" &&
+        !Array.isArray(value) &&
+        Object.entries(value).every(([id, rule]) => text(id, 4096) && groupingRules.includes(rule))
+      );
+    case "defaultActions":
+      return !!parseProjectActions(value);
     case "fileGroups":
       return validFileGroups(value);
     case "favoriteModels":

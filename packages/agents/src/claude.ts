@@ -86,6 +86,7 @@ function toolArgs({ access, ask }: RunInput, project?: ProjectSetup) {
 
 export function buildArgs(input: RunInput, project?: ProjectSetup): string[] {
   checkTokens(input);
+  const folders = [...(input.folders ?? []), ...(input.tracked ?? [])];
   return [
     "-p",
     "--input-format",
@@ -95,7 +96,7 @@ export function buildArgs(input: RunInput, project?: ProjectSetup): string[] {
     "stream-json",
     "--verbose",
     "--include-partial-messages",
-    ...(input.folders?.length ? ["--add-dir", ...input.folders] : []),
+    ...(folders.length ? ["--add-dir", ...folders] : []),
     ...toolArgs(input, project),
     "--permission-mode",
     MODE[input.access],

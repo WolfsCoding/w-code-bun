@@ -6,7 +6,7 @@ import { createReplies } from "./agents/agentReplies";
 import { approvals } from "./agents/approvals";
 import { Database } from "bun:sqlite";
 import { createConnect, type WindowDirectory } from "@w-code/connect";
-import { realpathSync, statSync } from "node:fs";
+import { existsSync, realpathSync, statSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve, isAbsolute, sep } from "node:path";
 import { Workspace } from "@w-code/workspace";
@@ -22,7 +22,12 @@ import {
   worktreeStart,
 } from "@w-code/workspace/worktrees";
 import { locate, savedSessions, sessionHomes, type SessionHomes } from "./threads/savedSessions";
-import { findRepositories, repositories, requireRepository } from "@w-code/workspace/repositories";
+import {
+  findRepositories,
+  projectFolders,
+  repositories,
+  requireRepository,
+} from "@w-code/workspace/repositories";
 import { addRepositories, joinable, restoreRepositories } from "@w-code/workspace/worktreeRepositories";
 import { issueMethods } from "@w-code/issues";
 import { githubIssues } from "@w-code/issues/github";
@@ -55,7 +60,7 @@ import { replyImage } from "./pages/replyImage";
 import { outsideFile, replyFile } from "./pages/replyFile";
 import { mcpApps } from "./mcp/apps";
 import { framePath, frameStore } from "./pages/frames";
-import { parseProjectActions, parseProjectIcon } from "@w-code/protocol/project";
+import { maxTracked, parseProjectActions, parseProjectIcon } from "@w-code/protocol/project";
 import {
   findRepository,
   github,
@@ -631,7 +636,15 @@ export function startHost(options: HostOptions) {
   };
   /** The folder of the project a checkout belongs to. The project's id can be a folder it was in. */
   const homeOf = (root: string) => store.find(owner(root) ?? "")?.root;
+  const trackedBy = (root: string) => store.find(owner(root) ?? "")?.tracked ?? [];
   async function holdsRepository(root: string) {
+    const tracking = store.open().find((project) => project.tracked?.includes(root));
+    if (tracking) {
+      await requireRepository(root);
+      requireOpen();
+      repositoryHolders.set(root, tracking.root);
+      return true;
+    }
     for (const holder of [...store.open().map((project) => project.root), ...worktreeOwners.keys()]) {
       const home = homeOf(holder);
       if (!home || !within(holder)(root)) continue;
@@ -1201,6 +1214,7 @@ export function startHost(options: HostOptions) {
         at.root,
         configs.read(homeOf(at.root) ?? at.root).ignored,
         worktreeOwners.has(at.root),
+        trackedBy(at.root),
       ),
     compareBranch: (at, ref) => at.workspace.compareBranch(ref),
     commits: (at) => at.workspace.commits(),
@@ -1337,7 +1351,7 @@ export function startHost(options: HostOptions) {
           (await scoped.openWorktree(await checkout(project.root), request)).root,
         prefix: (project) => resolvePreferences(preferences.read(project.root)).branchPrefix,
         actions: (project) => [
-          ...(project.actions ?? []),
+          ...(project.actions ?? resolvePreferences(preferences.read()).defaultActions),
           ...configs.read(project.root).actions.filter((action) => action.allowed),
         ],
       }),
@@ -1872,13 +1886,25 @@ export function startHost(options: HostOptions) {
     async projectRemotes() {
       requireBuiltin();
       const found = await Promise.all(
-        store.open().map(async ({ id, root }) => {
-          const url = await git(root, "remote", "get-url", "origin").catch(() => "");
+        store.list().map(async ({ id, root }) => {
+          const ask = (...args: string[]) => git(root, ...args).catch(() => "");
+          const [url, prefix] = await Promise.all([
+            ask("remote", "get-url", "origin"),
+            ask("rev-parse", "--show-prefix"),
+          ]);
           const remote = parseRemote(url);
-          return remote ? [[id, (remote.host + "/" + remote.path).toLowerCase()]] : [];
+          if (!remote) return [];
+          const address = (remote.host + "/" + remote.path).toLowerCase();
+          return [[id, { address, path: prefix.trim().replace(/\/$/, "") }]];
         }),
       );
       return Object.fromEntries(found.flat());
+    },
+    async projectFolders(id) {
+      requireBuiltin();
+      const project = store.find(id);
+      if (!project) throw Error("Unknown project");
+      return projectFolders(project.root, project.tracked ?? [], configs.read(project.root).ignored);
     },
     async cloneProject(url, destination) {
       requireBuiltin();
@@ -1924,14 +1950,28 @@ export function startHost(options: HostOptions) {
     async updateProject(id, patch) {
       if (!patch || typeof patch !== "object") throw Error("Invalid project settings");
       const { name, icon, pinned } = patch;
-      const actions = patch.actions === undefined ? undefined : parseProjectActions(patch.actions);
-      if (patch.actions !== undefined && !actions) throw Error("Invalid project actions");
+      const actions = patch.actions == null ? patch.actions : parseProjectActions(patch.actions);
+      if (patch.actions != null && !actions) throw Error("Invalid project actions");
       if (name !== undefined && (typeof name !== "string" || name.length > 200))
         throw Error("Enter a shorter project name.");
       const parsed = icon == null ? icon : parseProjectIcon(icon);
       if (icon != null && !parsed) throw Error("Invalid project icon");
       if (pinned !== undefined && typeof pinned !== "boolean") throw Error("Invalid project pin");
-      const project = store.update(id, { name, icon: parsed, pinned, actions });
+      const { track, untrack } = patch;
+      let tracked = store.find(id)?.tracked ?? [];
+      if (track !== undefined) {
+        requireBuiltin();
+        const folder = existingFolder(fullPath(track));
+        if (folder === store.find(id)?.root) throw Error("This is the project's own folder.");
+        tracked = [...tracked.filter((path) => path !== folder), folder];
+        if (tracked.length > maxTracked)
+          throw Error(`A project can have up to ${maxTracked} more folders.`);
+      }
+      if (untrack !== undefined) {
+        tracked = tracked.filter((path) => path !== untrack);
+        repositoryHolders.delete(untrack);
+      }
+      const project = store.update(id, { name, icon: parsed, pinned, actions, tracked });
       if (!project) throw Error("Unknown project");
       sync?.changed();
       return project;
@@ -2160,7 +2200,8 @@ export function startHost(options: HostOptions) {
     })();
     const releaseCli = useCli(account);
     const job = new AbortController();
-    const running: Running = { stop: job, root, folders, account };
+    const tracked = trackedBy(root).filter((folder) => existsSync(folder));
+    const running: Running = { stop: job, root, folders: [...(folders ?? []), ...tracked], account };
     jobs.set(id, running);
     syncAwake();
     let closed = false;
@@ -2398,6 +2439,7 @@ export function startHost(options: HostOptions) {
                   cwd: root,
                   folders:
                     provider === "claude" ? [...(folders ?? []), ...attachments.folder()] : folders,
+                  ...(tracked.length && { tracked }),
                   provider,
                   access,
                   effort,

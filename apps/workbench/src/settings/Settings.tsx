@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { Monitor, Undo2, X } from "@w-code/icons";
+import { Undo2, X } from "@w-code/icons";
 import {
   baseline,
   defaults,
@@ -9,18 +9,20 @@ import {
   type Scope,
   type Preferences,
 } from "@w-code/preferences";
-import { rich, t } from "../i18n";
+import { t } from "../i18n";
 import type { Info, State } from "@w-code/protocol";
 import type { ProjectActions } from "../app/workspace";
 import { PolicyBanner } from "../policy/Managed";
 import { Appearance } from "./Appearance";
-import { Advanced, Choice, FieldControl, fieldKeys, Group } from "./Controls";
+import type { ProjectGroup } from "../projects/order";
+import { Advanced, FieldControl, fieldKeys, Group } from "./Controls";
 import { Hotkeys } from "./Hotkeys";
 import { LocalPages } from "./LocalPages";
 import { McpServers } from "./McpServers";
 import { Skills } from "./Skills";
 import { Navigation } from "./Navigation";
 import { ProjectsPage } from "./Projects";
+import { ScopeBar } from "./ScopeBar";
 import { ScheduledTasks } from "../tasks/ScheduledTasks";
 import { allFields, applies, pages, scoped, type Context, type Page } from "./catalog";
 import type { SettingsController } from "./preferences";
@@ -40,6 +42,8 @@ const kept = new Set<keyof Preferences>([
   "disabledSkills",
   "hiddenPaths",
   "fileGroups",
+  "projectGroupingRules",
+  "defaultActions",
   "bindings",
 ]);
 const restorable = (Object.keys(defaults) as (keyof Preferences)[]).filter((key) => !kept.has(key));
@@ -53,6 +57,7 @@ type Props = {
   remove: (id: string) => Promise<void>;
   setFolders: (folders: boolean) => void;
   openSetup: () => void;
+  openImport: () => void;
   /** Changes whenever scheduled tasks or their runs changed. */
   taskVersion: number;
   /** Why the SnapShot shortcuts do not work. */
@@ -60,28 +65,49 @@ type Props = {
   openThread: (id: string) => void;
 };
 export function Settings({
-  controller,
+  controller: saved,
   info,
   projects,
   state,
   taskVersion,
   snapShotProblem,
   openThread,
+  openImport,
   ...actions
 }: Props) {
-  // The project whose overrides the scoped pages edit: the selected thread's, or a chosen one.
-  const project = projects.list.find((item) => item.id === controller.edited);
   const dialog = useRef<HTMLDialogElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const backdrop = useRef(false);
-  const [page, setPage] = useState<Page>(controller.startPage?.page ?? "General");
-  const [scope, setScope] = useState<Scope>("device");
+  const [page, setPage] = useState<Page>(saved.startPage?.page ?? "General");
+  const [scope, setScope] = useState<Scope>(
+    saved.startPage?.project === undefined ? "device" : "project",
+  );
+  // Only the Projects page has something to set on an archived project.
+  const groups =
+    page === "Projects"
+      ? projects.every
+      : projects.every.flatMap((group) => {
+          const [lead, ...rest] = group.filter((item) => !item.archived);
+          return lead ? [[lead, ...rest] satisfies ProjectGroup] : [];
+        });
+  const holdsEdited = (group: ProjectGroup) => group.some((item) => item.id === saved.edited);
+  // The project whose overrides the scoped pages edit: the selected thread's, or a chosen one.
+  const group = groups.find(holdsEdited);
+  const project = group?.find((item) => item.id === saved.edited);
+  // A project's checkouts are edited together until one of them is picked.
+  const [narrowed, narrow] = useState(false);
+  const checkout = narrowed && group && group.length > 1 ? project : undefined;
+  const members = checkout ? [checkout] : (group ?? []);
+  const ids = members.map(({ id }) => id);
+  const controller: SettingsController = {
+    ...saved,
+    members: ids,
+    write: (scope, patch) => saved.write(scope, patch, ids),
+  };
+  if (scope === "project" && !projects.every.some(holdsEdited)) setScope("device");
   const [target, reveal] = useState<{ id?: string }>({ id: controller.startPage?.row });
   const [confirm, setConfirm] = useState(false);
   const [sectionKey, remount] = useState(0);
-  const [panel, openPanel] = useState(controller.startPage?.project);
-  if (panel !== undefined && ![...projects.list, ...projects.archived].some((item) => item.id === panel))
-    openPanel(undefined);
   const device = resolvePreferences(controller.stored, "device");
   // A locked setting always equals its baseline.
   const base = baseline(info.policy);
@@ -128,11 +154,16 @@ export function Settings({
       document.activeElement.blur();
     // A result can be behind a filter or a closed fold. Both start from the target.
     if (id) remount((i) => i + 1);
-    openPanel(undefined);
     setPage(next);
     reveal({ id });
   }
-  const showScope = scoped.has(page) && projects.list.length > 0;
+  function choose(id?: string) {
+    if (id !== undefined) controller.choose(id);
+    setScope(id === undefined ? "device" : "project");
+    narrow(false);
+    reveal({});
+  }
+  const showScope = scoped.has(page) && groups.length > 0;
   const selected = showScope && project ? scope : "device";
   const context: Context = {
     desktop: info.desktop,
@@ -197,29 +228,15 @@ export function Settings({
             <div className="pref-page" key={page + selected + sectionKey}>
               {(page === "General" || page === "About") && <PolicyBanner />}
               {showScope && (
-                <div className="pref-scope">
-                  {rich("Applying settings for {project} on {machine}", {
-                    project: (
-                      <Choice
-                        title={t("Project scope")}
-                        options={{
-                          device: t("All projects"),
-                          ...Object.fromEntries(projects.list.map((item) => [item.id, item.name])),
-                        }}
-                        value={selected === "project" && project ? project.id : "device"}
-                        select={(value) => {
-                          if (value !== "device") controller.choose(value);
-                          setScope(value === "device" ? "device" : "project");
-                        }}
-                      />
-                    ),
-                    machine: (
-                      <span>
-                        <Monitor /> {t("Local")}
-                      </span>
-                    ),
-                  })}
-                </div>
+                <ScopeBar
+                  {...{ projects, groups, checkout }}
+                  group={selected === "project" ? group : undefined}
+                  chooseProject={choose}
+                  chooseCheckout={(id) => {
+                    if (id !== undefined) controller.choose(id);
+                    narrow(id !== undefined);
+                  }}
+                />
               )}
               {page === "Appearance" && (
                 <section className="pref-colors">
@@ -255,13 +272,11 @@ export function Settings({
               {page === "Skills" && <Skills {...{ controller, projects }} scope={selected} />}
               {page === "Projects" && (
                 <ProjectsPage
-                  projects={projects}
-                  selected={panel}
-                  select={openPanel}
-                  override={(id, page) => {
-                    controller.choose(id);
-                    setScope("project");
-                    go(page);
+                  {...{ controller, projects, members, choose }}
+                  group={selected === "project" ? group : undefined}
+                  openImport={() => {
+                    close();
+                    openImport();
                   }}
                 />
               )}

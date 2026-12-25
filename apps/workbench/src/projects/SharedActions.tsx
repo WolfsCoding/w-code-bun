@@ -1,10 +1,11 @@
-import { createElement, useEffect, useId, useState } from "react";
-import type { ProjectAction } from "@w-code/protocol";
-import { configFile, type ProjectConfig } from "@w-code/protocol/project";
+import { useId, useState } from "react";
+import type { Project, ProjectAction } from "@w-code/protocol";
+import { configFile } from "@w-code/protocol/project";
 import { call } from "../app/api";
-import { Modal } from "../ui/dialogs";
+import { rich, t } from "../i18n";
+import { DialogActions, DialogButton, Modal } from "../ui/dialogs";
 import { Group } from "../settings/Controls";
-import { actionGlyphs } from "./ActionButtons";
+import { useProjectConfig } from "./useProjectConfigs";
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -79,121 +80,94 @@ export function AllowActions({
         </ul>
         {error && <p role="alert">{error}</p>}
       </div>
-      <div className="wc-confirm-actions" aria-busy={busy}>
-        <button type="button" data-initial-focus onClick={() => !busy && close(false)}>
+      <DialogActions busy={busy}>
+        <DialogButton data-initial-focus onClick={() => !busy && close(false)}>
           Not Now
-        </button>
-        <button type="button" className="wc-primary" disabled={busy || !!error} onClick={allow}>
+        </DialogButton>
+        <DialogButton variant="primary" disabled={busy || !!error} onClick={allow}>
           {running ? "Allow and Run" : "Allow"}
-        </button>
-      </div>
+        </DialogButton>
+      </DialogActions>
     </Modal>
   );
 }
 
-const threadStarts = { checkout: "Current checkout", worktree: "New worktree" };
-const submodules = { none: "Skip", "top-level": "Top level only", recursive: "Recursive" };
-/** What a `w.json` sets besides actions, as a title and a value. */
-function sharedValues({ icon, sparsePatterns, settings = {} }: ProjectConfig) {
-  const { threadStart, worktreeSubmodules } = settings;
-  return [
-    ["Icon", icon],
-    ["New threads start in", threadStart && threadStarts[threadStart]],
-    ["Submodules in new worktrees", worktreeSubmodules && submodules[worktreeSubmodules]],
-    ["Sparse checkout patterns", sparsePatterns],
-  ].filter(([, value]) => value);
-}
-
-/** What the project's `w.json` shares, in its settings. */
-export function SharedActions({ project, own }: { project: string; own: ProjectAction[] }) {
-  const [config, setConfig] = useState<ProjectConfig>();
+type Props = {
+  project: Project;
+  own: ProjectAction[];
+  /** Names the checkout, where the settings are for several. */
+  showRoot: boolean;
+};
+/**
+ * The commands of the project's `w.json` and which of them are approved. It follows T3 Code's
+ * ProjectWorktreeLayoutSettings, whose commands need the same approval.
+ */
+export function SharedActions({ project, own, showRoot }: Props) {
+  const { id, root } = project;
+  const { config, load } = useProjectConfig(id);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [asking, ask] = useState<ProjectAction[]>();
-  const load = () =>
-    call("projectConfig", project).then(setConfig, (reason) => setError(message(reason)));
-  useEffect(() => {
-    void load();
-    window.addEventListener("focus", load);
-    return () => window.removeEventListener("focus", load);
-  }, [project]);
-  const problem = error || config?.problem;
-  const values = config ? sharedValues(config) : [];
-  if (!problem && !config?.actions.length && !values.length) return null;
-  const waiting = config?.actions.filter((action) => !action.allowed) ?? [];
+  if (!config?.actions.length) return null;
+  // Approving sends the text on screen, so a file that changed since is not approved unseen.
+  async function save(action: ProjectAction) {
+    setSaving(true);
+    setError("");
+    try {
+      await (action.allowed
+        ? call("refuseAction", id, action.name)
+        : call("allowActions", id, [action]));
+    } catch (reason) {
+      setError(message(reason));
+    }
+    await load();
+    setSaving(false);
+  }
   return (
-    <Group title={"Shared in " + configFile}>
-      {problem && (
-        <p role="alert" className="pref-row">
-          {problem}
+    <Group title={t("Shared in {file}", { file: configFile })}>
+      <div className="pref-row pj-line">
+        <p>
+          {rich(
+            "This project’s {file} shares these commands. They run on this computer with your permissions, and only as approved here: a command whose text changes needs approval again.",
+            { file: <code>{configFile}</code> },
+          )}
+          {showRoot && <span className="pj-place clip">{root}</span>}
         </p>
-      )}
-      {values.map(([title, value]) => (
-        <div key={title} className="pref-row">
-          <h3>{title}</h3>
-          <span className="pref-unit">{value}</span>
-        </div>
-      ))}
-      {config?.actions.map((action) => {
-        const replaced = own.some((item) => item.name === action.name);
+      </div>
+      {config.actions.map((action) => {
+        const { name, command, allowed } = action;
+        const replaced = own.some((item) => item.name === name);
+        const hints = replaced ? ["Your action with this name replaces it"] : actionHints(action);
         return (
-          <div key={action.id} className="pref-row">
-            <div className="pj-row">
-              {createElement(actionGlyphs[action.icon])}
-              <div>
-                <h3>{action.name}</h3>
-                <p>
-                  <code>{action.command}</code>
-                </p>
-                {(replaced ? ["Your action with this name replaces it"] : actionHints(action)).map(
-                  (hint) => (
-                    <p key={hint}>{hint}</p>
-                  ),
-                )}
-              </div>
+          <div key={action.id} className="pref-row pref-tall">
+            <div>
+              <h3>
+                <span className="clip">{name}</span>
+                <small className="pj-tag" data-tone={allowed ? "positive" : "warning"}>
+                  {allowed ? t("Approved") : t("Needs approval")}
+                </small>
+              </h3>
+              {hints.length > 0 && <p>{hints.join(" · ")}</p>}
             </div>
             <div className="pref-control">
-              {action.allowed ? (
-                <button
-                  className="pref-action"
-                  aria-label={"Stop allowing " + action.name}
-                  onClick={() =>
-                    void call("refuseAction", project, action.name).then(load, (reason) =>
-                      setError(message(reason)),
-                    )
-                  }
-                >
-                  Stop allowing
-                </button>
-              ) : (
-                <button
-                  className="pref-action"
-                  aria-label={"Review " + action.name}
-                  onClick={() => ask([action])}
-                >
-                  Review…
-                </button>
-              )}
+              <button
+                className={allowed ? "pj-quiet" : "pref-action"}
+                disabled={saving}
+                aria-label={
+                  allowed ? t("Revoke approval of {name}", { name }) : t("Approve {name}", { name })
+                }
+                onClick={() => void save(action)}
+              >
+                {allowed ? t("Revoke") : t("Approve")}
+              </button>
             </div>
+            <pre className="pj-command-text">{command}</pre>
           </div>
         );
       })}
-      {waiting.length > 1 && (
-        <div className="pref-row">
-          <p>{waiting.length} actions are not allowed on this computer yet.</p>
-          <button className="pref-action" onClick={() => ask(waiting)}>
-            Review all…
-          </button>
-        </div>
-      )}
-      {asking && (
-        <AllowActions
-          project={project}
-          actions={asking}
-          close={() => {
-            ask(undefined);
-            void load();
-          }}
-        />
+      {error && (
+        <p role="alert" className="pref-row">
+          {error}
+        </p>
       )}
     </Group>
   );

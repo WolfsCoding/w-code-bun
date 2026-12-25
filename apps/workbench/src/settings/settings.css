@@ -260,6 +260,10 @@
   font-size: 12px;
   color: var(--muted);
 }
+.pref-modal .pref-about {
+  margin: -8px 0 10px;
+  padding: 0 16px;
+}
 .pref-group {
   border: 1px solid var(--line);
   border-radius: 12px;
@@ -330,6 +334,112 @@
   width: 20px;
   padding: 2px;
   color: var(--muted);
+}
+.pref-row h3 > svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+}
+/* The marker that shows where a value comes from, and its popover. */
+.pref-marked {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.pref-modal .pref-row .pref-source {
+  flex: none;
+  min-height: 20px;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  color: var(--muted);
+}
+.pref-modal .pref-row .pref-source svg {
+  width: 12px;
+  height: 12px;
+  color: inherit;
+}
+.pref-source[data-state="quiet"] {
+  opacity: 0;
+}
+.pref-row:is(:hover, :focus-within) .pref-source,
+.pref-source[aria-expanded="true"] {
+  opacity: 1;
+}
+.pref-modal .pref-row .pref-source[data-state="overridden"] {
+  color: var(--blue);
+}
+.pref-modal .pref-row .pref-source[data-state="mixed"] {
+  color: #f59e0b;
+}
+.wc-popover.pref-sources {
+  width: min(320px, 100vw - 16px);
+  padding: 0;
+  font-size: 14px;
+  font-weight: 400;
+}
+.pref-sources > section {
+  padding: 10px 12px;
+}
+.pref-sources > section + section {
+  border-top: 1px solid var(--line);
+}
+.pref-sources h4 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding-bottom: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.pref-sources :is(ol, ul) {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pref-sources li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 14px;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  color: var(--muted);
+}
+.pref-sources ul li {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.pref-sources li > .clip + .clip,
+.pref-sources button + .clip {
+  max-width: 128px;
+}
+.pref-sources [data-set="false"] > .clip + .clip {
+  opacity: 0.6;
+}
+.pref-sources [aria-current] {
+  background: color-mix(in srgb, var(--fg) 6%, transparent);
+  color: var(--fg);
+}
+.pref-sources [aria-current] > .clip:first-child {
+  font-weight: 500;
+}
+.pref-sources svg {
+  width: 14px;
+  height: 14px;
+}
+.pref-sources [aria-current] > svg {
+  color: var(--blue);
+}
+.pref-sources ul button {
+  justify-content: flex-start;
+  min-height: 24px;
+  padding: 0;
+}
+.pref-sources .pref-action {
+  margin-top: 6px;
 }
 .pref-tall {
   flex-wrap: wrap;
@@ -582,7 +692,7 @@
 .pref-control button[role="switch"][aria-checked="true"] {
   background: var(--button);
 }
-.pref-control button[role="switch"] span {
+.pref-control button[role="switch"]:not(.wc-switch) span {
   background: #fff;
   box-shadow: 0 1px 3px #0003;
   width: 14px;
@@ -590,7 +700,7 @@
   border-radius: 50%;
   transition: transform 0.15s;
 }
-.pref-control button[aria-checked="true"] span {
+.pref-control button[aria-checked="true"]:not(.wc-switch) span {
   transform: translateX(12px);
 }
 .pref-choice {
@@ -599,7 +709,7 @@
   min-width: 0;
 }
 .pref-choice .wc-select,
-.pref-control input:not([type="range"]),
+.pref-control input:not([type="range"], .pj-models *),
 .pref-modal .pref-action,
 .pref-filter {
   border-radius: 7px;
@@ -618,7 +728,7 @@
 #pref-notificationMode .wc-select {
   width: 224px;
 }
-.pref-control input:not([type="range"]) {
+.pref-control input:not([type="range"], .pj-models *) {
   width: 210px;
 }
 .pref-modal .pref-prose {
@@ -639,7 +749,7 @@
   color: var(--muted);
 }
 .pref-scope,
-.pref-scope span {
+.pref-scope > span {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -653,7 +763,7 @@
   min-width: 0;
   max-width: 230px;
 }
-.pref-scope span {
+.pref-scope > span {
   font-size: 13px;
   color: var(--fg);
 }
@@ -763,7 +873,7 @@
     min-width: 0;
     width: 100%;
   }
-  .pref-control :is(.pref-choice, .pref-model, input:not([type="range"])) {
+  .pref-control :is(.pref-choice, .pref-model, input:not([type="range"], .pj-models *)) {
     width: 100%;
   }
   .pref-control input[type="range"] {

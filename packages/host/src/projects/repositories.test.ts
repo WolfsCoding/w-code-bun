@@ -2,7 +2,8 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdir, mkdtemp, realpath, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import type { Repo, Repository } from "@w-code/protocol";
+import type { Project, Repo, Repository } from "@w-code/protocol";
+import type { ProjectFolders } from "@w-code/protocol/project";
 import { startHost } from "..";
 
 let folder: string, root: string;
@@ -80,6 +81,25 @@ test("only found repositories are opened, never a link, a plain folder, a broken
   for (const path of ["linked", "packages", "packages/core", "broken", "api/.git", "../private"])
     await expect(call("git", join(root, path))).rejects.toThrow();
   expect((await call<Repo>("git", join(root, "api"))).branch).toBe("main");
+});
+
+test("a folder outside the project belongs to it once it is added", async () => {
+  const outside = await repository(join(folder, "library"));
+  const [{ id }] = await call<Project[]>("projects");
+  const paths = async () => (await call<Repository[]>("repositories", root)).map(({ path }) => path);
+  await expect(call("git", outside)).rejects.toThrow();
+  await expect(call("updateProject", id, { track: root })).rejects.toThrow("own folder");
+  await expect(call("updateProject", id, { track: join(folder, "none") })).rejects.toThrow();
+
+  expect((await call<Project>("updateProject", id, { track: outside })).tracked).toEqual([outside]);
+  expect(await paths()).toEqual(["api", "packages/core", outside]);
+  expect((await call<Repo>("git", outside)).branch).toBe("main");
+  const { folders } = await call<ProjectFolders>("projectFolders", id);
+  expect(folders.at(-1)).toEqual({ path: outside, name: "library", state: "git" });
+
+  await call("updateProject", id, { untrack: outside });
+  expect(await paths()).toEqual(["api", "packages/core"]);
+  await expect(call("git", outside)).rejects.toThrow();
 });
 
 test("branches of a repository stay while an agent works in the project", async () => {

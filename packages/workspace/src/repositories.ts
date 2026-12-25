@@ -1,5 +1,6 @@
-import { existsSync, lstatSync, readdirSync, readFileSync, type Dirent } from "node:fs";
-import { join } from "node:path";
+import { existsSync, lstatSync, readdirSync, readFileSync, statSync, type Dirent } from "node:fs";
+import { basename, join, resolve } from "node:path";
+import type { ProjectFolder, ProjectFolders } from "@w-code/protocol/project";
 import type { Repository } from "@w-code/protocol/repository";
 import { gitStatus } from "./git";
 import { git, same } from "./worktrees";
@@ -50,23 +51,82 @@ export async function requireRepository(folder: string) {
   if (!same(top.replace(/\r?\n$/, ""), folder)) throw Error("Git cannot use this repository.");
 }
 
+const isFolder = (path: string) => !!statSync(path, { throwIfNoEntry: false })?.isDirectory();
+
+/** The folders that the first readable `.code-workspace` file in `root` lists. */
+function workspaceFolders(root: string) {
+  let files: string[] = [];
+  try {
+    files = readdirSync(root).filter((name) => name.endsWith(".code-workspace"));
+  } catch {
+    // The folder is missing.
+  }
+  for (const file of files.sort()) {
+    try {
+      const path = join(root, file);
+      if (!lstatSync(path).isFile()) continue;
+      const { folders } = Bun.JSONC.parse(readFileSync(path, "utf8")) as { folders: unknown[] };
+      return folders.flatMap((item) => {
+        const { path, name } = (item ?? {}) as Record<string, unknown>;
+        if (typeof path !== "string" || !path) return [];
+        const full = resolve(root, path);
+        return [{ path: full, name: (typeof name === "string" && name.trim()) || basename(full) }];
+      });
+    } catch {
+      // A broken file does not hide a good one after it.
+    }
+  }
+  return [];
+}
+
+/** What belongs to a project: the repositories in its folder, then the folders the user added. */
+export function projectFolders(
+  root: string,
+  tracked: readonly string[],
+  ignored: readonly string[],
+): ProjectFolders {
+  const found = findRepositories(root, ignored).map((path) => join(root, path));
+  const added = tracked.filter((path) => !found.some((other) => same(other, path)));
+  const folders: ProjectFolder[] = [
+    ...found.map((path) => ({ path, name: basename(path), state: "git", found: true }) as const),
+    ...added.map((path) => ({
+      path,
+      name: basename(path) || path,
+      state: !isFolder(path)
+        ? ("missing" as const)
+        : isRepository(path, true)
+          ? ("git" as const)
+          : ("plain" as const),
+    })),
+  ];
+  const suggested = workspaceFolders(root).filter(
+    ({ path }) =>
+      !same(path, root) && isFolder(path) && !folders.some((folder) => same(folder.path, path)),
+  );
+  return { folders, suggested };
+}
+
 /**
- * The repositories of a checkout with their state, its own folder first as "". Empty when there
- * are none inside it.
+ * The repositories of a checkout with their state, its own folder first as "". The ones in
+ * `tracked` folders come last, by their full paths. Empty when there are none besides its own.
  */
 export async function repositories(
   root: string,
   ignored: readonly string[],
   linked = false,
+  tracked: readonly string[] = [],
 ): Promise<Repository[]> {
   const found = findRepositories(root, ignored, linked);
-  if (!found.length) return [];
+  const outside = tracked.filter(
+    (path) => isRepository(path, true) && !found.some((other) => same(join(root, other), path)),
+  );
+  if (!found.length && !outside.length) return [];
   const result: (Repository | undefined)[] = [];
-  const queue = [...["", ...found].entries()];
+  const queue = [...["", ...found, ...outside].entries()];
   async function inspect() {
     for (let next = queue.shift(); next; next = queue.shift()) {
       const [index, path] = next;
-      const folder = path ? join(root, path) : root;
+      const folder = path ? resolve(root, path) : root;
       try {
         if (path) await requireRepository(folder);
         const { branch, changes, checkout } = await gitStatus(folder, (file) => join(folder, file));

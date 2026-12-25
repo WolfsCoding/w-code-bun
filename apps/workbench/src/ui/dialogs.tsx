@@ -1,7 +1,16 @@
-import { Fragment, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import {
+  Fragment,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from "react";
 import { flushSync } from "react-dom";
 import { ArrowDown, ArrowUp, Columns2, Search } from "@w-code/icons";
 import type { Destination } from "@w-code/editor/goto";
+import { Button } from "./Button";
 import { ActionMenu, type MenuItem } from "./popover";
 import { shortcutText } from "./shortcut";
 import "./dialogs.css";
@@ -145,6 +154,16 @@ export function Modal({
     </dialog>
   );
 }
+
+/** The row at the bottom of a dialog. Its buttons are DialogButtons. */
+export const DialogActions = ({ busy, children }: { busy?: boolean; children: ReactNode }) => (
+  <div className="wc-confirm-actions" aria-busy={busy}>
+    {children}
+  </div>
+);
+export const DialogButton = (props: ComponentProps<typeof Button>) => (
+  <Button variant="outline" size="dialog" {...props} />
+);
 
 export function ConfirmDialog({ dialog: d, close }: Close & { dialog: Confirmation }) {
   const descriptionId = useId();
