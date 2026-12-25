@@ -5,11 +5,12 @@ import type { FindSession } from "./search";
 // for Ctrl+H. The extra Replace row is measured after revealing the widget.
 const initialHeight = 33;
 
-// The textarea owns scrolling and hit testing. Exchange some of its trailing
-// blank space for a scrollable gap above line one, keeping its outer size fixed.
+// The textarea owns scrolling and hit testing. Pad it with a scrollable gap
+// above line one, keeping its outer size fixed.
 export class FindSpace {
   height = 0;
   private inset = 0;
+  private bottom = 0;
   constructor(private readonly session: FindSession) {}
 
   layout(node: HTMLTextAreaElement, widget: HTMLElement | null, starts: number[], seeded: boolean) {
@@ -33,18 +34,29 @@ export class FindSpace {
     // On a pane shrink the old padding can temporarily hold the textarea
     // taller than its parent. Size from the pane, minus any horizontal bar.
     const scrollbar = node.offsetHeight - node.clientHeight;
-    const available = Math.max(0, node.parentElement!.clientHeight - scrollbar - lineHeight);
+    const pane = node.parentElement!.clientHeight - scrollbar;
+    const available = Math.max(0, pane - lineHeight);
     const requested = Math.min(this.height, available);
-    const max = node.scrollHeight - node.clientHeight;
+    const scrolled = node.scrollTop - this.inset + delta;
+    // A file that fits reports the pane's height. Pad it until it overflows to measure its text.
+    if (requested && node.scrollHeight <= node.clientHeight) {
+      this.bottom = available - this.inset;
+      node.style.paddingBottom = this.bottom + "px";
+    }
+    const content = node.scrollHeight - this.inset - this.bottom;
+    // Scrolling ends at the last line. Only a file too short to scroll the gap away gets more room.
+    const max = Math.max(0, content - pane);
+    const padding = requested && Math.min(available, requested + Math.max(0, pane - content));
     // Keep the document anchored even at line one. The gap lives before
     // logical scroll zero and only becomes visible when scrolling up.
-    const top = Math.max(-requested, Math.min(max, node.scrollTop - this.inset + delta));
-    const inset = Math.min(requested, max - top);
-    const bottom = available - inset + "px";
-    if (inset !== this.inset || node.style.paddingBottom !== bottom || delta) {
+    const top = Math.max(-requested, Math.min(max, scrolled));
+    const inset = Math.min(requested, Math.max(0, content + padding - pane) - top);
+    const bottom = padding - inset;
+    if (inset !== this.inset || node.style.paddingBottom !== bottom + "px" || delta) {
       node.style.paddingTop = inset + "px";
-      node.style.paddingBottom = bottom;
+      node.style.paddingBottom = bottom + "px";
       this.inset = inset;
+      this.bottom = bottom;
       node.scrollTop = top + inset;
     }
     return {
