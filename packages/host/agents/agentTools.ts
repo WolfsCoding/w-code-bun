@@ -18,6 +18,7 @@ import type { PullProvider } from "../../pulls/provider";
 import type { Workspace } from "../../workspace";
 import { agentTool, within, type AgentTool, type Caller } from "./agentServer";
 import { describe, type Delegate, type agentThreads } from "./agentThreads";
+import { joinStack } from "./pullTools";
 
 type Deps = {
   threads: ReturnType<typeof agentThreads>;
@@ -159,6 +160,8 @@ export function agentTools(deps: Deps): AgentTool[] {
     access: thread.access,
     ...(thread.agent === "delegate" ? { delegatedBy: thread.parent } : {}),
     ...(thread.archivedAt ? { archived: true } : thread.settled ? { settled: true } : {}),
+    ...(thread.group ? { group: thread.group.name } : {}),
+    ...((thread.snoozedUntil ?? 0) > Date.now() ? { snoozedUntil: time(thread.snoozedUntil) } : {}),
     updated: time(thread.updated),
   });
 
@@ -460,9 +463,13 @@ export function agentTools(deps: Deps): AgentTool[] {
           description: "A new branch name, when the checked out branch is the base.",
         },
         draft: { type: "boolean" },
+        stack: {
+          type: "boolean",
+          description: "false: do not join the stack of the pull request it is based on.",
+        },
       },
       required: ["title", "body"],
-      async run({ title, body, base, branch, draft = false }, caller) {
+      async run({ title, body, base, branch, draft = false, stack = true }, caller) {
         const [service, work] = await Promise.all([
           deps.pulls(caller.root),
           deps.workspace(caller.root),
@@ -475,7 +482,7 @@ export function agentTools(deps: Deps): AgentTool[] {
         const input = { head: found.head, branch: target, base: found.base, title, body, draft };
         const link = await service.create(work, input);
         deps.link({ thread: caller.thread, pull: linkOf(link) });
-        return link;
+        return { ...link, ...(stack && base ? await joinStack(service, link) : {}) };
       },
     }),
     agentTool({

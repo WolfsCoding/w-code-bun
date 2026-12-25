@@ -52,6 +52,25 @@ test("answered questions stay outside the folds and tool groups, and never look 
   expect(liveActivity([read, asked], "Working…")).toEqual({ liveIds: new Set(), thinking: true });
 });
 
+test("a message the agent sent stands outside the fold and in place of its call", () => {
+  const sent: ToolStep = {
+    ...{ id: "sent", name: "send_to_user", status: "completed" },
+    output: JSON.stringify({ sentMessage: "The draft." }),
+  };
+  expect(completedSections([read, sent, command, failure], 3)).toEqual([
+    { fold: true, items: [read] },
+    { fold: false, items: [sent] },
+    { fold: true, items: [command] },
+    { fold: false, items: [failure] },
+  ]);
+  expect(groupSteps([read, sent, command], false)).toEqual([
+    [read],
+    { stepIndex: 1, text: "The draft." },
+    [command],
+  ]);
+  expect(liveActivity([read, sent], "Working…")).toEqual({ liveIds: new Set(), thinking: true });
+});
+
 test("work messages split batches without shifting failure boundaries or the live answer", () => {
   const progress = { stepIndex: 1, text: "Reading", commentary: true } as const;
   const earlier = { stepIndex: 1, text: "First result" };

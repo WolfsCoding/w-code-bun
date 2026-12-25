@@ -1,5 +1,5 @@
 // Run after build:web. An agent uses W Code itself in the running workbench: it starts a thread and
-// writes to it, opens an issue and a pull request, and adds and renames projects.
+// writes to it, opens and links issues, opens a pull request, and adds and renames projects.
 // The agent is scripted, pushes go to a local bare repository and gh is a stand-in.
 import { chromium } from "playwright";
 import { mkdir, rm } from "node:fs/promises";
@@ -62,7 +62,17 @@ const args = process.argv.slice(2);
 const method = args[args.indexOf("--method") + 1];
 const target = args.find((arg) => arg.startsWith("repos/")) ?? "";
 const say = (data: unknown) => console.log(JSON.stringify(data));
-if (method === "POST" || method === "PATCH") {
+if (args.includes("graphql")) {
+  const { variables: { number } } = await Bun.stdin.json();
+  const none = { nodes: [], totalCount: 0, pageInfo: {} };
+  const issue = number !== 148 ? null : {
+    number, title: "Focus gets lost", url: "https://github.com/northstar/orbit/issues/148",
+    state: "OPEN", body: "", repository: { nameWithOwner: "northstar/orbit" }, author: null,
+    labels: none, assignees: none, comments: none, reactionGroups: [],
+    closedByPullRequestsReferences: none, timelineItems: none,
+  };
+  say({ data: { repository: { issue } } });
+} else if (method === "POST" || method === "PATCH") {
   const body = await Bun.stdin.json();
   appendFileSync(${JSON.stringify(posted)}, JSON.stringify({ method, target, body }) + "\\n");
   if (target.endsWith("/pulls")) say({ number: 285, title: body.title, draft: body.draft });
@@ -160,6 +170,28 @@ try {
   assert.equal(git(origin, "rev-parse", "tags"), git(root, "rev-parse", "HEAD"));
   await rows("Improve project search").getByText("#285").waitFor();
   await capture("linked");
+
+  // Linking an issue sends nothing to GitHub, so Auto does not ask. The link shows on the thread.
+  await page.keyboard.press("Control+Shift+A");
+  await page.getByRole("menuitemradio", { name: "Auto", exact: true }).click();
+  await send(
+    'CALL link_issues {"issues":["#148","149"]}',
+    'CALL unlink_issues {"issues":["41"]}',
+    "SAY Linked.",
+  );
+  await chat.getByText("Linked.", { exact: true }).waitFor();
+  assert.equal(JSON.parse(agent.answers.at(-2)!.text).failed[0].issue, "149");
+  await tip(page, "Thread actions").click();
+  await page.getByText("Issue #148 · Focus gets lost").waitFor();
+  assert.equal(await page.getByText("Issue #41").count(), 0);
+  await capture("issues");
+  await page.keyboard.press("Escape");
+  assert.equal((await writes()).length, 2);
+
+  await send("CALL read_mcp_servers {}", "CALL read_settings {}", "SAY Read.");
+  await chat.getByText("Read.", { exact: true }).waitFor();
+  assert.deepEqual(JSON.parse(agent.answers.at(-2)!.text), { servers: [] });
+  assert.equal(JSON.parse(agent.answers.at(-1)!.text).commitStyle, "repository");
 
   // Projects: the list follows without a reload.
   await rows("Refine dark mode").locator(".tb-open").click();

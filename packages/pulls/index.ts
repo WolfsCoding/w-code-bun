@@ -11,6 +11,7 @@ import {
   pulls,
   viewedFiles,
 } from "./github";
+import { checkLogs, rerunChecks } from "./githubRuns";
 import type { PullProvider } from "./provider";
 
 /** The pull requests of a checkout whose origin is on GitHub. */
@@ -27,5 +28,7 @@ export async function githubPulls(root: string): Promise<PullProvider> {
     options: (search) => pullOptions(client, search),
     draft: (work, base) => pullDraft(client, work, base),
     create: (work, input) => createPull(client, work, input),
+    logs: (runs, lines) => checkLogs(client, runs, lines),
+    rerun: (runs, alone) => rerunChecks(client, runs, alone),
   };
 }

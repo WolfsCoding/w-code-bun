@@ -118,6 +118,16 @@ async function api<T>(args: string[], input?: string, refused?: typeof refusal):
   }
 }
 
+/** The whole log of a GitHub Actions job, as text. */
+export const readJobLog = (repository: string, job: string) =>
+  execute(
+    "gh",
+    ["api", "--hostname", "github.com", `repos/${repository}/actions/jobs/${job}/logs`],
+    undefined,
+    undefined,
+    60000,
+  );
+
 /** Creates an issue or a comment, or changes an issue. `path` comes from server code only. */
 export function writeIssue<T>(
   repository: string,

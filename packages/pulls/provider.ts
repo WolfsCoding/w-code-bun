@@ -45,4 +45,11 @@ export type PullProvider = {
   draft(work: Branch, base?: string): Promise<PullDraft>;
   /** Pushes the branch and opens a pull request. */
   create(work: Branch, pull: NewPull): Promise<PullLink>;
+  /** The end of the log of each check. Left out where the service gives none. */
+  logs?(runs: PullDetail["runs"], lines: number): Promise<CheckLog[]>;
+  /** Runs the failed jobs behind these checks again or, with `alone`, only the checks themselves. */
+  rerun?(runs: PullDetail["runs"], alone: boolean): Promise<CheckRerun[]>;
 };
+/** `cut` counts the lines before the ones in `log`. Without a log, `note` says why. */
+export type CheckLog = { name: string; log?: string; cut?: number; note?: string };
+export type CheckRerun = { name: string; started: boolean; note?: string };

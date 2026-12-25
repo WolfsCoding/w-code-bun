@@ -22,7 +22,8 @@ export async function callTool(server: ReadyServer, name: string, args: object):
 
 /**
  * An agent that does what its prompt says, line by line, in place of a CLI and a model:
- * `CALL <tool> <arguments as JSON>`, `SAY <text>` and `HOLD <name>`, which waits for `release`.
+ * `CALL <tool> <arguments as JSON>`, `SAY <text>`, `RAN <command> => <output>`, which only claims
+ * to have run something, and `HOLD <name>`, which waits for `release`.
  * `$last` in a call stands for the last id the calls before it returned.
  */
 export function scriptedAgent() {
@@ -45,14 +46,20 @@ export function scriptedAgent() {
     let last = "";
     const task = input.prompt.split("Current request:\n").at(-1)!;
     for (const line of task.split("\n")) {
-      const [, verb, rest] = /^(CALL|SAY|HOLD) (.*)$/.exec(line) ?? [];
+      const [, verb, rest] = /^(CALL|SAY|RAN|HOLD) (.*)$/.exec(line) ?? [];
       if (verb === "SAY") emit({ type: "text", value: rest + "\n", startsMessage: true });
+      if (verb === "RAN") {
+        const [detail, output] = rest.split(" => ");
+        const step = { id: crypto.randomUUID(), name: "Bash", detail };
+        emit({ type: "tool", value: { ...step, status: "running" } });
+        emit({ type: "tool", value: { ...step, status: "completed", output } });
+      }
       if (verb === "HOLD") await Promise.race([gate(rest).promise, stopped]);
       if (verb !== "CALL") continue;
       const [, tool, args = "{}"] = /^(\S+) ?(.*)$/.exec(rest)!;
       const step = {
         id: crypto.randomUUID(),
-        name: `MCP tool ${tool} from w-code`,
+        name: `mcp__w-code__${tool}`,
         detail: args.replaceAll("$last", last),
       };
       emit({ type: "tool", value: { ...step, status: "running" } });

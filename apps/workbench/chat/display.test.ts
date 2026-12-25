@@ -63,6 +63,24 @@ test("announcements cover a turn at each level of detail", () => {
   expect(announce(started, failed, "status")).toEqual(["Agent failed. No CLI"]);
 });
 
+test("a message the agent sent shows under every setting and is read out once", () => {
+  const sent: ToolStep = {
+    ...{ id: "sent", name: "mcp__w-code__send_to_user", status: "completed" },
+    output: JSON.stringify({ sentMessage: "The draft." }),
+  };
+  for (const toolCalls of ["showAll", "hideSuccessful", "hideAll", "zen"] as const)
+    expect(shownWork([sent], toolCalls)).toEqual([sent]);
+  const user: Message = { role: "user", text: "Go", turnId: "t" };
+  const at = (steps: ToolStep[]) => ({
+    busy: "Working…",
+    messages: [user, { ...reply, text: "", steps }],
+  });
+  const before = at(reply.steps!);
+  const after = at([...reply.steps!, sent]);
+  expect(announce(before, after, "everything")).toEqual(["The draft."]);
+  expect(announce(after, after, "everything")).toEqual([]);
+});
+
 test("opening a finished thread says nothing", () => {
   const thread = { busy: "", messages: [reply] };
   expect(announce(thread, thread, "everything")).toEqual([]);

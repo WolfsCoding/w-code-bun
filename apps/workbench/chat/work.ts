@@ -2,6 +2,7 @@ import type { Message } from "../../../packages/protocol";
 import type { ToolStep } from "../../../packages/agents";
 import type { WorkItem } from "./toolGroups";
 
+import { sentMessage } from "../../../packages/protocol/sent";
 import { isPreparation } from "../../../packages/protocol/transcript";
 export { completedText, isPreparation } from "../../../packages/protocol/transcript";
 
@@ -48,7 +49,8 @@ export function liveActivity(items: WorkItem[] | undefined, busy?: string, trail
     last &&
     "status" in last &&
     !isPreparation(last) &&
-    !last.asked
+    !last.asked &&
+    !sentMessage(last)
   ) {
     // A failed last operation keeps the expandable Thinking heading, even alone.
     if (last.status === "completed" || last.status === "failed") liveIds.add(last.id);
