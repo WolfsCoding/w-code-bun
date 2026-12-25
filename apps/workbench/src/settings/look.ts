@@ -2,7 +2,7 @@ import type { CSSProperties } from "react";
 import type { Preferences } from "@w-code/preferences";
 import "./look.css";
 
-const chatWidths = { comfortable: "672px", wide: "1024px", full: "100%" };
+const chatWidths = { comfortable: "672px", wide: "1024px", full: "100cqw" };
 // The stylesheets name their own fallback, so an empty setting keeps the font each place had.
 const family = (font: string, fallback: string) => (font ? `"${font}", ${fallback}` : undefined);
 

@@ -653,9 +653,9 @@ main {
   position: fixed;
   z-index: 25;
   /* The padding leaves room for the shadows. */
-  bottom: 26px;
-  /* Above the message box, so its send button stays free. */
-  bottom: calc(anchor(--chat-compose top, 36px) - 10px);
+  bottom: 34px;
+  /* Never on the message box, so its send button stays free. */
+  bottom: calc(anchor(--notices-floor top, 44px) - 10px);
   right: calc(var(--pane-inset) - 2px);
   padding: 12px 16px 16px;
   pointer-events: none;

@@ -529,8 +529,15 @@
   flex: none;
   padding: 10px 0 12px;
 }
-.agent-chat:not(.draft) .chat-compose {
-  anchor-name: --chat-compose;
+/* What the notices sit on: the whole message box, or only the pane's edge when the space beside
+   the box is wide enough for them. */
+.agent-chat:not(.draft) .chat-compose::before {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: clamp(8px, (390px - (100cqw - var(--chat-width, 672px)) / 2) * 999, 100%);
+  pointer-events: none;
+  anchor-name: --notices-floor;
 }
 .agent-chat.draft .chat-compose {
   margin-block: auto;

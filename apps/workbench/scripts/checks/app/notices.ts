@@ -92,6 +92,31 @@ try {
   await shot("threads");
   await inLight(page, host.url, () => shot("threads-narrow"));
 
+  // They keep off the message box, and are in the corner when there is room beside it.
+  const size = page.viewportSize()!;
+  const floor = async (width: number, chatWidth: string) => {
+    await page.setViewportSize({ ...size, width });
+    return page.evaluate((chatWidth) => {
+      const app = document.querySelector<HTMLElement>(".workbench")!;
+      const before = app.style.getPropertyValue("--chat-width");
+      app.style.setProperty("--chat-width", chatWidth);
+      const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+      const card = box(".notice:last-child").bottom;
+      const gaps = {
+        box: Math.round(box(".agent-chat .composer").top - card),
+        pane: Math.round(box(".agent-chat").bottom - card),
+      };
+      app.style.setProperty("--chat-width", before);
+      return gaps;
+    }, chatWidth);
+  };
+  assert.equal((await floor(1450, "672px")).box, 16);
+  assert.equal((await floor(1900, "672px")).pane, 14);
+  await shot("threads-wide");
+  assert.equal((await floor(1900, "1024px")).box, 16);
+  assert.equal((await floor(1900, "100cqw")).box, 16);
+  await page.setViewportSize(size);
+
   // The buttons show while the pointer is on the notice.
   const opacity = () =>
     notice(shortcuts)
