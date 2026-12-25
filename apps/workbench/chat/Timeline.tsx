@@ -1,4 +1,14 @@
-import { Fragment, memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import {
+  Fragment,
+  memo,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   Bot,
   ChevronRight,
@@ -19,6 +29,8 @@ import type { ToolStep } from "../../../packages/agents";
 import { usePreferences } from "../settings/context";
 import { promptLink } from "../threads/promptLinks";
 import { upcoming } from "../usage/LimitsTab";
+import { ChangeCounts } from "./ChangeCounts";
+import { CommandOutput, TurnContext } from "./CommandOutput";
 import { limitReset } from "./limitStop";
 import { Handoff } from "./Handoff";
 import { MentionText } from "./MentionText";
@@ -128,6 +140,7 @@ function StepLabel({ step, live }: StepProps) {
         <WorkIcon name={icon} />
         <span>{verb}</span>
         <span className="clip fill">{detail}</span>
+        {step.changes && <ChangeCounts changes={step.changes} />}
       </>
     );
   }
@@ -144,10 +157,11 @@ function StepLabel({ step, live }: StepProps) {
 function Step(props: StepProps) {
   const { step, grouped } = props;
   const [showOutput, setShowOutput] = useState(false);
+  const turn = useContext(TurnContext);
   const failed = step.status === "failed";
   const command = !isPreparation(step) && toolKind(step) === "command";
-  const output =
-    command && step.detail && (failed || step.status === "completed") ? step.output : undefined;
+  const running = step.status === "running";
+  const output = command && step.detail && (running || step.output);
   // The path or query is already in the label. Only offer a disclosure for
   // additional data, retaining the original shell input for commands.
   const details = output
@@ -164,8 +178,21 @@ function Step(props: StepProps) {
         <summary className={rowClass} data-tip={title}>
           {label}
         </summary>
-        <SubagentWork work={step.subagent} />
+        <SubagentWork work={step.subagent} open={turn && (() => turn.openSubagent(step.id))} />
       </details>
+    );
+  const [changed] = (step.status === "completed" && step.changes) || [];
+  const openDiff = changed && turn?.diffOf(changed.path);
+  if (openDiff)
+    return (
+      <button
+        className={"chat-step " + rowClass}
+        data-status={step.status}
+        data-tip="Open diff"
+        onClick={openDiff}
+      >
+        {label}
+      </button>
     );
   if (!details)
     return (
@@ -179,7 +206,8 @@ function Step(props: StepProps) {
       className="chat-step"
       data-status={step.status}
       onToggle={(event) => {
-        if (!event.currentTarget.open) setShowOutput(false);
+        // Whoever opens a running command wants to see what it does.
+        setShowOutput(event.currentTarget.open && running);
       }}
     >
       <summary className={rowClass} data-tip={title}>
@@ -204,7 +232,7 @@ function Step(props: StepProps) {
           <WorkIcon name="command" />
         </button>
       )}
-      {output && showOutput && <pre>{output}</pre>}
+      {output && showOutput && <CommandOutput step={step} />}
     </details>
   );
 }
@@ -351,20 +379,28 @@ function Work({
 }
 const Row = memo(function Row({
   m: message,
+  thread,
   index,
   busy,
   fold,
   terminal,
   rewindable,
+  readOnly,
+  openSubagent,
+  openDiff,
   actions,
   reuse,
 }: {
   m: Message;
+  thread: string;
   index: number;
   busy?: string;
   fold: boolean;
   terminal?: Message;
   rewindable: boolean;
+  readOnly?: boolean;
+  openSubagent: (step: string) => void;
+  openDiff?: (turnId: string, path: string) => void;
   actions: Actions;
   reuse: (text: string, before?: number) => void;
 }) {
@@ -373,15 +409,34 @@ const Row = memo(function Row({
   const { toolCalls } = preferences;
   const m = streamedMessage(message, busy, preferences);
   const [expand, toggle] = useState(false);
-  const changes = new Map(
-    m.steps
-      ?.filter((s) => s.status === "completed")
-      .flatMap((s) => s.changes ?? [])
-      .map((c) => [c.path, c.kind]),
+  const changes = Map.groupBy(
+    m.steps?.flatMap((s) => (s.status === "completed" && s.changes) || []) ?? [],
+    (change) => change.path,
+  );
+  const latest = useRef({ openSubagent, openDiff });
+  latest.current = { openSubagent, openDiff };
+  const { turnId } = message;
+  const reviewable = !!openDiff && !!message.finishedAt;
+  const recorded = useMemo(
+    () =>
+      rewindable && turnId
+        ? {
+            id: thread,
+            turnId,
+            openSubagent: (step: string) => latest.current.openSubagent(step),
+            diffOf(path: string) {
+              const relative = reviewable && projectPath(path, root);
+              return relative ? () => latest.current.openDiff?.(turnId, relative) : undefined;
+            },
+          }
+        : undefined,
+    [rewindable, thread, turnId, reviewable, root],
   );
   // The files of a turn sent elsewhere are recorded with the other thread or folder.
   const review =
-    rewindable && m.turnId && m.finishedAt && onReviewTurn ? () => onReviewTurn(m.turnId!) : undefined;
+    rewindable && !readOnly && m.turnId && m.finishedAt && onReviewTurn
+      ? () => onReviewTurn(m.turnId!)
+      : undefined;
   function errorRow(message: Message, at: number) {
     const stopped = isUserStop(message);
     const { limit } = message;
@@ -433,15 +488,17 @@ const Row = memo(function Row({
   return (
     <article className={user ? "chat-user" : stepsOnly ? "chat-agent chat-steps-only" : "chat-agent"}>
       {!user && (
-        <Work
-          actions={actions}
-          items={items}
-          message={m}
-          busy={busy}
-          liveIds={liveIds}
-          fold={fold}
-          stop={stopped && notice}
-        />
+        <TurnContext value={recorded}>
+          <Work
+            actions={actions}
+            items={items}
+            message={m}
+            busy={busy}
+            liveIds={liveIds}
+            fold={fold}
+            stop={stopped && notice}
+          />
+        </TurnContext>
       )}
       <Visuals steps={message.steps} addToDraft={reuse} />
       {!stopped && notice}
@@ -475,8 +532,9 @@ const Row = memo(function Row({
             {changes.size} file{changes.size !== 1 ? "s" : ""} changed
             <ChevronRight />
           </summary>
-          {Array.from(changes, ([path, kind]) => {
+          {Array.from(changes, ([path, list]) => {
             const relative = projectPath(path, root);
+            const { kind } = list.at(-1)!;
             return (
               <button
                 key={path}
@@ -484,6 +542,7 @@ const Row = memo(function Row({
                 onClick={() => (relative && kind !== "delete" ? open(relative) : review?.())}
               >
                 <span className="clip">{relative || path}</span>
+                <ChangeCounts changes={list} />
                 <small>{kind}</small>
               </button>
             );
@@ -511,7 +570,7 @@ const Row = memo(function Row({
               <button data-tip aria-label="Use in draft" onClick={() => reuse(m.text)}>
                 <RotateCcw />
               </button>
-              {rewindable && actions.rewind && (
+              {rewindable && !readOnly && actions.rewind && (
                 <>
                   {m.text.trim() && (
                     <button
@@ -533,9 +592,11 @@ const Row = memo(function Row({
               )}
             </>
           ) : (
-            <button data-tip aria-label="Fork from here" onClick={() => actions.fork(index)}>
-              <GitFork />
-            </button>
+            !readOnly && (
+              <button data-tip aria-label="Fork from here" onClick={() => actions.fork(index)}>
+                <GitFork />
+              </button>
+            )
           )}
           {review && (
             <button data-tip aria-label="Review turn" onClick={review}>
@@ -553,11 +614,21 @@ export function Timeline({
   busy,
   actions,
   reuse,
+  openSubagent,
+  openDiff,
+  readOnly,
+  children,
 }: {
   thread: Thread;
   busy: string;
   actions: Actions;
   reuse: (text: string, before?: number) => void;
+  openSubagent: (step: string) => void;
+  openDiff?: (turnId: string, path: string) => void;
+  /** Set for a subagent's timeline, which has no turns of its own to go back to. */
+  readOnly?: boolean;
+  /** Lies over the conversation, which keeps its place meanwhile. */
+  children?: ReactNode;
 }) {
   const { openAtLastMessage } = usePreferences();
   const log = useRef<HTMLDivElement>(null);
@@ -624,6 +695,7 @@ export function Timeline({
       <div
         className="chat-log scroll"
         ref={log}
+        inert={!!children}
         role="log"
         aria-live="off"
         aria-label="Conversation"
@@ -661,8 +733,12 @@ export function Timeline({
             ) : (
               <Row
                 {...row}
+                thread={thread.id}
                 busy={row.index === thread.messages.length - 1 ? busy : undefined}
                 rewindable={sentHere(thread, row.m)}
+                readOnly={readOnly}
+                openSubagent={openSubagent}
+                openDiff={openDiff}
                 actions={actions}
                 reuse={reuse}
               />
@@ -671,19 +747,22 @@ export function Timeline({
         ))}
         {pending && <Handoff from={pending} to={thread} pending />}
       </div>
-      <Find
-        log={log}
-        messages={thread.messages}
-        busy={busy}
-        start={start}
-        load={(from) => show(thread.messages.length - from)}
-      />
+      {!children && (
+        <Find
+          log={log}
+          messages={thread.messages}
+          busy={busy}
+          start={start}
+          load={(from) => show(thread.messages.length - from)}
+        />
+      )}
       {!thread.settled && <QuoteSelection log={log} quote={reuse} />}
-      {away && (
+      {away && !children && (
         <button className="chat-bottom" data-tip aria-label="Scroll to bottom" onClick={bottom}>
           <WorkIcon name="bottom" />
         </button>
       )}
+      {children}
     </div>
   );
 }

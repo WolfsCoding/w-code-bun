@@ -6,6 +6,7 @@ import {
   CircleCheck,
   CircleSlash,
   ExternalLink,
+  ListTree,
   LoaderCircle,
   ShieldAlert,
   Square,
@@ -16,6 +17,7 @@ import type { Thread } from "../../../packages/protocol";
 import { Request } from "./Controls";
 import { delegateState, nativeSubagents, subagentSummary } from "./delegates";
 import { modelName } from "./models";
+import { sentHere } from "./rewind";
 import { toolLabel } from "./toolGroups";
 import type { RequestAnswer } from "./useChatRuns";
 import { useLiveModels } from "./useModels";
@@ -45,7 +47,7 @@ export type DelegateActions = {
   respond: (id: string, request: string, answer: RequestAnswer) => Promise<void>;
 };
 
-function Heading({
+export function SubagentHeading({
   state,
   title,
   about,
@@ -70,11 +72,18 @@ function Heading({
   );
 }
 
-/** What an agent that Claude Code or Codex started did, and what it answered. */
-export function SubagentWork({ work }: { work: Work }) {
-  if (!work.steps.length && !work.result) return <p className="muted">Its work is not reported.</p>;
+/** The latest steps of an agent that Claude Code or Codex started, and what it answered. */
+export function SubagentWork({ work, open }: { work: Work; open?: () => void }) {
+  if (!open && !work.steps.length && !work.result)
+    return <p className="muted">Its work is not reported.</p>;
   return (
     <>
+      {open && (
+        <button className="chat-subagent-open" onClick={open}>
+          <ListTree aria-hidden />
+          Open timeline
+        </button>
+      )}
       {work.steps.length > 0 && (
         <ul className="chat-subagent-steps">
           {work.steps.map((step) => {
@@ -97,14 +106,19 @@ export function Subagents({
   thread,
   status,
   delegates: { threads, requests, open, cancel, respond },
+  openNative,
 }: {
   thread: Thread;
   status: Record<string, string>;
   delegates: DelegateActions;
+  /** Opens the timeline of an agent the thread's own agent started with this step. */
+  openNative: (step: string) => void;
 }) {
   const [chosen, choose] = useState<boolean>();
   const live = useLiveModels();
   const native = nativeSubagents(thread);
+  const reply = thread.messages.findLast((message) => message.role === "assistant");
+  const recorded = !!reply && sentHere(thread, reply);
   const delegates = threads.map((child) => ({
     child,
     ...delegateState(child, !!status[child.id]),
@@ -129,7 +143,7 @@ export function Subagents({
     ...delegates.map(({ child, state, started, finished, asks }) => (
       <div key={child.id} className="row">
         <button className="row fill" data-tip="Open thread" onClick={() => open(child.id)}>
-          <Heading
+          <SubagentHeading
             state={asks ? "waiting" : state}
             title={child.title}
             about={modelName(child, live)}
@@ -148,7 +162,7 @@ export function Subagents({
       // The list folds when all are done, but not under someone who reads one.
       <details key={id} onToggle={(event) => event.currentTarget.open && choose(true)}>
         <summary className="row">
-          <Heading
+          <SubagentHeading
             state={status}
             title={work.title}
             about={work.kind}
@@ -156,7 +170,7 @@ export function Subagents({
           />
           <ChevronRight aria-hidden />
         </summary>
-        <SubagentWork work={work} />
+        <SubagentWork work={work} open={recorded ? () => openNative(id) : undefined} />
       </details>
     )),
   ];

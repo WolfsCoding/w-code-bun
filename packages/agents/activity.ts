@@ -1,11 +1,20 @@
 import type { AppLink } from "../protocol/frame";
+import { codexCounts } from "./lineCounts";
 
-export type Change = { path: string; kind: string };
+export type Change = {
+  path: string;
+  kind: string;
+  /** Its lines, where the agent tells enough to count them. */
+  added?: number;
+  removed?: number;
+};
 export type ToolStep = {
   id: string;
   name: string;
   detail?: string;
   output?: string;
+  /** The host keeps more of the output than `output` holds. */
+  more?: true;
   exitCode?: number;
   status: "running" | "completed" | "failed" | "interrupted";
   changes?: Change[];
@@ -27,6 +36,25 @@ export type SubagentWork = {
   steps: Pick<ToolStep, "id" | "name" | "detail" | "status">[];
   result?: string;
 };
+/** An entry of the list an agent keeps of what it has to do. */
+export type AgentTask = { text: string; status: "pending" | "running" | "completed" };
+/** The list as Claude Code, Codex or an ACP agent tells it. */
+export const tasksOf = (items: { text?: unknown; status?: unknown }[]) =>
+  items.slice(0, 100).flatMap(({ text, status }): AgentTask[] =>
+    typeof text === "string" && text.trim()
+      ? [
+          {
+            text: text.trim().slice(0, 300),
+            status:
+              status === "completed"
+                ? "completed"
+                : status === "in_progress" || status === "inProgress"
+                  ? "running"
+                  : "pending",
+          },
+        ]
+      : [],
+  );
 /** What the workbench needs of a `ThreadItem` of Codex's app server. */
 export type CodexItem = {
   id?: string;
@@ -55,9 +83,11 @@ type ClaudeBlock = {
   is_error?: boolean;
 };
 
-function clip(value: unknown) {
+/** More of an output than this is not part of a step. */
+export const LONGEST = 12000;
+export function clip(value: unknown) {
   if (typeof value !== "string") return undefined;
-  return value.length > 12000 ? value.slice(0, 6000) + "\n…\n" + value.slice(-6000) : value;
+  return value.length > LONGEST ? value.slice(0, 6000) + "\n…\n" + value.slice(-6000) : value;
 }
 function output(content: unknown) {
   if (!Array.isArray(content)) return clip(content);
@@ -108,7 +138,11 @@ export function codexStep(item: CodexItem, completed: boolean): ToolStep | undef
     status: failed ? "failed" : completed ? "completed" : "running",
     changes:
       completed && !failed
-        ? item.changes?.map(({ path, kind }) => ({ path, kind: kind.type }))
+        ? item.changes?.map(({ path, kind, diff }) => ({
+            path,
+            kind: kind.type,
+            ...codexCounts(kind.type, diff),
+          }))
         : undefined,
   };
 }

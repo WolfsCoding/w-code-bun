@@ -110,6 +110,8 @@ import { onePassword } from "./system/onePassword";
 import { readReferences, type ReadReference } from "./threads/references";
 import { attachmentFiles } from "./threads/attachments";
 import { secretFiles } from "./agents/secrets";
+import { clip, LONGEST } from "../agents/activity";
+import { commandOutputs, endedOutput } from "./threads/commandOutput";
 import { forgetTurns, history, NEW_SESSION } from "./threads/history";
 import { changes, snapshot } from "./threads/checkpoints";
 import { canContinue } from "./threads/continuations";
@@ -634,6 +636,7 @@ export function startHost(options: HostOptions) {
     job?.stop.abort();
     return !!job || left.close(id);
   }
+  const outputs = commandOutputs();
   let releaseAwake: (() => void) | undefined;
   function syncAwake() {
     const wanted = !stopping && jobs.size > 0 && resolvePreferences(preferences.read()).keepAwake;
@@ -1658,7 +1661,7 @@ export function startHost(options: HostOptions) {
     },
     cancel: async (id) => stopThread(id),
     stopCommand: async (id, command) => left.stop(id, command),
-    commandOutput: (id, command) => left.output(id, command),
+    leftOutput: (id, command) => left.output(id, command),
     async openBuiltin() {
       return options.openBuiltin?.() ?? false;
     },
@@ -1750,7 +1753,20 @@ export function startHost(options: HostOptions) {
           });
         const emit = (reported: WireEvent) => {
           let event = reported;
-          if (event.type === "tool") steps.set(event.value.id, event.value);
+          if (event.type === "output") return outputs.write(id, event);
+          if (event.type === "tool") {
+            let step = event.value;
+            const printed = step.status !== "running" && outputs.end(id, step.id);
+            if (printed && printed.value) {
+              step = { ...step, output: step.output ?? clip(printed.value) };
+              if (printed.cut || printed.value.length > LONGEST) {
+                turn.keepOutput(step.id, printed);
+                step.more = true;
+              }
+              event = { ...event, value: step };
+            }
+            steps.set(step.id, step);
+          }
           if (event.type === "session") {
             session = event.value;
             if (kept) kept.settings.sessionId = session;
@@ -1966,6 +1982,11 @@ export function startHost(options: HostOptions) {
                       : "Checkpoint unavailable or interrupted. Only Git workspaces are supported.",
                   files: [],
                 };
+          // A command that was cut short keeps what it printed.
+          for (const step of steps.values())
+            if (step.status === "running" && outputs.printed(id, step.id))
+              emit({ type: "tool", value: { ...step, status: "interrupted" } });
+          outputs.close(id);
           if (job.signal.aborted) result = { type: "error", value: "Stopped", stoppedByUser: true };
           outcome = job.signal.aborted ? "stopped" : result.type === "end" ? "completed" : "failed";
           if (!stopping) ledger.leave({ thread: id, turn: turn.id });
@@ -2027,6 +2048,11 @@ export function startHost(options: HostOptions) {
     if (method === "run") return await run(args);
     if (method === "follow")
       return streamResponse((await checkout(args.workspace)).journal.follow(args.id, args.turnId));
+    if (method === "commandOutput") {
+      const { workspace, id, turnId, step } = args;
+      const kept = (await checkout(workspace)).journal.keptOutput(id, turnId, step);
+      return streamResponse(kept || !jobs.has(id) ? endedOutput(kept) : outputs.follow(id, step));
+    }
     if (!Array.isArray(args)) throw Error("Unknown method");
     if (method === "deviceFrame")
       return new Response(new Uint8Array(await devices.frame(args[0])), {

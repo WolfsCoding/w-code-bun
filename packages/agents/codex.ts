@@ -1,5 +1,5 @@
 import type { RunAccess } from "./access";
-import { codexStep } from "./activity";
+import { clip, codexStep, LONGEST, tasksOf } from "./activity";
 import { connect, type Json } from "./appServer";
 import { codexModels } from "./catalog";
 import { codexCli } from "./clis";
@@ -13,6 +13,7 @@ import { commandLine, envOf, type Launch } from "./launch";
 import { checkTokens, startCli } from "./process";
 import type {
   AgentCommand,
+  AgentGoal as Goal,
   AgentProvider,
   CommandScope,
   Emit,
@@ -140,7 +141,6 @@ export function approvalForm(schema: unknown) {
 
 type Item = CommandItem & { phase?: string; receiverThreadIds?: string[] };
 type TurnError = { message: string; codexErrorInfo?: unknown };
-type Goal = { objective: string; status: string };
 type Params = Json & {
   threadId?: string;
   turnId?: string;
@@ -206,6 +206,7 @@ async function run(input: RunInput, emitFirst: Emit, launch: Launch) {
   let thread = input.sessionId ?? "";
   let turn: string | undefined;
   let goal: Goal | undefined;
+  let told: Goal | null | undefined;
   let gone = false;
   let rewound = !!input.resumeSessionAt;
   let grace: ReturnType<typeof setTimeout> | undefined;
@@ -227,6 +228,11 @@ async function run(input: RunInput, emitFirst: Emit, launch: Launch) {
     now.said = true;
   };
   const notice = (text: string) => say(text, { startsMessage: true });
+  const tellGoal = () => {
+    const next = goal ? { objective: clip(goal.objective)!, status: goal.status } : null;
+    if (JSON.stringify(next) !== JSON.stringify(told)) emit({ type: "goal", value: next });
+    told = next;
+  };
   const agent = (id: string, changes: Partial<Subagent>) => {
     const known = agents.get(id);
     const next: Subagent = { id, status: "running", ...known, ...changes };
@@ -325,6 +331,9 @@ async function run(input: RunInput, emitFirst: Emit, launch: Launch) {
     const value = codexStep(item, completed);
     if (!value) return;
     if (!child && !completed) emit({ type: "status", value: item.type! });
+    const printed = item.type === "commandExecution" && completed ? item.aggregatedOutput : "";
+    if (printed && printed.length > LONGEST)
+      emit({ type: "output", step: value.id, value: printed, whole: true });
     emit({ type: "tool", value: child ? { ...value, agent: child } : value });
   }
 
@@ -380,7 +389,9 @@ async function run(input: RunInput, emitFirst: Emit, launch: Launch) {
           return;
         }
         case "item/commandExecution/outputDelta":
-          return commands.wrote(params.itemId, params.delta);
+          if (!params.delta || !params.itemId) return;
+          commands.wrote(params.itemId, params.delta);
+          return emit({ type: "output", step: params.itemId, value: params.delta });
         case "item/agentMessage/delta": {
           if (!mine || !params.delta || !params.itemId) return;
           const first = !spoken.has(params.itemId);
@@ -408,10 +419,20 @@ async function run(input: RunInput, emitFirst: Emit, launch: Launch) {
           const window = modelContextWindow ? { window: modelContextWindow } : {};
           return emit({ type: "context", value: { used: last.totalTokens, ...window } });
         }
+        case "turn/plan/updated": {
+          if (!mine) return;
+          const plan = params.plan as { step: string; status: string }[];
+          return emit({
+            type: "tasks",
+            value: tasksOf(plan.map(({ step, status }) => ({ text: step, status }))),
+          });
+        }
         case "thread/goal/updated":
         case "thread/goal/cleared":
           if (!mine) return;
           goal = params.goal as Goal | undefined;
+          // Pausing it while a turn is prepared is no news.
+          if (now?.started && !now.starting) tellGoal();
           return settle();
         case "mcpServer/startupStatus/updated":
           if (params.status === "failed") mcp?.failed(String(params.name), params.error);
@@ -632,6 +653,7 @@ async function run(input: RunInput, emitFirst: Emit, launch: Launch) {
       await begin(now, text, extra);
       if (!now.error && goal?.status === "paused") await setGoal({ status: "active" });
       now.starting = false;
+      tellGoal();
       settle();
       return over.promise;
     };
@@ -648,16 +670,24 @@ async function run(input: RunInput, emitFirst: Emit, launch: Launch) {
       now.started = true;
       await call("thread/compact/start", { threadId: thread });
       await over.promise;
+      if (goal) tellGoal();
       return notice("Compacted the conversation.");
     }
     if (command === "goal") {
       const word = rest.toLowerCase();
-      if (!goal && ["", "clear", "pause", "resume"].includes(word)) return notice("No goal set");
-      if (goal && !word) return notice(goalText(goal));
-      if (goal && word === "pause") return notice(`Goal paused: ${goal.objective}`);
+      if (!goal && ["", "clear", "pause", "resume"].includes(word)) {
+        tellGoal();
+        return notice("No goal set");
+      }
+      if (goal && (!word || word === "pause")) {
+        tellGoal();
+        return notice(word ? `Goal paused: ${goal.objective}` : goalText(goal));
+      }
       if (goal && word === "clear") {
         const { objective } = goal;
         await call("thread/goal/clear", { threadId: thread });
+        goal = undefined;
+        tellGoal();
         return notice(`Goal cleared: ${objective}`);
       }
       const again = word === "resume" && goal;

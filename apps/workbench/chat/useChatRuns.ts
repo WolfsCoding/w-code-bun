@@ -83,9 +83,12 @@ export function useChatRuns(
       if (thread) void launch(thread, { id: turn.id, text: turn.userText }, "draft", turn);
     }
   }
-  /** Goes on with a turn that ended early. The composer and the queue keep what they hold. */
-  function resume(thread: Thread) {
-    void launch(thread, { id: crypto.randomUUID(), text: CONTINUE_PROMPT }, "app");
+  /**
+   * Goes on with a turn that ended early, or with what `prompt` says. The composer and the queue
+   * keep what they hold.
+   */
+  function resume(thread: Thread, prompt = CONTINUE_PROMPT) {
+    void launch(thread, { id: crypto.randomUUID(), text: prompt }, "app");
   }
   useEffect(() => {
     follow(running, state.threads);
@@ -257,6 +260,8 @@ export function useChatRuns(
           }
           if (event.type === "steer") reply((m) => ({ ...m, ...appendSteer(m, event.value) }));
           if (event.type === "usage") reply((m) => ({ ...m, usage: event.value }));
+          if (event.type === "goal") reply((m) => ({ ...m, goal: event.value }));
+          if (event.type === "tasks") reply((m) => ({ ...m, tasks: event.value }));
           // A subagent's steps stay in the journal and out of the thread's own work.
           if (event.type === "tool" && !event.value.agent) {
             working("Working…");

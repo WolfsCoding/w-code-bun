@@ -75,7 +75,7 @@ async function until(done: (events: AgentEvents) => boolean) {
 const left = ({ commands }: AgentEvents, thread: string): LeftCommands["commands"] =>
   commands.find((item) => item.thread === thread)?.commands ?? [];
 const pid = async (thread: string, id: string) =>
-  Number(/pid (\d+)/.exec(await api("commandOutput", thread, id))![1]);
+  Number(/pid (\d+)/.exec(await api("leftOutput",thread, id))![1]);
 function alive(pid: number) {
   try {
     return process.kill(pid, 0);

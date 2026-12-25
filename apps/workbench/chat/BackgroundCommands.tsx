@@ -18,7 +18,7 @@ function Output({ thread, command }: { thread: string; command: Command }) {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let live = true;
     const read = async () => {
-      const next = await call("commandOutput", thread, command.id).catch(() => undefined);
+      const next = await call("leftOutput",thread, command.id).catch(() => undefined);
       if (!live) return;
       if (next !== undefined) show(next);
       timer = setTimeout(read, 1000);

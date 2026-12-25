@@ -158,7 +158,13 @@ describe("codex", () => {
     expect(text).toStartWith("Goal set: ship it\n\nargs=");
     expect(text).toEndWith("|prompt=ship it\n\nGoal reached");
     expect(of("status").filter((event) => event.value === "done")).toHaveLength(1);
-    expect((await run("codex", "ok", { prompt: "/goal", sessionId: "s" })).text).toBe("No goal set");
+    expect(of("goal").map((event) => event.value)).toEqual([
+      { objective: "ship it", status: "active" },
+      { objective: "ship it", status: "complete" },
+    ]);
+    const none = await run("codex", "ok", { prompt: "/goal", sessionId: "s" });
+    expect(none.text).toBe("No goal set");
+    expect(none.of("goal")).toEqual([{ type: "goal", value: null }]);
   });
 
   test("a forked session goes on in a copy, and only an existing one can be forked", async () => {
@@ -334,6 +340,80 @@ test("a subagent's steps and text carry its ID, and the run waits for its report
     expect(of("tool").find(({ value }) => value.output === "Internal note")).toBeUndefined();
     expect(of("status").filter((event) => event.value === "done")).toHaveLength(1);
   }
+});
+
+test("each agent's own task list is reported whenever it changes", async () => {
+  const read = (status: string) => ({ text: "Read the code", status });
+  const write = (status: string) => ({ text: "Write the test", status });
+  const last = [read("completed"), write("running")];
+  const both = [[read("running"), write("pending")], last];
+  const listsOf = (events: AgentEvent[]) =>
+    events.flatMap((event) => (event.type === "tasks" ? [event.value] : []));
+  expect(listsOf((await run("codex", "tasks")).events)).toMatchObject(both);
+  expect(listsOf((await run("claude", "todos")).events)).toMatchObject([last]);
+  expect(listsOf((await run("kiro", "ok", { prompt: "plan it" })).events)).toMatchObject([last]);
+
+  const home = await mkdtemp(join(tmpdir(), "wcb-turns-"));
+  const events: AgentEvent[] = [];
+  try {
+    await runAgentWith(
+      {
+        provider: "claude",
+        cwd: import.meta.dir,
+        prompt: "hi",
+        access: "full-access",
+        signal: AbortSignal.timeout(20000),
+      },
+      (event) => {
+        events.push(event);
+        if (event.type === "tasks") void Bun.write(join(home, "tasks/go"), "");
+      },
+      { command: [process.execPath, fake, "claude", "tasks"], env: { CLAUDE_CONFIG_DIR: home } },
+    );
+  } finally {
+    await rm(home, { recursive: true, force: true, maxRetries: 5 });
+  }
+  // The first list is what an earlier turn of the session left to do.
+  expect(listsOf(events)).toMatchObject(both);
+});
+
+test("a command reports what it prints while it runs, and its whole output when that is long", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "wcb-turns-"));
+  const events: AgentEvent[] = [];
+  const more = "more\n".repeat(4000);
+  try {
+    const { of } = await run("codex", "output");
+    expect(of("output").map((event) => event.value)).toEqual([
+      "\u001b[32mone\u001b[0m\n",
+      "two\n",
+      "one\ntwo\n" + more,
+    ]);
+    await runAgentWith(
+      {
+        provider: "claude",
+        cwd: folder,
+        prompt: "hi",
+        access: "full-access",
+        signal: AbortSignal.timeout(20000),
+      },
+      (event) => {
+        events.push(event);
+        if (event.type === "output" && !event.whole) void Bun.write(join(folder, "go"), "");
+      },
+      { command: [process.execPath, fake, "claude", "output"], env: { CLAUDE_CODE_TMPDIR: folder } },
+    );
+  } finally {
+    await rm(folder, { recursive: true, force: true, maxRetries: 5 });
+  }
+  const green = "\u001b[32mone\u001b[0m\n";
+  expect(events.filter((event) => event.type === "output")).toEqual([
+    { type: "output", step: "work", value: green },
+    { type: "output", step: "work", value: green + more, whole: true },
+  ]);
+  const last = events.findLast((event) => event.type === "tool")!.value;
+  expect(last).toMatchObject({ id: "work", status: "completed" });
+  expect(last.output).toStartWith(green);
+  expect(last.output!.length).toBeLessThan(13000);
 });
 
 test("a run reports how full the context window is", async () => {

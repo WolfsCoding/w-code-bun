@@ -8,7 +8,7 @@ import { Database } from "bun:sqlite";
 import assert from "node:assert/strict";
 import { fixture } from "../../fixtures/fixture";
 import { scriptedAgent } from "../../fixtures/agentFixture";
-import { tip } from "../../fixtures/ui";
+import { lightMode, tip } from "../../fixtures/ui";
 import { startHost } from "../../../packages/host";
 import { runAgentWith } from "../../../packages/agents";
 
@@ -35,7 +35,7 @@ const say = (content, parent = null) =>
   out({ type: "assistant", parent_tool_use_id: parent, message: { content: [content] } });
 const answer = (tool_use_id, content, parent = null) =>
   out({ type: "user", parent_tool_use_id: parent, message: { content: [{ type: "tool_result", tool_use_id, content }] } });
-const task = { task_id: "t", tool_use_id: "agent", task_type: "local_agent", subagent_type: "Explore" };
+const task = { task_id: "t", tool_use_id: "agent", task_type: "local_agent", subagent_type: "Explore", prompt: "Look" };
 out({ type: "system", subtype: "init", session_id: "native" });
 say({ type: "tool_use", id: "agent", name: "Agent", input: {
   description: "Find every search call", prompt: "Look", subagent_type: "Explore", run_in_background: true } });
@@ -169,7 +169,25 @@ try {
   await strip.getByText("src/search.ts").waitFor();
   assert.equal(await strip.locator(".chat-subagent-steps li").count(), 2);
   await capture("native-working");
+
+  // Its whole timeline lies over the conversation while it works, and nobody can rewind it.
+  await chat.evaluate((log) => (log.scrollTop = 40));
+  await strip.getByRole("button", { name: "Open timeline" }).click();
+  const view = page.getByRole("region", { name: "Subagent: Find every search call" });
+  const theirsLog = view.getByRole("log");
+  await theirsLog.getByText("Look", { exact: true }).waitFor();
+  await theirsLog.getByText("Read src/search.ts").first().waitFor();
+  await theirsLog.getByRole("timer").waitFor();
+  assert.equal(await view.getByRole("button", { name: /Rewind|Edit from|Fork|Review/ }).count(), 0);
+  await capture("timeline-working");
   await Bun.write(go, "");
+  await theirsLog.getByText("Search is called in two places.", { exact: true }).waitFor();
+  await theirsLog.getByText(/^Worked/).click();
+  await theirsLog.locator(".chat-tool-group > summary").click();
+  await theirsLog.getByText("search(", { exact: false }).last().click();
+  await capture("timeline-done");
+  await view.getByRole("button", { name: "Back" }).click();
+  await view.waitFor({ state: "detached" });
   await chat.getByText("It is called in two places.", { exact: true }).waitFor();
   await strip.getByText("Search is called in two places.").waitFor();
   assert.equal(await chat.getByText("Search is called in two places.").first().isVisible(), false);
@@ -185,6 +203,26 @@ try {
   await strip.getByText("Find every search call").click();
   await strip.getByText("Search is called in two places.").waitFor();
   await strip.getByText("Report the contrast bug").waitFor();
+
+  // So is its timeline, which the next message closes.
+  await lightMode(page);
+  await rows("Refine dark mode").locator(".tb-open").first().click();
+  await strip.getByRole("button", { name: "Subagents" }).click();
+  await strip.getByText("Find every search call").click();
+  await strip.getByRole("button", { name: "Open timeline" }).click();
+  await theirsLog.getByText("Search is called in two places.", { exact: true }).waitFor();
+  await theirsLog.getByText(/^Worked/).click();
+  await capture("timeline-light");
+  await page.setViewportSize({ width: 480, height: 800 });
+  await page
+    .getByRole("navigation", { name: "Pages" })
+    .getByRole("button", { name: "Threads", exact: true })
+    .click();
+  assert.ok(await view.evaluate((el) => el.scrollWidth <= el.clientWidth));
+  await capture("timeline-narrow");
+  await send("SAY Thanks.");
+  await view.waitFor({ state: "detached" });
+  await chat.getByText("Thanks.", { exact: true }).waitFor();
   assert.deepEqual(errors, []);
   console.log("Subagents verified. Screenshots in " + shots);
 } catch (error) {

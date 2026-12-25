@@ -57,8 +57,11 @@ import { Timeline } from "./Timeline";
 import { BackgroundCommands } from "./BackgroundCommands";
 import { Banner } from "./Banner";
 import { EffortGlyph, Logo, Permissions, Queue, Request } from "./Controls";
+import { GoalNotice } from "./GoalNotice";
 import { LimitNotice } from "./LimitNotice";
 import { Subagents, type DelegateActions } from "./Subagents";
+import { SubagentView, useOpenSubagent } from "./SubagentView";
+import { Tasks } from "./Tasks";
 import { Watching } from "./Watching";
 import { ModelPicker } from "./ModelPicker";
 import { effortGlyph, effortLabel, effortsOf, modelName, threadEffort, threadModel } from "./models";
@@ -110,8 +113,10 @@ type ChatProps = {
   sendToModels?: (picks: ModelPick[]) => Promise<ModelPick[]>;
   /** Starts a queued follow-up now: the first one, or the one with this id. */
   sendQueued: (item?: string) => void;
-  /** Goes on with a turn that a usage limit cut short. */
-  resume: () => void;
+  /** Goes on with a turn that a usage limit cut short, or with what `prompt` says. */
+  resume: (prompt?: string) => void;
+  /** Shows what a finished turn changed in a file. */
+  openDiff?: (turnId: string, path: string) => void;
   cancel: () => void;
   fork: (through?: number) => void;
   /** Absent while the thread is not on the list. It joins the list with its first change. */
@@ -306,6 +311,7 @@ export function Chat(props: ChatProps) {
   const busy = status[t.id];
   const request = requests[0];
   const pending = !!request;
+  const subagent = useOpenSubagent(t);
   const wasPending = useRef(false);
   useLayoutEffect(() => {
     if (pending) {
@@ -615,7 +621,17 @@ export function Chat(props: ChatProps) {
           Go to parent thread
         </button>
       )}
-      {!draft && <Timeline thread={t} busy={shownStatus} actions={actions} reuse={reuse} />}
+      {!draft && (
+        <Timeline
+          {...{ thread: t, busy: shownStatus, actions, reuse }}
+          openSubagent={(step) => subagent.show([step])}
+          openDiff={props.openDiff}
+        >
+          {subagent.path.length > 0 && (
+            <SubagentView {...{ thread: t, ...subagent, actions, reuse }} openDiff={props.openDiff} />
+          )}
+        </Timeline>
+      )}
       {info.remote && !info.remote.device && (
         <GuestBar
           thread={t}
@@ -680,8 +696,13 @@ export function Chat(props: ChatProps) {
               }}
             />
           )}
-          {!busy && !trouble && <LimitNotice thread={t} patch={patch} resume={props.resume} />}
-          <Subagents thread={t} status={status} delegates={props.delegates} />
+          {!busy && !trouble && <LimitNotice thread={t} patch={patch} resume={() => props.resume()} />}
+          <GoalNotice thread={t} busy={!!busy} send={props.resume} />
+          <Tasks thread={t} busy={!!busy} />
+          <Subagents
+            {...{ thread: t, status, delegates: props.delegates }}
+            openNative={(step) => subagent.show([step])}
+          />
           <BackgroundCommands thread={t.id} report={report} />
           <Watching t={t} stop={() => patch({ watching: undefined })} />
           <Queue t={t} patch={patch} busy={!!busy} disabled={!!trouble} sendNow={startQueued} />

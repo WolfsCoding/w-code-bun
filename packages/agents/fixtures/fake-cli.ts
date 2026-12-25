@@ -1,6 +1,14 @@
 // Fake codex/claude: echoes argv + stdin as provider-shaped JSONL. Mode is the second argv.
 // A Codex turn runs through its app server, which is in fake-codex.ts, and other agents speak ACP.
-import { appendFileSync, readdirSync, readFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
 import { fakeAcp } from "./fake-acp";
 import { fakeCodex } from "./fake-codex";
 import { fakeSetup } from "./fake-setup";
@@ -346,6 +354,70 @@ if (mode === "compact") {
   system("init", { session_id: "sess-1", model: "claude-test-1" });
   system("compact_boundary", { compact_metadata: { trigger: "manual", post_tokens: 2600 } });
   finish(0);
+  process.exit(0);
+}
+if (mode === "tasks") {
+  // Keeps the list in files, and tells of each change only that it happened.
+  const folder = join(process.env.CLAUDE_CONFIG_DIR!, "tasks/s-tasks");
+  mkdirSync(folder, { recursive: true });
+  const save = (id: number, subject: string, status: string, more = {}) =>
+    writeFileSync(join(folder, id + ".json"), JSON.stringify({ id, subject, status, ...more }));
+  const call = (id: string, name: string, input: object) => {
+    out({ type: "assistant", message: { content: [{ type: "tool_use", id, name, input }] } });
+    const answer = { type: "tool_result", tool_use_id: id, content: "Done" };
+    out({ type: "user", message: { content: [answer] } });
+  };
+  // Left by an earlier turn of the session.
+  save(10, "Write the test", "pending");
+  save(2, "Read the code", "in_progress");
+  save(3, "A note to itself", "pending", { metadata: { _internal: true } });
+  system("init", { session_id: "s-tasks", model: "claude-test-1" });
+  // The fake goes on once the client has read the list.
+  while (!existsSync(join(folder, "../go"))) await Bun.sleep(20);
+  save(2, "Read the code", "completed");
+  save(10, "Write the test", "in_progress");
+  call("update", "TaskUpdate", { taskId: "2", status: "completed" });
+  call("look", "TaskGet", { taskId: "2" });
+  finish(10);
+  while (!(await lines.next()).done);
+  process.exit(0);
+}
+if (mode === "todos") {
+  // How older versions tell the whole list.
+  const todos = [
+    { content: "Read the code", activeForm: "Reading", status: "completed" },
+    { content: "Write the test", activeForm: "Writing", status: "in_progress" },
+  ];
+  const content = [{ type: "tool_use", id: "todo", name: "TodoWrite", input: { todos } }];
+  system("init", { session_id: "s-todos", model: "claude-test-1" });
+  out({ type: "assistant", message: { content } });
+  finish(10);
+  process.exit(0);
+}
+if (mode === "output") {
+  // Prints into the file Claude Code would use, and ends once `go` lies beside it.
+  const base = process.env.CLAUDE_CODE_TMPDIR!;
+  const uid = process.getuid?.();
+  const folder = join(base, uid === undefined ? "claude" : "claude-" + uid, "project/s-output/tasks");
+  mkdirSync(folder, { recursive: true });
+  const line = "\u001b[32mone\u001b[0m\n";
+  appendFileSync(join(folder, "b1.output"), line);
+  const input = { command: "bun test" };
+  const task = { task_id: "b1", tool_use_id: "work", session_id: "s-output" };
+  system("init", { session_id: "s-output", model: "claude-test-1" });
+  out({
+    type: "assistant",
+    message: { content: [{ type: "tool_use", id: "work", name: "Bash", input }] },
+  });
+  system("task_started", { ...task, task_type: "local_bash", is_backgrounded: false });
+  while (!existsSync(join(base, "go"))) await Bun.sleep(20);
+  system("task_notification", { ...task, status: "completed" });
+  out({
+    type: "user",
+    message: { content: [{ type: "tool_result", tool_use_id: "work", content: "Too large" }] },
+    tool_use_result: { stdout: line + "more\n".repeat(4000), stderr: "" },
+  });
+  finish(10);
   process.exit(0);
 }
 if (mode === "limit") {

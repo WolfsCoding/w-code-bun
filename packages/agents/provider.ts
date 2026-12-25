@@ -1,5 +1,5 @@
 import type { RunAccess } from "./access";
-import type { ToolStep } from "./activity";
+import type { AgentTask, ToolStep } from "./activity";
 import type { Model } from "./catalog";
 import type { CliSetup } from "./clis";
 import type { Launch } from "./launch";
@@ -17,6 +17,10 @@ export type ContextUsage = {
 };
 /** The allowance that ran out, where the provider names it, and when it is back. */
 export type LimitHit = { window?: string; resetsAt?: number };
+export type AgentGoal = {
+  objective: string;
+  status: "active" | "paused" | "blocked" | "usageLimited" | "budgetLimited" | "complete";
+};
 /** An agent that the thread's agent started. Its steps and text carry its `id` as `agent`. */
 export type Subagent = {
   id: string;
@@ -35,10 +39,19 @@ export type AgentEvent =
   | { type: "status" | "session" | "resolved" | "cursor"; value: string }
   /** A step of a subagent has `agent` set. */
   | { type: "tool"; value: ToolStep }
+  /**
+   * What a running command printed since the last one, or with `whole` all of it so far. Only
+   * pages that show the command get it. It is no part of the turn.
+   */
+  | { type: "output"; step: string; value: string; whole?: true }
   | { type: "approval" | "input"; value: AgentRequest }
   /** `held` is what a rewound session had used before the turn, when `value` is its total. */
   | { type: "usage"; value: TokenUsage; held?: TokenUsage }
   | { type: "context"; value: ContextUsage }
+  /** The agent's whole task list, whenever it changes. */
+  | { type: "tasks"; value: AgentTask[] }
+  /** What Codex works towards over several turns, whenever that changes. Null once it is cleared. */
+  | { type: "goal"; value: AgentGoal | null }
   /** The turn stopped at a usage limit. It fails right after. */
   | { type: "limit"; value: LimitHit }
   /** Sent again whenever something about the subagent changes. */

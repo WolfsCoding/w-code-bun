@@ -30,7 +30,7 @@ export type PopoutActions = {
   patch: (change: Partial<Thread>) => void;
   send: (how?: SendMode) => void;
   sendQueued: (item?: string) => void;
-  resume: () => void;
+  resume: (prompt?: string) => void;
   cancel: () => void;
   dismissSuggestion: () => void;
   stash: (entries: Stashed[]) => void;
@@ -38,7 +38,7 @@ export type PopoutActions = {
   fork: (through?: number) => void;
   openParent: () => void;
   open: (path: string, line?: number) => void;
-  review: (turn: string) => void;
+  review: (turn: string, path?: string) => void;
   restored: (removed: string[]) => void;
   favorites: (models: string[]) => void;
 };

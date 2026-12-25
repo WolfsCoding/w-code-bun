@@ -214,6 +214,12 @@ function eventLabel({ event }: TurnEvent) {
       return "Request resolved";
     case "context":
       return "Context · " + event.value.used + " tokens";
+    case "goal":
+      return "Goal · " + (event.value?.status ?? "cleared");
+    case "tasks": {
+      const done = event.value.filter((task) => task.status === "completed").length;
+      return `Tasks · ${done}/${event.value.length}`;
+    }
     case "limit":
       return "Usage limit reached";
     case "subagent":
@@ -228,12 +234,15 @@ function eventLabel({ event }: TurnEvent) {
 export function TurnReview({
   thread,
   selected,
+  path: wanted,
   close,
   dirty,
   refreshed,
 }: Common & {
   thread: string;
   selected: string;
+  /** The file to show first. */
+  path?: string;
   dirty: (path: string) => boolean;
   refreshed: (removed: string[]) => void;
 }) {
@@ -287,7 +296,9 @@ export function TurnReview({
       const rows = await ws.call("turnChanges", thread, id);
       if (!live) return;
       changes(rows);
-      pick(rows[0]?.path ?? "");
+      const same = (path: string) => (ws.root.includes("\\") ? path.toLowerCase() : path);
+      const first = wanted && rows.find((row) => same(row.path) === same(wanted));
+      pick((first || rows[0])?.path ?? "");
       let cursor = 0;
       const activity: TurnEvent[] = [];
       while (live) {

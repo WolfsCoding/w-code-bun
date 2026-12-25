@@ -7,7 +7,7 @@ import { redactAsk, redactEvents, redactor } from "./mcp";
 import type { AgentCommand, AgentProvider, Background, CommandScope, Emit, RunInput } from "./provider";
 import { cliProviders, providerInfo, type Found, type Provider } from "./providers";
 export type { Access, RunAccess } from "./access";
-export type { ToolStep } from "./activity";
+export type { AgentTask, ToolStep } from "./activity";
 export type { Launch } from "./launch";
 export type { AgentReply, AgentRequest } from "./requests";
 export type { TokenUsage } from "./usage";
@@ -22,6 +22,7 @@ export type {
   LimitHit,
   RunInput,
   Steer,
+  AgentGoal,
   Subagent,
 } from "./provider";
 export type { Provider };

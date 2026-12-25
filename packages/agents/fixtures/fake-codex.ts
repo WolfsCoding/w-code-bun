@@ -160,6 +160,32 @@ export async function fakeCodex(mode: string, args: string[], lines: Lines) {
       say("Steered: " + steers.join(" and "));
       return end();
     }
+    if (mode === "tasks") {
+      const plan = (first: string, second: string) =>
+        notify("turn/plan/updated", {
+          ...{ threadId: thread, turnId: turn, explanation: null },
+          plan: [
+            { step: "Read the code", status: first },
+            { step: "Write the test", status: second },
+          ],
+        });
+      plan("inProgress", "pending");
+      plan("completed", "inProgress");
+      return end();
+    }
+    if (mode === "output") {
+      const command = { type: "commandExecution", id: "work", command: "bun test" };
+      const delta = (value: string) =>
+        notify("item/commandExecution/outputDelta", {
+          ...{ threadId: thread, turnId: turn, itemId: "work", delta: value },
+        });
+      item({ ...command, status: "inProgress" }, false);
+      delta("\u001b[32mone\u001b[0m\n");
+      delta("two\n");
+      const aggregatedOutput = "one\ntwo\n" + "more\n".repeat(4000);
+      item({ ...command, status: "completed", exitCode: 0, aggregatedOutput });
+      return end();
+    }
     if (mode === "agents") {
       const child = "agent-1";
       const spawn = {

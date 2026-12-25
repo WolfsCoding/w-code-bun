@@ -17,6 +17,8 @@ import type {
   AgentCommand,
   AgentEvent,
   AgentReply,
+  AgentGoal,
+  AgentTask,
   ContextUsage,
   LimitHit,
   TokenUsage,
@@ -80,6 +82,10 @@ export type Message = {
   createdAt?: number;
   finishedAt?: number;
   steps?: ToolStep[];
+  /** Codex's goal, when this turn changed it. Null once it was cleared. */
+  goal?: AgentGoal | null;
+  /** The agent's task list, as it last was in this turn. */
+  tasks?: AgentTask[];
   /** Distinct steps first seen before the last answer began, including preparation. */
   answerStepIndex?: number;
   /**
@@ -522,6 +528,8 @@ export type TurnSummary = {
   status: "running" | "completed" | "interrupted" | "failed" | "rolled_back";
   coverage: string;
 };
+/** A piece of a command's output. `whole` replaces what came before, and `cut` says its start is gone. */
+export type OutputFrame = { value: string; whole?: boolean; cut?: true };
 export type TurnEvent = { sequence: number; time: number; event: WireEvent };
 export type TurnChange = {
   path: string;
@@ -956,5 +964,5 @@ export type Methods = {
   /** Ends a command that the agent of this thread left running. */
   stopCommand: (id: string, command: string) => boolean;
   /** The last part of what such a command wrote. */
-  commandOutput: (id: string, command: string) => string;
+  leftOutput: (id: string, command: string) => string;
 };

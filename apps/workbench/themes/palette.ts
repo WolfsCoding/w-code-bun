@@ -59,8 +59,9 @@ function syntaxVars({ colors, syntax }: Palette): [string, string][] {
 const softened = (color: string) => (hex(color).a < 1 ? color : toHex({ ...hex(color), a: 0.55 }));
 
 // palette.css maps these onto the workbench, chat, settings, editor and diff tokens.
-export function paletteVars({ palette }: Look): CSSProperties {
-  if (!palette) return {};
+export function paletteVars(look: Look): CSSProperties {
+  const { palette } = look;
+  if (!palette) return ansiVars(look);
   const { colors } = palette;
   const canvas = hex(colors.canvas);
   const frame = flatten(hex(colors.chrome), canvas);
@@ -79,7 +80,10 @@ export function paletteVars({ palette }: Look): CSSProperties {
     // Panes need an outline only where the frame does not set them apart.
     ["pane-edge", contrast(frame, canvas) < 1.15 ? colors.border : "transparent"],
   ];
-  return Object.fromEntries(vars.map(([name, value]) => ["--t-" + name, value]));
+  return {
+    ...Object.fromEntries(vars.map(([name, value]) => ["--t-" + name, value])),
+    ...ansiVars(look),
+  };
 }
 
 type Ansi = Record<AnsiKey, string>;
@@ -143,4 +147,34 @@ export function terminalTheme({ base, palette }: Look): ITheme {
     cursorAccent: toHex(background),
     selectionBackground: softened(colors.terminalSelection),
   };
+}
+// The sixteen colors in the order of their numbers, with the ones xterm supplies.
+const numbered: [AnsiKey, string][] = [
+  ["black", "#2e3436"],
+  ["red", "#cc0000"],
+  ["green", "#4e9a06"],
+  ["yellow", "#c4a000"],
+  ["blue", "#3465a4"],
+  ["magenta", "#75507b"],
+  ["cyan", "#06989a"],
+  ["white", "#d3d7cf"],
+  ["brightBlack", "#555753"],
+  ["brightRed", "#ef2929"],
+  ["brightGreen", "#8ae234"],
+  ["brightYellow", "#fce94f"],
+  ["brightBlue", "#729fcf"],
+  ["brightMagenta", "#ad7fa8"],
+  ["brightCyan", "#34e2e2"],
+  ["brightWhite", "#eeeeec"],
+];
+/** The terminal's colors for output in the chat, where they have to be legible on its canvas. */
+function ansiVars(look: Look): CSSProperties {
+  const theme = terminalTheme(look);
+  const canvas = hex(look.palette?.colors.canvas ?? theme.background!);
+  return Object.fromEntries(
+    numbered.map(([key, usual], i) => [
+      "--ansi-" + i,
+      toHex(readable(hex(theme[key] ?? usual), canvas, 4.5)),
+    ]),
+  );
 }
