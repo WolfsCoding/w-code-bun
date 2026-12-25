@@ -55,6 +55,7 @@ import type {
   PullLink,
   PullOptions,
   PullPage,
+  PullReactions,
   PullRef,
   CheckedOutPull,
   ViewedFiles,
@@ -304,6 +305,8 @@ export type State = {
     projects?: string[];
   };
   pullViews?: { name: string; filters: PullFilters }[];
+  /** Lists the pull requests of all projects. */
+  pullsEverywhere?: boolean;
   /** Each project's todos, by project id. They stay when the project is removed, as its threads do. */
   todos?: Record<string, Todo[]>;
   /** Drafts put aside, the newest first. */
@@ -740,12 +743,16 @@ export type WorkspaceMethods = IssueMethods & {
   pullCommits: (ref: PullRef) => PullCommit[];
   pullViewed: (ref: PullRef) => ViewedFiles;
   /** Writes to a pull request. When the service refuses, the error is its own reason. */
-  pullAction: (ref: PullRef, action: PullAction) => boolean;
+  pullAction: (ref: PullRef, action: PullAction) => PullRef | null;
   /**
    * Checks it out here or in a worktree. A number is one of this repository. Commits and changes
    * that are not in it stay.
    */
   checkoutPull: (ref: PullRef | number, place: "worktree" | "checkout") => CheckedOutPull;
+  /** The reactions on the description and the comments with these IDs. */
+  pullReactions: (ref: PullRef, ids: string[]) => PullReactions;
+  /** An address that shows an image uploaded to a private repository for a few minutes. */
+  signedUpload: (url: string) => string;
   /** The guide last written for the pull request at this address. */
   pullGuide: (url: string) => ReviewGuide | null;
   /** Writes a guide with a one-shot model call and keeps it on this computer. */

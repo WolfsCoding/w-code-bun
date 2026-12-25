@@ -1,0 +1,23 @@
+/* The rest of the look comes from the replies in the chat. */
+.remote-markdown {
+  --chat-rule: color-mix(in srgb, var(--fg) 10%, transparent);
+  --chat-widget: var(--raised);
+  padding: 0;
+  line-height: 1.6;
+  user-select: text;
+  overflow-wrap: anywhere;
+}
+.chat-agent.remote-markdown :is(h1, h2, h3, h4) {
+  font-size: 1.08em;
+}
+.remote-markdown blockquote {
+  padding-left: 12px;
+  border-left: 3px solid var(--edge);
+}
+.remote-markdown > [role="alert"] {
+  color: var(--negative);
+}
+.remote-image {
+  display: inline-block;
+  vertical-align: middle;
+}

@@ -8,6 +8,8 @@ import {
   FileDiff,
   GitBranch,
   GitFork,
+  GitMergeConflict,
+  Hammer,
   Link,
   LoaderCircle,
   MessagesSquare,
@@ -23,6 +25,9 @@ import { Files } from "./Code";
 import { Changes, Failure, Glyph, Labels, Menu, Person, Signal, Time } from "./Controls";
 import { Heading, Picker } from "./Edit";
 import { Guide } from "./Guide";
+import { fixAllTask, conflictTask, findingsOf, isFailed } from "./findings";
+import { FixButton, HandoffProvider, useHandoff } from "./Handoff";
+import { ReactionBar, ReactionsProvider } from "./Reactions";
 import { Content, Timeline } from "./Review";
 import { StackMenu } from "./Stack";
 import { startWatch } from "../../../packages/pulls/watch";
@@ -84,7 +89,22 @@ function Summary({ item, act }: { item: PullDetail; act: Act }) {
         </div>
       )}
       <Section title="Description">
-        {item.body ? <Content text={item.body} /> : <small>No description provided.</small>}
+        {item.body ? (
+          <Content
+            text={item.body}
+            save={
+              item.can.includes("edit")
+                ? (body) => {
+                    const { title } = item;
+                    return act({ kind: "edit", title, body, from: { title, body: item.body } });
+                  }
+                : undefined
+            }
+          />
+        ) : (
+          <small>No description provided.</small>
+        )}
+        <ReactionBar subject={item.id} />
       </Section>
       <Section title={"Checks" + (item.runs.length ? " · " + item.runs.length : "")}>
         {!item.runs.length && (
@@ -99,6 +119,8 @@ function Summary({ item, act }: { item: PullDetail; act: Act }) {
             ) : (
               <span className="clip">{run.name}</span>
             )}
+            <span className="fill" />
+            {isFailed(run) && <FixButton finding={{ kind: "run", run }} />}
             <Signal value={run.state} run />
           </div>
         ))}
@@ -112,6 +134,8 @@ function Summary({ item, act }: { item: PullDetail; act: Act }) {
 
 function ThreadActions({ item, props }: { item: PullDetail; props: PullProps }) {
   const { thread, state, patch, select, draft } = props;
+  const handoff = useHandoff();
+  const findings = findingsOf(item).length;
   const [search, filter] = useState("");
   const linked = state.threads.filter((t) => t.pullRequests?.some((link) => samePull(link, item)));
   const choices = [thread, ...state.threads.filter((t) => t !== thread && !t.side)].filter((t) =>
@@ -174,6 +198,23 @@ function ThreadActions({ item, props }: { item: PullDetail; props: PullProps }) 
           {t.title}
         </button>
       ))}
+      {handoff && item.state === "open" && (findings > 0 || item.conflicts) && (
+        <>
+          <div className="pr-caption">{handoff.here ? "Fix in this thread" : "Fix in new thread"}</div>
+          {findings > 0 && (
+            <button className="item" onClick={() => handoff.start(fixAllTask(item))}>
+              <Hammer />
+              {findings === 1 ? "Fix the open finding" : `Fix all ${findings} findings`}
+            </button>
+          )}
+          {item.conflicts && (
+            <button className="item" onClick={() => handoff.start(conflictTask(item))}>
+              <GitMergeConflict />
+              Resolve conflicts
+            </button>
+          )}
+        </>
+      )}
       <div className="pr-caption">Draft in new thread</div>
       {actions.map(([label, action]) => (
         <button
@@ -280,6 +321,8 @@ function Checkout({
 
 type Props = PullProps & {
   target: PullRef;
+  /** It belongs to another project than the selected thread, which then cannot watch it. */
+  elsewhere: boolean;
   revision: number;
   loaded: (item: PullDetail) => void;
   back: () => void;
@@ -345,15 +388,20 @@ export function PullInspector(props: Props) {
     return () => clearTimeout(timer);
   }, [copy]);
   const reload = () => refresh((n) => n + 1);
+  const latest = useRef(props.choose);
+  useEffect(() => {
+    latest.current = props.choose;
+  });
   const act = useCallback<Act>(
     async (action) => {
-      await ws.call("pullAction", pullRef(target), action);
+      const opened = await ws.call("pullAction", pullRef(target), action);
+      if (opened) return latest.current(opened);
       if (["merge", "mergeStack", "close"].includes(action.kind)) ended.current = true;
       refresh((n) => n + 1);
     },
     [ws, target.repository, target.number],
   );
-  return (
+  const page = (
     <section className="pr-detail fill" aria-label="Pull request detail" aria-busy={loading}>
       <div className="pr-bar">
         <button data-tip aria-label="Back to List" ref={close} onClick={back}>
@@ -386,8 +434,8 @@ export function PullInspector(props: Props) {
             >
               {copy || <Link />}
             </button>
-            <Watch item={item} thread={props.thread} patch={props.patch} />
-            <Checkout item={item} {...props} />
+            {!props.elsewhere && <Watch item={item} thread={props.thread} patch={props.patch} />}
+            {!props.elsewhere && <Checkout item={item} {...props} />}
             <ThreadActions item={item} props={props} />
           </>
         )}
@@ -406,6 +454,16 @@ export function PullInspector(props: Props) {
             message={(item ? "Showing previously loaded details. " : "") + error}
             retry={reload}
           />
+        )}
+        {error && !item && !target.host && (
+          <a
+            className="pr-elsewhere"
+            href={`https://github.com/${target.repository}/pull/${target.number}`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Open on GitHub
+          </a>
         )}
         {loading && !item && <div className="pr-status">Loading pull request…</div>}
         {item && (
@@ -471,5 +529,10 @@ export function PullInspector(props: Props) {
         )}
       </article>
     </section>
+  );
+  return (
+    <HandoffProvider item={item} props={props}>
+      <ReactionsProvider item={item}>{page}</ReactionsProvider>
+    </HandoffProvider>
   );
 }

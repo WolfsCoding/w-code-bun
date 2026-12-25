@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import Markdown from "react-markdown";
+
 import {
   ArrowUp,
   Check,
@@ -29,6 +29,7 @@ import {
 } from "../../../packages/issues/types";
 import { useWorkspace } from "../app/workspace";
 import { age } from "../app/state";
+import { RemoteMarkdown } from "../ui/RemoteMarkdown";
 import { Actor, Candidates, Failure, Glyph, Label, Pop, useRead } from "./common";
 
 function relative(stamp: string) {
@@ -130,28 +131,9 @@ function ThreadLinks({ state, change, select, d }: Links & { d: IssueDetail }) {
     </>
   );
 }
-function Body({ text }: { text: string }) {
-  return (
-    <div className="is-body">
-      <Markdown
-        skipHtml
-        components={{
-          img: ({ alt }) => <span>{alt}</span>,
-          a: ({ children, href }) =>
-            href && /^https?:\/\//i.test(href) ? (
-              <a href={href} target="_blank" rel="noopener noreferrer">
-                {children}
-              </a>
-            ) : (
-              <span>{children}</span>
-            ),
-        }}
-      >
-        {text}
-      </Markdown>
-    </div>
-  );
-}
+const Body = (props: { text: string; save?: (text: string) => Promise<unknown> }) => (
+  <RemoteMarkdown className="is-body" {...props} />
+);
 function Editor({
   field,
   value,
@@ -393,7 +375,17 @@ export function IssueDetailPanel({
               submit={(body) => write({ body })}
             />
           ) : (
-            <Body text={d.body.trim() || "_No description provided._"} />
+            <Body
+              text={d.body.trim() ? d.body : "_No description provided._"}
+              save={
+                writable
+                  ? async (body) => {
+                      const next = await ws.call("issueAction", issue, { body });
+                      void read.run(async () => next);
+                    }
+                  : undefined
+              }
+            />
           )}
           <div className="is-reactions row">
             {d.reactions.map((r) => (

@@ -331,37 +331,7 @@
   margin-top: 10px;
 }
 .is-body {
-  user-select: text;
-  overflow-wrap: anywhere;
-  line-height: 1.65;
   font-size: 14px;
-}
-.is-body > :first-child {
-  margin-top: 0;
-}
-.is-body > :last-child {
-  margin-bottom: 0;
-}
-.is-body :is(h1, h2, h3) {
-  font-size: 15px;
-  margin-block: 12px 6px;
-}
-.is-body :is(ul, ol) {
-  padding-left: 22px;
-}
-.is-body :is(pre, code) {
-  background: var(--raised);
-  border-radius: 5px;
-  padding: 2px 4px;
-}
-.is-body pre {
-  padding: 10px;
-  overflow: auto;
-}
-.is-body blockquote {
-  margin: 8px 0;
-  border-left: 3px solid var(--input-edge);
-  padding-left: 10px;
 }
 .is-reactions:empty {
   display: none;

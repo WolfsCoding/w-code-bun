@@ -1,5 +1,6 @@
 // The Pull Requests page of the real host on a GitHub in memory, for the pull request checks.
-// They run after build:web and take a folder to keep the screenshots in.
+// They run after build:web and take a folder to keep the screenshots in. WCB_LIGHT takes them in the
+// light theme.
 import assert from "node:assert/strict";
 import { mkdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -49,6 +50,15 @@ export async function pullPage(
       if (e.message !== "Canceled") errors.push(e.message);
     });
     await page.goto(host.url);
+    if (process.env.WCB_LIGHT) {
+      await page.getByRole("navigation", { name: "Pages" }).waitFor();
+      await page.keyboard.press("Control+,");
+      const settings = page.getByRole("dialog", { name: "Settings" });
+      await settings.getByRole("button", { name: "Appearance", exact: true }).click();
+      await settings.getByRole("button", { name: "Light", exact: true }).click();
+      await page.locator('.workbench[data-theme="light"]').waitFor();
+      await page.keyboard.press("Escape");
+    }
     await page
       .getByRole("navigation", { name: "Pages" })
       .getByRole("button", { name: "Pull Requests", exact: true })

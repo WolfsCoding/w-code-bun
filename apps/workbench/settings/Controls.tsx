@@ -459,10 +459,45 @@ function TextModel({ prefs, update }: ModelProps) {
   );
 }
 
+function GuideModel({ prefs, update }: ModelProps) {
+  const policy = usePolicy();
+  const provider = prefs.guideProvider;
+  const usual =
+    provider !== "text" &&
+    (prefs[provider === "codex" ? "codexTextModel" : "claudeTextModel"] || textModels[provider]);
+  return (
+    <div className="pref-stack">
+      <Held when={isDecided(policy, "guideProvider")}>
+        <Choice
+          title={t("Review guide provider")}
+          options={{ text: t("Same as other texts"), codex: "Codex", claude: "Claude Code" }}
+          value={provider}
+          select={(value) =>
+            update({ guideProvider: value as Preferences["guideProvider"], guideModel: "" })
+          }
+        />
+      </Held>
+      {provider !== "text" && usual && (
+        <Held when={isDecided(policy, "guideModel")}>
+          <TextInput
+            label={t("Review guide model")}
+            value={prefs.guideModel}
+            placeholder={usual}
+            options={[...new Set([usual, ...models[provider]])]}
+            check={checkModel}
+            save={(guideModel) => update({ guideModel })}
+          />
+        </Held>
+      )}
+    </div>
+  );
+}
+
 /** The settings one row edits. Font and model rows hold more than one. */
 export function fieldKeys(field: Field): (keyof Preferences)[] {
   if (field.kind === "font") return [field.id, field.size];
   if (field.kind === "model") return ["defaultProvider", "effort"];
+  if (field.kind === "guideModel") return ["guideProvider", "guideModel"];
   if (field.kind === "textModel") return ["textProvider", "codexTextModel", "claudeTextModel"];
   return [field.id];
 }
@@ -604,6 +639,8 @@ export function FieldControl({ field, controller, scope }: ControlProps & { fiel
         return <NewThreadModel {...{ prefs, update }} />;
       case "textModel":
         return <TextModel {...{ prefs, update }} />;
+      case "guideModel":
+        return <GuideModel {...{ prefs, update }} />;
       case "globalKey":
         return (
           <SnapShotKey

@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { generateTextWith } from "../../../packages/agents/textGeneration";
 import { fakePull, sha } from "../../fixtures/fakeGithub";
 import { pullPage } from "../../fixtures/pullPage";
-import { draftOf, tip } from "../../fixtures/ui";
+import { choose, draftOf, tip } from "../../fixtures/ui";
 
 const fake = resolve(import.meta.dir, "../../../packages/agents/fixtures/fake-cli.ts");
 const pull = {
@@ -15,6 +15,7 @@ const pull = {
   ],
 };
 const prompts: string[] = [];
+const models: string[] = [];
 let mode = "hang";
 let asked = Promise.withResolvers<void>();
 
@@ -96,6 +97,33 @@ await pullPage(
     await guide.getByText("New commits arrived").waitFor({ state: "detached" });
     assert.equal(await guide.getByText("Why lower case?").count(), 0);
 
+    // Guides can have a model and instructions of their own.
+    await page.keyboard.press("Control+,");
+    const settings = page.getByRole("dialog", { name: "Settings" });
+    const field = (name: string) => settings.getByLabel(name, { exact: true });
+    await settings.getByRole("button", { name: "Source control & issues", exact: true }).click();
+    await choose(field("Review guide provider"), "claude");
+    await field("Review guide model").fill("claude-test-large");
+    await field("Review guide model").press("Enter");
+    const saved = page.waitForResponse((response) => response.url().endsWith("/api/preferences"));
+    await field("Review guide instructions").fill("Show the tests first.");
+    await field("Review guide instructions").blur();
+    await saved;
+    await field("Review guide instructions").scrollIntoViewIfNeeded();
+    await shot("guide-settings");
+    await page.setViewportSize({ width: 560, height: 824 });
+    await shot("guide-settings-narrow");
+    await page.setViewportSize({ width: 1550, height: 824 });
+    await page.keyboard.press("Escape");
+    await settings.waitFor({ state: "detached" });
+    asked = Promise.withResolvers<void>();
+    await button("Rewrite guide").click();
+    await asked.promise;
+    await button("Rewrite guide").waitFor();
+    assert.equal(models[0], "codex gpt-6-luna");
+    assert.equal(models.at(-1), "claude claude-test-large");
+    assert.match(prompts.at(-1)!, /\nShow the tests first\.\n/);
+
     // It is saved with the app's data.
     await page.reload();
     await page
@@ -112,6 +140,7 @@ await pullPage(
   {
     generate(request) {
       prompts.push(request.prompt);
+      models.push(request.provider + " " + request.model);
       const answer = generateTextWith(request, [process.execPath, fake, request.provider, mode]);
       asked.resolve();
       return answer;

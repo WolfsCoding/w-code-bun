@@ -60,8 +60,9 @@ export type ProjectActions = {
 const known = new Map<string, Workspace>();
 export function workspaceOf(thread: Thread, projects: Project[]): Workspace | undefined {
   const project = projects.find((item) => item.id === thread.project);
-  if (!project) return;
-  const root = thread.worktree ?? project.root;
+  return project && workspaceIn(project, thread.worktree);
+}
+export function workspaceIn(project: Project, root = project.root): Workspace {
   const key = JSON.stringify([root, project.id, project.name, project.icon]);
   let workspace = known.get(key);
   if (!workspace) {

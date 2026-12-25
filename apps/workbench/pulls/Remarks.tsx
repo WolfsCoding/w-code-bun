@@ -5,6 +5,7 @@ import type { LineComment } from "../changes/comments";
 import { FilePatch, type DiffNote } from "../changes/Diff";
 import type { Act } from "./Actions";
 import { addLine, draftKey, usePending } from "./drafts";
+import { useHandoff } from "./Handoff";
 import { anchorAt, lineNumbers, placeLines } from "./lines";
 import { Composer, PendingLine, Refused, ThreadCard } from "./Review";
 
@@ -20,6 +21,7 @@ export function useRemarks(item: PullDetail, act: Act) {
   const stale = useStale(item);
   const { lines } = usePending(key);
   const [draft, write] = useState<LineComment>();
+  const handoff = useHandoff();
   const writable = item.can.includes("review") && !stale;
   return (path: string, patch = "") => {
     const notes: DiffNote[] = [];
@@ -38,7 +40,8 @@ export function useRemarks(item: PullDetail, act: Act) {
           view: <PendingLine line={line} draft={key} />,
         });
     if (!writable) return { notes };
-    const compose = ({ start, end }: LineComment) => {
+    const compose = (comment: LineComment) => {
+      const { start, end } = comment;
       const place = placeLines(patch, start, end);
       const refused = typeof place === "string" ? place : "";
       const label =
@@ -62,6 +65,12 @@ export function useRemarks(item: PullDetail, act: Act) {
             if (typeof place === "string") throw Error(place);
             addLine(key, item.sha, { path, ...place, body });
           }}
+          also={
+            handoff && {
+              label: "Add to chat",
+              run: (text) => handoff.lines({ ...comment, text }),
+            }
+          }
           cancel={() => write(undefined)}
         />
       );

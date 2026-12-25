@@ -1,4 +1,12 @@
-import { createElement, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import {
+  createElement,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent,
+} from "react";
 import { TerminalPanel, useTerminal } from "./terminal";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
@@ -174,6 +182,7 @@ import { shortcutText } from "./ui/shortcut";
 import { Notices, useNotices } from "./ui/Notices";
 import { Tooltip } from "./ui/Tooltip";
 import { PullRequests } from "./pulls";
+import { addTask, type Task } from "./pulls/findings";
 import { samePull, type PullLink, type PullRef } from "../../packages/pulls/model";
 import { WorkspaceContext, workspaceOf, type ProjectActions, type Workspace } from "./app/workspace";
 import type { RemovedWorktree } from "../../packages/protocol/worktree";
@@ -403,6 +412,12 @@ export function Workbench({ info }: { info: Info }) {
     selectIssue(link);
     view("Issues", false, thread);
   }
+  const openPullLink = useEffectEvent((e: Event) => showPulls((e as CustomEvent<PullRef>).detail));
+  useEffect(() => {
+    const open = (e: Event) => openPullLink(e);
+    window.addEventListener("wcb:open-pulls", open);
+    return () => window.removeEventListener("wcb:open-pulls", open);
+  }, []);
   function openPage(name: "Threads" | Page) {
     if (name === "Pull Requests") return showPulls(null);
     if (name !== "Threads") return view(name);
@@ -1461,6 +1476,17 @@ export function Workbench({ info }: { info: Info }) {
       reveal();
       return refresh(root);
     }
+    function addPullTask(task: Task, show = false) {
+      try {
+        const added = addTask(thread, task);
+        checkAttachments(added.attachments);
+        patch((t) => addTask(t, task), id);
+      } catch (error) {
+        return report(error);
+      }
+      if (show) view("Threads", false, id);
+      else notify(`Added to the message in “${thread.title}”.`);
+    }
     /** Checks a pull request out and opens the thread that works on it there, or a new one. */
     async function checkoutPull(ref: PullRef | number, place: "worktree" | "checkout") {
       if (place === "checkout" && Object.keys(files).some(dirty))
@@ -1490,7 +1516,10 @@ export function Workbench({ info }: { info: Info }) {
       const next: Thread = {
         ...createThread(thread.provider, thread),
         account: thread.account,
-        access: heldAccess(thread.provider, settings.preferencesOf(thread.project).defaultAccess),
+        access: heldAccess(
+          thread.provider,
+          settings.preferencesOf(change?.project ?? thread.project).defaultAccess,
+        ),
         model: thread.model,
         effort: thread.effort,
         tabs: thread.tabs,
@@ -1547,6 +1576,7 @@ export function Workbench({ info }: { info: Info }) {
       checkpointChanged,
       pullDraft,
       checkoutPull,
+      addPullTask,
       explorer,
       reveal,
     };
@@ -2211,6 +2241,7 @@ export function Workbench({ info }: { info: Info }) {
               {page === "Pull Requests" && (
                 <PullRequests
                   key={s.ws.root}
+                  projects={projects.filter((project) => project.id !== scratch)}
                   target={pullTarget}
                   choose={showPulls}
                   {...{ state, change, select, patch, thread: s.thread, sidebar }}
@@ -2218,6 +2249,7 @@ export function Workbench({ info }: { info: Info }) {
                   save={(patch) => settings.write("device", patch)}
                   checkout={(ref, place) => s.checkoutPull(ref, place).catch(report)}
                   worktrees={hasWorktrees}
+                  addTask={s.addPullTask}
                 />
               )}
               {browser.shown && !page && !fills && (

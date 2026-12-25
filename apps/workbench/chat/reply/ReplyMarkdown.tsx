@@ -32,7 +32,7 @@ export type ReplyActions = FileActions & {
 };
 const ActionsContext = createContext<ReplyActions>({ root: "", open: () => {} });
 /** The Markdown a block was read from. */
-const SourceContext = createContext("");
+export const SourceContext = createContext("");
 
 type Tag<Name extends keyof React.JSX.IntrinsicElements> = ComponentProps<Name> & ExtraProps;
 
@@ -189,7 +189,7 @@ function Media({ src = "", alt = "" }: Tag<"img">) {
   );
 }
 
-const components: Components = {
+export const components: Components = {
   pre: Pre,
   code: Code,
   table: Table,
@@ -218,7 +218,7 @@ function remarkBreaks() {
     }) as RootContent[] as typeof parent.children;
   };
 }
-const plugins = [remarkGfm, remarkMath, remarkDetails, remarkBreaks];
+export const plugins = [remarkGfm, remarkMath, remarkDetails, remarkBreaks];
 const writtenPlugins = [remarkGfm, remarkMath, remarkWritten];
 
 /** Mentions are links in the text of a sent message. */

@@ -143,6 +143,7 @@ test("the host refuses values no control can produce", () => {
     { threadStart: "elsewhere" },
     { branchNaming: "random" },
     { textProvider: "gemini" },
+    { guideProvider: "thread" },
     { claudeTextModel: "--resume" },
     { commitInstructions: "x".repeat(4001) },
     { fileGroups: { "a/b": ["x"] } },

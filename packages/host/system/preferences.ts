@@ -48,6 +48,7 @@ const choices: { [K in keyof Preferences]?: readonly Preferences[K][] } = {
   effort: ["", "low", "medium", "high"],
   streaming: ["live", "paragraph", "turn"],
   textProvider: ["thread", "codex", "claude"],
+  guideProvider: ["text", "codex", "claude"],
   commitStyle: ["repository", "conventional", "custom"],
   worktreeSubmodules: ["none", "top-level", "recursive"],
   threadStart: ["checkout", "worktree"],
@@ -125,6 +126,7 @@ export function validPreference(key: keyof Preferences, value: unknown) {
     case "codexModel":
     case "claudeTextModel":
     case "codexTextModel":
+    case "guideModel":
       return typeof value === "string" && (!value || modelPattern.test(value));
     case "interfaceFont":
     case "promptFont":
@@ -141,6 +143,7 @@ export function validPreference(key: keyof Preferences, value: unknown) {
     case "branchInstructions":
     case "commitInstructions":
     case "pullInstructions":
+    case "guideInstructions":
     case "titleInstructions":
     case "fileNestingPatterns":
       return typeof value === "string" && value.length <= 4000 && !/[^\P{Cc}\n\t]/u.test(value);

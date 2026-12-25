@@ -104,6 +104,7 @@ export type ProseKey =
   | "commitInstructions"
   | "pullInstructions"
   | "branchInstructions"
+  | "guideInstructions"
   | "fileNestingPatterns";
 export type Field = Base &
   (
@@ -120,6 +121,7 @@ export type Field = Base &
     | { kind: "shells"; id: "terminalShells" }
     | { kind: "model"; id: "defaultProvider" }
     | { kind: "textModel"; id: "textProvider" }
+    | { kind: "guideModel"; id: "guideProvider" }
     | { kind: "prose"; id: ProseKey; placeholder: string }
     | { kind: "globalKey"; id: "snapShotKey" | "snapShotRegionKey" }
   );
@@ -925,6 +927,23 @@ export const pages: Partial<Record<Page, Section[]>> = {
             "Added to the prompt for generated pull request titles and descriptions. A template of the repository is used on its own.",
           terms: "prompt custom generate text title description template",
           placeholder: "Start with the problem. Keep the description under ten lines.",
+        },
+        {
+          kind: "guideModel",
+          id: "guideProvider",
+          title: "Review guide model",
+          description:
+            "Writes the guides of pull requests. A larger model than the one for titles and commit messages explains more, and costs more.",
+          terms: "provider codex claude tour",
+        },
+        {
+          kind: "prose",
+          id: "guideInstructions",
+          title: "Review guide instructions",
+          description:
+            "What guides should show first, dwell on or skip. Their format stays the same, and every changed file still gets a place.",
+          terms: "prompt custom tour",
+          placeholder: "Show interfaces before what implements them. Two sentences per summary.",
         },
       ],
     },

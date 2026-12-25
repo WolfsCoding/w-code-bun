@@ -1,6 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from "react";
-import Markdown from "react-markdown";
-import { CircleCheck, CircleDashed, MessageSquareDiff, X } from "lucide-react";
+import { CircleCheck, CircleDashed, Ellipsis, MessageSquareDiff, Pencil, Trash2, X } from "lucide-react";
 import type {
   LinePlace,
   PullComment,
@@ -9,8 +8,11 @@ import type {
   ReviewVerdict,
 } from "../../../packages/pulls/model";
 import type { Act } from "./Actions";
-import { Modal } from "../ui/dialogs";
-import { Person, Signal, Time } from "./Controls";
+import { ConfirmDialog, Modal } from "../ui/dialogs";
+import { RemoteMarkdown } from "../ui/RemoteMarkdown";
+import { Menu, Person, Signal, Time } from "./Controls";
+import { RemarkTools } from "./Handoff";
+import { ReactionBar } from "./Reactions";
 import {
   clearReview,
   draftKey,
@@ -25,28 +27,9 @@ import { lineNumbers } from "./lines";
 
 export const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-export function Content({ text }: { text: string }) {
-  return (
-    <div className="pr-markdown">
-      <Markdown
-        skipHtml
-        components={{
-          img: ({ alt }) => <span>{alt}</span>,
-          a: ({ href, children }) =>
-            href?.startsWith("https://") ? (
-              <a href={href} target="_blank" rel="noreferrer">
-                {children}
-              </a>
-            ) : (
-              <span>{children}</span>
-            ),
-        }}
-      >
-        {text}
-      </Markdown>
-    </div>
-  );
-}
+export const Content = (props: { text: string; save?: (text: string) => Promise<unknown> }) => (
+  <RemoteMarkdown className="pr-markdown" {...props} />
+);
 export function Refused({ children }: { children: string }) {
   return (
     children && (
@@ -65,6 +48,7 @@ export function Composer({
   hint,
   submit,
   send,
+  also,
   cancel,
 }: {
   draft: string;
@@ -74,13 +58,15 @@ export function Composer({
   hint?: ReactNode;
   submit: string;
   send: (body: string) => unknown;
+  /** A second way to use the text. */
+  also?: { label: string; run: (body: string) => unknown };
   /** Given when it was opened by a click, which also focuses it. */
   cancel?: () => void;
 }) {
   const text = useDraftText(draft, name);
   const [busy, setBusy] = useState(false);
   const [refused, refuse] = useState("");
-  async function post() {
+  async function post(send: (body: string) => unknown) {
     if (busy || !text.trim()) return;
     setBusy(true);
     refuse("");
@@ -100,7 +86,7 @@ export function Composer({
       aria-busy={busy}
       onSubmit={(e) => {
         e.preventDefault();
-        post();
+        post(send);
       }}
     >
       <textarea
@@ -114,7 +100,7 @@ export function Composer({
           if (e.nativeEvent.isComposing) return;
           if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
             e.preventDefault();
-            post();
+            post(send);
           }
           if (e.key === "Escape") {
             // Unclaimed, it would leave the pull request.
@@ -131,6 +117,16 @@ export function Composer({
             Cancel
           </button>
         )}
+        {also && (
+          <button
+            type="button"
+            className="pr-button"
+            disabled={busy || !text.trim()}
+            onClick={() => post(also.run)}
+          >
+            {also.label}
+          </button>
+        )}
         <button type="submit" className="pr-button pr-primary" disabled={busy || !text.trim()}>
           {submit}
         </button>
@@ -139,15 +135,93 @@ export function Composer({
   );
 }
 
-function Remark({ item, children }: { item: PullComment; children?: ReactNode }) {
+function Remark({
+  item,
+  draft,
+  act,
+  state,
+  tools,
+}: {
+  item: PullComment;
+  draft: string;
+  act: Act;
+  state?: ReactNode;
+  tools?: ReactNode;
+}) {
+  const name = "edit:" + item.id;
+  const [editing, edit] = useState(() => !!draftText(draft, name));
+  const [asking, ask] = useState(false);
   return (
     <>
       <div className="pr-line">
         <Person name={item.author} />
         <Time date={item.date} />
-        {children}
+        {state}
+        <span className="fill" />
+        {tools}
+        {(item.canEdit || item.canDelete) && !editing && (
+          <Menu title="Comment actions" button={<Ellipsis />} className="pr-text-button">
+            {item.canEdit && (
+              <button
+                className="item"
+                onClick={() => {
+                  writeDraft(draft, name, item.body);
+                  edit(true);
+                }}
+              >
+                <Pencil />
+                Edit
+              </button>
+            )}
+            {item.canDelete && (
+              <button className="item pr-bad" onClick={() => ask(true)}>
+                <Trash2 />
+                Delete…
+              </button>
+            )}
+          </Menu>
+        )}
       </div>
-      {item.body && <Content text={item.body} />}
+      {editing ? (
+        <Composer
+          draft={draft}
+          name={name}
+          label="Edit comment"
+          submit="Save"
+          send={(body) =>
+            body === item.body || act({ kind: "editComment", comment: item.id, body, from: item.body })
+          }
+          cancel={() => {
+            writeDraft(draft, name, "");
+            edit(false);
+          }}
+        />
+      ) : (
+        item.body && (
+          <Content
+            text={item.body}
+            save={
+              item.canEdit
+                ? (body) => act({ kind: "editComment", comment: item.id, body, from: item.body })
+                : undefined
+            }
+          />
+        )
+      )}
+      <ReactionBar subject={item.id} />
+      {asking && (
+        <ConfirmDialog
+          dialog={{
+            title: "Delete this comment?",
+            description: "It is removed for everyone and cannot be restored.",
+            confirmLabel: "Delete comment",
+            destructive: true,
+            initialFocus: "cancel",
+            onConfirm: () => act({ kind: "deleteComment", comment: item.id }),
+          }}
+          close={() => ask(false)}
+        />
+      )}
     </>
   );
 }
@@ -203,6 +277,7 @@ export function ThreadCard({
         {located ? <Place {...thread} /> : thread.start && <span>Lines {lineNumbers(thread)}</span>}
         {thread.outdated && <span>Outdated</span>}
         <span className="fill" />
+        <RemarkTools finding={{ kind: "thread", thread }} />
         {thread.canResolve && (
           <button className="pr-text-button" disabled={busy} onClick={resolve}>
             {resolved ? "Unresolve" : "Resolve"}
@@ -210,7 +285,8 @@ export function ThreadCard({
         )}
       </div>
       <Refused>{refused}</Refused>
-      {open && comments.map((comment) => <Remark key={comment.id} item={comment} />)}
+      {open &&
+        comments.map((comment) => <Remark key={comment.id} item={comment} draft={draft} act={act} />)}
       {open &&
         thread.canReply &&
         (replying ? (
@@ -275,7 +351,13 @@ export function Timeline({ item, act }: { item: PullDetail; act: Act }) {
         date: event.date,
         view: (
           <div className="pr-comment" key={event.id}>
-            <Remark item={event}>{event.state && <Signal value={event.state} />}</Remark>
+            <Remark
+              item={event}
+              draft={draft}
+              act={act}
+              state={event.state && <Signal value={event.state} />}
+              tools={event.body.trim() && <RemarkTools finding={{ kind: "remark", remark: event }} />}
+            />
           </div>
         ),
       })),
@@ -293,6 +375,13 @@ export function Timeline({ item, act }: { item: PullDetail; act: Act }) {
           label="Leave a comment"
           submit="Comment"
           send={(body) => act({ kind: "comment", body })}
+          also={
+            item.can.includes("close")
+              ? { label: "Close with comment", run: (comment) => act({ kind: "close", comment }) }
+              : item.can.includes("reopen")
+                ? { label: "Reopen with comment", run: (comment) => act({ kind: "reopen", comment }) }
+                : undefined
+          }
         />
       )}
       {entries.length ? (

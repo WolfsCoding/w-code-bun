@@ -5,6 +5,11 @@ export type PullFilters = {
   state: "open" | "closed" | "merged" | "all";
   involvement: "all" | "authored" | "reviewing";
   sort: "updated" | "newest" | "oldest" | "comments";
+  author?: string;
+  label?: string;
+  drafts?: "only" | "hide";
+  review?: "approved" | "changes_requested" | "required" | "none";
+  checks?: "success" | "failure";
 };
 export const defaults: PullFilters = { search: "", state: "open", involvement: "all", sort: "updated" };
 export type PullRef = {
@@ -12,6 +17,8 @@ export type PullRef = {
   number: number;
   /** The server that has it, such as `gitlab.com`. Left out for GitHub. */
   host?: string;
+  /** The project it was listed in. Only the page knows it. */
+  project?: string;
 };
 export type PullLink = PullRef & {
   title: string;
@@ -34,6 +41,8 @@ export type PullDraft = Stats & {
   body: string;
   /** The open pull request this branch already has. */
   existing?: PullLink;
+  /** The open pull request that merges the base branch, so a new one can be stacked on it. */
+  below?: PullLink;
 };
 export type NewPull = {
   /** The reviewed commit. */
@@ -55,8 +64,25 @@ export type PullAction =
   | { kind: "autoMerge"; method: MergeMethod; sha: string }
   /** Also leaves the merge queue. */
   | { kind: "cancelAutoMerge" }
-  | { kind: "close" | "reopen" | "ready" | "draft" }
+  /** The comment goes first. */
+  | { kind: "close" | "reopen"; comment?: string }
+  | { kind: "ready" | "draft" }
+  /** Brings the commits of the base branch into its branch. */
+  | { kind: "update"; method: UpdateMethod; sha: string }
+  /** Only once it is merged or closed, and while the branch is still at `sha`. */
+  | { kind: "deleteBranch"; branch: string; sha: string }
+  /** Opens a pull request that takes a merged one back. */
+  | { kind: "revert" }
+  /** Lets the workflows of this commit start that wait for someone to look at the code. */
+  | { kind: "approveRuns"; sha: string }
+  /** Whether people with write access may push to the branch, which is in a fork. */
+  | { kind: "maintainerEdits"; allow: boolean }
   | { kind: "comment"; body: string }
+  /** `from` is the text the edit started from, as with `edit`. */
+  | { kind: "editComment"; comment: string; body: string; from: string }
+  | { kind: "deleteComment"; comment: string }
+  /** On the description, a comment or a review, by ID. */
+  | { kind: "react"; subject: string; reaction: Reaction; on: boolean }
   | { kind: "reply"; thread: string; body: string }
   | { kind: "resolve"; thread: string; resolved: boolean }
   | { kind: "review"; sha: string; verdict: ReviewVerdict; body: string; comments: LineComment[] }
@@ -72,6 +98,23 @@ export type PullAction =
   | { kind: "rebaseStack"; stack: number; heads: StackHead[] }
   /** Stacks it on the open pull request whose branch it is based on. */
   | { kind: "stack" };
+export type UpdateMethod = "merge" | "rebase";
+export const reactions = [
+  "thumbs up",
+  "thumbs down",
+  "laugh",
+  "hooray",
+  "confused",
+  "heart",
+  "rocket",
+  "eyes",
+] as const;
+export type Reaction = (typeof reactions)[number];
+/** By the ID of what they are on. `people` names the first few. */
+export type PullReactions = Record<
+  string,
+  { can: boolean; given: { name: Reaction; count: number; mine: boolean; people: string[] }[] }
+>;
 export type StackHead = { number: number; sha: string };
 export type StackLayer = Pick<PullLink, "number" | "title" | "state" | "draft"> & {
   head: string;
@@ -105,7 +148,14 @@ export type LinePlace = { line: number; side: "left" | "right" };
 /** `start` is the first of several lines, which all are in one hunk. */
 export type LineRange = LinePlace & { start?: LinePlace };
 export type LineComment = LineRange & { path: string; body: string };
-export type PullComment = { id: string; author: string; date: string; body: string };
+export type PullComment = {
+  id: string;
+  author: string;
+  date: string;
+  body: string;
+  canEdit?: boolean;
+  canDelete?: boolean;
+};
 export type PullThread = {
   id: string;
   path: string;
@@ -138,10 +188,15 @@ export type PullRow = PullLink &
   Partial<Stats> & {
     author: string;
     updatedAt: string;
+    /** These two are only in lists, for sorting, and only where the service tells them. */
+    createdAt?: string;
+    comments?: number;
     labels: { name: string; color: string }[];
     review: string | null;
     checks: string | null;
     conflicts: boolean;
+    /** Where it sits in its stack, counted from the base. Only in lists. */
+    layer?: { position: number; size: number };
   };
 export type PullPage = {
   /** The name of the service, such as "GitHub". */
@@ -154,6 +209,8 @@ export type PullPage = {
   next: string | null;
 };
 export type PullDetail = PullRow & {
+  /** Names the description where reactions can be put on it. */
+  id?: string;
   /** The name of the service, such as "GitHub". */
   service: string;
   /** The account that is signed in. */
@@ -179,6 +236,12 @@ export type PullDetail = PullRow & {
   /** A required one has to pass before the merge. */
   runs: { name: string; state: string; url?: string; required?: boolean }[];
   partialChecks: boolean;
+  /** Commits of the base branch that its branch lacks, when that is known and can be changed. */
+  behind?: number;
+  /** Workflow runs that wait until someone lets them start. */
+  waitingRuns?: number;
+  /** Set when this account decides whether maintainers may push to its branch. */
+  maintainerEdits?: boolean;
   /** The stack it belongs to, or null when that could not be read. */
   stack?: PullStack | null;
 };

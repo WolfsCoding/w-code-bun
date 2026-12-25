@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { GitPullRequest, LoaderCircle, Sparkles } from "lucide-react";
 import type { Thread } from "../../../packages/protocol";
-import type { PullDraft, PullLink } from "../../../packages/pulls/model";
+import { pullRef, type PullDraft, type PullLink } from "../../../packages/pulls/model";
 import { Modal } from "../ui/dialogs";
 import { Select } from "../ui/Select";
 import { useWorkspace } from "../app/workspace";
@@ -31,6 +31,8 @@ export function PullDialog({ thread, uncommitted, link, open, refresh, close }: 
   const [note, tell] = useState("");
   const call = useRef(0);
   const [draft, setDraft] = useState(false);
+  const [stacks, setStacks] = useState(true);
+  const [stacked, setStacked] = useState("");
   const [problem, setProblem] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -108,16 +110,21 @@ export function PullDialog({ thread, uncommitted, link, open, refresh, close }: 
     setSaving(true);
     setProblem("");
     try {
-      finish(
-        await ws.call("createPull", {
-          head: found.head,
-          branch: branch.trim(),
-          base: found.base,
-          title,
-          body,
-          draft,
-        }),
-      );
+      const created = await ws.call("createPull", {
+        head: found.head,
+        branch: branch.trim(),
+        base: found.base,
+        title,
+        body,
+        draft,
+      });
+      // It is open either way, so a refused stack is no failure of the dialog.
+      if (found.below && stacks)
+        await ws.call("pullAction", pullRef(created), { kind: "stack" }).then(
+          () => setStacked(`Stacked on #${found.below!.number}.`),
+          (error) => setStacked("It is not in a stack: " + text(error)),
+        );
+      finish(created);
     } catch (error) {
       setProblem(text(error));
     } finally {
@@ -133,6 +140,7 @@ export function PullDialog({ thread, uncommitted, link, open, refresh, close }: 
           <p>
             #{pull.number} {pull.title}
           </p>
+          {stacked && <p role="status">{stacked}</p>}
         </div>
         <div className="wc-confirm-actions">
           <button onClick={close}>Close</button>
@@ -231,6 +239,19 @@ export function PullDialog({ thread, uncommitted, link, open, refresh, close }: 
                 />
                 Create as draft
               </label>
+              {found.below && (
+                <label className="changes-draft row">
+                  <input
+                    type="checkbox"
+                    className="wc-check"
+                    checked={stacks}
+                    onChange={(e) => setStacks(e.target.checked)}
+                  />
+                  <span>
+                    Stack on #{found.below.number} {found.below.title}
+                  </span>
+                </label>
+              )}
               {uncommitted > 0 && !!found.commits && (
                 <p className="st-note">
                   {plural(uncommitted, "uncommitted file")} will not be part of it.

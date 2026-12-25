@@ -170,6 +170,9 @@
 .pr-choices {
   max-height: 140px;
 }
+.pr-choices small {
+  flex: none;
+}
 .pulls .pr-row {
   width: 100%;
   padding: 10px 12px;
@@ -481,8 +484,7 @@
   color: var(--muted);
   font-size: 12px;
 }
-.pr-comment,
-.pr-markdown pre {
+.pr-comment {
   border: 1px solid var(--edge);
   border-radius: 8px;
   overflow: hidden;
@@ -491,32 +493,8 @@
   padding: 10px 12px;
   background: color-mix(in srgb, currentColor 4%, transparent);
 }
-.pr-comment .pr-markdown,
-.pr-markdown pre {
+.pr-comment .pr-markdown {
   padding: 12px;
-}
-.pr-markdown {
-  line-height: 1.6;
-}
-.pr-markdown > :first-child {
-  margin-top: 0;
-}
-.pr-markdown > :last-child {
-  margin-bottom: 0;
-}
-.pr-markdown :is(h1, h2, h3) {
-  font-size: 1.06em;
-}
-.pr-markdown a {
-  color: var(--blue);
-}
-.pr-markdown pre {
-  overflow: auto;
-}
-.pr-markdown :not(pre) > code {
-  padding: 2px 4px;
-  border-radius: 4px;
-  background: var(--hover);
 }
 .pr-files {
   --tools: 40px;
@@ -675,6 +653,55 @@
 .workbench .pr-text-button:not(:disabled):hover {
   color: var(--fg);
 }
+.workbench .pr-line > .pr-text-button + .pr-text-button {
+  margin-inline-start: 0;
+}
+.pr-failed {
+  margin-top: 16px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.pr-failed summary {
+  cursor: pointer;
+}
+.pr-elsewhere {
+  color: var(--blue);
+}
+.pr-reactions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.pr-comment .pr-reactions {
+  padding: 0 12px 10px;
+}
+.pr-section .pr-reactions {
+  margin-top: 8px;
+}
+.workbench .pr-reactions > button {
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.workbench .pr-reactions > button[aria-pressed="true"] {
+  border-color: var(--blue);
+  color: var(--fg);
+}
+.pr-emoji {
+  display: flex;
+}
+.workbench .pr-emoji button {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  justify-content: center;
+  font-size: 16px;
+}
 .workbench .pr-text-button.pr-reply {
   margin: 0 6px 10px;
 }
@@ -683,6 +710,9 @@
 }
 .pr-thread > .pr-composer {
   padding: 0 12px 12px;
+}
+.pr-line + .pr-composer {
+  padding: 12px;
 }
 .pr-composer textarea {
   display: block;

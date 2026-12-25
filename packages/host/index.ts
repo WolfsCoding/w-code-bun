@@ -53,6 +53,7 @@ import { mcpApps } from "./mcp/apps";
 import { framePath, frameStore } from "./pages/frames";
 import { parseProjectActions, parseProjectIcon } from "../protocol/project";
 import { findRepository, github, originRepository, publishRepository, sourceControl } from "../github";
+import { signedUpload } from "../github/media";
 import { githubPulls } from "../pulls";
 import {
   agentCommands,
@@ -1103,8 +1104,7 @@ export function startHost(options: HostOptions) {
     pullViewed: async (at, ref) => (await pullProvider(at.root)).viewed(ref),
     pullOptions: async (at, search) => (await pullProvider(at.root)).options(search),
     async pullAction(at, ref, action) {
-      await (await pullProvider(at.root)).act(ref, action);
-      return true;
+      return (await (await pullProvider(at.root)).act(ref, action)) ?? null;
     },
     async checkoutPull(at, ref, place) {
       const project = owner(at.root);
@@ -1130,6 +1130,8 @@ export function startHost(options: HostOptions) {
       }
       return { ...done, link: linkOf(pull) };
     },
+    pullReactions: async (at, ref, ids) => (await pullProvider(at.root)).reactions(ref, ids),
+    signedUpload: async (at, url) => signedUpload((await originRepository(at.root)) ?? "", url),
     pullGuide: async (_, url) => guides.read(url),
     writePullGuide: async (at, thread, provider, pull, account) =>
       guides.write(await pullProvider(at.root), pull, {

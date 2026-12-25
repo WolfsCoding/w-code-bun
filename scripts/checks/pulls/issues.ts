@@ -204,9 +204,16 @@ try {
   await button("Save").click();
   await page.getByRole("heading", { name: "Return focus to search" }).waitFor();
   await button("Edit description").click();
-  await page.getByRole("textbox", { name: "Description" }).fill("Updated description");
+  await page
+    .getByRole("textbox", { name: "Description" })
+    .fill("Updated description\n\n- [ ] Retest\n\n| Key | Works |\n| --- | --- |\n| Tab | yes |");
   await button("Save").click();
   await page.getByText("Updated description").waitFor();
+  await page.locator(".is-body table").waitFor();
+  await page.locator(".is-body li").getByRole("checkbox").check();
+  await page.locator(".is-body input:enabled:checked").waitFor();
+  assert.match(rows[0].body, /- \[x\] Retest/);
+  await shot("task");
   await button("Change labels").click();
   await page.locator(".is-pop button").filter({ hasText: "enhancement" }).click();
   await page.locator(".is-prop .is-label").filter({ hasText: "enhancement" }).waitFor();
@@ -227,7 +234,7 @@ try {
   mode = "demo";
   await button("Comment").click();
   await page.getByText("Test comment", { exact: true }).waitFor();
-  assert.equal(writes, 7);
+  assert.equal(writes, 8);
   await button("Linked from 1 thread").click();
   await page.locator("dialog button").first().click();
   await page.getByLabel("Thread actions").click();

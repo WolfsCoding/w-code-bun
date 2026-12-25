@@ -62,6 +62,17 @@ await pullPage(pulls, async ({ page, github, root, detail, actions, row, button,
   await detail.getByText("Layer 3 of 3 in stack").waitFor();
   assert.deepEqual(last(), { name: "POST stacks", input: { pull_requests: [281, 282, 283] } });
 
+  // The list shows the layers too, and does without them where GitHub does not tell.
+  const reload = tip(page.locator(".pulls"), "Refresh pull requests");
+  github.refuse("layers", "Field 'stack' doesn't exist on type 'PullRequest'");
+  await reload.click();
+  await tip(row(283), "Layer 3 of 3 in stack").waitFor({ state: "detached" });
+  await row(283).getByText("Checks passed").waitFor();
+  github.refuse("layers");
+  await reload.click();
+  await tip(row(283), "Layer 3 of 3 in stack").getByText("3/3").waitFor();
+  await tip(row(281), "Layer 1 of 3 in stack").waitFor();
+
   await stack.click();
   await shot("stack-menu");
   await menu.getByRole("button", { name: /#282/ }).click();

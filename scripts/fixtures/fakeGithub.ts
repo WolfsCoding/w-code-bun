@@ -48,6 +48,15 @@ export function fakePull(number: number, title: string, author = viewer) {
     files: files as FakeFile[],
     /** The oldest first. */
     commits: [] as { sha: string; message: string; files: FakeFile[] }[],
+    /** Commits of the base branch that are not in it yet. */
+    behind: 0,
+    fork: false,
+    maintainerEdits: false,
+    branchDeleted: false,
+    /** Workflow runs that wait for approval. */
+    waiting: [] as number[],
+    /** Who reacted to what, by the ID of the comment, or "" for the description. */
+    reactions: {} as Record<string, Record<string, string[]>>,
   };
 }
 const colors: Record<string, string> = { bug: "d73a4a", search: "0e8a16", "needs tests": "fbca04" };
@@ -98,7 +107,23 @@ export async function fakeGithub(profile: string, pulls: FakePull[]) {
     author: { login: author },
     createdAt: ago(minutes),
     body,
+    viewerCanUpdate: author === viewer,
+    viewerCanDelete: author === viewer,
   });
+  /** Where a comment is kept. The IDs of comments and reviews name their pull request. */
+  function kept(id: string) {
+    const [kind, number, index, reply] = id.split("_");
+    const pull = find(Number(number));
+    if (!pull) return;
+    const [__typename, list] =
+      kind === "C"
+        ? (["IssueComment", pull.comments] as const)
+        : kind === "R"
+          ? (["PullRequestReview", pull.reviews] as const)
+          : (["PullRequestReviewComment", pull.threads[Number(index)]?.comments ?? []] as const);
+    const at = Number(reply ?? index);
+    return list[at] && { __typename, pull, list, at };
+  }
   const byThread = (id: string) => {
     const [, number, index] = id.split("_");
     return find(Number(number))!.threads[Number(index)];
@@ -115,7 +140,11 @@ export async function fakeGithub(profile: string, pulls: FakePull[]) {
       repository: { nameWithOwner: repository },
       state: pull.state,
       isDraft: pull.isDraft,
-      author: { login: pull.author },
+      author: {
+        __typename: pull.author.endsWith("[bot]") ? "Bot" : "User",
+        login: pull.author.replace("[bot]", ""),
+      },
+      createdAt: pull.updatedAt,
       updatedAt: pull.updatedAt,
       additions: 86,
       deletions: 21,
@@ -135,8 +164,23 @@ export async function fakeGithub(profile: string, pulls: FakePull[]) {
       ),
       locked: false,
       viewerDidAuthor: pull.author === viewer,
-      reviews: nodes(pull.reviews.map((item, i) => ({ ...remark(item, "R" + i), state: item.state }))),
-      comments: nodes(pull.comments.map((item, i) => remark(item, "C" + i))),
+      isCrossRepository: pull.fork,
+      maintainerCanModify: pull.maintainerEdits,
+      viewerCanUpdateBranch: open && pull.behind > 0,
+      headRef: pull.branchDeleted ? null : { target: { oid: pull.sha } },
+      headRepository: {
+        id: "REPO",
+        nameWithOwner: pull.fork ? pull.author + "/orbit" : repository,
+        viewerPermission: pull.fork ? "READ" : rules.permission,
+        defaultBranchRef: { name: "main" },
+      },
+      reviews: nodes(
+        pull.reviews.map((item, i) => ({
+          ...remark(item, `R_${pull.number}_${i}`),
+          state: item.state,
+        })),
+      ),
+      comments: nodes(pull.comments.map((item, i) => remark(item, `C_${pull.number}_${i}`))),
       reviewThreads: nodes(
         pull.threads.map((thread, i) => ({
           id: `T_${pull.number}_${i}`,
@@ -150,7 +194,7 @@ export async function fakeGithub(profile: string, pulls: FakePull[]) {
           viewerCanReply: true,
           viewerCanResolve: !thread.resolved,
           viewerCanUnresolve: !!thread.resolved,
-          comments: nodes(thread.comments.map((item, j) => remark(item, `T${i}_${j}`))),
+          comments: nodes(thread.comments.map((item, j) => remark(item, `L_${pull.number}_${i}_${j}`))),
         })),
       ),
       commits: { nodes: [{ commit: { statusCheckRollup: rollup(pull) } }] },
@@ -169,7 +213,47 @@ export async function fakeGithub(profile: string, pulls: FakePull[]) {
     };
   }
 
-  const mutations: Record<string, (input: any) => string | void> = {
+  const rewrite = (id: string, body: string) => {
+    const { list, at } = kept(id)!;
+    list[at].body = body;
+  };
+  const remove = ({ id }: { id: string }) => {
+    const { list, at } = kept(id)!;
+    list.splice(at, 1);
+  };
+  const people = (id: string, content: string) => {
+    const pull = id.startsWith("PR_") ? byId(id) : kept(id)!.pull;
+    const given = (pull.reactions[id.startsWith("PR_") ? "" : id] ??= {});
+    return (given[content] ??= []);
+  };
+  const mutations: Record<string, (input: any) => string | object | void> = {
+    updatePullRequestBranch({ pullRequestId, expectedHeadOid }) {
+      const pull = byId(pullRequestId);
+      if (expectedHeadOid !== pull.sha) return "The head branch was modified.";
+      Object.assign(pull, { behind: 0, sha: sha("c") });
+    },
+    updateRefs({ refUpdates: [{ name }] }) {
+      pulls.find((pull) => "refs/heads/" + pull.head === name)!.branchDeleted = true;
+    },
+    revertPullRequest({ pullRequestId }) {
+      const { number, title } = byId(pullRequestId);
+      const opened = fakePull(900 + (number % 100), `Revert "${title}"`);
+      pulls.unshift(opened);
+      return { revertPullRequest: { number: opened.number } };
+    },
+    updateIssueComment: ({ id, body }) => rewrite(id, body),
+    updatePullRequestReview: ({ pullRequestReviewId, body }) => rewrite(pullRequestReviewId, body),
+    updatePullRequestReviewComment: ({ pullRequestReviewCommentId, body }) =>
+      rewrite(pullRequestReviewCommentId, body),
+    deleteIssueComment: remove,
+    deletePullRequestReviewComment: remove,
+    addReaction({ subjectId, content }) {
+      people(subjectId, content).push(viewer);
+    },
+    removeReaction({ subjectId, content }) {
+      const given = people(subjectId, content);
+      given.splice(given.indexOf(viewer), 1);
+    },
     mergePullRequest({ pullRequestId, expectedHeadOid }) {
       const pull = byId(pullRequestId);
       if (expectedHeadOid !== pull.sha)
@@ -195,8 +279,9 @@ export async function fakeGithub(profile: string, pulls: FakePull[]) {
     convertPullRequestToDraft({ pullRequestId }) {
       byId(pullRequestId).isDraft = true;
     },
-    updatePullRequest({ pullRequestId, ...changes }) {
-      Object.assign(byId(pullRequestId), changes);
+    updatePullRequest({ pullRequestId, maintainerCanModify, ...changes }) {
+      const pull = Object.assign(byId(pullRequestId), changes);
+      if (maintainerCanModify !== undefined) pull.maintainerEdits = maintainerCanModify;
     },
     markFileAsViewed({ pullRequestId, path }) {
       byId(pullRequestId).viewed[path] = "VIEWED";
@@ -231,15 +316,68 @@ export async function fakeGithub(profile: string, pulls: FakePull[]) {
     if (/^\s*mutation/.test(query)) {
       const field = name.replace("Workspace", "");
       assert(mutations[field], "Unexpected mutation " + name);
-      const refused = refusals.get(field) ?? mutations[field](variables.input);
-      if (refused) return { refused };
+      const answer = refusals.get(field) ?? mutations[field](variables.input);
+      if (typeof answer === "string") return { refused: answer };
       writes.push({ name: field, input: variables.input });
-      return { json: { data: { [field]: { clientMutationId: null } } } };
+      return { json: { data: { [field]: { clientMutationId: null, ...answer } } } };
+    }
+    if (name === "WorkspacePullRemark") {
+      const found = kept(variables.id);
+      const owner = (number: number) => ({ number, repository: { nameWithOwner: repository } });
+      const node = variables.id.startsWith("PR_")
+        ? { __typename: "PullRequest", ...owner(byId(variables.id).number) }
+        : found && {
+            __typename: found.__typename,
+            body: found.list[found.at].body,
+            [found.__typename === "IssueComment" ? "commented" : "pullRequest"]: owner(
+              found.pull.number,
+            ),
+          };
+      return { json: { data: { node: node ?? null } } };
+    }
+    if (name === "WorkspacePullReactions") {
+      const listed = (variables.ids as string[]).map((id) => {
+        const pull = id.startsWith("PR_") ? byId(id) : kept(id)?.pull;
+        const given = pull?.reactions[id.startsWith("PR_") ? "" : id] ?? {};
+        return {
+          id,
+          viewerCanReact: true,
+          reactionGroups: Object.entries(given).map(([content, logins]) => ({
+            content,
+            viewerHasReacted: logins.includes(viewer),
+            reactors: nodes(logins.map((login) => ({ login }))),
+          })),
+        };
+      });
+      return { json: { data: { nodes: listed } } };
+    }
+    if (name === "WorkspacePullLayers") {
+      const refused = refusals.get("layers");
+      if (refused) return { refused };
+      const layers = [...query.matchAll(/p(\d+): /g)].map(([, text]) => {
+        const number = Number(text);
+        const stack = stacks.find((stack) => stack.includes(number));
+        return [
+          "p" + number,
+          {
+            number,
+            stack: stack ? { size: stack.length } : null,
+            stackEntry: stack ? { position: stack.indexOf(number) + 1 } : null,
+          },
+        ];
+      });
+      return { json: { data: { repository: Object.fromEntries(layers) } } };
     }
     if (name === "WorkspacePulls") {
       const { q } = variables as { q: string };
+      const wanted = (name: string) => new RegExp(` ${name}:"?([^" ]+)`).exec(q)?.[1];
+      const state = (pull: FakePull) => rollup(pull)?.state.toLowerCase();
       const listed = pulls.filter(
         (pull) =>
+          [undefined, pull.author.replace(/^(.+)\[bot\]$/, "app/$1")].includes(wanted("author")) &&
+          (!wanted("label") || pull.labels.includes(wanted("label")!)) &&
+          [undefined, String(pull.isDraft)].includes(wanted("draft")) &&
+          [undefined, state(pull)].includes(wanted("status")) &&
           (!q.includes("is:open") || pull.state === "OPEN") &&
           (!q.includes("is:merged") || pull.state === "MERGED") &&
           (!q.includes("is:closed") || pull.state === "CLOSED"),
@@ -269,6 +407,15 @@ export async function fakeGithub(profile: string, pulls: FakePull[]) {
       return { json: { data: { node: byThread(variables.id) ? { pullRequest } : null } } };
     }
     const pull = find(variables.number);
+    if (name === "WorkspacePullBehind") {
+      const pullRequest = { baseRef: { compare: { behindBy: pull!.behind } } };
+      return { json: { data: { repository: { pullRequest } } } };
+    }
+    if (name === "WorkspacePullBranch") {
+      const above = pulls.filter((one) => one.base === variables.head && one.state === "OPEN");
+      const repository = { pullRequest: raw(pull!), pullRequests: nodes(above) };
+      return { json: { data: { repository } } };
+    }
     if (name === "WorkspacePullViewed") {
       const listed = pull!.files.map(({ filename }) => ({
         path: filename,
@@ -379,6 +526,19 @@ export async function fakeGithub(profile: string, pulls: FakePull[]) {
         : { refused: "Not Found", status: 404 };
     }
     const name = method + " " + path.replace(`repos/${repository}/`, "");
+    if (name.startsWith("GET actions/runs?")) {
+      const wanted = new URLSearchParams(name.split("?")[1]).get("head_sha");
+      const runs = pulls
+        .filter((pull) => pull.sha === wanted)
+        .flatMap((pull) => pull.waiting.map((id) => ({ id, head_sha: pull.sha, pull_requests: [] })));
+      return { json: { total_count: runs.length, workflow_runs: runs } };
+    }
+    const run = Number(/^POST actions\/runs\/(\d+)\/approve$/.exec(name)?.[1]);
+    if (run) {
+      writes.push({ name, input: body });
+      for (const pull of pulls) pull.waiting = pull.waiting.filter((id) => id !== run);
+      return {};
+    }
     const [, number, list, entry] =
       /^(?:POST|DELETE) (?:issues|pulls)\/(\d+)\/(labels|assignees|requested_reviewers)(?:\/(.+))?$/.exec(
         name,
@@ -399,6 +559,12 @@ export async function fakeGithub(profile: string, pulls: FakePull[]) {
     return {};
   }
 
+  /** An upload to a private repository gets an address that is signed for a while. */
+  const rendered = (text: string) => {
+    const id = /assets\/([\w-]+)/.exec(text)![1];
+    const signed = `https://private-user-images.githubusercontent.com/1/${id}.png?a=1&amp;jwt=token`;
+    return `<p dir="auto"><a href="${signed}"><img src="${signed}" alt="" /></a></p>`;
+  };
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -412,6 +578,8 @@ export async function fakeGithub(profile: string, pulls: FakePull[]) {
         args.length === 4 ? [...args.slice(0, 3), "", "GET", args[3]] : args;
       let answer: Answer;
       try {
+        if (path === "markdown")
+          return Response.json({ stdout: rendered(JSON.parse(input).text), stderr: "", code: 0 });
         answer =
           first === "graphql"
             ? graphql(JSON.parse(input))

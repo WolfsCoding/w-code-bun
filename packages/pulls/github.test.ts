@@ -373,7 +373,10 @@ test("a pull request draft is written from the commits against the default branc
   });
   expect(calls).toEqual([["pulls", { head: "example:search", state: "open", per_page: "1" }]]);
   work.commits.pop();
-  expect((await pullDraft(client, work, "develop")).body).toBe("Spaces no longer count.");
+  calls.length = 0;
+  const onDevelop = await pullDraft(client, work, "develop");
+  expect(onDevelop).toMatchObject({ body: "Spaces no longer count.", below: undefined });
+  expect(calls).toContainEqual(["pulls", { head: "example:develop", state: "open", per_page: "1" }]);
   const taken = publishing([{ number: 9, title: "Search", draft: false }]);
   expect((await pullDraft(taken.client, taken.work)).existing).toMatchObject({
     number: 9,
