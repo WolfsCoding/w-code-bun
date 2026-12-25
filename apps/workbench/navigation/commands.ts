@@ -1,4 +1,3 @@
-import { useState } from "react";
 import {
   ArrowLeft,
   ArrowLeftRight,
@@ -17,19 +16,25 @@ import {
   Hash,
   Import,
   Keyboard,
+  Maximize,
   MessagesSquare,
+  Minimize,
+  Palette,
   PanelLeft,
   PanelRight,
   PanelTop,
   Redo2,
   Replace,
+  RotateCcwSquare,
   Save,
   Search,
   Server,
   Settings,
   Smartphone,
+  SquareDashed,
   SquarePen,
   SquareTerminal,
+  SunMoon,
   TextSelect,
   Undo2,
   X,
@@ -38,8 +43,9 @@ import {
 import type { Command as CommandId } from "../../../packages/preferences/keymap";
 import { shownKey } from "../../../packages/preferences/keys";
 import type { Panel } from "../app/state";
-import type { Project, Thread } from "../../../packages/protocol";
+import type { Project } from "../../../packages/protocol";
 import type { ProjectActions } from "../app/workspace";
+import type { useHistory } from "./history";
 
 export type Action = [icon: LucideIcon, label: string, run: () => void, hint?: string];
 export type NavigationTools = {
@@ -51,29 +57,6 @@ export type NavigationTools = {
   frontend?: { use: () => void; restore?: () => void };
 };
 export type Menu = { label: string; groups: Action[][] };
-
-export function useThreadHistory(
-  threads: Thread[],
-  current: string | null,
-  select: (id: string) => void,
-) {
-  const [history, setHistory] = useState({ ids: current === null ? [] : [current], at: 0 });
-  const { ids, at } = history;
-  if (current !== null && ids[at] !== current) {
-    const next = [...ids.slice(0, at + 1), current].slice(-100);
-    setHistory({ ids: next, at: next.length - 1 });
-  }
-  function target(direction: number) {
-    for (let i = at + direction; i >= 0 && i < ids.length; i += direction) {
-      if (ids[i] === current || !threads.some((t) => t.id === ids[i])) continue;
-      return () => {
-        setHistory({ ids, at: i });
-        select(ids[i]);
-      };
-    }
-  }
-  return { back: target(-1), forward: target(1) };
-}
 
 type Options = {
   projects: ProjectActions;
@@ -94,7 +77,14 @@ type Options = {
   view: (panel: Panel) => void;
   toggleLeft: () => void;
   toggleRight: () => void;
-  history: ReturnType<typeof useThreadHistory>;
+  history: ReturnType<typeof useHistory>;
+  reopenTab?: () => void;
+  maximized: boolean;
+  maximizePanel: () => void;
+  changeTheme: () => void;
+  switchAppearance: () => void;
+  /** Starts a thread that belongs to no project. */
+  withoutProject?: () => void;
   commands: () => void;
   shortcuts: () => void;
 };
@@ -110,6 +100,13 @@ export function navigationMenus(o: Options): Menu[] {
       FolderPen,
       "New Thread in…",
       () => o.pick("New thread in project", (p) => projects.newThread(p.id)),
+    ]);
+  if (o.withoutProject)
+    threads.push([
+      SquareDashed,
+      "New Thread without a Project",
+      o.withoutProject,
+      shownKey("newThreadWithoutProject"),
     ]);
   threads.push([Import, "Import Conversations…", o.importThreads]);
   const file: Action[] = [[FolderPlus, "Add Project…", projects.add, shownKey("addProject")]];
@@ -188,14 +185,25 @@ export function navigationMenus(o: Options): Menu[] {
       [
         [PanelLeft, "Toggle Thread Sidebar", o.toggleLeft, shownKey("sidebar")],
         [PanelRight, "Toggle Side Panel", o.toggleRight, shownKey("panel")],
+        [
+          o.maximized ? Minimize : Maximize,
+          o.maximized ? "Restore Side Panel" : "Maximize Side Panel",
+          o.maximizePanel,
+          shownKey("maximizePanel"),
+        ],
       ],
       panels,
+      [
+        [Palette, "Change Theme…", o.changeTheme, shownKey("theme")],
+        [SunMoon, "Switch Appearance", o.switchAppearance, shownKey("cycleAppearance")],
+      ],
       ...(frontend.length ? [frontend] : []),
     ],
   });
   const go: Action[] = [];
   if (history.back) go.push([ArrowLeft, "Back", history.back, shownKey("back")]);
   if (history.forward) go.push([ArrowRight, "Forward", history.forward, shownKey("forward")]);
+  if (o.reopenTab) go.push([RotateCcwSquare, "Reopen Closed Tab", o.reopenTab, shownKey("reopenTab")]);
   go.push([ArrowLeftRight, "Switch Thread…", o.switchThread, shownKey("switchThread")]);
   if (thread) go.push([Ellipsis, "Thread Actions…", thread.menu]);
   const goToLine = thread?.goToLine ?? (editor && (() => editor.run("editor.action.gotoLine")));

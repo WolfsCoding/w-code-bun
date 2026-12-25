@@ -10,7 +10,12 @@ export type EditorGroup = {
   rendered?: string[];
   size?: number;
 };
-type HostTabs = { tabs: string[]; active: string; editorGroups?: EditorGroup[]; activeGroup?: string };
+export type HostTabs = {
+  tabs: string[];
+  active: string;
+  editorGroups?: EditorGroup[];
+  activeGroup?: string;
+};
 export type GroupAction =
   | { type: "open" | "close" | "pin"; path: string; id?: string }
   | { type: "render"; path: string; id?: string; on: boolean }

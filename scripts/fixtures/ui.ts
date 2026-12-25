@@ -1,9 +1,15 @@
 import type { Locator, Page } from "playwright";
 
-/** Finds elements by the exact text of their tooltip. A bare data-tip shows the aria-label. */
+/**
+ * Finds elements by the text of their tooltip. A bare data-tip shows the aria-label, and a
+ * tooltip can go on after it with " · " and a hint.
+ */
 export function tip(scope: Page | Locator, text: string) {
   const value = JSON.stringify(text);
-  return scope.locator(`[data-tip=${value}], [data-tip="true"][aria-label=${value}]`);
+  const more = JSON.stringify(text + " · ");
+  return scope.locator(
+    `[data-tip=${value}], [data-tip="true"][aria-label=${value}], [data-tip^=${more}][aria-label=${value}]`,
+  );
 }
 
 /** Picks an option of the app's Select by value. */

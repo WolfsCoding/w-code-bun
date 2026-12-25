@@ -98,7 +98,11 @@ export function Popout({ id }: { id: string }) {
   const workspace = view && workspaceOf(view.thread, [view.project]);
   if (!view || !workspace) return null;
   const { thread, preferences, look, scratch, requests = [], status } = view;
-  setKeymap(preferences.bindings, () => ({ isDesktop: true, threadOpen: true }));
+  setKeymap(preferences.bindings, () => ({
+    isDesktop: true,
+    threadOpen: true,
+    threadRunning: !!status,
+  }));
   const { style, ...attributes } = appearance(preferences);
   const projects: ProjectActions = {
     ...{ list: [view.project], archived: [], scratch },

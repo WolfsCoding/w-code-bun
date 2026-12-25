@@ -25,6 +25,7 @@ export function setKeymap(next: Bindings, context: () => KeyContext) {
 const mac = typeof navigator !== "undefined" && navigator.platform.startsWith("Mac");
 function contextOf(target: EventTarget | null): KeyContext {
   const within = (selector: string) => target instanceof Element && !!target.closest(selector);
+  const composer = target instanceof Element && target.closest(".composer .cm-content");
   const terminalFocus = within(".xterm");
   const { terminalSelection, ...rest } = state();
   return {
@@ -34,7 +35,8 @@ function contextOf(target: EventTarget | null): KeyContext {
     editorTextFocus: within(".we-input"),
     editorFocus: within(".we-editor"),
     editorPaneFocus: within(".editor-pane"),
-    composerFocus: within(".composer .cm-content"),
+    composerFocus: !!composer,
+    composerEmpty: !!composer && (composer as Element & { value?: string }).value === "",
     terminalFocus,
     terminalSelection: terminalFocus && !!terminalSelection,
   };
@@ -104,7 +106,8 @@ export function installKeymap() {
       // draws only the lines in view, so the browser could not select all of it.
       const { editorTextFocus, composerFocus } = contextOf(target);
       const history = command === "undo" || command === "redo";
-      if ((history && editorTextFocus) || ((history || command === "selectAll") && composerFocus)) return;
+      if ((history && editorTextFocus) || ((history || command === "selectAll") && composerFocus))
+        return;
       if (rulesOf({}, command).some(({ key }) => pressed(event).includes(normalKey(key)!))) return;
       event.preventDefault();
       event.stopImmediatePropagation();

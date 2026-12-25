@@ -64,11 +64,20 @@ import { SubagentView, useOpenSubagent } from "./SubagentView";
 import { Tasks } from "./Tasks";
 import { Watching } from "./Watching";
 import { ModelPicker } from "./ModelPicker";
-import { effortGlyph, effortLabel, effortsOf, modelName, threadEffort, threadModel } from "./models";
+import {
+  effortGlyph,
+  effortLabel,
+  effortsOf,
+  modelName,
+  stepEffort,
+  threadEffort,
+  threadModel,
+} from "./models";
 import { DraftAttachments } from "./AttachmentChips";
 import { AttachmentViewer, type Viewed } from "./AttachmentViewer";
 import { dropSend, holdSend, releaseSend, useHeld } from "./heldSends";
 import { TraitIcons } from "./ModelTraits";
+import { SnapShotChip } from "./SnapShotChip";
 import { loadModels, useLiveModels } from "./useModels";
 import { permissionModes } from "./permissions";
 import {
@@ -112,6 +121,7 @@ import type { RequestAnswer, SendMode } from "./useChatRuns";
 import { ThreadPlace } from "../worktrees/ThreadPlace";
 import type { ModelPick } from "../threads/severalModels";
 import { sideQuestion } from "../threads/sideChats";
+import { stops } from "./stopKey";
 import "./chat.css";
 
 type ChatProps = {
@@ -131,6 +141,11 @@ type ChatProps = {
   /** Saves the models starred in the model picker. */
   setFavoriteModels: (keys: string[]) => void;
   send: (how?: SendMode) => void;
+  /**
+   * Plans where to go once this message is sent. Sending can move the thread in the list, so
+   * the plan is made before it. Absent where there is no list to go through.
+   */
+  moveOn?: () => () => void;
   /** Sends the message to each model in a thread of its own. Returns those that could not start. */
   sendToModels?: (picks: ModelPick[]) => Promise<ModelPick[]>;
   /** Starts a queued follow-up now: the first one, or the one with this id. */
@@ -181,6 +196,7 @@ type ChatProps = {
 export type ChatHandle = {
   /** Opens the picker of W Code's Rewind, Fork or Start a Side Chat command. */
   forks: () => void;
+  focus: () => void;
 };
 // Labels of wc-threads forks.ts.
 const forkActions = {
@@ -259,6 +275,7 @@ export function Chat(props: ChatProps) {
     }
   }
   useImperativeHandle(props.ref, () => ({
+    focus: () => input.current?.focus(),
     forks() {
       const { thread, openParent, askAside } = latest.current;
       const actions = (["edit", "rewind", "fork"] as const).filter(
@@ -481,9 +498,10 @@ export function Chat(props: ChatProps) {
   const followUp = (other: boolean) =>
     busy ? followUpAction(preferred, other, steerBlocked) : undefined;
   const steers = !t.editing && followUp(false) === "steer";
+  const moves = props.moveOn && !queued && !t.editing ? (draft ? "background" : "next") : undefined;
   const sending: { name: string; tip?: string } = t.editing
     ? { name: "Save queued message" }
-    : sendLabel(followUp(false), steerBlocked, queued);
+    : sendLabel(followUp(false), steerBlocked, queued, moves);
   function submit(other = false) {
     if (pending || !valid || held) return;
     close();
@@ -504,8 +522,10 @@ export function Chat(props: ChatProps) {
     if (several.length) return void startSeveral();
     const compacts = stale && !t.keepHistory && !isCompact(t.draft);
     const how = compacts ? "compact" : followUp(other) === "steer" ? "steer" : "send";
+    const leave = other && moves ? props.moveOn!() : undefined;
     if (copying) holdSend(t.id, how);
     else send(how);
+    leave?.();
   }
   /** The next message then starts a new session. */
   function clear() {
@@ -657,12 +677,15 @@ export function Chat(props: ChatProps) {
       // With a side chat open there are two composers. The keys are for the one in use.
       if (pending || !!document.activeElement?.closest(".side-chat") !== !!t.side) return;
       if (e.key === "Escape" && !picker) dropSend(t.id);
+      const command = commandOf(e);
       if (e.key === "Escape" && (picker || token || stashIndex !== undefined)) {
         e.preventDefault();
         close();
         openStash(undefined);
+      } else if (command === "stopThread" && stops(e)) {
+        e.preventDefault();
+        cancel();
       }
-      const command = commandOf(e);
       if (command === "stash") {
         e.preventDefault();
         if (!e.repeat && !picker) stashDraft();
@@ -670,6 +693,11 @@ export function Chat(props: ChatProps) {
       if ((command === "model" || command === "permissions") && !queued && !isClosed(t)) {
         e.preventDefault();
         pick(command);
+      }
+      if ((command === "effortUp" || command === "effortDown") && !queued && !isClosed(t)) {
+        e.preventDefault();
+        const next = stepEffort(model, effort, command === "effortUp" ? 1 : -1);
+        if (next) patch({ effort: next });
       }
     }
     window.addEventListener("keydown", keys);
@@ -1093,7 +1121,9 @@ export function Chat(props: ChatProps) {
                   data-tip={sending.tip ?? true}
                   aria-label={sending.name}
                   aria-keyshortcuts={
-                    busy && !steerBlocked ? otherShortcut(preferences.sendShortcut) : undefined
+                    moves || (busy && !steerBlocked)
+                      ? otherShortcut(preferences.sendShortcut)
+                      : undefined
                   }
                   disabled={!valid || held}
                   onClick={(e) => submit(e.ctrlKey || e.metaKey)}
@@ -1102,7 +1132,13 @@ export function Chat(props: ChatProps) {
                 </button>
               )}
               {busy && !pending && (
-                <button className="submit" data-tip aria-label="Stop agent" onClick={cancel}>
+                <button
+                  className="submit"
+                  data-tip
+                  aria-label="Stop agent"
+                  aria-keyshortcuts={ariaKey("stopThread")}
+                  onClick={cancel}
+                >
                   <Square fill="currentColor" />
                 </button>
               )}

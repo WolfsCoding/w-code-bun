@@ -132,6 +132,14 @@ test("a follow-up does the preferred action, the other one when asked, and queue
 test("the send button says what a message sent now does", () => {
   expect(sendLabel(undefined, undefined, false)).toEqual({ name: "Send message" });
   expect(sendLabel(undefined, undefined, true)).toEqual({ name: "Queue message" });
+  expect(sendLabel(undefined, undefined, false, "next")).toEqual({
+    name: "Send message",
+    tip: "Send message · open next thread with",
+  });
+  expect(sendLabel(undefined, undefined, false, "background")).toEqual({
+    name: "Send message",
+    tip: "Send message · in the background with",
+  });
   expect(sendLabel("steer", undefined, false)).toEqual({
     name: "Steer message",
     tip: "Steer message · queue it instead with",

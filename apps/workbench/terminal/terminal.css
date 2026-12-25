@@ -47,7 +47,8 @@ main.term-layout {
     grid-area: 1/1/2/-1;
   }
 }
-/* A thread without files, Todos, Issues and Pull Requests replace both upper panes. */
+/* A thread without files, a maximized side panel, Todos, Issues and Pull Requests replace both upper panes. */
+.term-layout > .right.full-chat,
 .term-layout:not(:has(> .editor-pane)) > :is(.right, .todos-page, .issues-page, .pulls) {
   grid-area: 1 / editor-start / 2 / tools-end;
   position: relative;

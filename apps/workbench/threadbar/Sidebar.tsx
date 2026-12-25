@@ -9,6 +9,7 @@ import {
   type SetStateAction,
   type MouseEvent,
   type DragEvent,
+  type RefObject,
 } from "react";
 import {
   Archive,
@@ -41,6 +42,7 @@ import {
 } from "lucide-react";
 import { defaults } from "../../../packages/preferences";
 import { commandOf, shownKey } from "../../../packages/preferences/keys";
+import { focusedThread, listKeys } from "./listKeys";
 import { snoozeForever, snoozeOptions } from "../../../packages/preferences/snooze";
 import type { Info, Project, State, Thread, ThreadGroup } from "../../../packages/protocol";
 import { ConfirmDialog } from "../ui/dialogs";
@@ -84,6 +86,8 @@ type Props = {
   select: (id: string) => void;
   /** Opens a thread at a message the search found. */
   openMatch: (id: string, hit: MessageHit) => void;
+  /** Gets the threads that can be worked on, in the order the list shows them. */
+  order?: RefObject<string[]>;
   fork: (thread: Thread) => void;
   /** Whether neither the thread nor one of its side chats runs. */
   canMove: (thread: Thread) => boolean;
@@ -114,6 +118,7 @@ export function Sidebar({
   update,
   select,
   openMatch,
+  order,
   fork,
   canMove,
   askMove,
@@ -221,6 +226,10 @@ export function Sidebar({
     ),
   ];
   const visible = sections.flatMap(shown).map((r) => r.thread.id);
+  useLayoutEffect(() => {
+    if (!order) return;
+    order.current = (["Pinned", "Active", "Working"] as const).flatMap(shown).map((r) => r.thread.id);
+  });
   const buttons = () => Array.from(list.current?.querySelectorAll<HTMLButtonElement>(".tb-open") ?? []);
   const configure = (patch: Preferences) =>
     update((s) => ({ ...s, threadbar: { ...s.threadbar, ...patch } }));
@@ -632,7 +641,11 @@ export function Sidebar({
         const id = visible[Number(jump[1]) - 1];
         if (id) select(id);
       } else if (t && command === "settleThread") move([t.id], t.settled ? "Active" : "Settled");
-      else if (notice && command === "undoThread") commit(notice.previous);
+      else if (command === "toggleRead") {
+        const target = byId.get(focusedThread() ?? current ?? "");
+        if (!target) return;
+        edit([target.id], { unread: !target.unread }, target.unread ? "Mark as Read" : "Mark as Unread");
+      } else if (notice && command === "undoThread") commit(notice.previous);
       else return;
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -923,23 +936,7 @@ export function Sidebar({
           start={startThread}
         />
       </div>
-      <div
-        ref={list}
-        className="tb-list scroll fill"
-        onKeyDown={(e) => {
-          const all = buttons();
-          const i = all.indexOf(e.target as HTMLButtonElement);
-          if (i < 0 || !["Home", "End", "ArrowUp", "ArrowDown"].includes(e.key)) return;
-          e.preventDefault();
-          all[
-            e.key === "Home"
-              ? 0
-              : e.key === "End"
-                ? all.length - 1
-                : i + (e.key === "ArrowDown" ? 1 : -1)
-          ]?.focus();
-        }}
-      >
+      <div ref={list} className="tb-list scroll fill" onKeyDown={(e) => listKeys(e, renaming, rename)}>
         {searching && !messages.searching && !sections.some((s) => rows(s).length) && (
           <p className="muted tb-hint">No matching threads</p>
         )}

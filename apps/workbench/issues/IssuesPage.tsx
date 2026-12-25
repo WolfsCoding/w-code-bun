@@ -45,9 +45,11 @@ export function IssuesPage({ state, change, select, issue, selectIssue, close }:
   const save = (patch: Partial<IssuePreferences>) =>
     change({ issuePreferences: { ...prefs, ...patch } });
   const [query, debounce] = useState(prefs.filters.q);
-  const [expanded, toggle] = useState(true);
+  const [folded, fold] = useState<IssueRef>();
+  const toggle = () => fold((old) => (old === issue ? undefined : issue));
   const [width, resize] = useState(prefs.width ?? Math.floor(innerWidth / 2));
-  const [tabs, setTabs] = useState<IssueRef[]>(issue ? [issue] : []);
+  const [tabs, setTabs] = useState<IssueRef[]>([]);
+  if (issue && !tabs.some((tab) => sameIssue(tab, issue))) setTabs([...tabs, issue]);
   const frame = useRef<HTMLDivElement>(null);
   const filters = { ...prefs.filters, q: query };
   const source = prefs.sources?.[ws.project];
@@ -55,7 +57,7 @@ export function IssuesPage({ state, change, select, issue, selectIssue, close }:
   const read = (cursor: string | null = null) => ws.call("issueList", filters, cursor, scope);
   const list = useRead(JSON.stringify([filters, scope]), async () => ({ ...(await read()), pages: 1 }));
   const { data, busy, error } = list;
-  const open = !!issue && expanded;
+  const open = !!issue && folded !== issue;
   function loadMore() {
     if (!data?.next) return;
     const cursor = data.next;
@@ -68,9 +70,8 @@ export function IssuesPage({ state, change, select, issue, selectIssue, close }:
     );
   }
   function choose(ref: IssueRef) {
-    if (!tabs.some((tab) => sameIssue(tab, ref))) setTabs([...tabs, ref]);
     selectIssue(ref);
-    toggle(true);
+    fold(undefined);
   }
   function refresh() {
     void list.run(async () => {
@@ -92,7 +93,7 @@ export function IssuesPage({ state, change, select, issue, selectIssue, close }:
         return;
       if (commandOf(e) === "panel") {
         e.preventDefault();
-        toggle((v) => !v);
+        toggle();
       }
     }
     window.addEventListener("keydown", keys);
@@ -112,7 +113,7 @@ export function IssuesPage({ state, change, select, issue, selectIssue, close }:
             aria-keyshortcuts={ariaKey("panel")}
             disabled={!issue}
             aria-pressed={open}
-            onClick={() => toggle(!expanded)}
+            onClick={toggle}
           >
             <PanelRight />
           </button>
@@ -230,7 +231,7 @@ export function IssuesPage({ state, change, select, issue, selectIssue, close }:
           />
           <div className="is-detail pane fill">
             <div className="is-header row">
-              <button data-tip aria-label="Back to issues" onClick={() => toggle(false)}>
+              <button data-tip aria-label="Back to issues" onClick={toggle}>
                 <ArrowLeft />
               </button>
               <div className="is-tabs row fill">

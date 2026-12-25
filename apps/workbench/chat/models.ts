@@ -58,6 +58,13 @@ export function threadEffort(model: Model | undefined, effort: string | undefine
   return effort && effortsOf(model).some((level) => level.id === effort) ? effort : model?.effort;
 }
 
+/** The next level in a direction. A CLI that does not say its own is taken to be in the middle. */
+export function stepEffort(model: Model | undefined, effort: string | undefined, by: 1 | -1) {
+  const levels = effortsOf(model);
+  const at = levels.findIndex((level) => level.id === effort);
+  return levels[(at < 0 ? Math.floor((levels.length - 1) / 2) : at) + by]?.id;
+}
+
 // T3 Code's EffortGlyph: these sit above the bar scale and keep their names.
 const namedLevels = new Set(["max", "ultra", "persistent"]);
 const offLevels = new Set(["off", "none"]);

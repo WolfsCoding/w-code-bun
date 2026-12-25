@@ -30,11 +30,13 @@ export function BrowserPane({
   thread,
   desktop,
   attach,
+  closed,
   close,
 }: {
   thread: string;
   desktop: boolean;
   attach: (thread: string, attachment: Attachment) => void;
+  closed: (url: string) => void;
   close: () => void;
 }) {
   const { ready, available, threads } = useBrowserState(true);
@@ -50,6 +52,10 @@ export function BrowserPane({
     browser.send({ type: "new", thread });
     address.current?.focus();
   };
+  function closeTab(tab: BrowserTab) {
+    if (tab.url) closed(tab.url);
+    browser.send({ type: "close", tab: tab.id });
+  }
   function go(typed: string) {
     const url = addressOf(typed);
     if (!url) return;
@@ -62,7 +68,7 @@ export function BrowserPane({
     const mod = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey;
     if (mod && key === "l") address.current?.select();
     else if (mod && key === "t") newTab();
-    else if (mod && key === "w") tab ? browser.send({ type: "close", tab: tab.id }) : close();
+    else if (mod && key === "w") tab ? closeTab(tab) : close();
     else if ((mod && key === "r") || key === "f5") tab && browser.send({ type: "reload", tab: tab.id });
     else if (tab && e.altKey && key === "arrowleft")
       browser.send({ type: "history", tab: tab.id, delta: -1 });
@@ -84,15 +90,12 @@ export function BrowserPane({
                 className="fill"
                 data-tip={item.url || undefined}
                 onClick={() => browser.send({ type: "select", tab: item.id })}
-                onAuxClick={(e) => e.button === 1 && browser.send({ type: "close", tab: item.id })}
+                onAuxClick={(e) => e.button === 1 && closeTab(item)}
               >
                 {item.loading ? <RefreshCw className="wb-loading" /> : <Globe />}
                 <span className="clip">{nameOf(item)}</span>
               </button>
-              <button
-                aria-label={"Close " + nameOf(item)}
-                onClick={() => browser.send({ type: "close", tab: item.id })}
-              >
+              <button aria-label={"Close " + nameOf(item)} onClick={() => closeTab(item)}>
                 <X />
               </button>
             </div>

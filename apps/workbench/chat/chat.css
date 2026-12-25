@@ -66,6 +66,10 @@
   overflow-wrap: anywhere;
   overflow-x: hidden;
 }
+.chat-log:focus-visible {
+  outline: 1px solid var(--blue);
+  outline-offset: -1px;
+}
 .chat-log > *,
 .agent-chat .chat-compose {
   width: var(--lane);

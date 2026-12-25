@@ -9,6 +9,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { flushSync } from "react-dom";
 import {
   Bot,
   ChevronRight,
@@ -34,6 +35,9 @@ import { CommandOutput, TurnContext } from "./CommandOutput";
 import { limitReset } from "./limitStop";
 import { Handoff } from "./Handoff";
 import { SentAttachments, type View } from "./AttachmentChips";
+import { Minimap } from "./Minimap";
+import { inset } from "./turns";
+import { keepPlace, placeIn, placeOf, scrollTopFor, type Place } from "./readingPlace";
 import { clock } from "../app/time";
 import { Answered } from "./Answered";
 import { isPending, shownWork, streamedMessage } from "./display";
@@ -645,18 +649,43 @@ export function Timeline({
   const pinned = useRef(true);
   const top = useRef(0);
   const [away, setAway] = useState(false);
-  const [count, show] = useState(80);
+  /** Where the thread opened, until something else scrolls. What loads late can grow above it. */
+  const opened = useRef<Place>(undefined);
+  const [count, show] = useState(() => {
+    const left = readOnly ? undefined : placeOf(thread.id);
+    return Math.max(80, thread.messages.length - (left?.index ?? Infinity));
+  });
   const start = Math.max(0, thread.messages.length - count);
   const load = (from: number) => show(thread.messages.length - from);
   const { messages } = thread;
   useQuoteSources({ log, messages, start, load, missing: actions.quoteMissing });
   useLayoutEffect(() => {
     const el = log.current!;
-    const sent = openAtLastMessage && Array.from(el.querySelectorAll(".chat-user")).at(-1);
-    if (!sent) return;
-    el.scrollTop += sent.getBoundingClientRect().top - el.getBoundingClientRect().top;
-    updatePosition(el);
+    const last = Array.from(el.querySelectorAll<HTMLElement>(".chat-user")).at(-1);
+    opened.current =
+      (readOnly ? undefined : placeOf(thread.id)) ??
+      (openAtLastMessage && last ? { index: Number(last.dataset.message), offset: 0 } : undefined);
+    reopen(el);
+    if (readOnly) return;
+    return () => keepPlace(thread.id, pinned.current ? undefined : placeIn(el));
   }, []);
+  function reopen(el: HTMLDivElement) {
+    const target = opened.current && scrollTopFor(el, opened.current);
+    if (target === undefined) return;
+    el.scrollTop = target;
+    updatePosition(el);
+  }
+  function jump(index: number) {
+    const el = log.current!;
+    const hidden = index < start;
+    if (hidden) flushSync(() => show(thread.messages.length - index));
+    const target = scrollTopFor(el, { index, offset: -inset });
+    if (target === undefined) return;
+    // A reply that streams in would stop a smooth scroll halfway.
+    const smooth = !hidden && !busy && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+    el.scrollTo({ top: target, behavior: smooth ? "smooth" : "instant" });
+    if (!smooth) updatePosition(el);
+  }
   const prompts = thread.messages.filter((m) => m.role === "user").length;
   const sent = useRef(prompts);
   useLayoutEffect(() => {
@@ -680,6 +709,7 @@ export function Timeline({
     setAway(false);
   }
   function scrolled(el: HTMLDivElement) {
+    if (el.scrollTop !== top.current) opened.current = undefined;
     // The event of our own scroll can come after more text. Only going up leaves the end.
     if (!pinned.current || el.scrollTop < top.current) updatePosition(el);
   }
@@ -696,7 +726,7 @@ export function Timeline({
     observer.observe(el);
     const toggled = () => updatePosition(el);
     el.addEventListener("toggle", toggled, true);
-    const ignore = onGrown(el, () => pinned.current && bottom());
+    const ignore = onGrown(el, () => (pinned.current ? bottom() : reopen(el)));
     return () => {
       ignore();
       observer.disconnect();
@@ -760,6 +790,7 @@ export function Timeline({
         ))}
         {pending && <Handoff from={pending} to={thread} pending />}
       </div>
+      {!children && !readOnly && <Minimap {...{ log, start, jump, messages }} />}
       {!children && (
         <Find
           thread={thread.id}

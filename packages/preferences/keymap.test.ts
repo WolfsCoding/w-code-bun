@@ -49,6 +49,22 @@ test("focus decides what a shared shortcut runs", () => {
   expect(run({}, press("p"), shell)).toBeUndefined();
 });
 
+test("Escape stops a running agent, but not from a field that holds text", () => {
+  const escape = press("Escape", "", "");
+  const composer = { inputFocus: true, composerFocus: true, threadRunning: true };
+  expect(run({}, escape, { threadRunning: true })).toEqual({ command: "stopThread" });
+  expect(run({}, escape, { ...composer, composerEmpty: true })).toEqual({ command: "stopThread" });
+  expect(run({}, escape, composer)).toBeUndefined();
+  expect(run({}, escape, { ...shell, threadRunning: true })).toBeUndefined();
+  expect(run({}, escape)).toBeUndefined();
+});
+
+test("comma and period are found by their place where Shift types something else", () => {
+  expect(run({}, press(";", "Comma", "Ctrl+Shift"))).toEqual({ command: "effortDown" });
+  expect(run({}, press(":", "Period", "Ctrl+Shift"))).toEqual({ command: "effortUp" });
+  expect(run({}, press("<", "Comma", "Ctrl+Shift"))).toEqual({ command: "effortDown" });
+});
+
 test("a changed shortcut replaces the starting one, and the last change wins", () => {
   const bindings: Bindings = { cut: [{ key: "Ctrl+B" }], copy: [{ key: "Ctrl+B", when: "inputFocus" }] };
   expect(run(bindings, press("x"))).toBeUndefined();

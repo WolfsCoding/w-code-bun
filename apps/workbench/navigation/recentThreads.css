@@ -1,0 +1,34 @@
+.recent-threads {
+  --tb-warning: light-dark(#965700, #f2bd6d);
+  --tb-input: light-dark(#652d90, #ad80d7);
+  position: fixed;
+  inset: 0;
+  z-index: 130;
+  -webkit-app-region: no-drag;
+}
+.workbench .recent-threads h2 {
+  margin: 0;
+  padding: 12px 18px 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.recent-threads [role="option"] {
+  cursor: default;
+  user-select: none;
+}
+.recent-threads .wc-results [role="option"] > small {
+  flex: none;
+  max-width: 35%;
+}
+.recent-threads .tb-time {
+  min-width: 56px;
+  margin-left: 0;
+  justify-content: flex-end;
+  color: var(--muted);
+  font-size: 12px;
+}
+.workbench .recent-threads .tb-time svg.lucide {
+  width: 13px;
+  height: 13px;
+}

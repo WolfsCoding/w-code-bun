@@ -31,6 +31,8 @@ import { BrowserPane } from "./browser/BrowserPane";
 import { useBrowser } from "./browser/useBrowser";
 import { hasSource, showsPreview } from "./previews/kinds";
 import { groupsOf, updateGroups, type GroupAction } from "../../packages/editor/groups";
+import { closedFile, nextClosed, rememberClosed, reopenFile } from "../../packages/editor/closedTabs";
+import type { ClosedTab } from "../../packages/editor/closedTabs";
 import { editDirtyBuffers, type BufferEdit } from "../../packages/editor/bufferEdits";
 import { editFiles } from "./editor/fileEdits";
 import {
@@ -148,7 +150,13 @@ import { ariaKey, commandOf, installKeymap, setKeymap, shownKey } from "../../pa
 
 import { ActivityRail, PageRail, Titlebar } from "./navigation";
 import { BranchSwitcher } from "./navigation/BranchSwitcher";
-import { navigationMenus, useThreadHistory, type NavigationTools } from "./navigation/commands";
+import { useRecentThreads } from "./navigation/recentThreads";
+import { RecentThreadSwitcher } from "./navigation/RecentThreadSwitcher";
+import { navigationMenus, type NavigationTools } from "./navigation/commands";
+import { useHistory } from "./navigation/history";
+import { useMaximized } from "./navigation/useMaximized";
+import { installAreas } from "./navigation/areas";
+import { cycleAppearance, themeItems } from "./themes/commands";
 import { UsageDialog } from "./usage/UsageDialog";
 import { useLimits } from "./usage/limits";
 import { ring } from "./usage/model";
@@ -208,6 +216,7 @@ export function Workbench({ info }: { info: Info }) {
   const [reviewMetadata, setReviewMetadata] = useState<DiffMetadata | null>(null);
   const goToDiff = useRef<GoToDiff | null>(null);
   const chat = useRef<ChatHandle>(null);
+  const order = useRef<string[]>([]);
   const keyHandler = useRef<(e: KeyboardEvent) => void>(null);
   const [dialog, show] = useState<WorkbenchDialog | null>(null);
   // `draft` is the thread whose unsent message moves to the added project.
@@ -354,6 +363,22 @@ export function Workbench({ info }: { info: Info }) {
     view("Threads", false, id);
     findAt({ thread: id, message, text: find });
   }
+  const closed = (tab: ClosedTab) =>
+    set((old) => ({ ...old, closedTabs: rememberClosed(old.closedTabs, tab) }));
+  function reopenTab() {
+    const next = nextClosed(state.closedTabs, state.threads);
+    change({ closedTabs: next.closed });
+    const { tab } = next;
+    if (!tab) return;
+    const { thread } = tab;
+    if (thread !== at) select(thread);
+    else if (isPage(panel)) view("Threads");
+    if (!("path" in tab)) return browser.open(tab.url, thread);
+    setReviews((old) => ({ ...old, [thread]: null }));
+    browser.show(false, thread);
+    setReveals((old) => ({ ...old, [thread]: (old[thread] ?? 0) + 1 }));
+    patch((old) => reopenFile(old, tab), thread);
+  }
   function showPulls(target: PullRef | null | undefined, thread = at) {
     if (!thread) return;
     if (target === undefined) return view("Threads");
@@ -465,6 +490,23 @@ export function Workbench({ info }: { info: Info }) {
     const reason = error instanceof Error ? error.message : String(error);
     notify(started + (models && `${models} could not start: ${reason}`));
     return failed;
+  }
+  /** Where Ctrl+Enter goes from here: on through the list, or from a new thread to another one. */
+  function moveOn(from: Thread) {
+    const place = order.current.indexOf(from.id);
+    const following = place < 0 ? undefined : order.current[place + 1];
+    const fresh = !from.messages.length;
+    return () => {
+      flushSync(() => {
+        if (fresh) newThread(from, from.group && { group: from.group });
+        else if (following) {
+          select(following);
+          view("Threads", false, following);
+        } else newThread({ project: from.project });
+      });
+      if (fresh) notify("Started in the background.");
+      chat.current?.focus();
+    };
   }
   function askAside(parent: Thread, question?: string) {
     const next = sides.start(parent);
@@ -996,7 +1038,24 @@ export function Workbench({ info }: { info: Info }) {
       change({ projectScope: [...state.projectScope, project.id] });
     notify("Moved to " + (project.id === scratch ? "No project" : project.name) + ".");
   }
-  const history = useThreadHistory(state.threads, state.current, select);
+  const history = useHistory(
+    state.current === null
+      ? undefined
+      : {
+          thread: state.current,
+          ...(panel === "Pull Requests"
+            ? { page: panel, pull: pullTarget }
+            : panel === "Issues" && { page: panel, issue }),
+        },
+    (id) => state.threads.some((thread) => thread.id === id),
+    (place) => {
+      if (place.page === "Pull Requests") return showPulls(place.pull, place.thread);
+      if (place.thread !== at) select(place.thread);
+      if (place.page) selectIssue(place.issue);
+      if (place.page || place.thread === at) view(place.page ?? "Threads", false, place.thread);
+    },
+  );
+  const recent = useRecentThreads(state.threads, state.current);
   useEffect(() => {
     // The app was started on a folder. Stay on the saved thread when it is in that project.
     const started = projects.find((project) => project.id === info.startProject);
@@ -1116,14 +1175,17 @@ export function Workbench({ info }: { info: Info }) {
         });
         return;
       }
-      for (const path of paths) dispatch({ type: "close", id: group, path });
-      const closed = paths.filter((path) => !shared(path));
+      for (const path of paths) {
+        closed(closedFile(thread, path, group));
+        dispatch({ type: "close", id: group, path });
+      }
+      const unused = paths.filter((path) => !shared(path));
       update((b) => {
         const next = { ...b };
-        for (const path of closed) delete next[path];
+        for (const path of unused) delete next[path];
         return next;
       });
-      setTimeout(() => closed.forEach(release), 0);
+      setTimeout(() => unused.forEach(release), 0);
     }
     const closeTab = (path: string, group: string, force = false) => closeTabs([path], group, force);
     function edit(text: string, path = active) {
@@ -1418,6 +1480,10 @@ export function Workbench({ info }: { info: Info }) {
   const popIn = (id: string) => void call("popIn", id).catch(report);
   const hasWorktrees = !!s && info.worktrees && !!s.repo.branch;
   const page = s && isPage(panel) ? panel : undefined;
+  const [maximized, maximize] = useMaximized([
+    ...[at, page, browser.shown, reveals[at]],
+    ...[s?.thread.active, s?.review],
+  ]);
   const statusPath = s && (s.review ? reviewPath(s.review) : (s.file || s.rendered) && s.active);
   const metadata = s
     ? s.review
@@ -1613,11 +1679,19 @@ export function Workbench({ info }: { info: Info }) {
   }
   const toggleLeft = () => sidebar(!left);
   const toggleRight = () => rightPane(!right);
+  function maximizePanel() {
+    if (page || fullChat) return;
+    if (!right) rightPane(true);
+    if (right || !maximized) maximize();
+  }
+  const changeTheme = () => show({ title: "Change theme", items: themeItems(settings) });
+  const switchAppearance = () => notify(cycleAppearance(settings));
+  const withoutProject = scratch ? () => void newThread({ project: scratch }) : undefined;
   const switchThread = () =>
     show({
       title: "Switch thread",
-      items: state.threads
-        .filter((thread) => !thread.settled && isListed(thread))
+      items: recent()
+        .threads.filter((thread) => !thread.settled)
         .map((thread) => [
           thread.title,
           () => select(thread.id),
@@ -1648,6 +1722,7 @@ export function Workbench({ info }: { info: Info }) {
     terminalOpen: terminal.drawer.open,
     terminalSelection: terminal.current?.terminal.current?.hasSelection(),
     threadOpen: !!s,
+    threadRunning: !!status[(document.activeElement?.closest(".side-chat") && side?.id) || at],
     editorOpen: !!s?.file && !s.review,
     diffOpen: !!s?.review,
   }));
@@ -1658,10 +1733,12 @@ export function Workbench({ info }: { info: Info }) {
     tools,
     view,
     history,
+    reopenTab: nextClosed(state.closedTabs, state.threads).tab && reopenTab,
     commands,
     switchThread,
     toggleLeft,
     toggleRight,
+    ...{ maximized, maximizePanel, changeTheme, switchAppearance, withoutProject },
     files: listed,
     thread: s && {
       menu: threadMenu,
@@ -1806,6 +1883,7 @@ export function Workbench({ info }: { info: Info }) {
         goToLine: inside("input, textarea, select, [contenteditable=true]") ? undefined : reviewLine,
         back: history.back,
         forward: history.forward,
+        reopenTab,
         sidebar: () => sidebar(!left),
         // The issue list has a side panel of its own.
         panel: panel === "Issues" ? undefined : () => rightPane(!right),
@@ -1824,6 +1902,10 @@ export function Workbench({ info }: { info: Info }) {
         devices: () => view("Devices"),
         settings: () => view("Settings"),
         newThread: () => void newThread(),
+        newThreadWithoutProject: withoutProject,
+        maximizePanel,
+        theme: changeTheme,
+        cycleAppearance: () => !e.repeat && switchAppearance(),
         addProject,
         worktrees: hasWorktrees && !dialog ? () => showWorktrees(true) : undefined,
         switchThread,
@@ -1889,6 +1971,7 @@ export function Workbench({ info }: { info: Info }) {
   // The side pane holds the conversation and the panels. It stays mounted while hidden, so
   // every thread finds its search, files and changes as it left them.
   const sideShown = fullChat || (right && !page && (!!s || !needsThread(panel)));
+  const fills = fullChat || (maximized && sideShown);
   const mounted = Object.entries(visited).flatMap(([id, names]) => {
     const thread = state.threads.find((x) => x.id === id);
     const ws = thread && workspaceOf(thread, projects);
@@ -1941,7 +2024,7 @@ export function Workbench({ info }: { info: Info }) {
           />
           <div className="sidebar-host" hidden={!left} style={{ width: widths[0] }}>
             <Sidebar
-              {...{ info, status, state, select, preferences, fork, titles, canMove }}
+              {...{ info, status, state, select, order, preferences, fork, titles, canMove }}
               {...{ openMatch, askMove, canPopOut, popOut }}
               editSnoozes={() => settings.openPage("Threads")}
               projects={projectActions}
@@ -1973,17 +2056,18 @@ export function Workbench({ info }: { info: Info }) {
                   worktrees={hasWorktrees}
                 />
               )}
-              {browser.shown && !page && (
+              {browser.shown && !page && !fills && (
                 <BrowserPane
                   thread={at}
                   desktop={info.desktop}
                   attach={browser.attach}
+                  closed={(url) => closed({ thread: at, url })}
                   close={() => browser.show(false)}
                 />
               )}
               {!fullChat && (
                 <EditorGroups
-                  covered={!!page || browser.shown}
+                  covered={!!page || browser.shown || fills}
                   onGoToLine={(prompt) => show({ title: "Go to line", items: [], ...prompt })}
                   onFindOptionChange={(key, enabled) =>
                     set((old) => ({ ...old, findOptions: { ...old.findOptions, [key]: enabled } }))
@@ -2061,7 +2145,7 @@ export function Workbench({ info }: { info: Info }) {
                 </EditorGroups>
               )}
             </>
-          ) : fullChat ? null : (
+          ) : fills ? null : (
             <section className="pane editor-pane fill" aria-label="No thread selected">
               <div className="welcome fill">
                 <img src="/mark.svg" alt="W Code" />
@@ -2079,10 +2163,10 @@ export function Workbench({ info }: { info: Info }) {
               </div>
             </section>
           )}
-          {sideShown && !fullChat && divider(1)}
+          {sideShown && !fills && divider(1)}
           <aside
-            className={fullChat ? "pane right full-chat" : "pane right"}
-            style={sideShown ? (fullChat ? undefined : { width: panelWidth }) : { display: "none" }}
+            className={fills ? "pane right full-chat" : "pane right"}
+            style={sideShown ? (fills ? undefined : { width: panelWidth }) : { display: "none" }}
           >
             {sideShown && panel === "Threads" && popouts.has(at) && (
               <PoppedOut show={() => popOut(at)} bringBack={() => popIn(at)} />
@@ -2115,6 +2199,7 @@ export function Workbench({ info }: { info: Info }) {
                   }}
                   sendToModels={(picks) => sendToSeveral(chatThread, picks)}
                   send={(how) => sendDraft(chatThread, how)}
+                  moveOn={s && (() => moveOn(chatThread))}
                   checkedOut={info.worktrees ? (s ? startingBranch(s.repo) : "") : undefined}
                   preparing={worktreeStarts.preparing(chatThread.id)}
                   sendQueued={(item) => sendQueued(chatThread, item)}
@@ -2499,6 +2584,11 @@ export function Workbench({ info }: { info: Info }) {
             openThread={select}
           />
         )}
+        <RecentThreadSwitcher
+          {...{ recent, projects, status, select }}
+          threads={state.threads}
+          current={page ? undefined : at}
+        />
         {info.updates && <UpdateNotice />}
         <ThemeCss controller={settings} />
         {notice && (
@@ -2517,6 +2607,7 @@ const container = document.getElementById("root")!;
 // A hot update runs this file again with the workbench already in place.
 if (!container.firstChild) {
   installKeymap();
+  installAreas();
   noteProblems();
   const root = createRoot(container);
   const poppedOut = new URLSearchParams(location.search).get("thread");

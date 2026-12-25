@@ -64,7 +64,7 @@ export function finishRun(thread: Thread) {
   return thread.unread === unread ? thread : { ...thread, unread };
 }
 
-function activityLabel(thread: Thread, status: string) {
+export function activityLabel(thread: Thread, status: string) {
   if (/approval/i.test(status)) return "Approval";
   if (/waiting for input|awaiting input|needs input|user input/i.test(status)) return "Input";
   if (/starting|preparing|queued|connecting/i.test(status)) return "Setting up";

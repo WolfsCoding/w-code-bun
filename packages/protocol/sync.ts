@@ -19,6 +19,7 @@ export const ownStateFields: ReadonlySet<string> = new Set<keyof State>([
   "threadbar",
   "recovery",
   "findOptions",
+  "closedTabs",
 ]);
 
 export type ThreadPatch = {
