@@ -2514,6 +2514,7 @@ try {
     await keepFiles.click();
     await rewindDialog.waitFor({ state: "detached" });
     await title("Thread actions").click();
+    await page.getByRole("menuitem", { name: "More", exact: true }).click();
     await page.getByRole("menuitem", { name: "Start fresh provider session" }).click();
     await rewindSend(rewindExit);
     assert.deepEqual(resumeArgs(), []);

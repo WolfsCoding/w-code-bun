@@ -13,7 +13,7 @@ import {
 } from "@w-code/icons";
 import type { ProjectAction } from "@w-code/protocol";
 import type { ActionIcon } from "@w-code/protocol/project";
-import { ActionMenu } from "../ui/dialogs";
+import { ActionMenu, type MenuItem } from "../ui/dialogs";
 import { openPreview } from "./useActionRuns";
 
 export const actionGlyphs = {
@@ -25,16 +25,35 @@ export const actionGlyphs = {
   debug: Bug,
 } satisfies Record<ActionIcon, typeof Play>;
 
-export function ActionButtons({
-  actions,
-  run,
-  edit,
-}: {
+export type RunnableActions = {
   actions: ProjectAction[];
   run: (action: ProjectAction) => void;
   /** Opens the project's settings, where its actions are edited. */
   edit: () => void;
-}) {
+};
+
+export const actionItems = ({ actions, run, edit }: RunnableActions): MenuItem[] => [
+  ...actions.map((action) => ({
+    label: action.name,
+    icon: createElement(actionGlyphs[action.icon]),
+    hint: action.shortcut,
+    action: () => run(action),
+  })),
+  ...actions.flatMap(({ name, previewUrl }, index) =>
+    previewUrl
+      ? {
+          label: `Open preview of ${name}`,
+          icon: <ExternalLink />,
+          separatorBefore: index === actions.findIndex((action) => action.previewUrl),
+          action: () => void openPreview(previewUrl),
+        }
+      : [],
+  ),
+  { label: "Edit actions…", icon: <Settings />, separatorBefore: true, action: edit },
+];
+
+export function ActionButtons(props: RunnableActions) {
+  const { actions, run, edit } = props;
   const [menu, open] = useState<{ anchor: HTMLElement; keyboard: boolean }>();
   const first = actions.at(0);
   if (!first)
@@ -68,25 +87,7 @@ export function ActionButtons({
           label="Project actions"
           align="end"
           onClose={() => open(undefined)}
-          items={[
-            ...actions.map((action) => ({
-              label: action.name,
-              icon: createElement(actionGlyphs[action.icon]),
-              hint: action.shortcut,
-              action: () => run(action),
-            })),
-            ...actions.flatMap(({ name, previewUrl }, index) =>
-              previewUrl
-                ? {
-                    label: `Open preview of ${name}`,
-                    icon: <ExternalLink />,
-                    separatorBefore: index === actions.findIndex((action) => action.previewUrl),
-                    action: () => void openPreview(previewUrl),
-                  }
-                : [],
-            ),
-            { label: "Edit actions…", icon: <Settings />, separatorBefore: true, action: edit },
-          ]}
+          items={actionItems(props)}
         />
       )}
     </>

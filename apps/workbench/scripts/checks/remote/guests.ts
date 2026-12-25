@@ -75,6 +75,7 @@ try {
   const dialog = owner.getByRole("dialog", { name: "Share with a guest" });
   async function share() {
     await owner.getByRole("button", { name: "Thread actions" }).click();
+    await owner.getByRole("menuitem", { name: "Move or share" }).click();
     await owner.getByText("Share with a guest…").click();
     assert.equal(await dialog.getByLabel("Allow files").count(), 0);
     await dialog.getByLabel("Allow messages").check();

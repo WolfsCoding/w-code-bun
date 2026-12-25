@@ -373,7 +373,7 @@ async function prove({ name, signIn, server, cli, origin, pull, issue }: Service
       await nav("Back");
       await open();
       await page.getByLabel("Thread actions").click();
-      await page.getByText(`Issue ${issue.name} · ${issue.open}`).click();
+      await page.getByText(`Issue ${issue.name}: ${issue.open}`).click();
       await page.getByRole("heading", { name: issue.open }).waitFor();
       await row.waitFor();
     }

@@ -149,6 +149,7 @@ try {
   await busy.waitFor({ state: "detached" });
   assert.equal(await page.locator(".notice").count(), 0);
   await tip(page, "Thread actions").click();
+  await page.getByRole("menuitem", { name: "More", exact: true }).click();
   await page.getByText("Regenerate title", { exact: true }).click();
   await page.locator(".notice").getByText("Codex: rate limited").waitFor();
   await row("sort by name").waitFor();

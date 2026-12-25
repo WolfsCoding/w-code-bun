@@ -481,6 +481,22 @@ test("a secrets file moved without staging is not sent under its new name", asyn
   expect(intended.patch).not.toContain("hunter2");
 });
 
+test("counts the changed lines since the last commit, with new files and what is staged", async () => {
+  write("a.ts", "one\ntwo\nthree\n");
+  expect((await ws.git()).lines).toBeUndefined();
+  git("add", ".");
+  git("commit", "-m", "Add files");
+  expect((await ws.git()).lines).toEqual({ added: 0, removed: 0 });
+  write("a.ts", "one\n2\n");
+  git("add", ".");
+  write("new.ts", "first\nlast without a newline");
+  write("empty.ts", "");
+  write("logo.bin", "a\0b\n");
+  expect((await ws.git()).lines).toEqual({ added: 3, removed: 2 });
+  write("new.ts", "first\n");
+  expect((await ws.git()).lines).toEqual({ added: 2, removed: 2 });
+});
+
 test("files past the size limit are listed without being read", async () => {
   for (let i = 10; i < 30; i++) write(i + ".txt", "x".repeat(500) + "\n");
   const { files, patch } = await ws.commitChanges(1000);

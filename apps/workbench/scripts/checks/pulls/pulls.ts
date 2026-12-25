@@ -306,7 +306,7 @@ try {
   assert.equal(await detailTitle.innerText(), rows[0].title);
   await closePulls();
   await click("Thread actions");
-  await page.getByText("#284 Make project search", { exact: false }).click();
+  await page.getByText("#284: Make project search", { exact: false }).click();
   await page.locator(".pr-run").first().waitFor();
   await click("Saved views");
   await text("Recent merges").waitFor();

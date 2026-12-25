@@ -12,4 +12,5 @@ export const copiesOf = ({ id }: Thread, at: { root?: string; branch?: string })
   ...(at.branch ? [{ label: "Branch", text: at.branch }] : []),
   ...(at.root ? [{ label: "Path", text: at.root }] : []),
 ];
-export const copyAction = ({ label }: Copy) => "Copy " + label[0].toLowerCase() + label.slice(1);
+export const copyAction = ({ label }: Pick<Copy, "label">) =>
+  "Copy " + label[0].toLowerCase() + label.slice(1);

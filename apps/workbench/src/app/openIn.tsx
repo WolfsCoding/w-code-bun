@@ -73,11 +73,8 @@ export function placeIn(text: string, view?: ViewState): Place | undefined {
   return { line: lines.length, column: lines.at(-1)!.length + 1 };
 }
 
-/** A button that lists the apps for a file or a project. `opened` is read again when one is picked. */
-export function OpenInButton({ opened }: { opened: () => Opened }) {
-  const openIn = use(OpenInContext);
-  const [menu, show] = useState<{ anchor: HTMLElement; keyboard: boolean }>();
-  if (!openIn) return null;
+/** The apps for a file or a project. `opened` is read again when one is picked. */
+export function openItems(openIn: OpenIn, opened: () => Opened): MenuItem[] {
   const { path, folder } = opened();
   const items = openIn.targets(opened()).map(({ id, label }, i): MenuItem => {
     const Icon = openIcon(id, folder || !path);
@@ -89,6 +86,14 @@ export function OpenInButton({ opened }: { opened: () => Opened }) {
       action: () => openIn.open(opened(), id, true),
     };
   });
+  return items.length ? items : [{ label: "No installed editors found", disabled: true }];
+}
+
+export function OpenInButton({ opened }: { opened: () => Opened }) {
+  const openIn = use(OpenInContext);
+  const [menu, show] = useState<{ anchor: HTMLElement; keyboard: boolean }>();
+  if (!openIn) return null;
+  const { path } = opened();
   return (
     <>
       <button
@@ -109,7 +114,7 @@ export function OpenInButton({ opened }: { opened: () => Opened }) {
           label="Open in"
           align="end"
           onClose={() => show(undefined)}
-          items={items.length ? items : [{ label: "No installed editors found", disabled: true }]}
+          items={openItems(openIn, opened)}
         />
       )}
     </>

@@ -136,7 +136,7 @@ try {
     .getByRole("button", { name: "Back", exact: true })
     .click();
   await page.getByLabel("Thread actions").click();
-  await page.getByText("Issue #12 · Focus gets lost").click();
+  await page.getByText("Issue #12: Focus gets lost").click();
   await page.getByRole("link", { name: "Open #12 on GitLab" }).waitFor();
 
   await choose("All projects");

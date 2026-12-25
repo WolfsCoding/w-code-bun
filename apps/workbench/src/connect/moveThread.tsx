@@ -1,4 +1,4 @@
-import { ArrowRightLeft } from "@w-code/icons";
+import { ArrowRightLeft, Plus } from "@w-code/icons";
 import type { Thread } from "@w-code/protocol";
 import { call } from "../app/api";
 import type { Action, WorkbenchDialog } from "../ui/dialogs";
@@ -10,10 +10,14 @@ type Surroundings = {
   /** Saves what the page has not sent yet. The host moves the saved thread. */
   save: () => Promise<void>;
   addMachine: () => void;
+  /** The name of this machine. */
+  host: string;
+  /** Asks in a menu here instead of the palette. */
+  anchor?: HTMLElement;
 };
 
 /** Asks which machine a thread goes on at, and moves it there. */
-export async function moveThread({ thread, show, save, addMachine }: Surroundings) {
+export async function moveThread({ thread, show, save, addMachine, host, anchor }: Surroundings) {
   const { machines } = await call("machines", { type: "list" });
   const confirm = (id: string, label: string) =>
     show({
@@ -28,6 +32,12 @@ export async function moveThread({ thread, show, save, addMachine }: Surrounding
     });
   show({
     title: "Move thread to…",
+    anchor,
+    menu: [
+      { label: host, checked: true },
+      ...machines.map(({ id, label }) => ({ label, checked: false, action: () => confirm(id, label) })),
+      { label: "Add a machine…", icon: <Plus />, separatorBefore: true, action: addMachine },
+    ],
     items: [
       ...machines.map(({ id, label }): Action => [label, () => confirm(id, label)]),
       ["Add a machine…", addMachine],

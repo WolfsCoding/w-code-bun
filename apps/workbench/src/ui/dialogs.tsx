@@ -2,7 +2,7 @@ import { Fragment, useId, useLayoutEffect, useRef, useState, type ReactNode } fr
 import { flushSync } from "react-dom";
 import { ArrowDown, ArrowUp, Columns2, Search } from "@w-code/icons";
 import type { Destination } from "@w-code/editor/goto";
-import { ActionMenu } from "./popover";
+import { ActionMenu, type MenuItem } from "./popover";
 import { shortcutText } from "./shortcut";
 import "./dialogs.css";
 
@@ -14,6 +14,8 @@ export type Dialog = {
   /** Shown in the empty input instead of the title. */
   placeholder?: string;
   items: Action[];
+  /** What the menu at the anchor shows instead of the items. */
+  menu?: MenuItem[];
   submit?: (text: string) => void;
   resolve?: (text: string) => Destination | undefined;
   preview?: (text: string) => (() => void) | undefined;
@@ -482,7 +484,7 @@ export function Palette({ dialog, close }: Close & { dialog: WorkbenchDialog }) 
         label={dialog.title}
         anchor={dialog.anchor}
         align="end"
-        items={dialog.items}
+        items={dialog.menu ?? dialog.items}
         keyboard={dialog.keyboard}
         onClose={close}
       />

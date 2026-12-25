@@ -142,7 +142,8 @@ try {
   await title("Send message").click();
   await page.locator(".answer").filter({ hasText: "--permission-mode" }).waitFor();
   await title("Thread actions").click();
-  await page.getByText("Copy reply into parent draft", { exact: true }).click();
+  await page.getByRole("menuitem", { name: "Copy", exact: true }).click();
+  await page.getByText("Reply into parent draft", { exact: true }).click();
   assert((await draftOf(input)).includes("--permission-mode"));
   await input.fill("stop test");
   await title("Send message").click();

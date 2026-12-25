@@ -17,6 +17,7 @@ export const ownStateFields: ReadonlySet<string> = new Set<keyof State>([
   "current",
   "projectScope",
   "threadbar",
+  "detailsHidden",
   "recovery",
   "findOptions",
   "closedTabs",

@@ -152,9 +152,11 @@ try {
   // The menu of the open thread has the same. A deleted folder is not made again by itself.
   await row("Write a poem").click();
   await page.getByRole("button", { name: "Thread actions" }).click();
+  await item("Move or share").click();
   await item("Turn into project").waitFor();
   await shot("chat-menu");
-  await page.getByRole("menuitem", { name: "Copy path" }).click();
+  await item("Copy").click();
+  await item("Path").click();
   await page.getByText("Path copied.").waitFor();
   assert.equal(await copied(), poem.cwd);
   await page.keyboard.press("Control+,");

@@ -193,6 +193,39 @@ export async function gitStatus(root: string, validate: Validate): Promise<Repo>
   return repo;
 }
 
+const MAX_COUNTED_FILES = 2000;
+const MAX_COUNTED_BYTES = 1024 * 1024;
+async function linesOf(file: string) {
+  const { size } = lstatSync(file);
+  if (!size || size > MAX_COUNTED_BYTES) return 0;
+  const bytes = await Bun.file(file).bytes();
+  if (bytes.includes(0)) return 0;
+  let lines = bytes.at(-1) === 10 ? 0 : 1;
+  for (const byte of bytes) if (byte === 10) lines++;
+  return lines;
+}
+
+/** The lines that differ from the last commit. Absent before the first one, or with too many new files. */
+export async function changedLines(
+  root: string,
+  { changes, checkout }: Repo,
+  validate: Validate,
+): Promise<Repo["lines"]> {
+  const created = changes.filter(({ status }) => status === "??");
+  if (!checkout?.head || created.length > MAX_COUNTED_FILES) return;
+  const stat = await git(root, [...diffArgs, "--shortstat", "HEAD", "--", "."]);
+  const count = (unit: RegExp) => Number(unit.exec(stat)?.[1] ?? 0);
+  let added = count(/(\d+) insertion/);
+  for (const { path } of created) {
+    try {
+      added += await linesOf(validate(path));
+    } catch {
+      // It was removed since, or is no regular file.
+    }
+  }
+  return { added, removed: count(/(\d+) deletion/) };
+}
+
 // Resolve a single regular stage-zero entry. Read by object ID so a concurrent
 // index update cannot change the blob between checking its size and reading it.
 export async function indexBytes(root: string, path: string, maxBytes: number) {

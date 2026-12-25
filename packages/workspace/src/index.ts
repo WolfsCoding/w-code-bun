@@ -14,7 +14,15 @@ import { readdir } from "node:fs/promises";
 import { dirname, isAbsolute, join } from "node:path";
 import { searchContents } from "./search";
 import type { SearchOptions } from "@w-code/protocol/search";
-import { applyGitAction, commitChanges, gitDiff, gitStatus, indexBytes, recentSubjects } from "./git";
+import {
+  applyGitAction,
+  changedLines,
+  commitChanges,
+  gitDiff,
+  gitStatus,
+  indexBytes,
+  recentSubjects,
+} from "./git";
 import { branchAction, branches } from "./branches";
 import { branchChanges, comparison, pushBranch, remoteBranches } from "./publish";
 import { checkoutPull, type PullCheckout } from "./pullCheckout";
@@ -302,8 +310,16 @@ export class Workspace {
     return groups.flatMap(({ path, lines }) => lines.map(({ line, text }) => ({ path, line, text })));
   }
 
+  private counted?: { revision: string; lines: ReturnType<typeof changedLines> };
   async git() {
-    return gitStatus(this.target("", "directory"), (path) => this.target(path));
+    const root = this.target("", "directory");
+    const validate = (path: string) => this.target(path);
+    const repo = await gitStatus(root, validate);
+    const revision = repo.checkout?.revision;
+    if (!revision) return repo;
+    if (this.counted?.revision !== revision)
+      this.counted = { revision, lines: changedLines(root, repo, validate).catch(() => undefined) };
+    return { ...repo, lines: await this.counted.lines };
   }
   commitChanges(limit: number) {
     return commitChanges(this.target("", "directory"), (path) => this.target(path), limit);

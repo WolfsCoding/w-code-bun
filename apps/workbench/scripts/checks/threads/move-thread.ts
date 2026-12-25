@@ -97,8 +97,15 @@ try {
 
   await page.getByRole("button", { name: "Thread actions" }).click();
   await shot(page, "menu");
+  await page.getByRole("menuitem", { name: "Move or share" }).click();
   await page.getByText("Move to another machine…").click();
-  await page.getByText(machines[0].label, { exact: true }).click();
+  await page.getByRole("option", { name: machines[0].label, exact: true }).waitFor();
+  await page.keyboard.press("Escape");
+  // The machine the thread is on leads there too. Both have the name of this computer.
+  await page.getByRole("button", { name: "Thread actions" }).click();
+  await page.getByRole("menuitem", { name: machines[0].label, exact: true }).click();
+  await shot(page, "machines");
+  await page.getByRole("menuitemradio", { name: machines[0].label, checked: false }).click();
   await page.getByRole("button", { name: "Move thread" }).waitFor();
   await shot(page, "confirm");
   await page.getByRole("button", { name: "Move thread" }).click();

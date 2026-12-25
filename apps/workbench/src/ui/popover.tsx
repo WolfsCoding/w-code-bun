@@ -145,7 +145,7 @@ export type MenuItem =
   | {
       label: string;
       action?: () => void;
-      hint?: string;
+      hint?: ReactNode;
       icon?: ReactNode;
       children?: MenuItem[];
       disabled?: boolean;

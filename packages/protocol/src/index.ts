@@ -315,6 +315,8 @@ export type State = {
     /** The ids of the projects as the user placed them, while their order is manual. */
     projects?: string[];
   };
+  /** Keeps the details of a thread in its menu, also where the card has room. */
+  detailsHidden?: boolean;
   pullViews?: { name: string; filters: PullFilters }[];
   /** Lists the pull requests of all projects. */
   pullsEverywhere?: boolean;
@@ -348,6 +350,8 @@ export type GitEntry = {
 export type Repo = {
   branch: string;
   changes: { path: string; status: string }[];
+  /** How much the changes add and remove since the last commit, new files included. */
+  lines?: { added: number; removed: number };
   checkout?: {
     revision: string;
     /** Changes with what is staged, and not with the files on disk. */

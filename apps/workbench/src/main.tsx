@@ -12,18 +12,33 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import {
   Blocks,
+  Bot,
   Bug,
+  Check,
+  Copy as CopyIcon,
+  Ellipsis,
   EthernetPort,
+  Eye,
+  EyeOff,
+  FileDiff,
   FilePen,
+  Folder,
   Globe,
   FolderGit2,
   FolderInput,
+  GitBranch,
   GitFork,
   GitPullRequest,
   History,
+  Laptop,
   Link,
+  MessageCircleQuestionMark,
   MessageSquare,
+  Pencil,
   PictureInPicture2,
+  Pin,
+  PinOff,
+  Play,
   Replace,
   RotateCw,
   TextSearch,
@@ -73,12 +88,12 @@ import { AddProject } from "./projects/AddProject";
 import { isFixedShortcut } from "./projects/model";
 import { groupProjects, sortProjects } from "./projects/order";
 import { useRemotes } from "./projects/useRemotes";
-import { actionGlyphs } from "./projects/ActionButtons";
+import { actionGlyphs, actionItems } from "./projects/ActionButtons";
 import { ProjectIcon } from "./projects/ProjectIcon";
 import { useActionRuns } from "./projects/useActionRuns";
 import { useProjectConfigs } from "./projects/useProjectConfigs";
 import { AllowActions } from "./projects/SharedActions";
-import { OpenInContext, placeIn, useOpenIn } from "./app/openIn";
+import { OpenInContext, openIcon, openItems, placeIn, useOpenIn } from "./app/openIn";
 import { Breadcrumbs } from "./editor/Breadcrumbs";
 import {
   initial,
@@ -97,6 +112,7 @@ import { ShareThread } from "./connect/Guests";
 import { OutsideSignIn } from "./connect/OutsideAgents";
 import { Chat, type ChatHandle } from "./chat/Chat";
 import { Announcer } from "./chat/Announcer";
+import { LineCounts } from "./chat/ChangeCounts";
 import { fenceShell } from "./chat/reply/fence";
 import { delegatesOf } from "./chat/delegates";
 import { addAttachments } from "./chat/attachments";
@@ -133,6 +149,7 @@ import { usePopouts } from "./threads/usePopouts";
 import { usePromptLinks } from "./threads/usePromptLinks";
 import { sendToModels, type ModelPick } from "./threads/severalModels";
 import { SideChatHead, SideChatPane, SideChatsButton } from "./threads/SideChat";
+import { detailItems, type ThreadDetail } from "./threads/ThreadDetails";
 import { useSideChats } from "./threads/useSideChats";
 import { GlobalPanel, Panels } from "./panels";
 import { noteProblems } from "./app/problems";
@@ -189,6 +206,7 @@ import { shortcutText } from "./ui/shortcut";
 import { Notices, useNotices } from "./ui/Notices";
 import { Tooltip } from "./ui/Tooltip";
 import { PullRequests } from "./pulls";
+import { Glyph } from "./pulls/Controls";
 import { addTask, type Task } from "./pulls/findings";
 import { samePull, type PullLink, type PullRef } from "@w-code/pulls/model";
 import { WorkspaceContext, workspaceOf, type ProjectActions, type Workspace } from "./app/workspace";
@@ -233,6 +251,7 @@ export function Workbench({ info }: { info: Info }) {
   const [repos, setRepos] = useState<Record<string, Repo>>({});
   const [revisions, rev] = useState<Record<string, number>>({});
   const [issue, selectIssue] = useState<IssueRef>();
+  const [branchAnchor, pickBranch] = useState<HTMLElement | null>(null);
   const [pullTarget, setPullTarget] = useState<PullRef | null>(null);
   const [errors, readError] = useState<Record<string, string>>({});
   const [position, cursor] = useState("1:1");
@@ -1755,123 +1774,234 @@ export function Workbench({ info }: { info: Info }) {
       });
     else action();
   }
-  const moveTo = (thread: Thread) =>
-    moveThread({ thread, show, save, addMachine: () => view("W Connect") });
-  const menuOpen = !!(dialog && "anchor" in dialog && dialog.anchor);
+  // Another device that uses this machine cannot send its threads further.
+  const machine = info.remote && !info.remote.device ? info.remote.host : undefined;
+  const canSend = (t: Thread) => !!machine && !status[t.id] && !t.movedTo && !!t.messages.length;
+  const sendAway = (thread: Thread, anchor?: HTMLElement) =>
+    void moveThread({
+      ...{ thread, show, save, anchor, host: machine! },
+      addMachine: () => view("W Connect"),
+    }).catch(report);
+  const menuOpen = dialog?.title === "Thread actions" && "anchor" in dialog && !!dialog.anchor;
   const settlesItself = preferences.autoSettleMerged || preferences.autoSettleInactive;
-  function threadMenu(event?: MouseEvent<HTMLButtonElement>) {
+  function threadDetails(): ThreadDetail[][] {
+    if (!s) return [];
+    const { thread: t, repo, ws } = s;
+    const openChanges = () => view("Source Control");
+    const folder = () => ({ ws, path: "" });
+    const [app] = openIn?.targets(folder()) ?? [];
+    const first = actions.at(0);
+    const workspace: ThreadDetail[] = [
+      ...(info.remote
+        ? [
+            {
+              label: info.remote.host,
+              icon: <Laptop />,
+              run: (anchor?: HTMLElement) => (canSend(t) ? sendAway(t, anchor) : view("W Connect")),
+              picks: canSend(t),
+            },
+          ]
+        : []),
+      {
+        label: t.worktree
+          ? t.worktree.split(/[\\/]/).pop()!
+          : t.project === scratch
+            ? "No project"
+            : "Current checkout",
+        icon: t.worktree ? <FolderGit2 /> : <Folder />,
+        run: () => view("Explorer"),
+      },
+    ];
+    if (openIn && app)
+      workspace.push({
+        label: "Open in " + app.label,
+        icon: createElement(openIcon(app.id, true)),
+        run: () => openIn.open(folder()),
+        more: { label: "Open in", items: openItems(openIn, folder), opened: openIn.refresh },
+      });
+    if (runnable)
+      workspace.push(
+        first
+          ? {
+              label: first.name,
+              hint: first.shortcut,
+              icon: createElement(actionGlyphs[first.icon]),
+              run: () => runAction(first),
+              more: { label: "Project actions", items: actionItems(runnable) },
+            }
+          : { label: "Add project action", icon: <Play />, run: runnable.edit },
+      );
+    const links: ThreadDetail[] = [
+      ...(t.pullRequests ?? []).map((link) => ({
+        label: `#${link.number}: ${link.title}`,
+        icon: <Glyph item={link} />,
+        run: () => showPulls(link),
+      })),
+      ...(t.issues ?? []).map((link) => ({
+        label: `Issue ${issueName(link)}: ${link.title}`,
+        icon: <Bug />,
+        run: () => showIssue(link),
+      })),
+    ];
+    return [
+      workspace,
+      repo.branch
+        ? [
+            {
+              label: repo.branch === "(detached)" ? "Detached HEAD" : repo.branch,
+              hint: [
+                repo.checkout?.behind && `↓${repo.checkout.behind}`,
+                repo.checkout?.ahead && `↑${repo.checkout.ahead}`,
+              ]
+                .filter(Boolean)
+                .join(" "),
+              icon: <GitBranch />,
+              run: (anchor) => (anchor ? pickBranch(anchor) : openChanges()),
+              picks: true,
+            },
+            ...links,
+            {
+              label: "Changes",
+              note: "Uncommitted",
+              hint: repo.lines ? <LineCounts {...repo.lines} /> : String(repo.changes.length || "None"),
+              icon: <FileDiff />,
+              run: openChanges,
+            },
+          ]
+        : links,
+      [
+        ...delegatesOf(state.threads, t.id).map((thread) => ({
+          label: thread.title,
+          hint: status[thread.id],
+          icon: <Bot />,
+          run: () => select(thread.id),
+        })),
+        ...sides.list(t.id).map((thread) => ({
+          label: thread.title,
+          hint: status[thread.id],
+          icon: <MessageCircleQuestionMark />,
+          run: () => select(thread.id),
+        })),
+      ],
+    ];
+  }
+  /** `room` is whether the card with the thread's details fits beside the conversation. */
+  function threadMenu(event?: MouseEvent<HTMLButtonElement>, room = false) {
     if (!s) return;
     const t = s.thread;
     if (event && menuOpen) return show(null);
+    const anchor = event?.currentTarget;
+    const details = room && !state.detailsHidden ? [] : threadDetails();
+    const main: Action[] = [
+      [
+        "Rename thread",
+        () =>
+          show({
+            title: "Thread title",
+            items: [],
+            value: t.title,
+            submit: (title) => patch({ title }, t.id),
+          }),
+        undefined,
+        <Pencil />,
+      ],
+      ["Fork thread with context", () => fork(t), undefined, <GitFork />],
+      [
+        t.pinned ? "Unpin thread" : "Pin thread",
+        () =>
+          confirmAction(t.pinned && preferences.confirmUnpin, "Unpin thread", () =>
+            patch(placement(t.pinned ? "Active" : "Pinned", Date.now()), t.id),
+          ),
+        undefined,
+        t.pinned ? <PinOff /> : <Pin />,
+      ],
+    ];
+    if (room)
+      main.unshift([
+        state.detailsHidden ? "Show thread details" : "Hide thread details",
+        () => change({ detailsHidden: !state.detailsHidden }),
+        undefined,
+        state.detailsHidden ? <Eye /> : <EyeOff />,
+      ]);
+    if (!status[t.id])
+      main.push([
+        t.settled ? "Restore thread" : "Settle thread",
+        () =>
+          confirmAction(!t.settled && preferences.confirmArchive, "Settle thread", () => {
+            patch(placement(t.settled ? "Active" : "Settled", Date.now()), t.id);
+            if (!t.settled) {
+              const other = state.threads.find(
+                (x) =>
+                  x.id !== t.id && x.project === t.project && !x.settled && !x.archivedAt && isListed(x),
+              );
+              other ? select(other.id) : change({ current: null });
+            }
+          }),
+        undefined,
+        t.settled ? <History /> : <Check />,
+      ]);
+    const copying = [{ label: "Link", text: threadLink(t.id) }, ...copies(t)].map((it) => ({
+      label: it.label,
+      action: () => copy(it),
+    }));
+    if (t.parent && !status[t.id] && t.messages.at(-1)?.role === "assistant")
+      copying.push({
+        label: "Reply into parent draft",
+        action() {
+          const text = t.messages.at(-1)!.text;
+          patch(
+            (parent) => ({
+              draft: [parent.draft, "Review this reply from " + t.title + ":\n" + text]
+                .filter(Boolean)
+                .join("\n\n"),
+            }),
+            t.parent,
+          );
+          select(t.parent!);
+        },
+      });
+    const moving: Action[] = [];
+    if (canMove(t)) moving.push(["Move to project…", () => askMove(t)]);
+    if (canSend(t)) moving.push(["Move to another machine…", () => sendAway(t)]);
+    if (machine && t.messages.length)
+      moving.push(["Share with a guest…", () => void save().then(() => shareThread(t), report)]);
+    if (canBecomeProject(t))
+      moving.push(["Turn into project", () => void turnIntoProject(t).catch(report)]);
+    if (popouts.has(t.id)) moving.push(["Return to main window", () => popIn(t.id)]);
+    else if (canPopOut(t)) moving.push(["Pop out into window", () => popOut(t.id)]);
+    const more: Action[] = [
+      ["Link pull request…", () => showPulls(null)],
+      ["Turn history", () => s.reviewTurn("")],
+    ];
+    if (firstMessage(t) && !titles.writing[t.id])
+      more.push(["Regenerate title", () => titles.regenerate(t)]);
+    if (settlesItself || t.neverAutoSettle)
+      more.push([
+        t.neverAutoSettle ? "Let auto-settle settle this thread" : "Never auto-settle this thread",
+        () => patch({ neverAutoSettle: !t.neverAutoSettle || undefined }, t.id),
+      ]);
+    if (!status[t.id])
+      more.push(["Start fresh provider session", () => patch({ sessionId: undefined }, t.id)]);
     show({
-      anchor: event?.currentTarget,
+      anchor,
       keyboard: event?.detail === 0,
       title: "Thread actions",
+      menu: [
+        ...detailItems(details, anchor),
+        ...main.map(([label, action, , icon], index) => ({
+          ...{ label, action, icon },
+          separatorBefore: !index,
+        })),
+        { label: "Copy", icon: <CopyIcon />, separatorBefore: true, children: copying },
+        ...(moving.length ? [{ label: "Move or share", icon: <FolderInput />, children: moving }] : []),
+        { label: "More", icon: <Ellipsis />, children: more },
+      ],
       items: [
-        ...(t.issues ?? []).map((link): Action => [
-          `Issue ${issueName(link)} · ${link.title}`,
-          () => {
-            selectIssue(link);
-            view("Issues");
-          },
-        ]),
-        ["Fork thread with context", () => fork(t)],
-        ...(info.remote && !info.remote.device && !status[t.id] && !t.movedTo && t.messages.length
-          ? [["Move to another machine…", () => void moveTo(t).catch(report)] as Action]
-          : []),
-        ...(info.remote && !info.remote.device && t.messages.length
-          ? [["Share with a guest…", () => void save().then(() => shareThread(t), report)] as Action]
-          : []),
-        ["Link pull request…", () => showPulls(null)],
-        ["Turn history", () => s.reviewTurn("")],
-        ...(t.pullRequests ?? []).map(
-          (link) => ["#" + link.number + " " + link.title, () => showPulls(link), "Linked"] as Action,
-        ),
-        [
-          "Rename thread",
-          () =>
-            show({
-              title: "Thread title",
-              items: [],
-              value: t.title,
-              submit: (title) => patch({ title }, t.id),
-            }),
-        ],
-        ...(firstMessage(t) && !titles.writing[t.id]
-          ? [["Regenerate title", () => titles.regenerate(t)] as Action]
-          : []),
-        [
-          t.pinned ? "Unpin thread" : "Pin thread",
-          () =>
-            confirmAction(t.pinned && preferences.confirmUnpin, "Unpin thread", () =>
-              patch(placement(t.pinned ? "Active" : "Pinned", Date.now()), t.id),
-            ),
-        ],
-        ...(status[t.id]
-          ? []
-          : [
-              [
-                t.settled ? "Restore thread" : "Settle thread",
-                () =>
-                  confirmAction(!t.settled && preferences.confirmArchive, "Settle thread", () => {
-                    patch(placement(t.settled ? "Active" : "Settled", Date.now()), t.id);
-                    if (!t.settled) {
-                      const other = state.threads.find(
-                        (x) =>
-                          x.id !== t.id &&
-                          x.project === t.project &&
-                          !x.settled &&
-                          !x.archivedAt &&
-                          isListed(x),
-                      );
-                      other ? select(other.id) : change({ current: null });
-                    }
-                  }),
-              ] as Action,
-            ]),
-        ...(t.parent && !status[t.id] && t.messages.at(-1)?.role === "assistant"
-          ? [
-              [
-                "Copy reply into parent draft",
-                () => {
-                  const text = t.messages.at(-1)!.text;
-                  patch(
-                    (parent) => ({
-                      draft: [parent.draft, "Review this reply from " + t.title + ":\n" + text]
-                        .filter(Boolean)
-                        .join("\n\n"),
-                    }),
-                    t.parent,
-                  );
-                  select(t.parent!);
-                },
-              ] as Action,
-            ]
-          : []),
-        ...(canMove(t) ? [["Move to project…", () => askMove(t)] as Action] : []),
-        ...(canBecomeProject(t)
-          ? [["Turn into project", () => void turnIntoProject(t).catch(report)] as Action]
-          : []),
-        ...(settlesItself || t.neverAutoSettle
-          ? [
-              [
-                t.neverAutoSettle
-                  ? "Let auto-settle settle this thread"
-                  : "Never auto-settle this thread",
-                () => patch({ neverAutoSettle: !t.neverAutoSettle || undefined }, t.id),
-              ] as Action,
-            ]
-          : []),
-        ["Copy link", () => copyLink(t)],
-        ...copies(t).map((it): Action => [copyAction(it), () => copy(it)]),
-        ...(popouts.has(t.id)
-          ? [["Return to main window", () => popIn(t.id)] as Action]
-          : canPopOut(t)
-            ? [["Pop out into window", () => popOut(t.id)] as Action]
-            : []),
-        ...(!status[t.id]
-          ? [["Start fresh provider session", () => patch({ sessionId: undefined }, t.id)] as Action]
-          : []),
+        ...details.flat().map(({ label, icon, run }): Action => [label, () => run(), undefined, icon]),
+        ...main,
+        ...moving,
+        ...copying.map((it): Action => [copyAction(it), it.action]),
+        ...more,
       ],
     });
   }
@@ -1976,6 +2106,10 @@ export function Workbench({ info }: { info: Info }) {
     .map(([Glyph, label, run, hint]): Action => [label, run, hint, <Glyph />]);
   const actions = s && terminal.profiles.length ? configs.actionsOf(s.ws.project) : [];
   const runAction = (action: (typeof actions)[number]) => s && void actionRuns.run(action, s.ws.project);
+  const runnable =
+    s && terminal.profiles.length
+      ? { actions, run: runAction, edit: () => settings.openPage("Projects", s.ws.project) }
+      : undefined;
   function goToFile() {
     if (!s) return;
     const recent = [...new Set(groupsOf(s.thread).flatMap((group) => group.tabs))];
@@ -2230,6 +2364,8 @@ export function Workbench({ info }: { info: Info }) {
           {listed && s?.repo.branch && (
             <BranchSwitcher
               key={s.ws.root}
+              anchor={branchAnchor}
+              open={pickBranch}
               repo={s.repo}
               unsaved={Object.keys(s.files).some(s.dirty)}
               refresh={s.refresh}
@@ -2460,15 +2596,8 @@ export function Workbench({ info }: { info: Info }) {
                   branch={(listed && s?.repo.branch) || ""}
                   menu={s && threadMenu}
                   menuOpen={menuOpen}
-                  projectActions={
-                    s && terminal.profiles.length
-                      ? {
-                          actions,
-                          run: runAction,
-                          edit: () => settings.openPage("Projects", s.ws.project),
-                        }
-                      : undefined
-                  }
+                  details={s && !state.detailsHidden ? threadDetails() : undefined}
+                  projectActions={runnable}
                   onReviewTurn={(turn, step, file) => s?.reviewTurn(turn, step, file)}
                   runCommand={
                     s && terminal.profiles.length

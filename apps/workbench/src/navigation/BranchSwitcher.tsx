@@ -1,10 +1,12 @@
-import { useState } from "react";
 import { ChevronDown, GitBranch } from "@w-code/icons";
 import { BranchPicker, Drift, type BranchTools } from "./BranchPicker";
 
-/** WebStorm's branch widget. */
-export function BranchSwitcher(props: BranchTools) {
-  const [anchor, open] = useState<HTMLButtonElement | null>(null);
+/** WebStorm's branch widget. The picker shows at `anchor`, which can be another button. */
+export function BranchSwitcher({
+  anchor,
+  open,
+  ...props
+}: BranchTools & { anchor: HTMLElement | null; open: (anchor: HTMLElement | null) => void }) {
   const { branch, checkout } = props.repo;
   const name = branch === "(detached)" ? "Detached HEAD" : branch;
   const { ahead = 0, behind = 0, upstream } = checkout ?? {};
@@ -19,7 +21,7 @@ export function BranchSwitcher(props: BranchTools) {
         }
         aria-label={"Branch: " + name}
         aria-haspopup="dialog"
-        aria-expanded={!!anchor}
+        aria-expanded={!!anchor?.matches(".wc-branch")}
         onClick={(e) => open(anchor ? null : e.currentTarget)}
       >
         <GitBranch />

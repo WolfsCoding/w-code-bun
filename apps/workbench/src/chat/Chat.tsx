@@ -125,6 +125,7 @@ import type { RequestAnswer, SendMode } from "./useChatRuns";
 import { ThreadPlace } from "../worktrees/ThreadPlace";
 import type { ModelPick } from "../threads/severalModels";
 import { sideQuestion } from "../threads/sideChats";
+import { ThreadDetails, useDetailsRoom, type ThreadDetail } from "../threads/ThreadDetails";
 import { stops } from "./stopKey";
 import "./chat.css";
 
@@ -161,8 +162,10 @@ type ChatProps = {
   cancel: () => void;
   fork: (through?: number) => void;
   /** Absent while the thread is not on the list. It joins the list with its first change. */
-  menu?: (event?: React.MouseEvent<HTMLButtonElement>) => void;
+  menu?: (event?: React.MouseEvent<HTMLButtonElement>, room?: boolean) => void;
   menuOpen?: boolean;
+  /** Shown beside the conversation. The menu has them where they find no room. */
+  details?: ThreadDetail[][];
   /** More buttons for the header. */
   tools?: ReactNode;
   /** Replaces the header. A side chat has its own. */
@@ -220,6 +223,8 @@ export function Chat(props: ChatProps) {
   const { thread: t, info, patch, send, status, menu, cancel, requests, respond, editorText } = props;
   const preferences = usePreferences();
   const [picker, pick] = useState<Picker>();
+  const [lane, setLane] = useState<HTMLElement | null>(null);
+  const room = useDetailsRoom(lane);
   const [several, setSeveral] = useState<ModelPick[]>([]);
   const [starting, setStarting] = useState(false);
   const [secret, askSecret] = useState<SecretDraft>();
@@ -414,6 +419,7 @@ export function Chat(props: ChatProps) {
       : "Needs approval"
     : busy;
   const draft = t.messages.length === 0 && !isClosed(t);
+  const details = room && !draft && props.details;
   const showContext =
     !t.side && t.project !== props.projects.scratch && (draft || preferences.composerContext);
   const queued = !!busy || !!t.queue?.length;
@@ -732,14 +738,18 @@ export function Chat(props: ChatProps) {
               <Square />
             </button>
           )}
-          {props.projectActions && <ActionButtons {...props.projectActions} />}
-          <OpenInButton opened={() => ({ ws, path: "" })} />
+          {!details && (
+            <>
+              {props.projectActions && <ActionButtons {...props.projectActions} />}
+              <OpenInButton opened={() => ({ ws, path: "" })} />
+            </>
+          )}
           {menu && (
             <>
               <button
                 data-tip
                 aria-label="Thread actions"
-                onClick={menu}
+                onClick={(e) => menu(e, room && !draft)}
                 aria-haspopup="menu"
                 aria-expanded={!!props.menuOpen}
               >
@@ -753,6 +763,9 @@ export function Chat(props: ChatProps) {
           {props.tools}
         </div>
       )}
+      <div className="th-details-lane" ref={setLane}>
+        {details && <ThreadDetails sections={details} />}
+      </div>
       {t.parent && !t.side && (
         <button className="parent" onClick={props.openParent}>
           <GitFork />

@@ -151,6 +151,7 @@ try {
   async function retitle() {
     const answered = page.waitForResponse("**/api/generateTitle");
     await tip(page, "Thread actions").click();
+    await page.getByRole("menuitem", { name: "More", exact: true }).click();
     await page.getByText("Regenerate title", { exact: true }).click();
     await answered;
   }
