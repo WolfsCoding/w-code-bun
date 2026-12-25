@@ -84,6 +84,7 @@ import {
   initial,
   createThread,
   isBlank,
+  isClosed,
   isListed,
   isPage,
   nameOf,
@@ -1071,6 +1072,16 @@ export function Workbench({ info }: { info: Info }) {
     threadAlert(preferences, news, () => settings.openPage("Workflows")).catch(report);
   });
   useAgentEvents({ threads: state.threads, status, rootOf, set, follow, projects: relist });
+  async function addOutput(id: string, output: Promise<Attachment>) {
+    try {
+      const file = await output;
+      const { attachments = [] } = latestState.current.threads.find((x) => x.id === id) ?? {};
+      patch({ attachments: checkAttachments([...attachments, file]) }, id);
+      notify("Added to your next message.");
+    } catch (error) {
+      report(error);
+    }
+  }
   const attachSnapShot = ({ image, source }: SnapShot) =>
     attachPicture({ name: snapShotName(source), image, source });
   async function attachPicture(picture: Attachment) {
@@ -2659,6 +2670,7 @@ export function Workbench({ info }: { info: Info }) {
               if (page) view("Threads");
               s?.open(...place);
             }}
+            addToChat={s && !isClosed(s.thread) ? addOutput : undefined}
           />
           <ActivityRail
             panel={right ? panel : null}

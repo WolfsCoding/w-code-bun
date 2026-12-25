@@ -186,6 +186,11 @@ export const commands = {
     key: "Ctrl+A",
     when: "terminalFocus && isMac",
   }),
+  // Ctrl+F belongs to the shell, where it moves the cursor or turns a page.
+  findTerminal: terminal("Find in terminal", "Ctrl+Shift+F", {
+    key: "Ctrl+F",
+    when: "terminalFocus && isMac",
+  }),
   scrollTerminalTop: terminal("Scroll terminal to top", "Ctrl+Shift+Home"),
   scrollTerminalBottom: terminal("Scroll terminal to bottom", "Ctrl+Shift+End"),
 } satisfies Record<string, Entry>;

@@ -292,7 +292,7 @@ main.term-layout {
   color: var(--fg);
   padding: 4px;
 }
-.term-header .term-popup button {
+.term-panel .term-popup button {
   width: 100%;
   min-height: 28px;
   color: var(--fg);

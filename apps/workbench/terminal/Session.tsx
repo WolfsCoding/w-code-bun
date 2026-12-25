@@ -9,6 +9,7 @@ import { call, connectTerminal } from "../app/api";
 import { terminalFont } from "../settings/look";
 import { usePreferences } from "../settings/context";
 import { terminalTheme } from "../themes/palette";
+import { SessionTools, type AddToChat } from "./SessionTools";
 import type { Tab } from "./layout";
 import { addLinks, type OpenFile } from "./linkProvider";
 import { drawPathPrompt } from "./pathPrompt";
@@ -25,6 +26,7 @@ export function Session({
   shown,
   activate,
   open,
+  addToChat,
 }: {
   tab: Tab;
   thread: string;
@@ -36,6 +38,7 @@ export function Session({
   shown: boolean;
   activate: () => void;
   open: OpenFile;
+  addToChat?: AddToChat;
 }) {
   const { fontFamily, fontSize } = terminalFont(usePreferences());
   const view = useRef<HTMLDivElement>(null);
@@ -139,7 +142,9 @@ export function Session({
   }, [fontFamily, fontSize]);
   return (
     <div className="term-session" hidden={!selected} onFocus={activate}>
-      <div className="term-screen" ref={view} />
+      <SessionTools {...{ tab, thread, addToChat, shown, start }}>
+        <div className="term-screen" ref={view} />
+      </SessionTools>
       {closed && (
         <div role="status" className="term-exit row">
           {closed.text}
