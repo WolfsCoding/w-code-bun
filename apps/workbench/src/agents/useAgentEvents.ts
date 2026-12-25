@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ActiveTurn, AgentEvents, AgentTurn, Project, State, Thread } from "@w-code/protocol";
 import { withLink, withTurn } from "./agentEvents";
 import { setLeftCommands } from "./leftCommands";
-import { call } from "../app/api";
+import { nextEvents } from "../app/api";
 
 type Page = {
   threads: Thread[];
@@ -43,12 +43,12 @@ export function useAgentEvents(page: Page) {
     if (added.length) setTurns((old) => [...old, ...added]);
   }
   useEffect(() => {
-    let live = true;
+    const stop = new AbortController();
     void (async () => {
-      for (let version = 0; live;) {
+      for (let version = 0; !stop.signal.aborted;) {
         try {
-          const events = await call("agentEvents", version);
-          if (!live) return;
+          const events = await nextEvents("agentEvents", version, stop.signal);
+          if (stop.signal.aborted) return;
           version = events.version;
           adopt(events);
         } catch {
@@ -56,9 +56,7 @@ export function useAgentEvents(page: Page) {
         }
       }
     })();
-    return () => {
-      live = false;
-    };
+    return () => stop.abort();
   }, []);
   const { threads, status, set, follow } = page;
   // The host can start a turn while the end of the one before it is still on its way here.

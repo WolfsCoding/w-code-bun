@@ -18,5 +18,6 @@ export function useLoad<T>(key: unknown, load: (signal: AbortSignal) => Promise<
   return state;
 }
 /** Reads a file with one of the readers in this folder. */
-export const useFile = <T>(file: PreviewFile, read: (source: Source) => Promise<T>) =>
-  useLoad(file.url, async (signal) => read(fileSource(file, signal)));
+export function useFile<T>(file: PreviewFile, read: (source: Source) => Promise<T>) {
+  return useLoad(file.url, async (signal) => read(fileSource(file, signal)));
+}

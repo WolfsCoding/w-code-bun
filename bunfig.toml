@@ -3,4 +3,4 @@
 linker = "hoisted"
 [serve.static]
 # For apps/workbench/scripts/dev.ts, which runs here because Bun only watches files below its folder.
-plugins = ["./apps/workbench/scripts/devFont.ts"]
+plugins = ["./apps/workbench/scripts/devPlugin.ts"]

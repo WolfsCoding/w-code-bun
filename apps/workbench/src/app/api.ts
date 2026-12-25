@@ -145,6 +145,17 @@ export async function call<M extends Exclude<keyof Methods, keyof WorkspaceMetho
 ): Promise<ReturnType<Methods[M]>> {
   return (await post(name, args)).json();
 }
+/**
+ * Waits until the host has events after `seen`. Stop it when nobody waits for them any more: a
+ * browser keeps at most six requests to a host open, and all others wait behind them.
+ */
+export async function nextEvents<M extends "taskEvents" | "agentEvents">(
+  name: M,
+  seen: number,
+  signal: AbortSignal,
+): Promise<ReturnType<Methods[M]>> {
+  return (await post(name, [seen], signal)).json();
+}
 /** The bytes of a finished download of the built-in browser. */
 export const browserDownload = (id: string) => post("browserDownload", [id]);
 /** The current screen of a running device as a PNG. */

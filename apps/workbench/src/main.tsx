@@ -2997,12 +2997,24 @@ export function Workbench({ info }: { info: Info }) {
   );
 }
 const container = document.getElementById("root")!;
-// A hot update runs this file again with the workbench already in place.
-if (!container.firstChild) {
+// Bun's dev server cannot run this with `?.`.
+if (import.meta.hot)
+  import.meta.hot.on("bun:beforeUpdate", () => {
+    container.dataset.updated = "true";
+  });
+// A hot update runs this file again with the workbench already in place, or after it crashed.
+if (!container.dataset.started) {
+  container.dataset.started = "true";
   installKeymap();
   installAreas();
   noteProblems();
-  const root = createRoot(container);
+  const root = createRoot(container, {
+    onUncaughtError(error) {
+      reportError(error);
+      // The new code can be fine and only not fit the page it came into. A fresh load tells.
+      if (container.dataset.updated) location.reload();
+    },
+  });
   const poppedOut = new URLSearchParams(location.search).get("thread");
   const pages = new URLSearchParams(location.search).get("browser");
   if (poppedOut) root.render(<Popout id={poppedOut} />);

@@ -61,12 +61,17 @@ const text = async (path: string) => (await fetch(new URL(path, server.url))).te
 const direct = (code: string) =>
   code.replaceAll('"/_bun/hmr"', JSON.stringify(`ws://${hostname}:${server.port}/_bun/hmr`));
 
+let order: string[] = [];
 /** Bun's page for `/`, with the stylesheets in production order and its client from `/client/`. */
 async function index() {
   const response = await fetch(server.url);
   const html = await response.text();
   const links = html.match(/<link rel="stylesheet" href="\/_bun\/asset\/[^>]*>/g) ?? [];
-  const order = stylesheets();
+  try {
+    order = stylesheets();
+  } catch {
+    // A file is broken right now. Bun's page shows that and loads again once it is fixed.
+  }
   const placed = await Promise.all(
     links.map(async (link) => {
       const source = /^\s*\/\* (.*?) \*\//.exec(await text(/href="([^"]+)"/.exec(link)![1]))?.[1];

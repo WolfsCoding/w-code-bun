@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { call } from "../app/api";
+import { nextEvents } from "../app/api";
 import { followTasks, type TaskEvents } from "./model";
 
 /**
@@ -12,19 +12,17 @@ export function useTaskEvents(adopt: (events: TaskEvents) => void) {
   const latest = useRef(adopt);
   latest.current = adopt;
   useEffect(() => {
-    let live = true;
+    const stop = new AbortController();
     void followTasks(
-      (seen) => call("taskEvents", seen),
+      (seen) => nextEvents("taskEvents", seen, stop.signal),
       (events) => {
         setVersion(events.version);
         if (events.threads.length || events.continued.length) latest.current(events);
       },
       () => new Promise((resolve) => setTimeout(resolve, 2000)),
-      () => live,
+      () => !stop.signal.aborted,
     );
-    return () => {
-      live = false;
-    };
+    return () => stop.abort();
   }, []);
   return version;
 }
