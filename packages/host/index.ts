@@ -208,6 +208,8 @@ export type HostOptions = {
     restore: () => void;
   };
   setTitle?: (title: string) => void;
+  /** Marks the app's taskbar button with a count, or clears it. */
+  setBadge?: (count: number, png?: Uint8Array) => void;
   /** Installs new versions of the app. Without it the app never looks for one. */
   updates?: Updater;
   /** What the administrator of this computer decided. The shell reads it before it starts a host. */
@@ -1620,6 +1622,12 @@ export function startHost(options: HostOptions) {
       if (thread) windows().setTitle(thread, title.slice(0, 300));
       else options.setTitle?.(title.slice(0, 300));
       return !!options.setTitle;
+    },
+    async windowBadge(count, picture) {
+      if (!Number.isSafeInteger(count) || (picture && picture.length > 40_000))
+        throw Error("Invalid badge");
+      options.setBadge?.(count, picture ? Buffer.from(picture, "base64") : undefined);
+      return !!options.setBadge;
     },
     async models(provider, account) {
       if (options.run || !isProvider(provider)) return [];

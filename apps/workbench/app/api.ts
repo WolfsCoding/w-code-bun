@@ -2,6 +2,7 @@ import "./insecure";
 import type { Job, Methods, OutputFrame, WireEvent, WorkspaceMethods } from "../../../packages/protocol";
 import type { TerminalRequest, TerminalSize } from "../../../packages/protocol/terminal";
 import { serveProjectFiles } from "../../../packages/editor/language/services";
+import { connected, Disconnected, keepConnected, noAnswer, untilLost } from "./connection";
 
 /** Names this load of the page to the host, which keeps apart what each page has. */
 const page = crypto.randomUUID();
@@ -36,30 +37,18 @@ export function listen(apply: () => void) {
     apply();
     hostChanges.dispatchEvent(new Event("change"));
   };
-  let socket: WebSocket;
-  let timer: number | undefined;
-  let wait = 1000;
   function open() {
-    socket = new WebSocket("/api/live?page=" + page, protocols);
-    socket.onopen = () => {
-      wait = 1000;
-      changed();
-    };
-    socket.onmessage = changed;
-    socket.onclose = ({ code }) => {
-      if (code === 4001) return signedOut();
-      // The host restarted or forgot this page. What it saved is there after a load.
-      if (code === 4002) return location.reload();
-      timer = window.setTimeout(open, wait);
-      wait = Math.min(wait * 2, 15000);
-    };
+    const socket = new WebSocket("/api/live?page=" + page, protocols);
+    socket.onopen = socket.onmessage = changed;
+    return socket;
   }
-  open();
-  return () => {
-    clearTimeout(timer);
-    socket.onclose = null;
-    socket.close();
-  };
+  return keepConnected(open, (code) => {
+    if (code === 4001) signedOut();
+    // The host restarted or forgot this page. What it saved is there after a load.
+    else if (code === 4002) location.reload();
+    else return false;
+    return true;
+  });
 }
 type FirstFrame<T extends TerminalRequest["type"]> = Omit<
   Extract<TerminalRequest, { type: T }>,
@@ -115,14 +104,22 @@ export function connectBrowser() {
     socket.send(JSON.stringify({ type: "open", token: token ?? "", scale: devicePixelRatio }));
   return socket;
 }
-const post = (name: string, data: unknown) => request(name, JSON.stringify(data), "application/json");
+const post = (name: string, data: unknown, signal?: AbortSignal) =>
+  request(name, JSON.stringify(data), "application/json", signal);
+function lost(error?: unknown): never {
+  // A request that was stopped on purpose says nothing about the host.
+  if (!(error instanceof DOMException && error.name === "AbortError")) noAnswer();
+  throw new Disconnected();
+}
 async function request(name: string, body: BodyInit, type: string, signal?: AbortSignal) {
   const res = await fetch("/api/" + name, {
     method: "POST",
     headers: { authorization: "Bearer " + token, "Content-Type": type, "x-w-code-page": page },
     body,
     signal,
-  });
+  }).catch(lost);
+  // A proxy in between, such as Tailscale Serve, answers for a host that is gone.
+  if ([502, 503, 504].includes(res.status)) lost();
   if (res.status === 401) signedOut();
   if (res.status === 409) location.reload();
   if (!res.ok) throw Error((await res.text()) || "Disconnected from workspace");
@@ -158,11 +155,50 @@ export async function callIn<M extends keyof WorkspaceMethods>(
 ): Promise<ReturnType<WorkspaceMethods[M]>> {
   return (await post(name, [root, ...args])).json();
 }
-export async function run(job: Job, emit: (event: WireEvent) => void, reconnect = false) {
-  // A reload subscribes to an existing turn by sequence. Never submit the prompt twice.
+/**
+ * Runs a turn and hands on its events. It goes on when the connection drops, and the host then
+ * sends the turn from its start: `again` is called before the first of those events.
+ */
+export async function run(
+  job: Job,
+  emit: (event: WireEvent) => void,
+  reconnect: boolean,
+  again: () => void,
+) {
+  let restart = () => {};
+  while (true) {
+    const connection = untilLost();
+    try {
+      return await stream(
+        job,
+        (event) => {
+          restart();
+          restart = () => {};
+          emit(event);
+        },
+        reconnect,
+        connection.signal,
+      );
+    } catch (error) {
+      if (!(error instanceof Disconnected)) throw error;
+    } finally {
+      connection.stop();
+    }
+    await connected();
+    restart = again;
+  }
+}
+async function stream(
+  job: Job,
+  emit: (event: WireEvent) => void,
+  reconnect: boolean,
+  signal: AbortSignal,
+) {
+  // A reload subscribes to an existing turn by sequence. Never submit the prompt twice: a turn
+  // the host already has under this id is joined.
   const response = reconnect
-    ? await post("follow", { workspace: job.workspace, id: job.id, turnId: job.turnId })
-    : await post("run", job);
+    ? await post("follow", { workspace: job.workspace, id: job.id, turnId: job.turnId }, signal)
+    : await post("run", job, signal);
   for await (const event of lines<WireEvent>(response)) {
     if (event.type === "end" || event.type === "error") return event;
     emit(event);
@@ -173,7 +209,7 @@ async function* lines<Line>(response: Response) {
   const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = "";
   while (true) {
-    const { done, value } = await reader.read();
+    const { done, value } = await reader.read().catch(lost);
     if (done) return;
     buffer += value;
     const lines = buffer.split("\n");

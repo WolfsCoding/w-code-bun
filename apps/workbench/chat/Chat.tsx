@@ -56,9 +56,12 @@ import {
 import { Timeline } from "./Timeline";
 import { BackgroundCommands } from "./BackgroundCommands";
 import { Banner } from "./Banner";
+import { BranchNotice } from "./BranchNotice";
 import { EffortGlyph, Logo, Permissions, Queue, Request } from "./Controls";
 import { GoalNotice } from "./GoalNotice";
+import { ConnectionNotice } from "./ConnectionNotice";
 import { LimitNotice } from "./LimitNotice";
+import { ProviderNotice } from "./ProviderNotice";
 import { Subagents, type DelegateActions } from "./Subagents";
 import { SubagentView, useOpenSubagent } from "./SubagentView";
 import { Tasks } from "./Tasks";
@@ -172,6 +175,8 @@ type ChatProps = {
   notice?: React.ReactNode;
   /** A `Banner` on the message box. */
   banner?: React.ReactNode;
+  /** Opens the providers in Settings. */
+  openProviders?: () => void;
   editorText?: string;
   branch: string;
   /** The branch the folder has checked out, for a blank thread too. Absent without worktrees. */
@@ -412,7 +417,8 @@ export function Chat(props: ChatProps) {
     !t.side && t.project !== props.projects.scratch && (draft || preferences.composerContext);
   const queued = !!busy || !!t.queue?.length;
   const accounts = useAccounts();
-  const trouble = allowsProvider(info.policy, t.provider)
+  const allowed = allowsProvider(info.policy, t.provider);
+  const trouble = allowed
     ? accountTrouble(accounts, t)
     : accountLabel(accounts, t) + ": " + notAllowed(info.policy!);
   const attachments = t.attachments ?? [];
@@ -809,9 +815,20 @@ export function Chat(props: ChatProps) {
               remove={removeStashed}
             />
           )}
-          {trouble && <Banner tone="error" icon={<CircleAlert />} title={trouble} />}
+          {!t.side && <ConnectionNotice name={info.remote?.device && info.remote.host} />}
+          <ProviderNotice
+            {...{ thread: t, trouble, allowed }}
+            openSettings={props.openProviders}
+            pickAgent={() => pick("model")}
+          />
           {error && (
             <Banner tone="error" icon={<CircleAlert />} title={error} dismiss={() => warn("")} />
+          )}
+          {!busy && (
+            <BranchNotice
+              {...{ thread: t, branch: props.branch, unsaved: props.unsaved }}
+              restored={props.onFilesRestored}
+            />
           )}
           {t.fresh && (
             <Banner

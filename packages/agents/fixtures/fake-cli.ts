@@ -247,7 +247,7 @@ if (mode === "mcp" || mode === "mcp-ask") {
 // Tells how the account started it, the secret included.
 if (mode === "account" || mode === "account-fail") {
   const { CLAUDE_CONFIG_DIR, GATEWAY, GATEWAY_KEY } = process.env;
-  if (mode === "account-fail") {
+  if (mode === "account-fail" || prompt.endsWith("Fail this once")) {
     process.stderr.write(`The gateway refused ${GATEWAY_KEY}\n`);
     process.exit(4);
   }

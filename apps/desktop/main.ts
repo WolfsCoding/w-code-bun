@@ -258,6 +258,10 @@ function openWindow(folder?: string, assets = bundled) {
       return chooseFolder(folder && existsSync(folder) ? folder : undefined);
     },
     setTitle: (title) => views.get(key)?.setTitle(title),
+    setBadge(count, png) {
+      const win = views.get(key);
+      if (win) windows?.setBadge(win, count, png);
+    },
     popouts: builtin
       ? {
           open(thread, path) {
@@ -279,7 +283,11 @@ function openWindow(folder?: string, assets = bundled) {
           },
           close: (thread) => popouts.get(thread)?.close(),
           setTitle: (thread, title) => popouts.get(thread)?.setTitle(title),
-          showMain: () => views.get(key)?.activate(),
+          showMain() {
+            const main = views.get(key);
+            if (main?.isMinimized()) main.unminimize();
+            main?.activate();
+          },
         }
       : undefined,
     promptLinks: builtin ? links.take : undefined,

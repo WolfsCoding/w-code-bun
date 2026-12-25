@@ -1,6 +1,6 @@
-﻿// Copyright (c) Microsoft Corporation. Licensed under the MIT License.
+// Copyright (c) Microsoft Corporation. Licensed under the MIT License.
 
-import { dlopen, ptr } from "bun:ffi";
+import { CFunction, dlopen, ptr, read, type Pointer } from "bun:ffi";
 import type { BrowserWindow } from "electrobun/main/browser-window";
 import { electrobunEventEmitter } from "electrobun/main/events";
 
@@ -44,6 +44,70 @@ export function setWindowIcon(win: BrowserWindow, icon: string) {
     for (const handle of icons) ui.DestroyIcon(handle);
     user.close();
   });
+}
+
+const guid = (text: string) => {
+  const [a, b, c, d, e] = text.split("-");
+  const bytes = Buffer.alloc(16);
+  bytes.writeUInt32LE(parseInt(a, 16), 0);
+  bytes.writeUInt16LE(parseInt(b, 16), 4);
+  bytes.writeUInt16LE(parseInt(c, 16), 6);
+  bytes.write(d + e, 8, "hex");
+  return bytes;
+};
+/** Puts a picture on the window's taskbar button. Without one the button is plain again. */
+export function setBadge(win: BrowserWindow, count: number, png?: Uint8Array) {
+  if (!win.ptr) return;
+  const ole = dlopen("ole32.dll", {
+    CoInitializeEx: { args: ["ptr", "u32"], returns: "i32" },
+    CoCreateInstance: { args: ["ptr", "ptr", "u32", "ptr", "ptr"], returns: "i32" },
+    CoUninitialize: { args: [], returns: "void" },
+  });
+  const user = dlopen("user32.dll", {
+    CreateIconFromResourceEx: {
+      args: ["ptr", "u32", "i32", "u32", "i32", "i32", "u32"],
+      returns: "ptr",
+    },
+    DestroyIcon: { args: ["ptr"], returns: "i32" },
+  });
+  const started = ole.symbols.CoInitializeEx(null, 2 /* COINIT_APARTMENTTHREADED */) >= 0;
+  const icon = png?.length
+    ? user.symbols.CreateIconFromResourceEx(ptr(png), png.length, 1, 0x00030000, 0, 0, 0)
+    : null;
+  try {
+    if (png?.length && !icon) throw Error("Could not read the badge");
+    const found = new BigUint64Array(1);
+    const result = ole.symbols.CoCreateInstance(
+      ptr(guid("56fdf344-fd6d-11d0-958a-006097c9a090")) /* CLSID_TaskbarList */,
+      null,
+      1 /* CLSCTX_INPROC_SERVER */,
+      ptr(guid("ea1afb91-9e28-4b86-90e9-9e9f8a5eefaf")) /* IID_ITaskbarList3 */,
+      ptr(found),
+    );
+    if (result < 0) throw Error("The taskbar is not available");
+    const taskbar = Number(found[0]) as Pointer;
+    const method = (index: number, args: ("ptr" | "u32")[]) =>
+      CFunction({
+        ptr: read.ptr(read.ptr(taskbar, 0) as Pointer, index * 8) as Pointer,
+        args,
+        returns: "i32",
+      });
+    try {
+      method(3 /* HrInit */, ["ptr"])(taskbar);
+      const text = Buffer.from(`${count} threads have news\0`, "utf16le");
+      const set = method(18 /* SetOverlayIcon */, ["ptr", "ptr", "ptr", "ptr"]);
+      if (set(taskbar, win.ptr, icon, icon ? ptr(text) : null) < 0)
+        throw Error("The taskbar did not take the badge");
+    } finally {
+      method(2 /* Release */, ["ptr"])(taskbar);
+    }
+  } finally {
+    // The taskbar keeps a copy.
+    if (icon) user.symbols.DestroyIcon(icon);
+    if (started) ole.symbols.CoUninitialize();
+    user.close();
+    ole.close();
+  }
 }
 
 /** Calls `missing` when a loaded page has drawn no window controls after ten seconds. */

@@ -20,6 +20,7 @@ import {
 import { plainMentions } from "../../../packages/protocol/mentions";
 import { wouldEndCommands } from "../../../packages/protocol/background";
 import { threadBusy } from "../../../packages/tasks";
+import type { ThreadNews } from "../ui/Notices";
 import { call, run } from "../app/api";
 import { isClosed, promptFor, titleSeed } from "../app/state";
 import { sidePrompt, sideRun } from "../threads/sideChats";
@@ -52,9 +53,10 @@ export function useChatRuns(
   patch: Patch,
   /** The root of a thread's workspace. Undefined once its project has left the list. */
   rootOf: (thread: Thread) => string | undefined,
-  refresh: (root: string) => void,
+  /** Called with a thread whose turn ended, to read what it changed in its workspace. */
+  refresh: (root: string, id: string) => void,
   report: (error: unknown) => void,
-  alert: (id: string, message: string) => void,
+  alert: (id: string, message: string, news: ThreadNews) => void,
   /** Called with a thread that got its first title from the message that started it. */
   started: (thread: Thread, message: string) => void,
   /** Whether a usage limit that stops a thread snoozes it, and whether it goes on by itself then. */
@@ -205,6 +207,8 @@ export function useChatRuns(
       );
     }
     const providerStatuses: ProviderStatus[] = [];
+    const asking = new Set<string>();
+    const told = new Set<string>();
     let failure = "";
     let refused = false;
     let limit: Message["limit"];
@@ -289,12 +293,18 @@ export function useChatRuns(
           if (event.type === "approval" || event.type === "input") {
             working(event.type === "approval" ? "Needs approval" : "Waiting for input");
             updateRequests((prev) => ({ ...prev, [id]: [...(prev[id] ?? []), event.value] }));
-            alert(
-              id,
-              thread.title + (event.type === "approval" ? " needs approval" : " is waiting for input"),
-            );
+            const request = event.value.id;
+            const wants = event.type === "approval" ? " needs approval" : " is waiting for input";
+            asking.add(request);
+            // A replayed turn brings its answered requests again, each with its answer behind it.
+            setTimeout(() => {
+              if (!asking.has(request) || told.has(request)) return;
+              told.add(request);
+              alert(id, thread.title + wants, "asks");
+            }, 250);
           }
           if (event.type === "resolved") {
+            asking.delete(event.value);
             updateRequests((prev) => ({
               ...prev,
               [id]: prev[id]?.filter((item) => item.id !== event.value) ?? [],
@@ -303,6 +313,15 @@ export function useChatRuns(
           }
         },
         !!resume,
+        // The connection dropped, and the whole turn comes again.
+        () => {
+          reply(() => assistant);
+          asking.clear();
+          updateRequests((prev) => ({ ...prev, [id]: [] }));
+          providerStatuses.length = 0;
+          limit = undefined;
+          working("Starting…");
+        },
       );
       timing = terminal;
       if (terminal.type === "error") failure = terminal.value || "Agent stopped";
@@ -383,6 +402,7 @@ export function useChatRuns(
           id,
         );
       active.current.delete(id);
+      asking.clear();
       updateRequests((prev) => ({ ...prev, [id]: [] }));
       if (!refused) {
         set((s) => ({
@@ -390,10 +410,10 @@ export function useChatRuns(
           threads: s.threads.map((t) => (t.id === id ? { ...t, unread: s.current !== id } : t)),
         }));
         const outcome = !failure ? " finished" : limit ? " reached its usage limit" : " failed";
-        alert(id, thread.title + outcome);
+        if (!timing?.stoppedByUser) alert(id, thread.title + outcome, failure ? "failed" : "done");
       }
       working("");
-      refresh(workspace);
+      refresh(workspace, id);
       const later = next.current.get(id);
       next.current.delete(id);
       if (later && later.id !== turnId) follow([later], [thread]);

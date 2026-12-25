@@ -18,7 +18,6 @@ import {
   Replace,
   RotateCw,
   TextSearch,
-  X,
   FolderPlus,
   Command,
   FilePlus2,
@@ -132,6 +131,7 @@ import { explorerActions } from "./explorer/explorerActions";
 import { reconcileThread } from "./explorer/tabs";
 import { call, callIn } from "./app/api";
 import { applyChanges } from "../../packages/protocol/sync";
+import { Disconnected } from "./app/connection";
 import { useSync } from "./app/useSync";
 import { moveTo as inFolder, startingBranch } from "./worktrees/start";
 import { useWorktreeStarts } from "./worktrees/useWorktreeStarts";
@@ -147,7 +147,7 @@ import { loadLanguage, useLanguage } from "./i18n";
 import { PreferencesContext } from "./settings/context";
 import { useSettings } from "./settings/preferences";
 import { paletteVars } from "./themes/palette";
-import { threadAlert } from "./settings/notifications";
+import { playAlert, threadAlert } from "./settings/notifications";
 import { branchPrefixOf, freshThreadDefaults, resolvePreferences } from "../../packages/preferences";
 import { PolicyContext } from "./policy/Managed";
 import { chord, type Command as CommandId } from "../../packages/preferences/keymap";
@@ -171,6 +171,7 @@ import type { MessageHit } from "./palette/messages";
 import { findAt } from "./chat/reply/find";
 import { SaveConflict, type Conflict } from "./changes/Review";
 import { shortcutText } from "./ui/shortcut";
+import { Notices, useNotices } from "./ui/Notices";
 import { Tooltip } from "./ui/Tooltip";
 import { PullRequests } from "./pulls";
 import { samePull, type PullLink, type PullRef } from "../../packages/pulls/model";
@@ -231,7 +232,8 @@ export function Workbench({ info }: { info: Info }) {
     start: "sources" | "new" | { clone: string };
     draft?: string;
   }>();
-  const [notice, notify] = useState("");
+  const notices = useNotices();
+  const { notify, report } = notices;
   const [conflict, compare] = useState<{ thread: string; conflict: Conflict }>();
   const [worktreesOpen, showWorktrees] = useState<boolean | "new">(false);
   const [usageOpen, showUsage] = useState(false);
@@ -262,7 +264,6 @@ export function Workbench({ info }: { info: Info }) {
     column?: number;
     length?: number;
   } | null>(null);
-  const report = (e: unknown) => notify(e instanceof Error ? e.message : String(e));
   const change = (patch: Partial<State>) => set((s) => ({ ...s, ...patch }));
   const settings = useSettings(info, state, change, report, workspace?.project);
   const { preferences } = settings;
@@ -310,8 +311,12 @@ export function Workbench({ info }: { info: Info }) {
   }
   const sides = useSideChats(state, set, patch);
   const side = sides.shown(at);
-  const activeThread = useRef({ id: at, side: side?.id, preferences });
-  activeThread.current = { id: at, side: side?.id, preferences };
+  const activeThread = useRef({
+    shown: [at],
+    preferences,
+    open: select,
+    own: (_id: string): boolean => false,
+  });
   function view(name: Panel, replace = false, id = at) {
     if (name === "Settings") {
       show(null);
@@ -504,7 +509,8 @@ export function Workbench({ info }: { info: Info }) {
     const started = count ? `Started ${count} thread${count === 1 ? "" : "s"}. ` : "";
     const models = failed.map(({ model }) => model).join(", ");
     const reason = error instanceof Error ? error.message : String(error);
-    notify(started + (models && `${models} could not start: ${reason}`));
+    if (models) report(started + `${models} could not start: ${reason}`);
+    else notify(started);
     return failed;
   }
   /** Where Ctrl+Enter goes from here: on through the list, or from a new thread to another one. */
@@ -833,13 +839,15 @@ export function Workbench({ info }: { info: Info }) {
       change({ projectScope: [...projectScope, opener.project] });
   }
   const gitRequest = useRef<Record<string, number>>({});
-  const refresh = async (root: string) => {
+  const refresh = async (root: string, ran?: string) => {
     const request = (gitRequest.current[root] = (gitRequest.current[root] ?? 0) + 1);
     rev((old) => ({ ...old, [root]: (old[root] ?? 0) + 1 }));
     projectFilesChanged();
     try {
       const current = await callIn(root, "git");
       if (request === gitRequest.current[root]) setRepos((old) => ({ ...old, [root]: current }));
+      const branch = current.branch === "(detached)" ? undefined : current.branch || undefined;
+      if (ran) patch((thread) => ({ branch: thread.worktree ? undefined : branch }), ran);
     } catch (error) {
       if (request === gitRequest.current[root]) report(error);
     }
@@ -879,11 +887,6 @@ export function Workbench({ info }: { info: Info }) {
       clearInterval(timer);
     };
   }, [gitFetchSeconds, fetchRoot]);
-  useEffect(() => {
-    if (!notice) return;
-    const timer = setTimeout(() => notify(""), 4800);
-    return () => clearTimeout(timer);
-  }, [notice]);
   const writes = useRef(Promise.resolve());
   // What the host last got: each project's part under its id, the state they share under "".
   const sent = useRef(new Map<string, string>());
@@ -936,34 +939,39 @@ export function Workbench({ info }: { info: Info }) {
       }
     });
     const done = writes.current;
-    writes.current = done.catch(report);
+    // The page saves again once the host is back.
+    writes.current = done.catch((error) => {
+      if (!(error instanceof Disconnected)) report(error);
+    });
     return done;
   }
   useEffect(() => {
     const timer = setTimeout(() => void save().catch(() => {}), 120);
     return () => clearTimeout(timer);
   }, [state, buffers, projects]);
-  const titles = useTitles(patch, rootOf, notify);
+  const titles = useTitles(patch, rootOf, notify, report);
   const nextPrompt = useNextPrompt(rootOf);
   const { status, requests, sendQueued, wake, respond, follow, resume, ...runs } = useChatRuns(
     state,
     set,
     patch,
     rootOf,
-    (root) => void refresh(root),
+    (root, id) => void refresh(root, id),
     report,
-    (id, message) => {
-      const current = activeThread.current;
-      if (popouts.focused(id)) return;
-      if (document.hasFocus()) {
-        if (current.preferences.notifications && current.id !== id && current.side !== id)
-          notify(message);
+    (id, message, news) => {
+      const { preferences, shown } = activeThread.current;
+      const watched = popouts.focused(id);
+      const front = watched || document.hasFocus();
+      void playAlert(preferences, news, front);
+      if (watched) return;
+      if (front) {
+        if (preferences.notifications && !shown.includes(id)) notices.tell(id, message, news);
       } else {
-        try {
-          threadAlert(current.preferences, message, id, () => select(id));
-        } catch (error) {
-          report(error);
-        }
+        threadAlert(preferences, { id, message, news }, () => {
+          const { open, own } = activeThread.current;
+          open(id);
+          if (info.popouts && !own(id)) void call("showMainWindow").catch(report);
+        }).catch(report);
       }
     },
     (thread, message) => {
@@ -1005,6 +1013,7 @@ export function Workbench({ info }: { info: Info }) {
     configs,
     sendQueued,
     notify,
+    report,
   });
   // A thread whose worktree is being set up keeps the message until that is done.
   const deliver = (thread: Thread, how?: SendMode) =>
@@ -1033,8 +1042,11 @@ export function Workbench({ info }: { info: Info }) {
     );
   });
   useRunAlerts(taskVersion, (message, run) => {
-    if (document.hasFocus()) notify(message);
-    else threadAlert(preferences, message, "run-" + run, () => settings.openPage("Workflows"));
+    const front = document.hasFocus();
+    void playAlert(preferences, "asks", front);
+    if (front) return notify(message);
+    const news = { id: "run-" + run, message, news: "asks" as const };
+    threadAlert(preferences, news, () => settings.openPage("Workflows")).catch(report);
   });
   useAgentEvents({ threads: state.threads, status, rootOf, set, follow, projects: relist });
   const attachSnapShot = ({ image, source }: SnapShot) =>
@@ -1054,7 +1066,7 @@ export function Workbench({ info }: { info: Info }) {
       report(error);
     }
   }
-  const snapShotProblem = useSnapShots(info.snapShots, attachSnapShot, notify);
+  const snapShotProblem = useSnapShots(info.snapShots, attachSnapShot, report);
   const deviceState = useDevices(preferences.devices);
   const openDevice = deviceState?.open[at];
   const device = openDevice && deviceState.devices.find((item) => item.id === openDevice.id);
@@ -1609,6 +1621,10 @@ export function Workbench({ info }: { info: Info }) {
   const canPopOut = (thread: Thread) => !!info.popouts && !thread.side && !!thread.messages.length;
   const popOut = (id: string) => void call("popOut", id).catch(report);
   const popIn = (id: string) => void call("popIn", id).catch(report);
+  // A thread in its own window is only a placeholder here.
+  const shown = [at, side?.id ?? ""].filter((id) => !popouts.has(id));
+  const openThread = (id: string) => (popouts.has(id) ? popOut(id) : select(id));
+  activeThread.current = { shown, preferences, open: openThread, own: popouts.has };
   const hasWorktrees = !!s && info.worktrees && !!s.repo.branch;
   const page = s && isPage(panel) ? panel : undefined;
   const [maximized, maximize] = useMaximized([
@@ -1814,10 +1830,8 @@ export function Workbench({ info }: { info: Info }) {
     connect: () => view("W Connect"),
     usage: () => showUsage(!usageOpen),
     frontend: info.frontend && {
-      use: () => void call("useFrontend").catch((error) => notify(String(error))),
-      restore: info.frontend.saved
-        ? () => void call("restoreFrontend").catch((error) => notify(String(error)))
-        : undefined,
+      use: () => void call("useFrontend").catch(report),
+      restore: info.frontend.saved ? () => void call("restoreFrontend").catch(report) : undefined,
     },
   };
   function toggleBrowser() {
@@ -2355,6 +2369,7 @@ export function Workbench({ info }: { info: Info }) {
                   sendQueued={(item) => sendQueued(chatThread, item)}
                   resume={(prompt) => resume(chatThread, prompt)}
                   openDiff={(turn, step) => s?.reviewTurn(turn, step)}
+                  openProviders={() => settings.openPage("Providers")}
                   editorText={s?.file?.text}
                   branch={(listed && s?.repo.branch) || ""}
                   menu={s && threadMenu}
@@ -2754,12 +2769,7 @@ export function Workbench({ info }: { info: Info }) {
         />
         {info.updates && <UpdateNotice />}
         <ThemeCss controller={settings} />
-        {notice && (
-          <button className="popup notice" onClick={() => notify("")}>
-            {notice}
-            <X />
-          </button>
-        )}
+        <Notices {...{ notices, shown }} asking={(id) => !!requests[id]?.length} open={openThread} />
         <Tooltip />
       </div>
     </WorkspaceContext.Provider>

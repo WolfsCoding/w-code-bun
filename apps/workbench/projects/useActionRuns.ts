@@ -27,6 +27,7 @@ export function useActionRuns({
   configs,
   sendQueued,
   notify,
+  report,
 }: {
   terminal: ReturnType<typeof useTerminal>;
   threads: Thread[];
@@ -35,6 +36,7 @@ export function useActionRuns({
   /** Starts the first message that waits in this thread's queue. */
   sendQueued: (thread: Thread) => void;
   notify: (message: string) => void;
+  report: (error: string) => void;
 }) {
   const latest = useRef({ threads, sendQueued, terminal });
   latest.current = { threads, sendQueued, terminal };
@@ -100,7 +102,7 @@ export function useActionRuns({
         if (code === 0) state.delete(action.id);
         else if (waits) state.set(action.id, "failed");
         if (code !== 0 && threadOf(id))
-          notify(
+          report(
             `${action.name} did not finish in the new worktree.` +
               (waits && threadOf(id)?.queue?.length ? " Your message still waits in the queue." : ""),
           );
@@ -129,7 +131,7 @@ export function useActionRuns({
     for (const action of await configs.load(project)) {
       if (!action.runOnSettle) continue;
       if (action.allowed === false) {
-        notify(`${action.name} did not run. Allow it under Settings → Projects first.`);
+        report(`${action.name} did not run. Allow it under Settings → Projects first.`);
         continue;
       }
       // One at a time, as several threads can settle at once.

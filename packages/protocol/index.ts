@@ -171,6 +171,8 @@ export type Thread = {
   worktree?: string;
   /** What the user picked for a thread without messages. Settings decide without it. */
   start?: ThreadStart;
+  /** The branch of the project folder when the thread last ran there. */
+  branch?: string;
   /** Set when it came from another folder. The turns before `at` are recorded under the folders in `from`. */
   moved?: { at: number; from: string[] };
   title: string;
@@ -1066,6 +1068,8 @@ export type Methods = {
   deviceDetail: DeviceMethods["deviceDetail"];
   /** `thread` names the window of that thread. Without it the title is the main window's. */
   windowTitle: (title: string, thread?: string) => boolean;
+  /** Puts a count on the app's taskbar button. `picture` is the badge as a PNG in Base64. */
+  windowBadge: (count: number, picture?: string) => boolean;
   /** Shows a thread in a window of its own, or raises the one it has. */
   popOut: (thread: string) => boolean;
   /** Closes the window of a thread and raises the main window. */

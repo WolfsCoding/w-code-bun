@@ -7,6 +7,7 @@ export function useTitles(
   patch: (change: (thread: Thread) => Partial<Thread>, id: string) => void,
   rootOf: (thread: Thread) => string | undefined,
   notify: (message: string) => void,
+  report: (error: string) => void,
 ) {
   // In memory only. After a reload the thread keeps the title it had.
   const [writing, setWriting] = useState<Record<string, boolean>>({});
@@ -32,7 +33,7 @@ export function useTitles(
       const message = firstMessage(thread);
       if (message)
         write(thread, message, thread.title).catch((error: Error) =>
-          notify("Could not write a new title. " + error.message),
+          report("Could not write a new title. " + error.message),
         );
     },
   };

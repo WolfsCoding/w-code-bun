@@ -37,3 +37,29 @@ export async function lightMode(page: Page) {
   await page.reload();
   await page.locator('.workbench[data-theme="light"]').waitFor();
 }
+/** Shows the workbench in light colors and in a narrow window without the sidebar, and back again. */
+export async function inLight(page: Page, hostUrl: string, look: () => Promise<unknown>) {
+  const { origin, hash } = new URL(hostUrl);
+  const size = page.viewportSize()!;
+  const main = page.locator(".workbench");
+  async function mode(name: "light" | "dark") {
+    await fetch(origin + "/api/preferences", {
+      method: "POST",
+      headers: { origin, authorization: "Bearer " + hash.slice(1) },
+      body: JSON.stringify(["device", { mode: name }]),
+    });
+    await page.evaluate(() => dispatchEvent(new Event("focus")));
+    await page.waitForFunction(
+      (light) =>
+        (document.querySelector(".workbench")!.getAttribute("data-theme") === "light") === light,
+      name === "light",
+    );
+  }
+  await mode("light");
+  await page.setViewportSize({ width: 620, height: 800 });
+  await main.press("Control+B");
+  await look();
+  await main.press("Control+B");
+  await page.setViewportSize(size);
+  await mode("dark");
+}

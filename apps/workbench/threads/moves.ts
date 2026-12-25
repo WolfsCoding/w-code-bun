@@ -12,6 +12,7 @@ export const noSession: Partial<Thread> = {
 /** The thread works in this folder of its project. What was open belongs to the one it leaves. */
 export const inFolder = (worktree?: string): Partial<Thread> => ({
   worktree,
+  branch: undefined,
   tabs: [],
   active: "",
   preview: undefined,

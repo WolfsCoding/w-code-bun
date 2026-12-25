@@ -234,6 +234,13 @@ export const pages: Partial<Record<Page, Section[]>> = {
         },
         {
           kind: "switch",
+          id: "soundInFront",
+          title: "Sounds while you use W Code",
+          description: "Play the sounds also while this app has focus.",
+          when: ({ preferences }) => preferences.notificationMode.includes("sound"),
+        },
+        {
+          kind: "switch",
           id: "notifications",
           title: "In-app notifications",
           description:

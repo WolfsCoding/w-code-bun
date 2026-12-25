@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { call } from "../app/api";
+import { readAlerts } from "../settings/notifications";
 import {
   changesOf,
   popoutChannel,
@@ -55,6 +56,7 @@ export function usePopouts(
         if (data.focused) focused.current = id;
         else if (focused.current === id) focused.current = undefined;
         read(id);
+        if (data.focused) readAlerts(id);
       } else {
         // The window already shows its own edit. Sending it back would undo what was typed since.
         const view = shown.current.get(id);
