@@ -197,7 +197,46 @@ try {
   // Without nesting every file is a row of its own.
   await page.keyboard.press("Control+,");
   await page.getByRole("switch", { name: "File nesting" }).scrollIntoViewIfNeeded();
+  const patterns = page.getByRole("table", { name: "Nesting patterns" });
+  const files = (name: string) => patterns.getByLabel("Files nested under " + name, { exact: true });
+  const parents = () =>
+    patterns
+      .getByLabel("Parent file", { exact: true })
+      .evaluateAll((inputs) => inputs.map((input) => (input as HTMLInputElement).value));
+  const savesSetting = () =>
+    page.waitForResponse((response) => response.url().endsWith("/api/preferences") && response.ok());
+  assert.equal(await files("tsconfig.json").inputValue(), "tsconfig.*.json");
   await capture("settings");
+
+  // An empty cell is not saved, and Escape brings its files back.
+  await files("tsconfig.json").fill(" , ");
+  await files("tsconfig.json").press("Enter");
+  await patterns.getByText("Enter at least one file.").waitFor();
+  await capture("settings-problem");
+  await files("tsconfig.json").press("Escape");
+  assert.equal(await files("tsconfig.json").inputValue(), "tsconfig.*.json");
+
+  // A new row nests files in the Explorer until it is removed.
+  await patterns.getByRole("button", { name: "Add pattern" }).click();
+  await page.keyboard.type("main.rs");
+  await page.keyboard.press("Tab");
+  await page.keyboard.type("tsconfig.json,LICENSE");
+  await capture("settings-new");
+  let saved = savesSetting();
+  await page.keyboard.press("Enter");
+  await saved;
+  assert.equal(await files("main.rs").inputValue(), "tsconfig.json, LICENSE");
+  const defaults = ["*.ts", "*.js", "*.jsx", "*.tsx", "tsconfig.json", "package.json"];
+  assert.deepEqual(await parents(), [...defaults, "main.rs"]);
+  await page.keyboard.press("Escape");
+  await row("main.rs/").waitFor();
+  assert.equal(await row("tsconfig.json").count(), 0);
+  await page.keyboard.press("Control+,");
+  saved = savesSetting();
+  await patterns.getByRole("button", { name: "Remove main.rs" }).click();
+  await saved;
+  assert.deepEqual(await parents(), defaults);
+  assert.equal(await page.getByRole("button", { name: "Reset Nesting patterns" }).count(), 0);
   await page.getByRole("switch", { name: "File nesting" }).click();
   await page.getByLabel("Nesting patterns").waitFor({ state: "hidden" });
   await page.keyboard.press("Escape");

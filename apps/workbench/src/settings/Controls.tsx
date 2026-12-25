@@ -30,6 +30,7 @@ import { enableAlerts } from "./notifications";
 import { SnapShotKey } from "./SnapShotKey";
 import { DeviceMachines } from "./DeviceMachines";
 import { DefaultShell, ShellEditor } from "./Shells";
+import { NestingPatterns } from "./NestingPatterns";
 import { RowLayoutEditor } from "./RowLayout";
 import { SnoozeEditor } from "./Snooze";
 
@@ -711,6 +712,10 @@ export function FieldControl({ field, controller, scope }: ControlProps & { fiel
         ) : field.kind === "deviceMachines" ? (
           <Held when={!keys.length}>
             <DeviceMachines machines={prefs.deviceMachines} save={set} />
+          </Held>
+        ) : field.kind === "nesting" ? (
+          <Held when={!keys.length}>
+            <NestingPatterns title={title} patterns={prefs[field.id]} save={set} />
           </Held>
         ) : field.kind === "prose" ? (
           <Held when={!keys.length}>

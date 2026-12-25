@@ -6,20 +6,25 @@ export const defaultNesting = `*.ts: \${capture}.js
 tsconfig.json: tsconfig.*.json
 package.json: package-lock.json, yarn.lock, pnpm-lock.yaml, bun.lockb, bun.lock`;
 
-type Rule = { parent: string; children: string[] };
+export type NestingRule = { parent: string; children: string[] };
 
-export function nestingRules(text: string): Rule[] {
+export const nestingFiles = (text: string) =>
+  text
+    .split(",")
+    .map((file) => file.trim())
+    .filter(Boolean);
+
+export function nestingRules(text: string): NestingRule[] {
   return text.split("\n").flatMap((line) => {
     const colon = line.indexOf(":");
     const parent = line.slice(0, colon).trim();
-    const children = line
-      .slice(colon + 1)
-      .split(",")
-      .map((child) => child.trim())
-      .filter(Boolean);
+    const children = nestingFiles(line.slice(colon + 1));
     return colon > 0 && parent && children.length ? [{ parent, children }] : [];
   });
 }
+
+export const nestingText = (rules: NestingRule[]) =>
+  rules.map(({ parent, children }) => `${parent}: ${children.join(", ")}`).join("\n");
 
 /** What the first `*` of `pattern` stands for in `name`, or nothing when they do not match. */
 function capture(pattern: string, name: string) {
@@ -34,7 +39,7 @@ function capture(pattern: string, name: string) {
  * The file each name of one folder is nested under. Like in VS Code there is one level: what
  * nests under a nested file goes to the outermost one.
  */
-export function nest(names: string[], rules: Rule[]): Map<string, string> {
+export function nest(names: string[], rules: NestingRule[]): Map<string, string> {
   const known = new Set(names);
   const parents = new Map<string, string>();
   for (const { parent, children } of rules)

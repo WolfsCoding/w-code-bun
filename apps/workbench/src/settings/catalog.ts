@@ -101,8 +101,7 @@ export type ProseKey =
   | "commitInstructions"
   | "pullInstructions"
   | "branchInstructions"
-  | "guideInstructions"
-  | "fileNestingPatterns";
+  | "guideInstructions";
 export type Field = Base &
   (
     | { kind: "switch"; id: Of<boolean> }
@@ -121,6 +120,7 @@ export type Field = Base &
     | { kind: "textModel"; id: "textProvider" }
     | { kind: "guideModel"; id: "guideProvider" }
     | { kind: "prose"; id: ProseKey; placeholder: string }
+    | { kind: "nesting"; id: "fileNestingPatterns" }
     | { kind: "globalKey"; id: "snapShotKey" | "snapShotRegionKey" }
   );
 export type Section = {
@@ -324,13 +324,12 @@ export const pages: Partial<Record<Page, Section[]>> = {
           terms: "nest group explorer tree lock",
         },
         {
-          kind: "prose",
+          kind: "nesting",
           id: "fileNestingPatterns",
           title: "Nesting patterns",
           description:
-            "One parent file per line, then a colon and the files to nest under it, separated by commas. Takes *, ${capture}, ${basename} and ${extname}, like VS Code.",
+            "The files that fold under each parent file, separated by commas. Takes *, ${capture}, ${basename} and ${extname}, like VS Code.",
           terms: "nest group explorer tree glob",
-          placeholder: "package.json: bun.lock, yarn.lock",
           when: ({ preferences }) => preferences.fileNesting,
         },
       ],
