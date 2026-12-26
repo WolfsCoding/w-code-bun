@@ -5,6 +5,8 @@ test("reads the file a code block names", () => {
   expect(fenceTitle('title="src/my file.ts" {1,3}')).toBe("src/my file.ts");
   expect(fenceTitle("filename='a.py'")).toBe("a.py");
   expect(fenceTitle("showLineNumbers src/search.ts")).toBe("src/search.ts");
+  expect(fenceTitle(".github/workflows/ci.yml")).toBe(".github/workflows/ci.yml");
+  expect(fenceTitle(".5")).toBeUndefined();
   expect(fenceTitle('title=" "')).toBeUndefined();
   expect(fenceTitle("{1,3}")).toBeUndefined();
   expect(fenceTitle()).toBeUndefined();

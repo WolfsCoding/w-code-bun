@@ -67,6 +67,9 @@ test("the menu opens on the word before the cursor", () => {
   expect(at("see @src/a")).toBe("@src/a");
   expect(at("see #12")).toBe("#12");
   expect(at("\n#")).toBe("#");
-  for (const text of ["", "\n", "## ", "a#12", "#12 ", "mail me@x", "##"]) expect(at(text)).toBe("");
+  expect(at("请看，#12")).toBe("#12");
+  expect(at("see (#12")).toBe("#12");
+  for (const text of ["", "\n", "## ", "a#12", "#12 ", "mail me@x", "##", "看，#12，再", "(@x"])
+    expect(at(text)).toBe("");
   expect(tokenBefore("@src rest", 4)).toBe("@src");
 });

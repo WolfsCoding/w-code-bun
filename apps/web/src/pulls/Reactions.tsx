@@ -54,6 +54,8 @@ export function ReactionsProvider({ item, children }: { item?: PullDetail; child
   const [all, setAll] = useState<PullReactions>({});
   /** Two quick clicks reach GitHub in their order. */
   const writes = useRef(Promise.resolve<unknown>(undefined));
+  /** Counts what was started and finished here, which an answer from before does not have. */
+  const changes = useRef(0);
   useEffect(() => {
     if (!item?.id || !item.can.includes("react")) return;
     let current = true;
@@ -61,11 +63,16 @@ export function ReactionsProvider({ item, children }: { item?: PullDetail; child
       item.id,
       ...[...item.events, ...item.threads.flatMap((t) => t.comments)].map((c) => c.id),
     ];
-    ws.call("pullReactions", pullRef(item), ids).then(
-      (found) => current && setAll(found),
-      // The page is complete without them.
-      () => {},
-    );
+    async function read() {
+      await writes.current;
+      const before = changes.current;
+      const found = await ws.call("pullReactions", pullRef(item!), ids);
+      if (!current) return;
+      if (before === changes.current) setAll(found);
+      else await read();
+    }
+    // The page is complete without them.
+    read().catch(() => {});
     return () => {
       current = false;
     };
@@ -77,10 +84,11 @@ export function ReactionsProvider({ item, children }: { item?: PullDetail; child
     );
   async function react(subject: string, reaction: Reaction, on: boolean) {
     change(subject, reaction, on);
+    changes.current++;
     const write = writes.current.then(() =>
       ws.call("pullAction", pullRef(item!), { kind: "react", subject, reaction, on }),
     );
-    writes.current = write.catch(() => {});
+    writes.current = write.catch(() => {}).then(() => changes.current++);
     try {
       await write;
     } catch (error) {

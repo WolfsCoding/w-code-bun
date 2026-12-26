@@ -93,6 +93,13 @@ test("layouts that move or shift punctuation reach the same shortcuts", () => {
   expect(run({}, press("-", "Slash"), text)).toBeUndefined();
 });
 
+test("a layout without Latin letters reaches the shortcuts by the place of the key", () => {
+  expect(run({}, press("а", "KeyF", "Ctrl"))).toEqual(run({}, press("f")));
+  expect(run({}, press("л", "KeyK", "Ctrl"))).toEqual({ command: "palette" });
+  // AZERTY types "z" where the US layout has "w".
+  expect(run({}, press("z", "KeyW", "Ctrl"))).toEqual({ command: "undoThread" });
+});
+
 test("plain keys are left to text fields", () => {
   const bindings: Bindings = { settings: [{ key: "S" }, { key: "F4" }] };
   expect(run(bindings, press("s", "", ""))).toEqual({ command: "settings" });

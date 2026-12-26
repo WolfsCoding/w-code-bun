@@ -1,6 +1,6 @@
 const titleAttribute =
   /(?:^|\s)(?:title|file(?:name)?)=(?:"(?!\s*")([^"]+)"|'(?!\s*')([^']+)'|([^\s"']\S*))/i;
-const fileName = /^[\w@][\w@./-]*\.[A-Za-z0-9]+$/;
+const fileName = /^(?:\.(?=\w[\w.-]*\/))?[\w@][\w@./-]*\.[A-Za-z0-9]+$/;
 
 /** The file a code block names after its language, as in ```ts title="src/search.ts". */
 export function fenceTitle(meta = "") {

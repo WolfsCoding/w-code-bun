@@ -57,5 +57,6 @@ export function expandMentions(text: string, threads: Thread[], projects: Projec
 /** The word before the cursor when it opens the menu, such as "@src" or "#12". */
 export function tokenBefore(text: string, cursor: number) {
   const line = text.slice(text.lastIndexOf("\n", cursor - 1) + 1, cursor);
-  return /(?:^|\s)([@$/]\S*|#(?:[\p{L}\p{N}][\p{L}\p{M}\p{N}_-]*)?)$/u.exec(line)?.[1] ?? "";
+  const number = /(?:^|[\s\p{Ps}、。，．：；！？])(#(?:[\p{L}\p{N}][\p{L}\p{M}\p{N}_-]*)?)$/u.exec(line);
+  return (number ?? /(?:^|\s)([@$/]\S*)$/.exec(line))?.[1] ?? "";
 }
