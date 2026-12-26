@@ -15,6 +15,16 @@ const sameScope = (a: Scope, b: Scope) => samePull({ ...a, number: 0 }, { ...b, 
 export const partOf = (listing: Listing | undefined, scope: Scope) =>
   listing?.parts.find(({ page }) => sameScope(page, scope));
 
+/** What the host still has of these lists. It shows at once, until the services answer. */
+export async function readLast(places: Place[], filters: PullFilters): Promise<Listing | undefined> {
+  const pages = await Promise.all(
+    places.map((place) => place.call("lastPulls", filters).catch(() => null)),
+  );
+  const listing: Listing = { parts: [], failed: [] };
+  for (const [at, page] of pages.entries())
+    if (page?.rows.length && !partOf(listing, page)) listing.parts.push({ place: places[at], page });
+  return listing.parts.length ? listing : undefined;
+}
 export async function readPlaces(places: Place[], filters: PullFilters): Promise<Listing> {
   const found: (Part | Listing["failed"][number])[] = [];
   const queue = [...places.entries()];

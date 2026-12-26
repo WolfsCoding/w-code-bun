@@ -12,7 +12,14 @@ import type {
   WorktreeRemoval,
   WorktreeStart,
 } from "./worktree";
-import type { IssueLink, IssueMethods, IssuePreferences } from "@w-code/issues/types";
+import type {
+  IssueFilters,
+  IssueLink,
+  IssueMethods,
+  IssuePage,
+  IssuePreferences,
+  IssueScope,
+} from "@w-code/issues/types";
 import type {
   StoredPreferences,
   Scope,
@@ -784,6 +791,9 @@ export type WorkspaceMethods = IssueMethods & {
   ) => { title: string; body: string; skipped: string[] };
   cancelPullText: (thread: string) => boolean;
   pulls: (filters: PullFilters, after: string | null) => PullPage;
+  /** The start of the list as it was read last, if that was with these filters. */
+  lastPulls: (filters: PullFilters) => PullPage | null;
+  lastIssues: (filters: IssueFilters, scope?: IssueScope) => IssuePage | null;
   pull: (ref: PullRef) => PullDetail;
   pullLinks: (refs: PullRef[]) => PullLink[];
   /** The files of the whole pull request, or of one of its commits. */

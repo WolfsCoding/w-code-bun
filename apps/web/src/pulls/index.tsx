@@ -34,7 +34,7 @@ import { countFilters, PullFilterMenu } from "./Filters";
 import { SearchField, TextField } from "../ui/TextField";
 import type { Task } from "./findings";
 import { PullInspector } from "./Inspector";
-import { merge, partOf, readMore, readPlaces, type Listing } from "./places";
+import { merge, partOf, readLast, readMore, readPlaces, type Listing } from "./places";
 import "./pulls.css";
 
 /** A thread there has none of the files and folders of the selected one. */
@@ -157,6 +157,8 @@ export function PullRequests(props: PullProps) {
         // Of two checkouts of a repository the first one stands for both.
         const others = projects.filter((project) => project.id !== ws.project);
         const places = everywhere ? [ws, ...others.map((project) => workspaceIn(project))] : [ws];
+        if (!listing)
+          void readLast(places, filters).then((last) => current && setListing((now) => now ?? last));
         (request.more ? readMore(request.more, filters) : readPlaces(places, filters))
           .then((next) => {
             if (!current) return;

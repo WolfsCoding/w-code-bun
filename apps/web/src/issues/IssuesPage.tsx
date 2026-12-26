@@ -21,7 +21,7 @@ import { IssueControls } from "./IssueFilters";
 import { IssueDetailPanel } from "./IssueDetailPanel";
 import { IssueSources } from "./IssueSources";
 import { NewIssue } from "./NewIssue";
-import { merge, placeOf, readMore, readPlaces } from "./places";
+import { merge, placeOf, readLast, readMore, readPlaces } from "./places";
 import "./issues.css";
 
 type Props = {
@@ -52,12 +52,15 @@ export function IssuesPage({ projects, state, change, select, issue, selectIssue
   const places = everywhere
     ? projects.map((project) => placeOf(workspaceIn(project), prefs.sources?.[project.id]))
     : [placeOf(ws, source)];
-  const list = useRead(
-    JSON.stringify([filters, everywhere ? places.map((p) => [p.ws.project, p.scope]) : scope]),
-    () => readPlaces(places, filters),
-  );
+  const asked = JSON.stringify([
+    filters,
+    everywhere ? places.map((p) => [p.ws.project, p.scope]) : scope,
+  ]);
+  const list = useRead(asked, () => readPlaces(places, filters));
+  const last = useRead(asked, () => readLast(places, filters));
   const { data: listing, busy, error } = list;
-  const data = listing && merge(listing, filters.order);
+  const shown = listing ?? last.data;
+  const data = shown && merge(shown, filters.order);
   const only = everywhere ? undefined : listing?.parts[0]?.page;
   const home =
     issue?.project !== ws.project && projects.find((project) => project.id === issue?.project);
