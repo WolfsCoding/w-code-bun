@@ -18,6 +18,7 @@ import {
   CONTINUE_PROMPT,
 } from "@w-code/contracts/transcript";
 import { plainMentions } from "@w-code/contracts/mentions";
+import { placement } from "@w-code/contracts/placement";
 import { wouldEndCommands } from "@w-code/contracts/background";
 import { threadBusy } from "@w-code/tasks";
 import type { ThreadNews } from "../ui/Notices";
@@ -47,6 +48,7 @@ const filesOnly =
   "[User attached one or more files without additional text. Respond using the conversation context and the attached files.]";
 const images = (draft: FollowUp) =>
   draft.attachments?.flatMap((a) => (a.image ? [a.file ?? a.image] : []));
+const unsettled = (t: Thread) => (t.settled ? placement("Active", Date.now()) : {});
 
 export function useChatRuns(
   state: State,
@@ -176,6 +178,7 @@ export function useChatRuns(
       if (thread.title === "New thread") started({ ...thread, title }, plainMentions(shownText));
       patch(
         (t) => ({
+          ...unsettled(t),
           ...(from === "queue"
             ? { queueHeld: false, queue: t.queue?.filter((item) => item.id !== draft.id) }
             : from === "draft"
@@ -428,8 +431,9 @@ export function useChatRuns(
     for (const t of state.threads) {
       if (status[t.id] || !advance.current.delete(t.id)) continue;
       const next = nextQueued(t);
-      if (next) void launch(t, next, "queue");
-      else completed?.(t);
+      if (!next) completed?.(t);
+      // Only the user's own message brings a settled thread back.
+      else if (!t.settled) void launch(t, next, "queue");
     }
   }, [state.threads, status]);
   const [checked, check] = useState(0);
@@ -461,7 +465,10 @@ export function useChatRuns(
     }
     const idle = !active.current.has(t.id) && !t.queue?.length;
     if (!idle || how === "compact") {
-      patch((prev) => ({ ...enqueue(prev, draft), draft: "", attachments: [] }), t.id);
+      patch(
+        (prev) => ({ ...unsettled(prev), ...enqueue(prev, draft), draft: "", attachments: [] }),
+        t.id,
+      );
       if (idle) void launch(t, { id: crypto.randomUUID(), text: "/compact" }, "app");
       return;
     }

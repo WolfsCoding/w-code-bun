@@ -45,6 +45,7 @@ import { SentAttachments, type View } from "./AttachmentChips";
 import { Minimap } from "./Minimap";
 import { inset } from "./turns";
 import { keepPlace, placeIn, placeOf, scrollTopFor, type Place } from "./readingPlace";
+import { isClosed } from "../app/state";
 import { clock } from "../app/time";
 import { Answered } from "./Answered";
 import { isPending, shownWork, streamedMessage } from "./display";
@@ -647,6 +648,7 @@ export function Timeline({
   openSubagent,
   openDiff,
   readOnly,
+  end,
   children,
 }: {
   thread: Thread;
@@ -657,6 +659,8 @@ export function Timeline({
   openDiff?: (turnId: string, step: string) => void;
   /** Set for a subagent's timeline, which has no turns of its own to go back to. */
   readOnly?: boolean;
+  /** Goes below the last message. */
+  end?: ReactNode;
   /** Lies over the conversation, which keeps its place meanwhile. */
   children?: ReactNode;
 }) {
@@ -815,6 +819,7 @@ export function Timeline({
           </Fragment>
         ))}
         {pending && <Handoff from={pending} to={thread} pending />}
+        {end}
       </div>
       {!children && !readOnly && <Minimap {...{ log, start, jump, messages }} />}
       {!children && (
@@ -827,7 +832,7 @@ export function Timeline({
           load={(from) => show(thread.messages.length - from)}
         />
       )}
-      {!thread.settled && <QuoteSelection log={log} quote={reuse} />}
+      {!isClosed(thread) && <QuoteSelection log={log} quote={reuse} />}
       {away && !children && (
         <button className="chat-bottom" data-tip aria-label="Scroll to bottom" onClick={bottom}>
           <WorkIcon name="bottom" />

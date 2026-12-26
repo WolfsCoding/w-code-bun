@@ -142,7 +142,7 @@ export function Conversation(props: ScreenProps & { id: string; message?: number
       )}
       <Box style={styles.composer}>
         <Problem>{problem || (isReady ? "" : view.problem)}</Problem>
-        {isClosed(thread) ? (
+        {thread.settled || isClosed(thread) ? (
           thread.movedTo ? (
             <Label style={kit.small}>This thread moved to another computer.</Label>
           ) : (

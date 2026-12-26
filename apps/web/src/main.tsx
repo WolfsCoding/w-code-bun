@@ -1108,7 +1108,7 @@ export function Workbench({ info }: { info: Info }) {
     const file = await copyPicture(picture);
     const thread = latestState.current.threads.find((x) => x.id === at);
     try {
-      if (thread && !thread.settled)
+      if (thread && !isClosed(thread))
         patch({ attachments: checkAttachments([...(thread.attachments ?? []), file]) });
       else if (thread)
         newThread({ project: thread.project, worktree: thread.worktree }, { attachments: [file] });
@@ -1931,7 +1931,7 @@ export function Workbench({ info }: { info: Info }) {
       ]);
     if (!status[t.id])
       main.push([
-        t.settled ? "Restore thread" : "Settle thread",
+        t.settled ? "Un-settle thread" : "Settle thread",
         () =>
           confirmAction(!t.settled && preferences.confirmArchive, "Settle thread", () => {
             patch(placement(t.settled ? "Active" : "Settled", Date.now()), t.id);
@@ -2483,7 +2483,7 @@ export function Workbench({ info }: { info: Info }) {
                         goToRef={goToDiff}
                         close={() => s.setReview(null)}
                         comment={
-                          s.thread.settled
+                          isClosed(s.thread)
                             ? undefined
                             : (added) => {
                                 patch(

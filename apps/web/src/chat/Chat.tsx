@@ -13,7 +13,6 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import {
-  ArchiveRestore,
   ArrowUp,
   Check,
   CircleAlert,
@@ -33,6 +32,7 @@ import {
   Square,
 } from "@w-code/icons";
 import type { Info, Message, Thread, Attachment, Stashed, WireEvent } from "@w-code/contracts";
+import { placement } from "@w-code/contracts/placement";
 import type { AgentRequest } from "@w-code/agents";
 import { accountId } from "@w-code/agents/accounts";
 import { accountLabel, accountTrouble, useAccounts } from "../agents/accounts";
@@ -64,6 +64,7 @@ import { GoalNotice } from "./GoalNotice";
 import { ConnectionNotice } from "./ConnectionNotice";
 import { LimitNotice } from "./LimitNotice";
 import { ProviderNotice } from "./ProviderNotice";
+import { SettledLine } from "./SettledLine";
 import { Subagents, type DelegateActions } from "./Subagents";
 import { SubagentView, useOpenSubagent } from "./SubagentView";
 import { Tasks } from "./Tasks";
@@ -801,6 +802,11 @@ export function Chat(props: ChatProps) {
           {...{ thread: whole, busy: shownStatus, actions, reuse }}
           openSubagent={(step) => subagent.show([step])}
           openDiff={props.openDiff}
+          end={
+            t.settled && (
+              <SettledLine at={t.settledAt} reopen={() => patch(placement("Active", Date.now()))} />
+            )
+          }
         >
           {subagent.path.length > 0 && (
             <SubagentView
@@ -824,12 +830,7 @@ export function Chat(props: ChatProps) {
         />
       )}
       {props.notice}
-      {t.settled ? (
-        <button className="restore" onClick={() => patch({ settled: false })}>
-          <ArchiveRestore />
-          Restore thread
-        </button>
-      ) : t.movedTo ? (
+      {t.movedTo ? (
         <MovedThread thread={t} resume={() => patch({ movedTo: undefined })} />
       ) : (
         <div className="chat-compose">

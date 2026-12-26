@@ -34,8 +34,8 @@ export function createThread(
     ...(parent?.folders ? { folders: parent.folders } : {}),
   };
 }
-/** A thread that takes no messages. */
-export const isClosed = (t: Thread) => t.settled || !!t.movedTo;
+/** A thread that takes no messages. A settled one does, and a message un-settles it. */
+export const isClosed = (t: Thread) => !!t.movedTo;
 /** A thread that was never sent, renamed or put anywhere. What its message box holds is a draft. */
 export function isUnsent(t: Thread) {
   return !(

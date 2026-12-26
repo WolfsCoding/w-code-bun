@@ -121,6 +121,27 @@
   width: 13px;
   height: 13px;
 }
+.chat-settled {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.chat-settled svg.lunicon {
+  width: 14px;
+  height: 14px;
+}
+.chat-log .chat-settled button {
+  padding: 0;
+  background: none;
+  color: var(--fg);
+  font-weight: 500;
+}
+.chat-settled button:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 .chat-handoff,
 .chat-handoff-end {
   display: inline-flex;

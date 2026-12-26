@@ -67,7 +67,7 @@ export function usePullWatches(
         for (const { id } of latest.current.threads) {
           const thread = idle(id);
           if (!thread?.watching?.length) continue;
-          if (isClosed(thread) || thread.archivedAt) {
+          if (isClosed(thread) || thread.settled || thread.archivedAt) {
             latest.current.patch(() => ({ watching: undefined }), id);
             continue;
           }

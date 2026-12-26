@@ -59,7 +59,7 @@ const same = (kept: Kept, job: Job, root: string) => {
   );
 };
 
-/** A settled or archived thread has no message box that would show its commands, so they end. */
+/** The user is done with a settled or archived thread, so its commands end. */
 export const isPutAway = (thread?: Pick<Thread, "settled" | "archivedAt">) =>
   !!thread && (thread.settled || !!thread.archivedAt);
 

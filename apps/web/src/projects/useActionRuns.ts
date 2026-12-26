@@ -77,7 +77,7 @@ export function useActionRuns({
     render((n) => n + 1);
     if (setups.current.get(id)?.size) return;
     const ready = threadOf(id);
-    if (ready?.queue?.length) latest.current.sendQueued(ready);
+    if (ready?.queue?.length && !ready.settled) latest.current.sendQueued(ready);
   }
 
   async function setUp(thread: Thread, root: string) {
