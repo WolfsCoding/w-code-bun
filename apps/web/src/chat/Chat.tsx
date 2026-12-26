@@ -34,6 +34,7 @@ import {
 } from "@w-code/icons";
 import type { Info, Message, Thread, Attachment, Stashed, WireEvent } from "@w-code/contracts";
 import { placement } from "@w-code/contracts/placement";
+import { isTriage } from "@w-code/contracts/triage";
 import type { AgentRequest } from "@w-code/agents";
 import { accountId } from "@w-code/agents/accounts";
 import { heldAccess } from "@w-code/agents/providers";
@@ -982,6 +983,14 @@ export function Chat(props: ChatProps) {
                   This chat knows the thread so far. The thread goes on and does not see what you ask
                   here.
                 </p>
+              ) : isTriage(t.draft) ? (
+                <>
+                  <h1>What went wrong?</h1>
+                  <p>
+                    The agent reads W Code's logs and source here. It asks before it changes or posts
+                    anything.
+                  </p>
+                </>
               ) : (
                 <DraftHeading
                   projects={props.projects}

@@ -2041,6 +2041,16 @@ export function Workbench({ info }: { info: Info }) {
   const changeTheme = () => show({ title: "Change theme", items: themeItems(settings) });
   const switchAppearance = () => notify(cycleAppearance(settings));
   const withoutProject = scratch ? () => void newThread({ project: scratch }) : undefined;
+  const triage = scratch
+    ? () =>
+        void call("triage").then(
+          (draft) => void newThread({ project: scratch }, { draft }),
+          ({ message }: Error) =>
+            report(
+              "Could not start triage. " + message + " Run this in a terminal instead: w-code triage",
+            ),
+        )
+    : undefined;
   const switchThread = () =>
     show({
       title: "Switch thread",
@@ -2092,7 +2102,7 @@ export function Workbench({ info }: { info: Info }) {
     switchThread,
     toggleLeft,
     toggleRight,
-    ...{ maximized, maximizePanel, changeTheme, switchAppearance, withoutProject },
+    ...{ maximized, maximizePanel, changeTheme, switchAppearance, withoutProject, triage },
     files: listed,
     thread: s && {
       menu: threadMenu,

@@ -909,6 +909,8 @@ export type Methods = {
   newProject: (name: string) => AddedProject & { commitError?: string };
   /** The project of the threads started without one. Its folder is created when it is missing. */
   openScratch: () => AddedProject;
+  /** Writes what an agent needs to look into a problem with W Code. Returns the draft to start with. */
+  triage: () => string;
   /** Makes a folder inside that project for the thread `id`, named after `title`. */
   ownFolder: (id: string, title: string) => string;
   /**

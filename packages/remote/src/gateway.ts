@@ -11,6 +11,8 @@ export type SocketData = {
   device?: string;
   page?: string;
   service?: "terminal" | "browser";
+  /** Who makes calls over this socket. */
+  caller?: { page?: string; device?: Device };
   /** A connection to a local port of this computer, which the socket carries. */
   local?: { socket: Socket; pipe?: ServedPort };
 };

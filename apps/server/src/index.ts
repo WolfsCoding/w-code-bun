@@ -89,6 +89,7 @@ import { accountId, type AccountRef } from "@w-code/agents/accounts";
 import { cachedLimits, isLimitProvider, type ProviderLimits } from "@w-code/agents/limits";
 import { accountLimits, accountReset, accountStore } from "./agents/accounts";
 import { cliTools, requireCli, useCli } from "./agents/clis";
+import { prepareTriage } from "./system/triage";
 import { agentRegistry, installedAgent } from "./agents/registry";
 import { modelPrices } from "./usage/prices";
 import { generateText, TextError } from "@w-code/agents/textGeneration";
@@ -182,6 +183,7 @@ export type CustomFrontend =
   | { server: string; connected: boolean };
 import { liveSockets } from "./system/live";
 import { UnknownPage } from "@w-code/contracts/sync";
+import { triagePrompt } from "@w-code/contracts/triage";
 import { stateSync } from "./threads/sync";
 import { threadEdits } from "./threads/threadEdits";
 import { changeThread } from "./threads/changeThread";
@@ -294,12 +296,16 @@ export type HostOptions = {
   agentTools?: AgentTool[];
   /** The address themes are found at. Open VSX unless a test passes its own. */
   themeRegistry?: string;
+  /** Where Triage gets W Code's source from. */
+  source?: string;
   /** What memory and disks have left. The system is asked unless a test passes its own. */
   machine?: Partial<Machine>;
   /** The devices of this computer unless a test passes its own. */
   devices?: Devices;
 };
 
+/** How long an agent has to end after Stop, in milliseconds. */
+const STOP_WITHIN = 5000;
 /** Who made a call: the page, when it told, and the device when it came through the gateway. */
 type Caller = { page?: string; device?: Device };
 const pageOf = (req: Request) => (new URL(req.url).searchParams.get("page") ?? "").slice(0, 64);
@@ -384,6 +390,8 @@ export function openDatabase(file: string) {
   db.run("PRAGMA journal_mode=WAL");
   db.run("PRAGMA synchronous=NORMAL");
   db.run("PRAGMA journal_size_limit=16777216");
+  // A backup or another program that reads the file can hold it for a moment.
+  db.run("PRAGMA busy_timeout=2000");
   return db;
 }
 
@@ -914,6 +922,7 @@ export function startHost(options: HostOptions) {
     : undefined;
   const websocket = liveSockets(
     sync,
+    (method, args, caller) => perform(method, args, caller).catch((error) => refuse(method, error)),
     socketRouter({
       terminal: terminals.websocket,
       browser: browser?.websocket ?? terminals.websocket,
@@ -1961,6 +1970,16 @@ export function startHost(options: HostOptions) {
             })!,
       );
     },
+    async triage() {
+      requireBuiltin();
+      const { file } = await prepareTriage({
+        database: resolve(options.database),
+        host: `runs as process ${process.pid}, ${options.chooseFolder ? "in its window" : "without a window"}`,
+        inside: true,
+        repository: options.source,
+      });
+      return triagePrompt(file);
+    },
     async ownFolder(id, title) {
       if (!ownFolders || typeof id !== "string" || typeof title !== "string")
         throw Error("Invalid thread");
@@ -2438,6 +2457,13 @@ export function startHost(options: HostOptions) {
           remembered.forTurn(id, access, root, body.fresh === true),
         );
         replies.set(id, channel);
+        // A process that cannot be ended, or a credential store that never answers, does not keep
+        // the thread at work once the user stopped it.
+        const overdue = Promise.withResolvers<never>();
+        overdue.promise.catch(() => {});
+        const giveUp = () => setTimeout(() => overdue.reject(Error("Aborted")), STOP_WITHIN).unref();
+        job.signal.addEventListener("abort", giveUp, { once: true });
+        const orStop = <T>(work: T) => Promise.race([work, overdue.promise]);
         const capture = () => snapshot(root, workspace, job.signal).catch(() => null);
         let outcome: Outcome = "failed";
         async function execute() {
@@ -2493,8 +2519,9 @@ export function startHost(options: HostOptions) {
             const project = store.open().some((item) => item.id === body.project)
               ? body.project
               : owner(root);
-            const others = access === "read-only" ? undefined : await mcp?.forTurn(project, provider);
-            const launch = options.run ? undefined : await accounts.launch(account);
+            const others =
+              access === "read-only" ? undefined : await orStop(mcp?.forTurn(project, provider));
+            const launch = options.run ? undefined : await orStop(accounts.launch(account));
             const context = await readReferences(
               body.userText ?? "",
               readerAt(root),
@@ -2571,39 +2598,43 @@ export function startHost(options: HostOptions) {
             if (process) {
               // The turn also takes what came since it began.
               kept.news = undefined;
-              await process.run(
-                {
-                  ...message,
-                  prompt: wake ? undefined : message.prompt,
-                  called: others && called,
-                },
-                send,
+              await orStop(
+                process.run(
+                  {
+                    ...message,
+                    prompt: wake ? undefined : message.prompt,
+                    called: others && called,
+                  },
+                  send,
+                ),
               );
             } else
-              await (options.run ?? runAgent)(
-                {
-                  ...message,
-                  ...(servers ? { mcp: { ...servers, called: others && called } } : {}),
-                  skills: await skills?.folder(),
-                  cwd: root,
-                  folders:
-                    provider === "claude" ? [...(folders ?? []), ...attachments.folder()] : folders,
-                  ...(tracked.length && { tracked }),
-                  provider,
-                  access,
-                  effort,
-                  speed,
-                  ultracode: ultracode === true,
-                  agentOptions,
-                  model: model || undefined,
-                  sessionId,
-                  forkSession: body.forkSession === true,
-                  resumeSessionAt: body.resumeSessionAt,
-                  background: fresh!.background,
-                  thread: id,
-                },
-                send,
-                launch,
+              await orStop(
+                (options.run ?? runAgent)(
+                  {
+                    ...message,
+                    ...(servers ? { mcp: { ...servers, called: others && called } } : {}),
+                    skills: await skills?.folder(),
+                    cwd: root,
+                    folders:
+                      provider === "claude" ? [...(folders ?? []), ...attachments.folder()] : folders,
+                    ...(tracked.length && { tracked }),
+                    provider,
+                    access,
+                    effort,
+                    speed,
+                    ultracode: ultracode === true,
+                    agentOptions,
+                    model: model || undefined,
+                    sessionId,
+                    forkSession: body.forkSession === true,
+                    resumeSessionAt: body.resumeSessionAt,
+                    background: fresh!.background,
+                    thread: id,
+                  },
+                  send,
+                  launch,
+                ),
               );
           } catch (e) {
             thrown = e;
@@ -2681,16 +2712,32 @@ export function startHost(options: HostOptions) {
   }
   /** Answers one call. The caller has been signed in, here or by the gateway. */
   async function answer(method: string, req: Request, device?: Device) {
-    if (device && localOnly.has(method)) throw Error("Only W Code on that computer can do this.");
     if (method === "attach") {
       const part = await req.arrayBuffer();
       requireOpen();
       return Response.json(await attachments.write(new URL(req.url).searchParams, part));
     }
     const args = await req.json();
-    requireOpen();
     const id = req.headers.get("x-w-code-page");
-    const caller: Caller = { device, page: id && id.length <= 64 ? id : undefined };
+    return perform(method, args, { device, page: id && id.length <= 64 ? id : undefined });
+  }
+  function refuse(method: string, error: unknown) {
+    const unknownPage = error instanceof UnknownPage;
+    if (
+      !unknownPage &&
+      (["run", "follow"].includes(method) ||
+        Object.hasOwn(scoped, method) ||
+        Object.hasOwn(methods, method))
+    )
+      health?.log.request(method, error);
+    return new Response(error instanceof Error ? error.message : "Bad request", {
+      status: unknownPage ? 409 : 400,
+    });
+  }
+  async function perform(method: string, args: any, caller: Caller): Promise<Response> {
+    const { device } = caller;
+    if (device && localOnly.has(method)) throw Error("Only W Code on that computer can do this.");
+    requireOpen();
     if (method === "run" || method === "follow") sync?.follows(caller.page, args.turnId);
     if (method === "run") return await run(args);
     if (method === "follow")
@@ -2785,6 +2832,8 @@ export function startHost(options: HostOptions) {
           },
           upgrade(req, path, device, accept): boolean {
             if (path === "/api/live") return accept(req, { page: pageOf(req) }, live);
+            if (path === "/api/calls")
+              return accept(req, { caller: { page: pageOf(req) || undefined, device } }, live);
             if (path === "/api/browser")
               return !!browser && !!remote?.devServers && accept(req, { service: "browser" }, live);
             return (
@@ -2826,9 +2875,11 @@ export function startHost(options: HostOptions) {
       }
       if (req.method === "GET" && url.pathname.startsWith(framePath))
         return frames.serve(url.pathname.slice(framePath.length), "http://" + host);
-      if (url.pathname === "/api/live") {
+      if (url.pathname === "/api/live" || url.pathname === "/api/calls") {
         const signedIn = req.headers.get("origin") === "http://" + host && socketToken(req) === token;
-        if (signedIn && server.upgrade(req, { data: { page: pageOf(req) }, headers: live })) return;
+        const page = pageOf(req);
+        const data = url.pathname === "/api/live" ? { page } : { caller: { page: page || undefined } };
+        if (signedIn && server.upgrade(req, { data, headers: live })) return;
         return new Response(null, { status: 403 });
       }
       if (url.pathname.startsWith("/control/")) {
@@ -2883,18 +2934,7 @@ export function startHost(options: HostOptions) {
         if (!url.pathname.startsWith("/api/")) throw Error("Unknown request");
         return await answer(url.pathname.slice(5), req);
       } catch (error) {
-        const method = url.pathname.slice(5);
-        const unknownPage = error instanceof UnknownPage;
-        if (
-          !unknownPage &&
-          (["run", "follow"].includes(method) ||
-            Object.hasOwn(scoped, method) ||
-            Object.hasOwn(methods, method))
-        )
-          health?.log.request(method, error);
-        return new Response(error instanceof Error ? error.message : "Bad request", {
-          status: unknownPage ? 409 : 400,
-        });
+        return refuse(url.pathname.slice(5), error);
       }
     },
   });

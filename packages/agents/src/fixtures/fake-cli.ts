@@ -659,6 +659,12 @@ if (mode === "hang") {
   system("init", { session_id: "s-hang" });
   await new Promise(() => setInterval(() => {}, 1000));
 }
+// Answers, and then stays as if something in it still ran.
+if (mode === "lingers") {
+  system("init", { session_id: "s-lingers" });
+  out({ type: "result", subtype: "success", result: "Done." });
+  await new Promise(() => setInterval(() => {}, 1000));
+}
 if (mode === "crash") {
   process.stderr.write("boom\n");
   process.exit(3);

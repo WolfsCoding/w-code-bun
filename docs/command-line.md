@@ -17,6 +17,7 @@ From a checkout, run `bun run build:web` once, then `bun run w-code <command>`. 
 | Run a relay for others to meet at          | `w-code relay [--host <address>] [--port <number>]`           |
 | Let one device in                          | `w-code pair`                                                 |
 | List devices, and end access               | `w-code devices`, `w-code revoke <id>`, `w-code revoke --all` |
+| Let an agent look into a problem           | `w-code triage`                                               |
 | Work with threads                          | `w-code thread start\|send\|show\|list\|settle\|configure`    |
 | See usage and what your accounts have left | `w-code usage tokens`, `w-code usage limits`                  |
 | Start at sign-in and keep running          | `w-code service install`                                      |
@@ -28,6 +29,12 @@ One process works on a profile at a time:
 
 - When you open the desktop app while a host runs, its window shows that host. Agents keep running when you close the window. Folder pickers and other native dialogs are missing in that window, so type paths instead.
 - When the desktop app is open first, commands talk to it, and a second host waits. It takes over once the app closes.
+
+## Triage
+
+When W Code misbehaves, **Triage an Issue** in Commands opens a thread without a project. Say what went wrong, pick any agent and send. The agent reads W Code's logs, database and source, looks for known issues, and helps with a fix or a GitHub issue. Its playbook tells it to ask before it changes or posts anything. What it may do by itself is up to the thread's permission mode.
+
+When W Code does not start, `w-code triage` does the same in a terminal with Claude Code, Codex or Antigravity, the first of them it finds. `--agent <name>` and `--model <id>` choose others. Each triage keeps its files in a folder of its own in `triage` in the profile. You can delete it afterwards.
 
 ## Threads from scripts
 

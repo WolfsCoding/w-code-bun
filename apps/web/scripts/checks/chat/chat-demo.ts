@@ -10,7 +10,7 @@ import { claudeStep, codexStep } from "@w-code/agents/activity";
 import { permission, type AgentQuestion } from "@w-code/agents/requests";
 import { workDuration } from "../../../src/chat/work";
 import { fixture } from "@w-code/testing/fixture";
-import { draftOf, tip } from "@w-code/testing/ui";
+import { callOverRequests, draftOf, tip } from "@w-code/testing/ui";
 import type { Job, State, Message } from "@w-code/contracts";
 import { repoPath } from "@w-code/testing/repo";
 import paths from "@w-code/icons/paths";
@@ -509,6 +509,7 @@ const browser = await chromium.launch();
 try {
   const page = await browser.newPage({ viewport: { width: 1550, height: 824 } });
   page.setDefaultTimeout(4500);
+  await callOverRequests(page);
   const errors: string[] = [];
   page.on("pageerror", (error) => {
     if (error.message !== "Canceled") errors.push(error.message);

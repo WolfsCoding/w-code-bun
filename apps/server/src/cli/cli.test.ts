@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -171,4 +171,41 @@ test("a host waits while the app has the profile, and the command leaves the app
   expect(await waiting.exited).toBe(0);
   await app.close();
   lockDatabase(join(profile, "state.sqlite"))();
+});
+
+test("triage starts an agent beside the facts, also when W Code does not run", async () => {
+  const bin = join(folder, "bin");
+  const windows = process.platform === "win32";
+  // Says what it was started with, and what it finds where it was started.
+  const script = windows
+    ? "@echo off\r\necho %~n0 %*\r\nfindstr /c:Host: prompt.md\r\nexit /b 3\r\n"
+    : '#!/bin/sh\necho "${0##*/} $*"\ngrep Host: prompt.md\nexit 3\n';
+  for (const name of ["claude", "codex"]) {
+    const file = join(bin, windows ? name + ".cmd" : name);
+    await Bun.write(file, script);
+    chmodSync(file, 0o755);
+  }
+  // Without Git on it, nothing is cloned.
+  const PATH = windows ? bin + ";" + join(process.env.SystemRoot!, "System32") : bin + ":/bin";
+  const triage = async (...args: string[]) => {
+    const env = Object.entries(process.env).filter(([name]) => name.toUpperCase() !== "PATH");
+    const child = Bun.spawn(
+      [process.execPath, join(import.meta.dir, "main.ts"), "triage", ...args, "--profile", profile],
+      { env: { ...Object.fromEntries(env), PATH }, stdout: "pipe", stderr: "pipe", windowsHide: true },
+    );
+    const [out, error] = await Promise.all([
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+    ]);
+    return { code: await child.exited, out, error };
+  };
+  const first = await triage();
+  expect(first.code).toBe(3);
+  expect(first.out).toContain("Starting Claude Code.");
+  expect(first.out).toMatch(/claude "?Read prompt\.md in this folder and follow it/);
+  expect(first.out).toContain("- Host: does not answer");
+  const chosen = await triage("--agent", "codex", "--model", "gpt-6.3-astra");
+  expect(chosen.out).toMatch(/codex "?--model"? "?gpt-6\.3-astra/);
+  expect((await triage("--agent", "other")).error).toContain("--agent claude|codex|antigravity");
+  expect((await triage("--model", "a&b")).error).toContain("Invalid model");
 });
