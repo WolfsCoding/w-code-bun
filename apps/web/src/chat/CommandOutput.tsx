@@ -29,6 +29,15 @@ export const TurnContext = createContext<
   | undefined
 >(undefined);
 
+/** How much of an output is kept from its end once it is twice as long. The host keeps as much. */
+const kept = 64 * 1024;
+function longer(before: string, value: string) {
+  const text = before + value;
+  if (text.length <= 2 * kept) return { text };
+  const from = text.length - kept;
+  return { text: text.slice(text.indexOf("\n", from) + 1 || from), cut: true };
+}
+
 /** Follows the output of a command that runs, or loads one that is longer than its step shows. */
 function useOutput(step: ToolStep) {
   const { root } = useWorkspace();
@@ -42,7 +51,7 @@ function useOutput(step: ToolStep) {
       { workspace: root, id: turn.id, turnId: turn.turnId, step: step.id },
       ({ value, whole, cut }) =>
         setOutput((before) =>
-          whole ? { text: value, cut } : { ...before, text: before?.text + value },
+          whole ? { text: value, cut } : { ...before, ...longer(before?.text ?? "", value) },
         ),
       stop.signal,
     ).catch(() => {
