@@ -87,6 +87,8 @@ export type Preferences = {
   sendShortcut: "enter" | "mod-enter" | "mod-enter-multiline";
   /** What a message sent while a turn runs does unless the other is asked for. */
   followUpBehavior: "steer" | "queue";
+  /** Where a click on a link to a file in a reply shows it. */
+  fileLinks: "dialog" | "editor";
   resizeImages: boolean;
   skillsInSlashMenu: boolean;
   /** Names of skills the agents do not get. Codex and Claude Code can know one by different names. */
@@ -244,6 +246,7 @@ export const defaults: Preferences = {
   followUpBehavior: "steer",
   resizeImages: true,
   skillsInSlashMenu: true,
+  fileLinks: "dialog",
   disabledSkills: [],
   onePasswordAccount: "",
   openAtLastMessage: false,

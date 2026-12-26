@@ -567,6 +567,8 @@ export type Info = {
   snapShots?: boolean;
   /** The host has native dialogs. */
   desktop: boolean;
+  /** The host can put a file on the clipboard. */
+  copyFiles?: boolean;
   /** The shell can show a thread in a window of its own. */
   popouts?: boolean;
   /**
@@ -707,6 +709,8 @@ export type WorkspaceMethods = IssueMethods & {
   /** The same for a file a reply names, which can be outside the project. `file` is its full path. */
   replyFile: (path: string) => PreviewFile & { file: string };
   revealReplyFile: (path: string) => boolean;
+  /** Puts a file on the clipboard, by any name a reply can have for it. Not its text. */
+  copyFile: (path: string) => boolean;
   read: (path: string) => { text: string; version: string };
   save: (path: string, text: string, version: string | null) => { version: string };
   /** The commands and skills the agent itself would run in this folder. */

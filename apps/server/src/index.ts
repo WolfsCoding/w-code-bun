@@ -211,6 +211,8 @@ export type HostOptions = {
   /** Whether the page draws the window controls. Read again on each load. */
   windows?: boolean;
   revealEntry?: (absolutePath: string) => void;
+  /** Puts a file on the clipboard of this computer, to paste in a folder or a message. */
+  copyFile?: (absolutePath: string) => void;
   /** Opens files and folders in other apps on this computer. */
   launcher?: Launcher;
   /** Names a custom frontend. It keeps its own project list, threads and preferences. */
@@ -987,6 +989,12 @@ export function startHost(options: HostOptions) {
     },
     read: (at, path) => at.workspace.read(path),
     save: (at, path, text, version) => at.workspace.save(path, text, version),
+    copyFile(at, named) {
+      if (!options.copyFile) throw Error("Only the desktop app can copy files.");
+      const { file, path } = replyFile(at.root, named, builtin);
+      options.copyFile(path !== undefined ? at.workspace.existingFile(path) : file);
+      return true;
+    },
     search: (at, q) => at.workspace.search(q),
     searchContents(at, query) {
       at.search?.abort();
@@ -2026,6 +2034,7 @@ export function startHost(options: HostOptions) {
         ...(remote ? { remote: { host: remote.label(), device: this.device?.name } } : {}),
         popouts: builtin && !!options.popouts && !this.device,
         newProjectsFolder,
+        copyFiles: !!options.copyFile && !this.device,
         scratch,
         worktrees: worktreeSupport,
         terminalProfiles: options.terminal ? terminals.profiles() : [],

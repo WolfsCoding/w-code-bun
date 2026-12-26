@@ -643,6 +643,20 @@ export const pages: Partial<Record<Page, Section[]>> = {
       title: "Activity",
       fields: [
         {
+    {
+      title: "Files",
+      fields: [
+        {
+          kind: "choice",
+          id: "fileLinks",
+          title: "Open file links in",
+          description:
+            "Where a click on a file in a reply shows it. Files the dialog cannot show open in the editor.",
+          options: { dialog: "Dialog", editor: "Editor" },
+          terms: "viewer preview link click path",
+        },
+      ],
+    },
           kind: "choice",
           id: "toolCalls",
           title: "Tool calls in chat",

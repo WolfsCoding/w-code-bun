@@ -22,6 +22,7 @@ const methods: (keyof Methods)[] = [
   "revealEntry",
   "revealReplyFile",
   "openIn",
+  "copyFile",
   "openTargets",
   "windowTitle",
   "windowBadge",

@@ -121,6 +121,22 @@ test("Explorer only passes validated, existing workspace entries to desktop reve
     desktop.close();
   }
 });
+test("copying a file takes the names a reply uses, and only existing files", async () => {
+  const copied: string[] = [];
+  const desktop = startHost({ ...project, assets, copyFile: (path) => copied.push(path) });
+  try {
+    expect((await (await api("init", [], desktop)).json()).copyFiles).toBeTrue();
+    expect((await (await api("init")).json()).copyFiles).toBeFalse();
+    for (const named of ["src/search.ts", resolve(root, "src/project.ts")])
+      expect((await api("copyFile", [root, named], desktop)).ok).toBeTrue();
+    for (const named of ["src", "missing.ts", "//127.0.0.1/share/a.ts"])
+      expect((await api("copyFile", [root, named], desktop)).status).toBe(400);
+    expect((await api("copyFile", [root, "src/search.ts"])).status).toBe(400);
+    expect(copied).toEqual([resolve(root, "src/search.ts"), resolve(root, "src/project.ts")]);
+  } finally {
+    desktop.close();
+  }
+});
 test("the start folder joins the list and is reported once, and a custom frontend keeps its own list", async () => {
   const opened: string[] = [];
   const folder = resolve(project.profile, "atlas");

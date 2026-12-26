@@ -134,7 +134,7 @@ import { stops } from "./stopKey";
 import "./chat.css";
 
 type ChatProps = {
-  info: Pick<Info, "providers" | "desktop" | "scratch" | "remote" | "policy">;
+  info: Pick<Info, "providers" | "desktop" | "copyFiles" | "scratch" | "remote" | "policy">;
   thread: Thread;
   /** Every thread a message can mention. */
   threads: Thread[];
@@ -377,6 +377,8 @@ export function Chat(props: ChatProps) {
         return turn ? () => onReviewTurn(turn, undefined, path) : undefined;
       },
       desktop: info.desktop,
+      copyFiles: info.copyFiles,
+      paired: !!info.remote?.device,
       report,
       runCommand: props.runCommand
         ? (command: string, language: string) => latest.current.runCommand?.(command, language)

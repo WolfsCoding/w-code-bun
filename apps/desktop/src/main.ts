@@ -26,6 +26,7 @@ import { windowsSnapShots } from "@w-code/snapshots/windows";
 import { launcher } from "@w-code/launch";
 import { control } from "@w-code/remote/control";
 import { closeQuestion } from "./closeQuestion";
+import { copyFile } from "./copyFile";
 import { defaultSize, windowPlacement } from "./placement";
 import { bridgePreload, openRemoteWindow } from "./remoteWindow";
 import { desktopUpdates } from "./updates";
@@ -286,6 +287,7 @@ function openWindow(folder?: string, assets = bundled) {
               preload: bridgePreload,
               navigationRules: JSON.stringify(["^*", host.origin + "/*"]),
               url: host.origin + path,
+    copyFile: windows ? copyFile : undefined,
             });
             popouts.set(thread, win);
             windows?.setWindowIcon(win, join(bundled, "code.ico"));

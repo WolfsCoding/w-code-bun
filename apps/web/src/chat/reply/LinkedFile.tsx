@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { X } from "@w-code/icons";
+import { SquarePen, X } from "@w-code/icons";
 import { useWorkspace } from "../../app/workspace";
-import { previewOf } from "../../previews/kinds";
+import { hasSource, previewOf } from "../../previews/kinds";
 import { MediaPreview } from "../../previews/MediaPreview";
 import "../../previews/previews.css";
 import type { PreviewFile } from "@w-code/contracts";
@@ -13,6 +13,10 @@ import { takeOut } from "./takeOut";
 
 /** The editor's limit for a text file. */
 const maxText = 1024 * 1024;
+
+/** Whether a file can be shown here, by its name. The editor has previews for more kinds. */
+export const viewable = (path: string) =>
+  hasSource(path) || ["image", "audio", "video"].includes(previewOf(path)!);
 
 type Shown = PreviewFile & { file: string; text?: string };
 
@@ -49,14 +53,16 @@ function Text({ text, path, line }: { text: string; path: string; line?: number 
   );
 }
 
-/** A file outside the project that a reply links to. It opens here because the editor could change it. */
-export function OutsideFile({
-  file: { named, line },
+/** A file a reply links to. The editor opens only files of the project, so one from outside has no `edit`. */
+export function LinkedFile({
+  file: { named, path: own, line },
   desktop,
+  edit,
   close,
 }: {
   file: FileLink;
   desktop?: boolean;
+  edit?: () => void;
   close: () => void;
 }) {
   const ws = useWorkspace();
@@ -74,16 +80,25 @@ export function OutsideFile({
     read().catch((error) => stop.signal.aborted || fail(error.message));
     return () => stop.abort();
   }, [ws, named, media, kind]);
-  const path = shown?.file ?? named;
+  const path = own ?? shown?.file ?? named;
   const { label, icon, run } = takeOut(ws, named, desktop);
   return (
-    <Modal label={"File outside the project: " + path} className="chat-viewer" close={close}>
+    <Modal
+      label={(own === undefined ? "File outside the project: " : "File: ") + path}
+      className="chat-viewer"
+      close={close}
+    >
       <header className="row">
         <span className="fill clip" data-tip={path}>
           {path}
         </span>
         <small>Read-only</small>
-        <Copy text={path} title="Copy path" />
+        <Copy text={shown?.file ?? path} title="Copy path" />
+        {edit && (
+          <button data-tip aria-label="Open in editor" onClick={edit}>
+            <SquarePen />
+          </button>
+        )}
         <button
           data-tip
           aria-label={label}
