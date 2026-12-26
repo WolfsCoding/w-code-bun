@@ -7,6 +7,8 @@ export type CallFrame = { id: number; call?: string; args?: unknown };
 /** The host is ready, the HTTP status of an answer, a part of it, its end, and that it broke off. */
 export const kinds = { ready: 0, status: 1, part: 2, end: 3, broken: 4 } as const;
 export type Kind = (typeof kinds)[keyof typeof kinds];
+/** What a page sends over `/api/live` to hear whether the host is still there, which sends it back. */
+export const alive = "alive";
 /** The longest call the socket takes, in characters. A longer one is a request of its own. */
 export const LONGEST_CALL = 300_000;
 

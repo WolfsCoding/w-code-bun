@@ -1,4 +1,5 @@
 import { kinds, readFrame, type CallFrame } from "@w-code/contracts/calls";
+import { untilLost } from "./connection";
 
 type Waiting = {
   status: (status: number) => void;
@@ -16,6 +17,19 @@ export function socketCalls(open: () => WebSocket) {
   const ready = () =>
     (socket ??= new Promise((resolve) => {
       const ws = open();
+      const connection = untilLost();
+      let over = false;
+      function end() {
+        if (over) return;
+        over = true;
+        connection.stop();
+        socket = undefined;
+        resolve(undefined);
+        for (const call of [...waiting.values()]) call.fail(Error("The socket closed."));
+        ws.close();
+      }
+      // A socket whose connection died can take minutes to notice.
+      connection.signal.addEventListener("abort", end);
       ws.binaryType = "arraybuffer";
       ws.onmessage = ({ data }: MessageEvent<ArrayBuffer>) => {
         const frame = readFrame(data);
@@ -26,11 +40,7 @@ export function socketCalls(open: () => WebSocket) {
         else if (frame.kind === kinds.end) call?.end();
         else call?.fail(Error("The answer broke off."));
       };
-      ws.onclose = () => {
-        socket = undefined;
-        resolve(undefined);
-        for (const call of [...waiting.values()]) call.fail(Error("The socket closed."));
-      };
+      ws.onclose = end;
     }));
 
   /** The answer as `fetch` would give it. Undefined when there is no socket to ask over. */

@@ -1,5 +1,6 @@
 import type { ServerWebSocket, WebSocketHandler } from "bun";
 import type { SocketData } from "@w-code/remote/gateway";
+import { alive } from "@w-code/contracts/calls";
 import type { stateSync } from "../threads/sync";
 import { pageCalls } from "./calls";
 
@@ -35,6 +36,8 @@ export function liveSockets(
     message(ws, message) {
       if (ws.data.calls) return ws.data.calls.message(String(message));
       if (!isPage(ws)) return terminal.message?.(ws, message);
+      // The page asks whether this end is still there.
+      ws.send(alive);
     },
     drain(ws) {
       if (ws.data.calls) return ws.data.calls.drain();

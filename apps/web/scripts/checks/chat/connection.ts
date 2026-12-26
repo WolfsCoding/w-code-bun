@@ -157,6 +157,21 @@ try {
   await idle();
   assert.equal(runs.length, 4);
 
+  // A connection that died without a word is found out, and the turn goes on over a new one.
+  await send("Once more");
+  await answer("First part.").nth(4).waitFor();
+  line.silence();
+  const again = page.waitForEvent("websocket", (socket) => socket.url().includes("/api/live"));
+  for (let beat = 0; beat < 2; beat++) await page.clock.runFor(15_000);
+  await page.clock.runFor(1500);
+  await again;
+  go("second");
+  await answer("Second part.").nth(2).waitFor();
+  go("third");
+  await answer("First part. Second part. Last part.").nth(2).waitFor();
+  await idle();
+  assert.equal(runs.length, 5);
+
   assert.deepEqual(errors, []);
   console.log("Turns went on through a lost connection. Nothing failed, and nothing was sent twice.");
 } finally {
