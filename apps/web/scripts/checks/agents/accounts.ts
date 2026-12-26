@@ -101,10 +101,10 @@ try {
   await finish();
   await add.getByText("Enter a name for this account.").waitFor();
   await label.fill("Work");
-  await add.getByRole("button", { name: "Add accent color for Work" }).click();
-  await page.getByLabel("Custom hex accent color").fill("#ec4899");
+  await add.getByRole("button", { name: "Accent color" }).click();
+  await page.getByLabel("Accent hex").fill("#ec4899");
   await page.keyboard.press("Enter");
-  await add.getByRole("button", { name: "Change accent color for Work" }).waitFor();
+  await add.getByRole("button", { name: "Accent color" }).locator(".wc-color-dot").waitFor();
   await shot("01-details");
   const advanced = add.getByRole("button", { name: "Advanced" });
   await advanced.click();
