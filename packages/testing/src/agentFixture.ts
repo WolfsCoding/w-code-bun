@@ -68,7 +68,7 @@ export function scriptedAgent() {
         stopped,
       ]);
       answers.push({ tool, ...answer });
-      const ids = [...answer.text.matchAll(/"(?:thread|task|id)": ("[^"]+")/g)];
+      const ids = [...answer.text.matchAll(/"(?:thread|task|id)": ?("[^"]+")/g)];
       if (ids.length) last = ids.at(-1)![1].slice(1, -1);
       const status = answer.isError ? "failed" : "completed";
       emit({ type: "tool", value: { ...step, status, output: answer.text } });

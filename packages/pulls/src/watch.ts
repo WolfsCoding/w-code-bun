@@ -24,7 +24,7 @@ const LISTED = 10;
 const SNIPPET = 200;
 
 export const failures = ["FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "STARTUP_FAILURE"];
-const successes = ["SUCCESS", "NEUTRAL", "SKIPPED"];
+export const successes = ["SUCCESS", "NEUTRAL", "SKIPPED"];
 
 type Remark = { id: string; author: string; body: string; path?: string };
 /** Oldest first. The review around line comments says nothing itself. */

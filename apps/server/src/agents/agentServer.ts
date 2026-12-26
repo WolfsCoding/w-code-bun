@@ -228,7 +228,7 @@ export function agentServer(version = "0.1.0", about = instructions) {
       const result = await tool.run(args, caller, signal);
       if (typeof result === "string") return text(result);
       if (result && typeof result === "object" && "content" in result) return result;
-      return text(JSON.stringify(result, null, 1));
+      return text(JSON.stringify(result));
     } catch (error) {
       return text(error instanceof Error ? error.message : String(error), true);
     }
