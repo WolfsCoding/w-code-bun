@@ -86,11 +86,16 @@ const inlineTex: Construct = {
   },
 };
 
-/** Reads `$x$`, `$$x$$`, `\(x\)` and `\[x\]` as math. */
-export function remarkMath(this: Processor) {
+/**
+ * Reads `$x$`, `$$x$$`, `\(x\)` and `\[x\]` as math. Without `brackets` the last two are escaped
+ * brackets, as they are on GitHub.
+ */
+export function remarkMath(this: Processor, { brackets = true } = {}) {
   const data = this.data();
+  const { [backslash]: _flow, ...flow } = extension.flow!;
+  const { [backslash]: _text, ...text } = extension.text!;
   (data.micromarkExtensions ??= []).push(
-    { ...extension, text: { ...extension.text, [backslash]: inlineTex } },
+    brackets ? { ...extension, text: { ...text, [backslash]: inlineTex } } : { flow, text },
     { text: { [dollar]: inlineDollars } },
   );
   (data.fromMarkdownExtensions ??= []).push(mathFromMarkdown());

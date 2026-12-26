@@ -24,7 +24,7 @@ export type GitHub = {
 
 export function githubRepository(remote: string) {
   const match =
-    /^(?:https:\/\/(?:[^/?#@\s]+@)?github\.com(?::443)?\/|(?:ssh:\/\/)?git@github\.com(?::22\/|[:/]))([a-z0-9][a-z0-9-]*\/[a-z0-9_.-]+?)\/?$/i.exec(
+    /^(?:https:\/\/(?:[^/?#@\s]+@)?github\.com(?::443)?\/|(?:ssh:\/\/)?git@github\.com(?::22\/|[:/])|ssh:\/\/git@ssh\.github\.com:443\/)([a-z0-9][a-z0-9-]*\/[a-z0-9_.-]+?)\/?$/i.exec(
       remote.trim(),
     );
   const repo = match?.[1].replace(/\.git$/i, "");

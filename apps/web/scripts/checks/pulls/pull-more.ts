@@ -81,10 +81,43 @@ await pullPage(pulls, async (view) => {
   await written;
   assert.deepEqual(github.find(284).reactions[""], { HEART: ["kai", "lena"], ROCKET: ["maya"] });
 
+  // An answer from before a click does not undo it.
+  const [asked, held] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  await page.route(
+    "**/api/pullReactions",
+    async (route) => {
+      const response = await route.fetch();
+      asked.resolve();
+      await held.promise;
+      await route.fulfill({ response });
+    },
+    { times: 1 },
+  );
+  const refreshed = refresh();
+  await asked.promise;
+  const changed = page.waitForResponse((response) => response.url().endsWith("/api/pullAction"));
+  await reaction("Search now matches", "rocket, 1").click();
+  await reaction("Search now matches", "rocket, 1").waitFor({ state: "detached" });
+  await changed;
+  const again = page.waitForResponse(
+    async (response) =>
+      response.url().endsWith("/api/pullReactions") && !(await response.text()).includes("rocket"),
+  );
+  held.resolve();
+  await Promise.all([refreshed, again]);
+  assert.equal(await reaction("Search now matches", "rocket, 1").count(), 0);
+
   // Only your own comments can be changed. An edit keeps a newer version on GitHub.
   await tab("Timeline");
   await reaction("archived projects", "thumbs up, 1").waitFor();
   assert.equal(await under("archived projects").getByLabel("Comment actions").count(), 0);
+  const kept = page.waitForResponse((response) => response.url().endsWith("/api/preferences"));
+  await detail.getByRole("button", { name: "Newest first" }).click();
+  assert.match((await kept).request().postData()!, /"pullsOldestFirst":true/);
+  await tab("Summary");
+  await tab("Timeline");
+  await detail.getByRole("button", { name: "Oldest first" }).click();
+  await detail.getByRole("button", { name: "Newest first" }).waitFor();
   const change = async (text: string, item: string) => {
     await under(text).getByLabel("Comment actions").last().click();
     await page.locator(".pr-menu:popover-open").getByText(item, { exact: true }).click();

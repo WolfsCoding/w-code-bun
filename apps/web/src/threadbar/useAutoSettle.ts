@@ -1,7 +1,7 @@
 import { useEffect, useRef, type Dispatch, type SetStateAction } from "react";
 import type { Preferences } from "@w-code/preferences";
 import type { State, Thread } from "@w-code/contracts";
-import { linkOf, pullRef, samePull } from "@w-code/pulls/model";
+import { pullRef, samePull, type PullRef } from "@w-code/pulls/model";
 import { callIn } from "../app/api";
 import { finishedPulls, settleInactive, type Status } from "./autoSettle";
 import { placement } from "./model";
@@ -46,27 +46,30 @@ export function useAutoSettle(
     if (!follows) return;
     let active = true;
     async function check() {
-      const links = latest.current.threads
-        .filter((t) => !t.settled)
-        .flatMap((t) => {
-          const root = latest.current.rootOf(t);
-          return root ? (t.pullRequests ?? []).map((link) => ({ link, root })) : [];
-        })
-        .filter(({ link }) => link.state === "open");
-      const distinct = links.filter(
-        ({ link }, i) => links.findIndex((other) => samePull(other.link, link)) === i,
-      );
-      for (const { link: asked, root } of distinct) {
+      // One question for each repository, whatever the number of its pull requests.
+      const asked = new Map<string, { root: string; refs: PullRef[] }>();
+      for (const t of latest.current.threads) {
+        const root = t.settled ? undefined : latest.current.rootOf(t);
+        if (!root) continue;
+        for (const link of t.pullRequests ?? []) {
+          if (link.state !== "open") continue;
+          const key = `${link.host ?? ""}/${link.repository.toLowerCase()}`;
+          const { refs } = asked.get(key) ?? asked.set(key, { root, refs: [] }).get(key)!;
+          if (!refs.some((ref) => samePull(ref, link))) refs.push(pullRef(link));
+        }
+      }
+      for (const { root, refs } of asked.values()) {
         // Offline or signed out. The next round asks again.
-        const found = await callIn(root, "pull", pullRef(asked)).catch(() => undefined);
+        const found = await callIn(root, "pullLinks", refs).catch(() => []);
         if (!active) return;
-        if (!found || found.state === asked.state) continue;
-        const link = linkOf(found);
+        const closed = found.filter((link) => link.state !== "open");
+        if (!closed.length) continue;
+        const now = <T extends PullRef>(link: T) => closed.find((l) => samePull(l, link)) ?? link;
         set((s) => ({
           ...s,
           threads: s.threads.map((t) =>
-            t.pullRequests?.some((l) => samePull(l, link))
-              ? { ...t, pullRequests: t.pullRequests.map((l) => (samePull(l, link) ? link : l)) }
+            t.pullRequests?.some((link) => now(link) !== link)
+              ? { ...t, pullRequests: t.pullRequests.map(now) }
               : t,
           ),
         }));

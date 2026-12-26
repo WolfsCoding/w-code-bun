@@ -57,6 +57,26 @@ test("lists GitLab merge requests with their checks, reviews and filters", async
   );
 });
 
+test("a GitLab merge request that was reviewed is no longer asked for", async () => {
+  const reviewers = [{ username: "sam", mergeRequestInteraction: { reviewState: "APPROVED" } }];
+  const answer = fakeGitlab(repository, undefined, {
+    pull: { reviewers: { nodes: reviewers } },
+    size: 1,
+  });
+  const { root, store } = await connected(
+    "git@git.acme.com:team/web/orbit.git",
+    { service: "gitlab", address: "https://git.acme.com", token: "glpat-1" },
+    { "https://git.acme.com": { authorization: "Bearer glpat-1", answer } },
+  );
+  const provider = (await store.pulls(root))!;
+  // The first page holds only what was approved, so the next one is read too.
+  expect(await provider.list({ ...defaults, involvement: "reviewing" }, null)).toMatchObject({
+    rows: [{ number: 38 }],
+    total: null,
+    next: null,
+  });
+});
+
 const on8 = { path: "src/search.ts", line: 8, resolved: true, comments: [{ author: "kai" }] };
 
 test("reads a GitLab merge request, its discussion and its files", async () => {
@@ -78,7 +98,10 @@ test("reads a GitLab merge request, its discussion and its files", async () => {
     { name: "typecheck", state: "SUCCESS", url: "https://git.acme.com/team/web/orbit/-/jobs/1" },
     { name: "unit tests", state: "FAILURE", url: "https://git.acme.com/team/web/orbit/-/jobs/2" },
   ]);
-  expect(item.events).toMatchObject([{ author: "kai", state: "APPROVED", body: "" }]);
+  expect(item.events).toMatchObject([
+    { author: "kai", state: "APPROVED", body: "" },
+    { author: "maya", state: "DISMISSED", body: "" },
+  ]);
   expect(item.threads).toMatchObject([on8]);
   const files = await provider.files(ref, 1);
   expect(files[0]).toMatchObject({ filename: "src/search.ts", additions: 2, deletions: 1 });
@@ -268,6 +291,7 @@ test("lists, reads and opens Forgejo pull requests", async () => {
     { author: "maya", body: "Ready for another look." },
   ]);
   expect(item.threads).toMatchObject([on8]);
+  expect((await provider.detail({ ...ref, number: 38 })).requested).toEqual(["sam"]);
   expect(await provider.files(ref, 1)).toMatchObject([
     { filename: "src/search.ts", additions: 2, deletions: 1 },
     { filename: "old/index.bin", additions: 0, deletions: 0 },

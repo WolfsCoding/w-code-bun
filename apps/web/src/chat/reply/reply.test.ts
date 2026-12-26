@@ -72,6 +72,10 @@ test("keeps the line breaks and the HTML someone types", () => {
     "<blockquote><p>&lt;div&gt;<br/>a<br/>&lt;/div&gt;</p></blockquote><pre><code>bc</code></pre>",
   );
 });
+test("escaped brackets can stay text, as they do on GitHub", () => {
+  const html = render("\\[skip\\] of \\(a\\) and $x$", [remarkGfm, [remarkMath, { brackets: false }]]);
+  expect(html).toStartWith("<p>[skip] of (a) and <code");
+});
 test("reads the math agents write", () => {
   expect(formulas("Inline $x^2$, \\(y\\) and $a\\$b$.")).toEqual(["x^2", "y", "a\\$b"]);
   expect(formulas("$$\nE=mc^2\n$$\n\n\\[\na+b\n\\]")).toEqual(["E=mc^2", "a+b"]);

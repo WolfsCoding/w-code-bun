@@ -280,11 +280,13 @@ export function pressed(event: Press) {
   // Spreading an event copies nothing, as its fields are getters.
   const { code = "", key, shiftKey, altKey, ctrlKey, metaKey } = event;
   const held = { shiftKey, altKey, ctrlKey, metaKey };
+  // A Cyrillic, Greek or Hebrew layout has no key that types "F".
+  const foreign = key.length === 1 && /(?!\p{Script=Latin})\p{L}/u.test(key);
   const place =
-    code === "Backquote" || shiftKey || altKey
+    code === "Backquote" || shiftKey || altKey || foreign
       ? (places[code] ??
         (shiftKey ? /^Digit(\d)$/.exec(code)?.[1] : undefined) ??
-        (altKey ? /^Key(\w)$/.exec(code)?.[1] : undefined))
+        (altKey || foreign ? /^Key(\w)$/.exec(code)?.[1] : undefined))
       : undefined;
   // "/" needs Shift on many layouts and still means Ctrl+/.
   const symbol = shiftKey && key.length === 1 && key.toLowerCase() === key.toUpperCase() && key !== " ";

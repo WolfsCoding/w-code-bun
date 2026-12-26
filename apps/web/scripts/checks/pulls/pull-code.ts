@@ -59,8 +59,12 @@ const pull = {
     },
   ],
 };
+const long = {
+  ...fakePull(284, "Regenerate the tables", "kai"),
+  files: Array.from({ length: 12 }, (_, i) => ({ ...rows, filename: `src/data/table${i}.ts` })),
+};
 
-await pullPage([pull], async ({ page, detail, open, tab, last, button, shot }) => {
+await pullPage([pull, long], async ({ page, detail, open, tab, last, button, shot }) => {
   const files = detail.locator(".pr-files");
   const tool = (name: string) => files.getByRole("button", { name, exact: true });
   const article = (path: string) => files.getByRole("article", { name: path, exact: true });
@@ -155,6 +159,17 @@ await pullPage([pull], async ({ page, detail, open, tab, last, button, shot }) =
     },
   ]);
   await code.getByRole("region", { name: "Conversation on src/search.ts:11-14" }).waitFor();
+
+  // Of many files only those in view are rendered, and one further down once it is asked for.
+  await open(284);
+  await tab("Code");
+  await article("src/data/table0.ts").getByText("row0").waitFor();
+  assert.ok((await files.locator(".patch-code").count()) < 5);
+  await row("src/data/table11.ts").click();
+  await article("src/data/table11.ts").getByText("row0").waitFor();
+  assert.ok((await files.locator(".patch-code").count()) < 10);
+  await open(283);
+  await tab("Code");
 
   await page.evaluate(() => document.querySelector(".workbench")!.setAttribute("data-theme", "light"));
   await shot("light");

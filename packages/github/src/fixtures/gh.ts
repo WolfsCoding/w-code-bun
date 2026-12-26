@@ -56,6 +56,8 @@ export async function fakeGh(
     hostname: "127.0.0.1",
     port: 0,
     async fetch(request) {
+      // The host looks at every local port for dev servers.
+      if (request.method !== "POST") return new Response(null, { status: 404 });
       const { args, input, env } = await request.json();
       return Response.json({ stdout: "", stderr: "", code: 0, ...(await run(args, input, env)) });
     },

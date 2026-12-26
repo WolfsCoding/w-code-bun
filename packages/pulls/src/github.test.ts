@@ -1,6 +1,15 @@
 import { test, expect } from "bun:test";
 import type { GitHub } from "@w-code/github";
-import { createPull, pulls, pull, pullCommits, pullDraft, pullFiles, viewedFiles } from "./github";
+import {
+  createPull,
+  pull,
+  pullCommits,
+  pullDraft,
+  pullFiles,
+  pullLinks,
+  pulls,
+  viewedFiles,
+} from "./github";
 import { defaults, rowStatus, linkOf, samePull, pullReference } from "./model";
 
 const repository = "example/orbit";
@@ -154,6 +163,138 @@ test("scoped search uses cursor, involvement and closed excludes merged", async 
   expect(rowStatus({ ...row, state: "merged" })).toBeNull();
   expect(samePull(linkOf(row), ref)).toBeTrue();
   expect(linkOf(row)).not.toHaveProperty("checks");
+});
+const searched = (...nodes: object[]) => ({
+  search: { nodes, issueCount: nodes.length, pageInfo: { endCursor: null, hasNextPage: false } },
+});
+const layered = {
+  ...sample,
+  commits: undefined,
+  statusCheckRollup: { state: "SUCCESS" },
+  stack: { size: 3 },
+  stackEntry: { position: 2 },
+};
+test("a list takes one request, with the checks and the place in a stack", async () => {
+  const { client, calls } = fixture(
+    searched(layered, { ...layered, number: 18, stack: null, stackEntry: null }),
+  );
+  const { rows } = await pulls(client, defaults, null);
+  expect(calls).toHaveLength(1);
+  expect(rows[0]).toMatchObject({ checks: "SUCCESS", layer: { position: 2, size: 3 } });
+  expect(rows[1]).not.toHaveProperty("layer");
+});
+test("a list goes without stacks where GitHub refuses them, and never asks an Enterprise server", async () => {
+  const { client, calls } = fixture(searched(sample));
+  const { query } = client;
+  client.query = async (document, variables) => {
+    if (!document.includes("stackEntry")) return query(document, variables);
+    calls.push(["refused"]);
+    throw Error("GitHub request failed. Check your connection and try again.");
+  };
+  expect((await pulls(client, defaults, null)).rows[0].checks).toBe("FAILURE");
+  expect(calls).toHaveLength(2);
+  calls.length = 0;
+  await pulls({ ...client, host: "github.acme.com" }, defaults, null);
+  expect(calls).toHaveLength(1);
+  client.query = async () => {
+    calls.push(["limited"]);
+    throw Error("GitHub rate limit reached. Try again later.");
+  };
+  await expect(pulls(client, defaults, null)).rejects.toThrow("rate limit");
+  expect(calls).toHaveLength(2);
+});
+test("a page asks for everything at once and shows the checks of the commit it names", async () => {
+  const { client } = fixture(undefined);
+  const asked: string[] = [];
+  const all = Promise.withResolvers<void>();
+  const answer = async (name: string, data: unknown) => {
+    if (asked.push(name) === 3) all.resolve();
+    // None is answered before all of them were asked.
+    await all.promise;
+    return data;
+  };
+  const now = {
+    ...sample,
+    headRefOid: "new",
+    viewerCanUpdateBranch: true,
+    baseRef: { compare: { behindBy: 4 } },
+  };
+  client.get = async <T>(path: string) => (await answer(path, [])) as T;
+  client.query = async <T>(document: string) => {
+    const name = /query (\w+)/.exec(document)![1];
+    const data = found(
+      name === "WorkspacePullStanding" ? now : { mergeable: "MERGEABLE", headRefOid: "old" },
+    );
+    return (await answer(name, data)) as T;
+  };
+  const item = await pull(client, ref);
+  expect(asked.toSorted()).toEqual(["WorkspacePull", "WorkspacePullStanding", "stacks"]);
+  expect(item).toMatchObject({ sha: "new", behind: 4, checks: "FAILURE" });
+});
+test("a page opens where GitHub cannot compare the branches, or has no branch rules to tell", async () => {
+  const { client, calls } = fixture(found());
+  const { query } = client;
+  client.query = async (document, variables) => {
+    if (document.includes("compare(")) throw Error("GitHub could not find this resource.");
+    return query(document, variables);
+  };
+  expect(await pull(client, ref)).not.toHaveProperty("behind");
+  calls.length = 0;
+  const host = "github.acme.com";
+  await pull({ ...client, host }, { ...ref, host });
+  expect(calls.map(([document]) => document).join()).not.toMatch(/\brules\b|refUpdateRule/);
+});
+test("a page opens for a token that may not read the single checks", async () => {
+  const [commit] = sample.commits.nodes;
+  const { client } = fixture(
+    found({ commits: { nodes: [{ commit: { statusCheckRollup: { state: "FAILURE" } } }] } }),
+  );
+  expect(commit.commit.statusCheckRollup.contexts.nodes).toHaveLength(2);
+  const { query } = client;
+  client.query = async (document, variables) => {
+    if (document.includes("contexts(")) throw Error("GitHub denied access. Check your account.");
+    return query(document, variables);
+  };
+  expect(await pull(client, ref)).toMatchObject({
+    checks: "FAILURE",
+    partialChecks: false,
+    runs: [
+      {
+        name: "All checks",
+        state: "FAILURE",
+        url: "https://github.com/example/orbit/pull/17/checks",
+      },
+    ],
+  });
+});
+test("links are read together, and an unknown number does not hold up the others", async () => {
+  const node = (number: number, state = "OPEN") => ({
+    ...{ number, title: "Part " + number, state, isDraft: true, headRefName: "part-" + number },
+  });
+  const { client } = fixture(undefined);
+  const asked: number[][] = [];
+  client.query = async <T>(document: string) => {
+    const numbers = [...document.matchAll(/number: (\d+)/g)].map((match) => Number(match[1]));
+    asked.push(numbers);
+    if (numbers.includes(9)) throw Error("GitHub could not find this resource.");
+    return {
+      repository: Object.fromEntries(
+        numbers.map((number) => ["p" + number, node(number, number === 2 ? "MERGED" : "OPEN")]),
+      ),
+    } as T;
+  };
+  const refs = (...numbers: number[]) => numbers.map((number) => ({ repository, number }));
+  const links = await pullLinks(client, [...refs(1, 2, 2), { repository: "else/where", number: 3 }]);
+  expect(asked).toEqual([[1, 2]]);
+  expect(links.map(({ state, draft }) => [state, draft])).toEqual([
+    ["open", true],
+    ["merged", false],
+  ]);
+  expect(links[0]).toMatchObject({ head: "part-1", url: "https://github.com/example/orbit/pull/1" });
+  expect((await pullLinks(client, refs(1, 9))).map(({ number }) => number)).toEqual([1]);
+  asked.length = 0;
+  expect(await pullLinks(client, [{ repository: "else/where", number: 3 }])).toEqual([]);
+  expect(asked).toEqual([]);
 });
 test("rejects foreign repositories, invalid paths, pages and filters before any reads", async () => {
   const { client, calls } = fixture(null);

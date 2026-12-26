@@ -9,6 +9,7 @@ import type {
   PullRow,
   PullThread,
 } from "@w-code/pulls/model";
+import { linkOf } from "@w-code/pulls/model";
 import { checkFilters } from "@w-code/pulls/filters";
 import { readAction, type ServiceAction } from "./actions";
 import { count } from "./patch";
@@ -179,6 +180,15 @@ export function pullsOf(service: PullService): PullProvider {
         viewer,
         ...conversations(detail.events),
       };
+    },
+    async links(refs) {
+      const found: PullLink[] = [];
+      for (const { number, ...at } of refs) {
+        if (at.host !== host || at.repository.toLowerCase() !== repository.toLowerCase()) continue;
+        const detail = await service.detail(number).catch(() => undefined);
+        if (detail) found.push(linkOf({ ...detail, ...known }));
+      }
+      return found;
     },
     async viewed(ref) {
       numberOf(ref);

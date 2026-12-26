@@ -4,6 +4,7 @@ import { firstModel, withOwnModels } from "@w-code/agents/ownModels";
 import { isProvider } from "@w-code/agents/providers";
 import { createReplies } from "./agents/agentReplies";
 import { approvals } from "./agents/approvals";
+import { lastLists } from "./projects/lastLists";
 import { Database } from "bun:sqlite";
 import { createConnect, type WindowDirectory } from "@w-code/connect";
 import { existsSync, realpathSync, statSync } from "node:fs";
@@ -31,7 +32,7 @@ import {
 import { addRepositories, joinable, restoreRepositories } from "@w-code/workspace/worktreeRepositories";
 import { issueMethods } from "@w-code/issues";
 import { githubIssues } from "@w-code/issues/github";
-import { issueScope, type IssueScope } from "@w-code/issues/types";
+import { issueScope, type IssuePage, type IssueScope } from "@w-code/issues/types";
 import { terminalServer } from "./terminal/terminal";
 import { previewServer } from "./pages/previews";
 import { socketRouter } from "./system/sockets";
@@ -110,7 +111,7 @@ import { textWriter } from "./texts/texts";
 import { setupMark } from "./projects/setup";
 import { allowsAccess, allowsProvider, refusal, type Policy } from "@w-code/policy";
 import type { Updater } from "@w-code/update";
-import { linkOf } from "@w-code/pulls/model";
+import { linkOf, type PullPage } from "@w-code/pulls/model";
 import { pullGuides } from "./texts/guides";
 import { usageLedger } from "./usage/usage";
 import { sessionLogs } from "./usage/sessionLogs";
@@ -746,6 +747,15 @@ export function startHost(options: HostOptions) {
 
   const replies = new Map<string, ReturnType<typeof createReplies>>();
   const remembered = approvals(db);
+  const lists = lastLists(db);
+  const lastPulls = lists<PullPage>("pulls");
+  const lastIssues = lists<IssuePage>("issues");
+  /** The address itself is not kept, since it can hold a password. */
+  async function listedAt(root: string, scope?: IssueScope) {
+    if (scope) return JSON.stringify([root, scope.host, scope.repository]);
+    const remote = parseRemote(await git(root, "remote", "get-url", "origin").catch(() => ""));
+    return JSON.stringify([root, remote?.host, remote?.path]);
+  }
   const writers = new Set<(event: WireEvent) => void>();
   type Running = {
     stop: AbortController;
@@ -929,7 +939,15 @@ export function startHost(options: HostOptions) {
       ...args: Parameters<WorkspaceMethods[M]>
     ) => ReturnType<WorkspaceMethods[M]> | Promise<ReturnType<WorkspaceMethods[M]>>;
   } & ThisType<Caller> = {
-    issueList: (at, ...args) => at.issues.issueList(...args),
+    async issueList(at, filters, after, scope) {
+      if (after || filters.q) return at.issues.issueList(filters, after, scope);
+      const [place, page] = await Promise.all([
+        listedAt(at.root, scope),
+        at.issues.issueList(filters, after, scope),
+      ]);
+      return lastIssues.keep(place, filters, page);
+    },
+    lastIssues: async (at, filters, scope) => lastIssues.read(await listedAt(at.root, scope), filters),
     issueDetail: (at, ...args) => at.issues.issueDetail(...args),
     issueComments: (at, ...args) => at.issues.issueComments(...args),
     issueOptions: (at, ...args) => at.issues.issueOptions(...args),
@@ -1192,8 +1210,15 @@ export function startHost(options: HostOptions) {
       return { ...written, skipped };
     },
     cancelPullText: (_, thread) => texts.cancel("pull", thread),
-    pulls: async (at, filters, after) => (await pullProvider(at.root)).list(filters, after),
+    async pulls(at, filters, after) {
+      const provider = await pullProvider(at.root);
+      if (after || filters.search) return provider.list(filters, after);
+      const [place, page] = await Promise.all([listedAt(at.root), provider.list(filters, after)]);
+      return lastPulls.keep(place, filters, page);
+    },
+    lastPulls: async (at, filters) => lastPulls.read(await listedAt(at.root), filters),
     pull: async (at, ref) => (await pullProvider(at.root)).detail(ref),
+    pullLinks: async (at, refs) => (await pullProvider(at.root)).links(refs),
     pullFiles: async (at, ref, page, commit) => (await pullProvider(at.root)).files(ref, page, commit),
     pullCommits: async (at, ref) => (await (await pullProvider(at.root)).commits?.(ref)) ?? [],
     pullViewed: async (at, ref) => (await pullProvider(at.root)).viewed(ref),

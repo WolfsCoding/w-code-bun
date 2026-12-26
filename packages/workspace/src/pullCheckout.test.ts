@@ -61,6 +61,24 @@ test("a branch of this repository opens in a worktree that tracks it, and again 
   await expect(checkout(pull, "checkout")).rejects.toThrow("is open in a worktree");
 });
 
+test("a branch whose worktree folder was deleted by hand opens again", async () => {
+  const sha = await publish("search.ts", "refs/heads/search", "refs/pull/7/head");
+  const pull = { number: 7, head: "search", sha };
+  const other = await checkout(
+    { number: 8, head: "tags", sha: await publish("tags.ts", "refs/heads/tags", "refs/pull/8/head") },
+    "worktree",
+  );
+  const first = await checkout(pull, "worktree");
+  for (const { root } of [first, other]) await rm(root, { recursive: true, force: true });
+  const again = await checkout(pull, "worktree");
+  expect(again).toMatchObject({ branch: "search", created: true, onHead: true });
+  expect(has(again.root, "search.ts")).toBeTrue();
+  await rm(again.root, { recursive: true, force: true });
+  expect(await checkout(pull, "checkout")).toMatchObject({ root, branch: "search" });
+  // The entry of another branch stays.
+  expect(git(root, "worktree", "list")).toContain("[tags]");
+});
+
 test("a fork's branch gets a name of its own, also when it is called like one here", async () => {
   const main = git(root, "rev-parse", "main");
   const sha = await publish("fork.ts", "refs/pull/8/head");

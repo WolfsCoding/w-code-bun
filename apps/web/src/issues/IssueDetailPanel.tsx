@@ -30,7 +30,7 @@ import { useWorkspace } from "../app/workspace";
 import { Segments } from "../ui/Segments";
 import { SearchField, TextArea, TextField } from "../ui/TextField";
 import { age } from "../app/state";
-import { RemoteMarkdown } from "../ui/RemoteMarkdown";
+import { PageContext, RemoteMarkdown } from "../ui/RemoteMarkdown";
 import { useDraftText, writeDraft } from "../pulls/drafts";
 import { Actor, Candidates, Failure, Glyph, Label, Pop, useRead } from "./common";
 
@@ -276,7 +276,7 @@ export function IssueDetailPanel({
     if (comment.trim()) void write({ kind: "comment", body: comment.trim(), toCustomer });
   }
   return (
-    <>
+    <PageContext value={d.service === "GitHub" ? d.url : ""}>
       <div className="scroll fill">
         <div className="is-block">
           <div className="is-linehead row">
@@ -582,6 +582,6 @@ export function IssueDetailPanel({
           </div>
         </form>
       )}
-    </>
+    </PageContext>
   );
 }

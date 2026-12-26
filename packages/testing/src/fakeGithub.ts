@@ -312,6 +312,17 @@ export async function fakeGithub(profile: string, pulls: FakePull[], given: Fake
         pull.threads.push({ ...thread, comments: [mine(body)] });
     },
   };
+  /** Where a pull request of a list sits in its stack, when the list asked for it. */
+  function layer(number: number, query: string) {
+    if (!query.includes("stackEntry")) return {};
+    const stack = stacks.find((stack) => stack.includes(number));
+    return {
+      commits: undefined,
+      statusCheckRollup: rollup(find(number)!),
+      stack: stack ? { size: stack.length } : null,
+      stackEntry: stack ? { position: stack.indexOf(number) + 1 } : null,
+    };
+  }
   function graphql({ query, variables }: { query: string; variables: any }): Answer {
     const name = /^\s*(?:query|mutation)\s+(\w+)/.exec(query)![1];
     documents.set(name, query);
@@ -353,26 +364,19 @@ export async function fakeGithub(profile: string, pulls: FakePull[], given: Fake
       });
       return { json: { data: { nodes: listed } } };
     }
-    if (name === "WorkspacePullLayers") {
-      const refused = refusals.get("layers");
-      if (refused) return { refused };
-      const layers = [...query.matchAll(/p(\d+): /g)].map(([, text]) => {
-        const number = Number(text);
-        const stack = stacks.find((stack) => stack.includes(number));
-        return [
-          "p" + number,
-          {
-            number,
-            stack: stack ? { size: stack.length } : null,
-            stackEntry: stack ? { position: stack.indexOf(number) + 1 } : null,
-          },
-        ];
+    if (name === "WorkspacePullLinks") {
+      const listed = [...query.matchAll(/p(\d+): /g)].map(([, text]) => {
+        const pull = find(Number(text));
+        return ["p" + text, pull ? raw(pull) : null] as const;
       });
-      return { json: { data: { repository: Object.fromEntries(layers) } } };
+      if (listed.some(([, pull]) => !pull)) return { refused: "Could not resolve to a PullRequest" };
+      return { json: { data: { repository: Object.fromEntries(listed) } } };
     }
     const issueData = issues.query(name, variables);
     if (issueData) return { json: { data: issueData } };
     if (name === "WorkspacePulls") {
+      const refused = query.includes("stackEntry") && refusals.get("layers");
+      if (refused) return { refused };
       const { q } = variables as { q: string };
       const wanted = (name: string) => new RegExp(` ${name}:"?([^" ]+)`).exec(q)?.[1];
       const state = (pull: FakePull) => rollup(pull)?.state.toLowerCase();
@@ -388,7 +392,13 @@ export async function fakeGithub(profile: string, pulls: FakePull[], given: Fake
       );
       return {
         json: {
-          data: { search: { issueCount: listed.length, pageInfo: page, nodes: listed.map(raw) } },
+          data: {
+            search: {
+              issueCount: listed.length,
+              pageInfo: page,
+              nodes: listed.map((pull) => ({ ...raw(pull), ...layer(pull.number, query) })),
+            },
+          },
         },
       };
     }
@@ -411,8 +421,9 @@ export async function fakeGithub(profile: string, pulls: FakePull[], given: Fake
       return { json: { data: { node: byThread(variables.id) ? { pullRequest } : null } } };
     }
     const pull = find(variables.number);
-    if (name === "WorkspacePullBehind") {
-      const pullRequest = { baseRef: { compare: { behindBy: pull!.behind } } };
+    if (name === "WorkspacePullStanding") {
+      const baseRef = { compare: { behindBy: pull?.behind } };
+      const pullRequest = pull ? { ...raw(pull), baseRef } : null;
       return { json: { data: { repository: { pullRequest } } } };
     }
     if (name === "WorkspacePullBranch") {

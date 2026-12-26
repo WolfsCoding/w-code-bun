@@ -15,7 +15,7 @@ const body = [
   `![Results by tag](${upload})`,
   '<p align="center"><img src="https://example.com/logo.png" alt="Orbit logo" width="40"> <b>Orbit</b><script>window.hacked = 1</script></p>',
   '<table>\n<tr><th>Light</th><th>Dark</th></tr>\n<tr><td><img src="https://example.com/light.png" alt="Light results"></td><td><img src="https://example.com/dark.png" alt="Dark results" onerror="window.hacked = 1"></td></tr>\n</table>',
-  "[A local file](docs/search.md) and ![gone](https://example.com/gone.png)",
+  "\\[Search\\] [A local file](docs/search.md), [the guide](../blob/main/docs/guide.md) and ![gone](https://example.com/gone.png)",
 ].join("\n\n");
 const pulls = [
   {
@@ -64,6 +64,11 @@ await pullPage(pulls, async (view) => {
   assert.equal(await text.getByText("Describe your change").count(), 0);
   assert.equal(await text.locator("br").first().count(), 1);
   assert.equal(await text.getByText("A local file").getByRole("link").count(), 0);
+  await text.getByText("[Search] A local file").waitFor();
+  assert.equal(
+    await text.getByRole("link", { name: "the guide" }).getAttribute("href"),
+    "https://github.com/northstar/orbit/blob/main/docs/guide.md",
+  );
   await text.getByRole("button", { name: "Image unavailable · gone" }).waitFor();
   await shot("text");
   await text.getByRole("table").last().scrollIntoViewIfNeeded();

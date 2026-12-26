@@ -1,5 +1,6 @@
 import { createContext, memo, use, useMemo, useState } from "react";
 import Markdown, { type Components } from "react-markdown";
+import type { PluggableList } from "unified";
 import { useWorkspace } from "../app/workspace";
 import {
   GalleryContext,
@@ -8,6 +9,7 @@ import {
   SignedContext,
   type Gallery,
 } from "../chat/reply/images";
+import { remarkMath } from "../chat/reply/math";
 import { components as reply, plugins, SourceContext } from "../chat/reply/ReplyMarkdown";
 import { Checkbox } from "./Checkbox";
 import { remarkRemote, remarkTasks, setTask } from "./remoteText";
@@ -53,15 +55,26 @@ const components: Components = {
     );
   },
 };
-const remotePlugins = [...plugins, remarkTasks, remarkRemote];
+const remotePlugins: PluggableList = [
+  ...plugins.filter((plugin) => plugin !== remarkMath),
+  [remarkMath, { brackets: false }],
+  remarkTasks,
+  remarkRemote,
+];
+
+/** The GitHub page a text is on. Its links can start there, as in `../blob/main/README.md`. */
+export const PageContext = createContext("");
 
 const Body = memo(function Body({ text }: { text: string }) {
+  const page = use(PageContext);
   return (
     <SourceContext value={text}>
       <Markdown
         skipHtml
         remarkPlugins={remotePlugins}
-        urlTransform={(url) => url}
+        urlTransform={(url) =>
+          page && /^(?:\/|\.\.\/)/.test(url) && URL.canParse(url, page) ? new URL(url, page).href : url
+        }
         components={components}
       >
         {text}

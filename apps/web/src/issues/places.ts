@@ -26,6 +26,18 @@ function append(page: IssuePage, more: IssuePage): IssuePage {
   return { ...more, rows: [...page.rows, ...more.rows.filter((row) => !seen.has(row.number))] };
 }
 
+/** What the host still has of these lists. It shows at once, until the trackers answer. */
+export async function readLast(places: Place[], filters: IssueFilters): Promise<Listing | undefined> {
+  const pages = await Promise.all(
+    places.map(({ ws, scope }) => ws.call("lastIssues", filters, scope).catch(() => null)),
+  );
+  const parts: Part[] = [];
+  for (const [at, page] of pages.entries())
+    if (page?.rows.length && !parts.some((part) => sameScope(part.page, page)))
+      parts.push({ place: places[at], page, pages: 1 });
+  return parts.length ? { parts, failed: [] } : undefined;
+}
+
 /** Reads every place again, each as far as it was read before. */
 export async function readPlaces(places: Place[], filters: IssueFilters, before?: Listing) {
   const found: (Part | { name: string; reason: string } | undefined)[] = [];

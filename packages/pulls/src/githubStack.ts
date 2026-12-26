@@ -48,31 +48,6 @@ export async function readStack(client: GitHub, number: number): Promise<PullSta
   );
 }
 
-/** Where the pull requests of a list sit in their stacks, read apart so it can fail on its own. */
-export async function readLayers(client: GitHub, numbers: number[]) {
-  const layers = new Map<number, { position: number; size: number }>();
-  if (!numbers.length) return layers;
-  const [owner, name] = client.repository.split("/");
-  const { repository } = await client.query<{
-    repository: Record<
-      string,
-      { number: number; stack: { size: number } | null; stackEntry: { position: number } | null } | null
-    > | null;
-  }>(
-    `query WorkspacePullLayers($owner: String!, $name: String!) {
-      repository(owner: $owner, name: $name) {
-        ${numbers.map((number) => `p${number}: pullRequest(number: ${number}) { ...Layer }`).join("\n        ")}
-      }
-    }
-    fragment Layer on PullRequest { number stack { size } stackEntry { position } }`,
-    { owner, name },
-  );
-  for (const item of Object.values(repository ?? {}))
-    if (item?.stack && item.stackEntry)
-      layers.set(item.number, { position: item.stackEntry.position, size: item.stack.size });
-  return layers;
-}
-
 /** Reads the stack again and makes sure that it still is the one the user confirmed. */
 async function confirmed(
   client: GitHub,

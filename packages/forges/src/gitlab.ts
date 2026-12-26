@@ -66,7 +66,9 @@ type Detail = Row & {
   }> & { pageInfo: { hasPreviousPage: boolean } };
 };
 
-type Project = {
+export type Project = {
+  /** Only in answers of the paid editions. */
+  merge_trains_enabled?: boolean;
   default_branch: string | null;
   merge_method: "merge" | "rebase_merge" | "ff";
   squash_option?: "never" | "always" | "default_on" | "default_off";
@@ -144,6 +146,12 @@ export function gitlabPulls(context: ServiceContext): PullService {
   const { api, site, host, repository, login } = context;
   const project = path`/v4/projects/${repository}`;
   const url = (number: number) => `${site}/${repository}/-/merge_requests/${number}`;
+  const reviewed = (item: Row) =>
+    present(item.reviewers).some(
+      ({ username, mergeRequestInteraction }) =>
+        username === login &&
+        /^(?:APPROVED|REQUESTED_CHANGES|REVIEWED)$/.test(mergeRequestInteraction?.reviewState ?? ""),
+    );
   function row(item: Row): Omit<PullRow, "host" | "repository"> {
     const reviewers = present(item.reviewers);
     const number = Number(item.iid);
@@ -182,9 +190,11 @@ export function gitlabPulls(context: ServiceContext): PullService {
         if (system)
           return body === "approved this merge request"
             ? [{ ...event, body: "", state: "APPROVED" }]
-            : body === "requested changes"
-              ? [{ ...event, body: "", state: "CHANGES_REQUESTED" }]
-              : [];
+            : body === "unapproved this merge request"
+              ? [{ ...event, body: "", state: "DISMISSED" }]
+              : body === "requested changes"
+                ? [{ ...event, body: "", state: "CHANGES_REQUESTED" }]
+                : [];
         const file = position?.newPath ?? position?.oldPath;
         const line = position?.newLine ?? position?.oldLine;
         return [
@@ -207,7 +217,11 @@ export function gitlabPulls(context: ServiceContext): PullService {
       }),
     );
   }
-  function offers(item: Detail, { merge_method, squash_option }: Project, found: PullEvent[]) {
+  function offers(
+    item: Detail,
+    { merge_method, squash_option, merge_trains_enabled: train = false }: Project,
+    found: PullEvent[],
+  ) {
     const open = item.state === "opened";
     const { canMerge, createNote, updateMergeRequest, adminMergeRequest } = item.userPermissions;
     const usual = merge_method === "merge" ? "merge" : "rebase";
@@ -225,7 +239,8 @@ export function gitlabPulls(context: ServiceContext): PullService {
     return {
       merge: {
         ...choice,
-        ...(item.autoMergeEnabled && { waiting: squash }),
+        queue: train,
+        ...(item.autoMergeEnabled && { waiting: train ? "queue" : squash }),
         ...(blocked && { blocked }),
       },
       verdicts:
@@ -259,31 +274,34 @@ export function gitlabPulls(context: ServiceContext): PullService {
     url,
     async list({ state, sort, involvement, text, labels, number }, after) {
       if (sort === "comments") throw Error("GitLab does not sort by comments. Choose another order.");
-      const data = await graphql<{
-        project: {
-          mergeRequests: Nodes<Row> & {
-            count: number;
-            pageInfo: { hasNextPage: boolean; endCursor: string | null };
-          };
-        } | null;
-      }>(api, listing, {
-        path: repository,
-        after,
-        state: states[state],
-        sort: sorts[sort],
-        search: number || !text ? undefined : text,
-        iids: number ? [String(number)] : undefined,
-        labels: labels.length ? labels : undefined,
-        author: involvement === "authored" ? login : undefined,
-        reviewer: involvement === "reviewing" ? login : undefined,
-      });
-      if (!data.project) throw missing(repository);
-      const { count, pageInfo, ...page } = data.project.mergeRequests;
-      return {
-        rows: present(page).map(row),
-        total: count,
-        next: pageInfo.hasNextPage ? pageInfo.endCursor : null,
-      };
+      const reviewing = involvement === "reviewing";
+      // GitLab also lists what this account has reviewed already, so a page may hold no match at all.
+      for (let read = 1; ; read++) {
+        const data = await graphql<{
+          project: {
+            mergeRequests: Nodes<Row> & {
+              count: number;
+              pageInfo: { hasNextPage: boolean; endCursor: string | null };
+            };
+          } | null;
+        }>(api, listing, {
+          path: repository,
+          after,
+          state: states[state],
+          sort: sorts[sort],
+          search: number || !text ? undefined : text,
+          iids: number ? [String(number)] : undefined,
+          labels: labels.length ? labels : undefined,
+          author: involvement === "authored" ? login : undefined,
+          reviewer: reviewing ? login : undefined,
+        });
+        if (!data.project) throw missing(repository);
+        const { count, pageInfo, ...page } = data.project.mergeRequests;
+        const found = present(page).filter((item) => !reviewing || !reviewed(item));
+        after = pageInfo.hasNextPage ? pageInfo.endCursor : null;
+        if (!found.length && after && read < 5) continue;
+        return { rows: found.map(row), total: reviewing ? null : count, next: after };
+      }
     },
     async detail(number) {
       const [data, rules] = await Promise.all([

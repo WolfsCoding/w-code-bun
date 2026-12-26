@@ -26,11 +26,11 @@ const rights = {
 };
 
 type Input = Record<string, unknown> & { position?: Record<string, unknown> };
-/** `pull` and `project` change the first merge request and the rules of the project. */
+/** `pull` and `project` change the first merge request and the rules of the project. `size` is that of a page. */
 export function fakeGitlab(
   repository: string,
   site = "https://git.acme.com",
-  { pull = {}, project = {} }: { pull?: object; project?: object } = {},
+  { pull = {}, project = {}, size = 30 }: { pull?: object; project?: object; size?: number } = {},
 ) {
   const web = `${site}/${repository}/-`;
   const mergeRequest = (iid: number, title: string, more: object = {}) => ({
@@ -77,10 +77,10 @@ export function fakeGitlab(
       availableAutoMergeStrategies: ["merge_when_checks_pass"],
     }),
     mergeRequest(38, "Rename the activity feed", {
-      reviewers: nodes({
-        username: "sam",
-        mergeRequestInteraction: { reviewState: "REQUESTED_CHANGES" },
-      }),
+      reviewers: nodes(
+        { username: "kai", mergeRequestInteraction: { reviewState: "REQUESTED_CHANGES" } },
+        { username: "sam", mergeRequestInteraction: { reviewState: "UNREVIEWED" } },
+      ),
       conflicts: true,
       detailedMergeStatus: "CONFLICT",
       headPipeline: null,
@@ -107,6 +107,7 @@ export function fakeGitlab(
   });
   const discussions = nodes(
     discussion("a1", note("kai", 9, "approved this merge request", { system: true })),
+    discussion("a0", note("maya", 20, "unapproved this merge request", { system: true })),
     discussion("a2", note("maya", 50, "added 2 commits", { system: true })),
     discussion(
       "a3",
@@ -334,9 +335,17 @@ export function fakeGitlab(
             matches(item, v) &&
             (!v.reviewer || JSON.stringify(item.reviewers).includes(`"${v.reviewer}"`)),
         );
+        const from = Number(v.after ?? 0);
+        const next = from + size < found.length ? String(from + size) : null;
         return {
           data: {
-            project: { mergeRequests: { count: found.length, pageInfo: page, ...nodes(...found) } },
+            project: {
+              mergeRequests: {
+                count: found.length,
+                pageInfo: { hasNextPage: !!next, endCursor: next },
+                ...nodes(...found.slice(from, from + size)),
+              },
+            },
           },
         };
       }

@@ -2,22 +2,7 @@ import type { GitHub } from "@w-code/github";
 import type { PullRef } from "./model";
 
 // Adapted from T3 Code's GitHubPullRequestApi.ts and pullRequestMutations.graphql.
-const behindQuery = `query WorkspacePullBehind($owner: String!, $name: String!, $number: Int!, $head: String!) {
-  repository(owner: $owner, name: $name) { pullRequest(number: $number) {
-    baseRef { compare(headRef: $head) { behindBy } }
-  } }
-}`;
-type Behind = {
-  repository: {
-    pullRequest: { baseRef: { compare: { behindBy: number } | null } | null } | null;
-  } | null;
-};
 type Named = { owner: string; name: string; number: number };
-export async function readBehind(client: GitHub, variables: Named) {
-  const head = `refs/pull/${variables.number}/head`;
-  const { repository } = await client.query<Behind>(behindQuery, { ...variables, head });
-  return repository?.pullRequest?.baseRef?.compare?.behindBy;
-}
 
 type Run = { id: number; head_sha: string; pull_requests?: { number: number }[] };
 /** The workflow runs on this commit that wait until someone lets them start. */

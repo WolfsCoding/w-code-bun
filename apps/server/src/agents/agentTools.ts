@@ -20,6 +20,7 @@ import type { Workspace } from "@w-code/workspace";
 import { agentTool, within, type AgentTool, type Caller } from "./agentServer";
 import type { agentThreads } from "./agentThreads";
 import { joinStack } from "./pullTools";
+import { listForAgent, patchesForAgent, pullForAgent } from "./readPull";
 import { describe, type Delegate } from "./delegatedTasks";
 import { leavesControl, listTargets, pickTarget, targetFields } from "./runTargets";
 
@@ -432,26 +433,27 @@ export function agentTools(deps: Deps): AgentTool[] {
       },
       async run({ project, after, ...filters }, caller) {
         const service = await deps.pulls(rootFor(project, caller));
-        return service.list({ ...pullDefaults, ...filters }, after ?? null);
+        return listForAgent(await service.list({ ...pullDefaults, ...filters }, after ?? null));
       },
     }),
     agentTool({
       name: "read_pull_request",
       description:
-        "Read a pull request: description, checks, reviews and comments. Pass `files` with a page number, from 1, for its changes instead.",
+        "Read a pull request: description, checks, reviews and comments. Passed checks are only counted, and folded parts of a bot's report are left out. Pass `files` with a page number, from 1, for its changes instead.",
       effect: "read",
       fields: {
         number: { type: "integer", minimum: 1 },
         project: { type: "string" },
+        all: { type: "boolean", description: "Also passed checks and whole reports of bots." },
         files: { type: "integer", minimum: 1, maximum: 100 },
+        path: { type: "string", description: "One file on that page of `files`, with all its changes." },
       },
       required: ["number"],
-      async run({ number, project, files }, caller) {
+      async run({ number, project, all, files, path }, caller) {
         const service = await deps.pulls(rootFor(project, caller));
         const ref = { ...service.scope, number };
-        if (files === undefined) return service.detail(ref);
-        const changed = await service.files(ref, files);
-        return { files: changed.map((file) => ({ ...file, patch: file.patch && clip(file.patch) })) };
+        if (files === undefined) return pullForAgent(await service.detail(ref), all);
+        return { files: patchesForAgent(await service.files(ref, files), path) };
       },
     }),
     agentTool({

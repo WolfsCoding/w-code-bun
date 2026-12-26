@@ -34,7 +34,7 @@ export type Pull = Omit<Issue, "pull_request" | "repository"> & {
   additions?: number;
   deletions?: number;
   changed_files?: number;
-  requested_reviewers?: NonNullable<User>[] | null;
+  requested_reviewers?: User[] | null;
   base: { ref: string };
   head: { ref: string; sha: string; repo: { full_name: string } | null };
 };
@@ -266,7 +266,7 @@ export function forgejoPulls(context: ServiceContext): PullService {
         (status, at, all) => all.findIndex((other) => other.context === status.context) === at,
       );
       const states = latest.map(({ status }) => check(status));
-      const requested = (item.requested_reviewers ?? []).map(by);
+      const requested = (item.requested_reviewers ?? []).flatMap((user) => user?.login ?? []);
       const events: PullEvent[] = [
         ...(comments ?? []).map((comment) => ({
           author: by(comment.user),

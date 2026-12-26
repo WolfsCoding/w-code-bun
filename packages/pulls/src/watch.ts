@@ -1,5 +1,5 @@
 // The rules and texts follow T3 Code's orchestration-v2/pullRequestWatch.ts. See licenses/t3code.txt.
-import { pullRef, type PullDetail, type PullRef } from "./model";
+import { pullRef, type PullComment, type PullDetail, type PullRef } from "./model";
 
 /** What a thread that watches a pull request was told, or saw when it began to watch. */
 export type PullWatch = PullRef & {
@@ -8,6 +8,8 @@ export type PullWatch = PullRef & {
   /** The failed checks of this head. */
   failed: string[];
   passed: boolean;
+  /** Told that the last checks wait for a person. */
+  held?: boolean;
   conflicts: boolean;
   queued: boolean;
   /** The remarks of other people. */
@@ -25,13 +27,37 @@ const SNIPPET = 200;
 
 export const failures = ["FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "STARTUP_FAILURE"];
 const successes = ["SUCCESS", "NEUTRAL", "SKIPPED"];
+/** Someone has to approve the run or its deployment. */
+const holds = ["WAITING", "ACTION_REQUIRED"];
 
 type Remark = { id: string; author: string; body: string; path?: string };
+/**
+ * A bot that only says that it reviews, or cannot review yet. It edits the same comment once it has
+ * a result, so this one must not count as seen.
+ */
+function pending({ author, body }: PullComment) {
+  const bot = author.toLowerCase().replace(/\[bot\]$/, "");
+  if (bot === "chatgpt-codex-connector")
+    return (
+      /^<!-- codex-pull-request-review-summary -->/.test(body) &&
+      body.includes("Codex Review Summary</strong>: 🔄 Running</summary>") &&
+      !/"has_\w*findings":\s*true/.test(body)
+    );
+  return (
+    bot === "coderabbitai" &&
+    (/^<!-- This is an auto-generated reply by CodeRabbit -->[^]*Actions? performed<\/summary>[^]*(?:Full review|Review) triggered\./.test(
+      body,
+    ) ||
+      (/rate limited by coderabbit\.ai -->\s*> \[!WARNING\]\s*> ## Review limit reached\s/.test(body) &&
+        !body.includes("Failed checks")))
+  );
+}
 /** Oldest first. The review around line comments says nothing itself. */
 function remarksOf(item: PullDetail): Remark[] {
   return [
     ...item.events
       .filter((event) => event.body.trim() || (event.state && event.state !== "COMMENTED"))
+      .filter((event) => !pending(event))
       .map((event) => ({
         ...event,
         body: event.body.trim() || event.state!.toLowerCase().replaceAll("_", " "),
@@ -50,18 +76,22 @@ function checksOf(item: PullDetail) {
     !!gate.length &&
     gate.every((run) => successes.includes(run.state)) &&
     (!item.partialChecks || item.checks === "SUCCESS");
-  return { failed, gate, passed, required: !!required.length };
+  const held = gate.filter((run) => holds.includes(run.state));
+  const waits =
+    !!held.length && gate.every((run) => held.includes(run) || successes.includes(run.state));
+  return { failed, gate, passed, held: waits ? held : [], required: !!required.length };
 }
 
 /** What is already there when the watch begins is no news. */
 export function startWatch(item: PullDetail): PullWatch {
-  const { failed, passed } = checksOf(item);
+  const { failed, passed, held } = checksOf(item);
   return {
     id: crypto.randomUUID(),
     ...pullRef(item),
     sha: item.sha,
     failed: failed.map((run) => run.name),
     passed,
+    held: !!held.length,
     conflicts: item.conflicts,
     queued: item.merge.waiting === "queue",
     seen: remarksOf(item).map((remark) => remark.id),
@@ -95,8 +125,10 @@ export function readWatch(watch: PullWatch, item: PullDetail): { next?: PullWatc
       news: `${name} was ${item.state === "merged" ? "merged into " + item.base : "closed without merging"}. W Code stopped watching it.`,
     };
   const pushed = item.sha !== watch.sha;
-  const told: PullWatch = pushed ? { ...watch, failed: [], passed: false, conflicts: false } : watch;
-  const { failed, gate, passed, required } = checksOf(item);
+  const told: PullWatch = pushed
+    ? { ...watch, failed: [], passed: false, held: false, conflicts: false }
+    : watch;
+  const { failed, gate, passed, held, required } = checksOf(item);
   const remarks = remarksOf(item);
   const on = " on " + item.sha.slice(0, 7);
 
@@ -112,6 +144,11 @@ export function readWatch(watch: PullWatch, item: PullDetail): { next?: PullWatc
     progress.push(
       `- ${gate.length === 1 ? "The" : "All " + gate.length} ${required ? "required " : ""}${gate.length === 1 ? "check" : "checks"} passed${on}.`,
     );
+  if (held.length && !told.held)
+    progress.push(
+      `- Nothing else runs${on}. These checks wait for someone to approve them:`,
+      ...listed(held, (run) => run.name + (run.url ? " " + run.url : "")),
+    );
   if (item.conflicts && !told.conflicts) progress.push(`- The branch has conflicts with ${item.base}.`);
   if (watch.queued && !queued) progress.push("- It left the merge queue without being merged.");
   const fresh = remarks.filter((remark) => !watch.seen.includes(remark.id));
@@ -123,6 +160,7 @@ export function readWatch(watch: PullWatch, item: PullDetail): { next?: PullWatc
     failed: failed.map((run) => run.name),
     // A rerun that passes again is no news. One that fails is, and so is the pass after it.
     passed: passed || (told.passed && !gate.some((run) => failures.includes(run.state))),
+    held: !!held.length || told.held,
     // The service forgets the answer for a while when the base moves, so it stays until a push.
     conflicts: item.conflicts || told.conflicts,
     queued,

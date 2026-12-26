@@ -138,6 +138,7 @@ export function Labels({
       {labels.slice(0, limit).map((label) => (
         <span
           key={label.name}
+          dir="auto"
           className="clip pr-label"
           data-tip={label.name}
           style={
