@@ -510,9 +510,10 @@ test("replay derives the first title from the user request without overwriting a
   const userText = "  Cafe\u0301  Test  \r\n" + "🌱".repeat(50);
   const turn = log.start({ ...job, userText });
   turn.finish({ type: "end", value: "" }, "completed", "Read-only turn.", []);
-  expect(log.recover(threads, owner)[0].title).toBe("Cafe\u0301  Test");
-  thread.title = "Manual title";
-  expect(log.recover(threads, owner)[0].title).toBe("Manual title");
+  const [named] = log.recover([thread], owner);
+  expect(named.title).toBe("Cafe\u0301  Test");
+  expect(thread).toMatchObject({ title: "New thread", messages: [] });
+  expect(log.recover([{ ...named, title: "Manual title" }], owner)[0].title).toBe("Manual title");
 });
 test("replay clips a desktop title at 100 code points without an ellipsis", () => {
   const log = history(db, project.root, workspace);

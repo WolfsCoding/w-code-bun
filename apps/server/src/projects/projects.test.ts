@@ -19,6 +19,7 @@ import type {
   TurnSummary,
 } from "@w-code/contracts";
 import type { SearchResults } from "@w-code/contracts/search";
+import { savedThreads } from "@w-code/testing/savedThreads";
 
 const assets = resolve(import.meta.dir, "../../../../examples/frontend");
 type Host = ReturnType<typeof startHost>;
@@ -64,13 +65,25 @@ async function folder(name: string, notes = name + "\n") {
   return root;
 }
 const notes = (root: string) => Bun.file(join(root, "notes.md")).text();
+/** The saved projects, each with its threads. */
 function rows(file = database) {
   using db = new Database(file, { readonly: true });
   return db
     .query<{ root: string; data: string }, []>("SELECT root,data FROM projects ORDER BY rowid")
     .all()
-    .map((row) => [row.root, row.data]);
+    .map(({ root, data }) => {
+      const { threads, ...rest } = JSON.parse(data);
+      return [root, JSON.stringify({ threads: [...threads, ...savedThreads(db, root)], ...rest })];
+    });
 }
+/** What a row holds, whichever build wrote it. */
+const held = (entries: string[][]) =>
+  Object.fromEntries(
+    entries.map(([root, data]) => {
+      const { threads, ...rest } = JSON.parse(data);
+      return [root, { ...rest, threads: threads.map(({ project: _, ...thread }: Thread) => thread) }];
+    }),
+  );
 const row = (root: string, file = database) => JSON.parse(Object.fromEntries(rows(file))[root]);
 
 type LegacyThread = Omit<Thread, "project">;
@@ -152,7 +165,7 @@ test("a profile from an older build becomes the project list and keeps every row
   expect(info.state).toMatchObject({ current: "o1", theme: "light", fontSize: 15, wordWrap: true });
   expect(info.state.installed.toSorted()).toEqual(["one", "two"]);
   expect(info.state.recovery).toEqual({ [atlas]: { "notes.md": unsaved("atlas draft") } });
-  expect(rows()).toEqual(old);
+  expect(held(rows())).toEqual(held(old));
   {
     using db = new Database(database, { readonly: true });
     expect(
@@ -172,8 +185,7 @@ test("a profile from an older build becomes the project list and keeps every row
   expect(await call(host, "persist", [info.state, loaded])).toBeTrue();
   const saved = Object.fromEntries(rows());
   expect(Object.keys(saved).sort()).toEqual([atlas, gone, orbit, custom].sort());
-  expect(saved[gone]).toBe(old[1][1]);
-  expect(saved[custom]).toBe(old[3][1]);
+  expect(held(rows())).toMatchObject(held([old[1], old[3]]));
   for (const [root, ids, current] of [
     [orbit, ["o1"], "o1"],
     [atlas, ["a1", "a2"], "a2"],
@@ -210,7 +222,7 @@ test("a profile from an older build becomes the project list and keeps every row
     fontSize: 22,
     threads: [{ id: "c1", project: own.projects[0].id }],
   });
-  expect(Object.fromEntries(rows())).toEqual(saved);
+  expect(held(rows())).toEqual(held(Object.entries(saved)));
   expect(await Bun.file(original).bytes()).toEqual(bytes);
 });
 
@@ -829,7 +841,7 @@ test("a project keeps the name and icon it is given, and takes its folder's back
   expect(db.query("SELECT * FROM projectDetails").all()).toEqual([]);
 });
 
-test("a profile saved before projects had names opens as it was and still suits the build that saved it", async () => {
+test("a profile saved before projects had names opens as it was and keeps all it held", async () => {
   const atlas = await folder("atlas");
   const saved = JSON.stringify({
     threads: [{ ...legacyThread("a1"), project: atlas, title: "Chart the coast" }],
@@ -866,15 +878,20 @@ test("a profile saved before projects had names opens as it was and still suits 
   });
   expect(await call(host, "projectImage", [atlas])).toBeNull();
   await call(host, "persist", [info.state, [atlas]]);
-  expect(rows()).toEqual([[atlas, saved]]);
+  expect(row(atlas)).toEqual(JSON.parse(saved));
 
   await call(host, "updateProject", [atlas, { name: "Atlas", icon: { kind: "emoji", emoji: "🧭" } }]);
-  expect(rows()).toEqual([[atlas, saved]]);
-  await host.close();
-  // The older build lists a folder with three values and reads the same row.
-  using db = new Database(database);
-  expect(db.run(enlist, ["", await folder("orbit")]).changes).toBe(1);
   expect(row(atlas)).toEqual(JSON.parse(saved));
+  await host.close();
+  // The older build lists a folder with three values. What it puts in a row is taken over.
+  {
+    using db = new Database(database);
+    expect(db.run(enlist, ["", await folder("orbit")]).changes).toBe(1);
+    const late = { ...JSON.parse(saved), threads: [{ ...legacyThread("a2"), project: atlas }] };
+    db.run("UPDATE projects SET data=? WHERE root=?", [JSON.stringify(late), atlas]);
+  }
+  const { state } = await call<Info>(start(), "init");
+  expect(state.threads.map(({ id }) => id).toSorted()).toEqual(["a1", "a2"]);
 });
 
 test("a project's image is its picked file or the favicon in its folder, and never a file outside it", async () => {

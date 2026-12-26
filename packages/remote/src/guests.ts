@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import type { Message } from "@w-code/contracts";
 import { saidDuring } from "@w-code/contracts/sent";
+import { stepCountOf } from "@w-code/contracts/transcript";
 import { smallJson } from "./gateway";
 import { guestFiles, guestForm } from "./guestFiles";
 import { guestFileLimits } from "./guestLimits";
@@ -110,9 +111,11 @@ export function guestLinks(db: Database, { thread, title, changed, folder, now =
         files: files.map(({ name }) => name),
       })),
       // Named field by field, so nothing new in a message reaches a guest by itself.
-      messages: found.messages.map(({ role, text, workMessages, steps }) => {
+      messages: found.messages.map((message) => {
+        const { role, text } = message;
         if (role === "error") return { role, text: "" };
-        const said = saidDuring({ steps, workMessages });
+        const said = saidDuring(message);
+        const steps = stepCountOf(message);
         return {
           role,
           text,
@@ -124,7 +127,7 @@ export function guestLinks(db: Database, { thread, title, changed, folder, now =
                 })),
               }
             : {}),
-          ...(steps?.length ? { steps: steps.length } : {}),
+          ...(steps ? { steps } : {}),
         };
       }),
     };

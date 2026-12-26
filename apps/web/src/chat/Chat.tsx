@@ -117,6 +117,7 @@ import { PromptEditor, type PromptHandle } from "./PromptEditor";
 import { tokenBefore } from "./mentions";
 import { useMentions } from "./useMentions";
 import { lastChange } from "./reply/changed";
+import { useWholeThread } from "./turnSteps";
 import { SecretDialog, type SecretDraft } from "./SecretDialog";
 import { ariaKey, commandOf } from "@w-code/preferences/keys";
 import { allowsProvider } from "@w-code/policy";
@@ -248,6 +249,9 @@ export function Chat(props: ChatProps) {
   const cursor = useRef(0);
   const latest = useRef(props);
   latest.current = props;
+  const whole = useWholeThread(t);
+  const latestWhole = useRef(t);
+  latestWhole.current = whole ?? t;
   const [dialog, show] = useState<WorkbenchDialog>();
   const [viewed, setViewed] = useState<Viewed>();
   const working = () => {
@@ -372,8 +376,8 @@ export function Chat(props: ChatProps) {
         ? (id: string, step?: string) => latest.current.onReviewTurn?.(id, step)
         : undefined,
       openChange(path: string) {
-        const { thread, onReviewTurn } = latest.current;
-        const turn = onReviewTurn && lastChange(thread, path, ws.root);
+        const { onReviewTurn } = latest.current;
+        const turn = onReviewTurn && lastChange(latestWhole.current, path, ws.root);
         return turn ? () => onReviewTurn(turn, undefined, path) : undefined;
       },
       desktop: info.desktop,
@@ -782,14 +786,18 @@ export function Chat(props: ChatProps) {
           Go to parent thread
         </button>
       )}
-      {!draft && (
+      {!draft && !whole && <div className="chat-stream fill" />}
+      {!draft && whole && (
         <Timeline
-          {...{ thread: t, busy: shownStatus, actions, reuse }}
+          {...{ thread: whole, busy: shownStatus, actions, reuse }}
           openSubagent={(step) => subagent.show([step])}
           openDiff={props.openDiff}
         >
           {subagent.path.length > 0 && (
-            <SubagentView {...{ thread: t, ...subagent, actions, reuse }} openDiff={props.openDiff} />
+            <SubagentView
+              {...{ thread: whole, ...subagent, actions, reuse }}
+              openDiff={props.openDiff}
+            />
           )}
         </Timeline>
       )}
@@ -876,7 +884,7 @@ export function Chat(props: ChatProps) {
           <GoalNotice thread={t} busy={!!busy} send={props.resume} />
           <Tasks thread={t} busy={!!busy} />
           <Subagents
-            {...{ thread: t, status, delegates: props.delegates, actions }}
+            {...{ thread: whole ?? t, status, delegates: props.delegates, actions }}
             openNative={(step) => subagent.show([step])}
           />
           <BackgroundCommands thread={t.id} report={report} />

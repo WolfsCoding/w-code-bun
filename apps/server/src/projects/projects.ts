@@ -2,12 +2,14 @@ import type { Database } from "bun:sqlite";
 import { realpathSync, statSync } from "node:fs";
 import { basename, isAbsolute } from "node:path";
 import type { Project, ProjectPatch, State, Thread } from "@w-code/contracts";
+import { withSteps } from "@w-code/contracts/transcript";
+import { stepStore, threadRows } from "../threads/threadRows";
 
 type Recovery = NonNullable<State["recovery"]>[string];
 // One row per project folder. Builds before the project list kept a whole State here, so each
-// row still carries the fields those builds require.
+// row still carries the fields those builds require. The threads have rows of their own.
 type ProjectRow = Pick<State, "installed" | "theme" | "fontSize" | "wordWrap"> & {
-  threads: Thread[];
+  threads: [];
   current: string | null;
   recovery?: Recovery;
 };
@@ -54,6 +56,8 @@ export function projectStore(db: Database, frontend?: string) {
       frontend TEXT NOT NULL, root TEXT NOT NULL, data TEXT NOT NULL,
       PRIMARY KEY(frontend,root));
   `);
+  const steps = stepStore(db);
+  const rows = threadRows(db, steps);
   const loadRow = db.query<{ data: string }, [string]>("SELECT data FROM projects WHERE root=?");
   const saveRow = db.query("INSERT OR REPLACE INTO projects VALUES (?,?)");
   const dropRow = db.query("DELETE FROM projects WHERE root=?");
@@ -132,12 +136,24 @@ export function projectStore(db: Database, frontend?: string) {
       return undefined;
     }
     written.set(key, data);
-    const parsed: LegacyRow = JSON.parse(data);
+    const { threads, ...parsed }: LegacyRow = JSON.parse(data);
     if (parsed.current) selectedIn.set(key, parsed.current);
+    // Builds before threads had rows of their own kept them in here.
+    if (threads.length) {
+      const rest = JSON.stringify({ ...parsed, threads: [] });
+      db.transaction(() => {
+        rows.adopt(key, id, threads);
+        saveRow.run(key, rest);
+      })();
+      written.set(key, rest);
+    }
     return parsed;
   }
-  const tagged = (target: Project, threads: LegacyRow["threads"]): Thread[] =>
-    threads.map((thread) => ({ ...thread, project: target.id }));
+  function threadsOf(id: string) {
+    const key = keyOf(id);
+    if (!written.has(key)) row(id);
+    return rows.read(key, id);
+  }
 
   // Builds with one project per window saved a State under each folder they opened. Those
   // folders become the project list, newest first, and their rows are read in place. This
@@ -242,26 +258,51 @@ export function projectStore(db: Database, frontend?: string) {
     saved(target: Project) {
       const data = row(target.id);
       return {
-        threads: tagged(target, data?.threads ?? []),
+        threads: rows.read(keyOf(target.id), target.id).slice(),
         recovery: data?.recovery,
         current: data?.current ?? undefined,
       };
     },
+    /** The saved threads of one project. They are shared and never to be changed in place. */
+    threads: ({ id }: Project): readonly Thread[] => threadsOf(id),
+    /** The tool calls of a finished turn that are kept apart from its thread. */
+    steps: steps.read,
+    /** The thread with all its tool calls. */
+    whole: (thread: Thread): Thread => ({
+      ...thread,
+      messages: thread.messages.map((message) => withSteps(message, steps.read)),
+    }),
+    /** Drops the tool calls of a deleted thread. */
+    forgetSteps(id: string) {
+      steps.forget(
+        id,
+        open()
+          .flatMap((item) => threadsOf(item.id))
+          .filter((thread) => thread.id !== id),
+      );
+    },
+    /** A save was rolled back, so what the database holds is read again. */
+    reset() {
+      rows.reset();
+      written.clear();
+    },
     /** Everything saved, of every frontend and of projects that are not listed. */
     texts: () =>
       db
-        .query<{ data: string }, []>("SELECT data FROM projects UNION ALL SELECT data FROM workbench")
+        .query<{ data: string }, []>(
+          "SELECT data FROM projects UNION ALL SELECT data FROM workbench UNION ALL SELECT data FROM threads",
+        )
         .all()
         .map(({ data }) => data),
+    /** The threads in it are shared and never to be changed in place. */
     read(): State {
       const shared: Shared = JSON.parse(loadShared.get(owner)!.data);
       const threads: Thread[] = [];
       const recovery = { ...shared.recovery };
       for (const item of open()) {
         const data = row(item.id);
-        if (!data) continue;
-        threads.push(...tagged(item, data.threads));
-        if (data.recovery && Object.keys(data.recovery).length) recovery[item.root] = data.recovery;
+        threads.push(...rows.read(keyOf(item.id), item.id));
+        if (data?.recovery && Object.keys(data.recovery).length) recovery[item.root] = data.recovery;
       }
       return { ...shared, threads, recovery };
     },
@@ -275,6 +316,8 @@ export function projectStore(db: Database, frontend?: string) {
         const key = keyOf(item.id);
         const mine = threads.filter((thread) => thread.project === item.id);
         const unsaved = Object.keys(recovery[item.root] ?? {}).length ? recovery[item.root] : undefined;
+        threadsOf(item.id);
+        rows.write(key, item.id, mine);
         if (!mine.length && !unsaved) {
           if (written.delete(key)) dropRow.run(key);
           continue;
@@ -287,7 +330,7 @@ export function projectStore(db: Database, frontend?: string) {
           )?.id ?? null;
         if (current) selectedIn.set(key, current);
         const data: ProjectRow = {
-          threads: mine,
+          threads: [],
           ...(unsaved ? { recovery: unsaved } : {}),
           current,
           installed: state.installed,
@@ -300,7 +343,8 @@ export function projectStore(db: Database, frontend?: string) {
         saveRow.run(key, json);
         written.set(key, json);
       }
-      saveShared.run(owner, JSON.stringify({ ...shared, recovery: elsewhere }));
+      const json = JSON.stringify({ ...shared, recovery: elsewhere });
+      if (loadShared.get(owner)?.data !== json) saveShared.run(owner, json);
     },
   };
 }

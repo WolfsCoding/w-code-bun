@@ -8,6 +8,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { browserTools } from "@w-code/browser/tools";
+import { savedThreads } from "@w-code/testing/savedThreads";
 import { computer, phoneApp, phoneNetwork } from "../phoneApp";
 
 const style = `<meta name="viewport" content="width=device-width"><style>
@@ -108,9 +109,8 @@ try {
 
   // An agent has to ask, and the phone can stop it.
   const db = new Database(desk.database, { readonly: true });
-  const { data } = db.query("SELECT data FROM projects").get() as { data: string };
+  const threads = savedThreads(db);
   db.close();
-  const { threads } = JSON.parse(data) as { threads: { id: string; title: string }[] };
   const thread = threads.find((item) => item.title === "Improve project search")!.id;
   const tools = browserTools(desk.host.browser!);
   const use = (name: string, args: object) =>

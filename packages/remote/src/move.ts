@@ -7,6 +7,8 @@ type Store = {
   read: () => State;
   write: (state: State, loaded: string[]) => void;
   open: () => Project[];
+  /** A thread with all its tool calls. */
+  whole: (thread: Thread) => Thread;
 };
 type Deps = {
   store: Store;
@@ -143,8 +145,9 @@ export function threadMoves({ store, reload, running, rootOf, ...deps }: Deps) {
             work: packed.work,
             pack: packed.pack.toBase64(),
           };
+          const whole = store.whole(thread);
           const sent = Object.fromEntries(
-            travels.flatMap((key) => (thread[key] === undefined ? [] : [[key, thread[key]]])),
+            travels.flatMap((key) => (whole[key] === undefined ? [] : [[key, whole[key]]])),
           );
           // An answer that got lost must not leave two copies, so the same work has the same id.
           const content = JSON.stringify([id, sent, packed?.work]);

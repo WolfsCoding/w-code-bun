@@ -23,6 +23,20 @@ export function isPreparation(step: ToolStep) {
   return step.id.startsWith("workspace-preparation:");
 }
 
+export const stepCountOf = ({ steps, stepCount = 0 }: Pick<Message, "steps" | "stepCount">) =>
+  steps?.length ?? stepCount;
+
+/** The turns whose tool calls the host keeps apart from these messages. */
+export const turnsApart = (messages: Message[]) =>
+  messages.flatMap(({ turnId, steps, stepCount }) => (turnId && stepCount && !steps ? [turnId] : []));
+
+/** The message with its tool calls, where `read` knows the ones that are kept apart. */
+export function withSteps(message: Message, read: (turn: string) => ToolStep[] | undefined): Message {
+  const { stepCount, sent, ...rest } = message;
+  const steps = stepCount && !message.steps && message.turnId ? read(message.turnId) : undefined;
+  return steps ? { ...rest, steps } : message;
+}
+
 export type ReplyText = Pick<Message, "text" | "answerStepIndex" | "workMessages" | "answerWorkIndex">;
 
 // wc-threads uses the last non-commentary message as the answer. Preserve the

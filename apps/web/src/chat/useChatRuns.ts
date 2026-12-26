@@ -31,6 +31,7 @@ import { afterLimit, resumeTime, type LimitRules } from "./limitStop";
 import { enqueue, nextQueued, removeQueued } from "./queue";
 import { threadEffort, threadModel } from "./models";
 import { liveModels } from "./useModels";
+import { wholeMessages } from "./turnSteps";
 
 type Patch = (changes: Partial<Thread> | ((t: Thread) => Partial<Thread>), id?: string) => void;
 /**
@@ -129,7 +130,7 @@ export function useChatRuns(
         : own;
     // A side chat without a session sends its parent's messages first.
     const source = (thread.side && thread.parent) || id;
-    const prompt = promptFor({ ...thread, id: source, sessionId, messages }, draftPrompt(draft));
+    const text = draftPrompt(draft);
     const attached = [...new Set([...(thread.folders ?? []), ...attachedFolders(draft)])];
     const folders = attached.length ? attached : undefined;
     const now = resume?.started ?? Date.now();
@@ -217,6 +218,9 @@ export function useChatRuns(
       | { startedAt?: number; finishedAt?: number; stoppedByUser?: boolean; messageRecorded?: boolean }
       | undefined;
     try {
+      // A session has the conversation. Without one it goes along, with what the commands printed.
+      const whole = sessionId || thread.fresh || resume ? messages : await wholeMessages(messages);
+      const prompt = promptFor({ ...thread, id: source, sessionId, messages: whole }, text);
       const terminal = await run(
         {
           id,

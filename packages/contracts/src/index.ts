@@ -111,6 +111,10 @@ export type Message = {
   createdAt?: number;
   finishedAt?: number;
   steps?: ToolStep[];
+  /** Set in place of `steps` when the host keeps them apart. `turnSteps` gives them. */
+  stepCount?: number;
+  /** What the agent sent with `send_to_user`, when its steps are kept apart. */
+  sent?: { stepIndex: number; text: string }[];
   /** Codex's goal, when this turn changed it. Null once it was cleared. */
   goal?: AgentGoal | null;
   /** The agent's task list, as it last was in this turn. */
@@ -541,6 +545,8 @@ export type Info = {
   activeTurns?: ActiveTurn[];
   /** The threads whose last turn the last close cut short, and which should now go on. */
   cutShort?: string[];
+  /** The threads in this state that are newer than what is saved. */
+  unsaved?: string[];
   worktrees?: boolean;
   /** The names of the shells the host found, its default first. Settings can add more. */
   terminalProfiles?: string[];
@@ -988,9 +994,12 @@ export type Methods = {
   ) => import("@w-code/remote/types").MoveReceipt;
   /**
    * `projects` lists the projects whose threads this state holds. Others keep theirs. With
-   * `partial` the state holds only the threads that changed, and the rest stay as they are.
+   * `partial` the state holds only the threads that changed, `removed` names the ones that are
+   * gone, and the rest stay as they are.
    */
-  persist: (state: State, projects: string[], partial?: boolean) => boolean;
+  persist: (state: State, projects: string[], partial?: boolean, removed?: string[]) => boolean;
+  /** The tool calls of finished turns, by turn, for messages with a `stepCount`. */
+  turnSteps: (turns: string[]) => Record<string, ToolStep[]>;
   /** The conversations Claude Code and Codex saved, newest first, without the ones W Code started. */
   savedSessions: () => SavedSession[];
   /** Reads one of them for a new thread. The saved file stays as it is. */

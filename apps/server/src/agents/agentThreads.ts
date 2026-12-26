@@ -15,6 +15,8 @@ type Deps = {
   cancel: (thread: string) => void;
   /** The saved threads of the open projects, brought up to date with the turn journals. */
   threads: () => Promise<Thread[]>;
+  /** A thread with all its tool calls. */
+  whole: (thread: Thread) => Thread;
   rootOf: (thread: Thread) => string | undefined;
 };
 
@@ -95,7 +97,7 @@ export function agentThreads(db: Database, deps: Deps) {
       ultracode: thread.ultracode,
       resumeSessionAt: sessionId ? thread.resumeSessionAt : undefined,
       folders,
-      prompt: promptFor(thread, prompt),
+      prompt: promptFor(sessionId ? thread : deps.whole(thread), prompt),
       userText: prompt,
       prepareWorkspace: !thread.messages.length && !sessionId,
     };

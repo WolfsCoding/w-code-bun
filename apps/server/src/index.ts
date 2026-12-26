@@ -368,11 +368,22 @@ export function lockDatabase(database: string) {
   };
 }
 
+function openDatabase(file: string) {
+  const db = new Database(file, { create: true });
+  // Only the first statement of a new file can choose it. An older file keeps its free pages.
+  db.run("PRAGMA auto_vacuum=INCREMENTAL");
+  // A power cut can take back the last moments, and never damages the file.
+  db.run("PRAGMA journal_mode=WAL");
+  db.run("PRAGMA synchronous=NORMAL");
+  db.run("PRAGMA journal_size_limit=16777216");
+  return db;
+}
+
 export function startHost(options: HostOptions) {
   const assets = realpathSync(options.assets);
   assetPath(assets, "index.html");
   const unlock = lockDatabase(options.database);
-  const db = new Database(options.database, { create: true });
+  const db = openDatabase(options.database);
   const setup = options.frontend === undefined ? setupMark(db) : undefined;
   const store = projectStore(db, options.frontend);
   const { policy } = options;
@@ -719,8 +730,12 @@ export function startHost(options: HostOptions) {
       await at.recovered;
       requireOpen();
       const mine = threads.filter((thread) => rootOf(thread) === root);
-      const known = new Set(mine);
-      threads.unshift(...at.journal.recover(mine, belongs).filter((thread) => !known.has(thread)));
+      const now = new Map(at.journal.recover(mine, belongs).map((thread) => [thread.id, thread]));
+      for (const [i, { id }] of threads.entries()) {
+        threads[i] = now.get(id) ?? threads[i];
+        now.delete(id);
+      }
+      threads.unshift(...now.values());
       activeTurns.push(...at.journal.activeTurns().map((turn) => ({ ...turn, workspace: root })));
     }
     return activeTurns;
@@ -1274,7 +1289,7 @@ export function startHost(options: HostOptions) {
       throw Error("Stop the running threads in " + name + " first.");
     leave();
     for (const thread of mine) left.close(thread);
-    sync?.reload(id);
+    sync?.changed();
     // A worktree can be a project of its own and the workspace of another project's thread.
     const used = new Set(threads.filter((thread) => !mine.has(thread.id)).map(rootOf));
     const roots = owned.filter((root) => !used.has(root));
@@ -1286,7 +1301,7 @@ export function startHost(options: HostOptions) {
     }
   }
   function attach(project: Project): Promise<AddedProject> {
-    sync?.reload(project.id);
+    sync?.changed();
     const { threads, recovery } = store.saved(project);
     return restore([project], threads).then((activeTurns) => ({
       project,
@@ -1330,7 +1345,10 @@ export function startHost(options: HostOptions) {
       const levels = known?.efforts;
       const offered = !levels || levels.some((level) => level.id === thread.effort);
       const effort = offered ? thread.effort : undefined;
-      return { thread: { ...thread, model, effort, ...optionsFor(known, thread) }, workspace };
+      return {
+        thread: { ...store.whole(thread), model, effort, ...optionsFor(known, thread) },
+        workspace,
+      };
     },
     busy: (thread) => jobs.has(thread),
     stop: stopThread,
@@ -1369,6 +1387,7 @@ export function startHost(options: HostOptions) {
       await restore(store.open(), threads);
       return threads;
     },
+    whole: store.whole,
     /** `base` is the branch to start from. Without one it is the branch checked out in `root`. */
     async createWorktree(root: string, branch: string, base?: string) {
       const { trees, bases } = await worktrees(root);
@@ -1382,7 +1401,7 @@ export function startHost(options: HostOptions) {
   } satisfies Partial<Parameters<typeof agentApp>[1]>;
   const edits = threadEdits({
     store,
-    reload: (project) => sync?.reload(project),
+    reload: () => sync?.changed(),
     unsaved: (projects) => [...tasks.unsaved(projects), ...agents.unsaved(projects)],
     delivered(threads) {
       tasks.delivered(threads);
@@ -1462,14 +1481,14 @@ export function startHost(options: HostOptions) {
         follow: (thread, turn) => mount(rootOf(thread) ?? "").journal.follow(thread.id, turn),
         preferences: (project) => resolvePreferences(preferences.read(project.root)),
         change: db.transaction((thread: Thread, patch: Partial<Thread>) =>
-          changeThread({ store, delivered, reload: (project) => sync?.reload(project) }, thread, patch),
+          changeThread({ store, delivered, reload: () => sync?.changed() }, thread, patch),
         ),
       },
       sender,
     );
   const moves = threadMoves({
     store,
-    reload: (project) => sync?.reload(project),
+    reload: () => sync?.changed(),
     running: (id) => jobs.has(id) || left.list().some(({ thread }) => thread === id),
     rootOf,
     scratch: async () => (await methods.openScratch()).project,
@@ -2004,6 +2023,7 @@ export function startHost(options: HostOptions) {
       // Started on a folder, a new profile is in use and has nothing left to set up.
       if (projects.length) setup?.finish();
       if (this.page) sync?.join(this.page);
+      const saved = new Set(state.threads);
       const activeTurns = await restore(store.open(), state.threads);
       const cutShort = goesOn(state.threads) ?? [];
       // Started on a folder, the app opens on the thread that project last had selected.
@@ -2040,6 +2060,7 @@ export function startHost(options: HostOptions) {
         state: { ...state, current },
         activeTurns,
         cutShort,
+        unsaved: state.threads.flatMap((thread) => (saved.has(thread) ? [] : [thread.id])),
       };
     },
     async arrangeTerminals(thread, layout) {
@@ -2048,15 +2069,32 @@ export function startHost(options: HostOptions) {
     async endTerminal(id) {
       return terminals.end(id);
     },
-    async persist(state, loaded, partial) {
-      if (!state || !Array.isArray(state.threads) || !Array.isArray(loaded))
+    async turnSteps(turns) {
+      if (!Array.isArray(turns) || !turns.every((turn) => typeof turn === "string"))
+        throw Error("Invalid turns");
+      return Object.fromEntries(
+        turns.flatMap((turn) => {
+          const steps = store.steps(turn);
+          return steps ? [[turn, steps]] : [];
+        }),
+      );
+    },
+    async persist(state, loaded, partial, removed = []) {
+      if (!state || !Array.isArray(state.threads) || !Array.isArray(loaded) || !Array.isArray(removed))
         throw Error("Invalid state");
-      db.transaction(() => {
-        const { threads } = sync
-          ? sync.write(this.page, state, loaded, partial === true)
-          : (store.write(state, loaded), state);
-        delivered(threads);
-      })();
+      const { page } = this;
+      try {
+        db.transaction(() => {
+          const { threads } = sync
+            ? sync.write(page, state, loaded, partial === true, removed)
+            : (store.write(state, loaded), state);
+          delivered(threads);
+        })();
+      } catch (error) {
+        if (sync) sync.revert(page);
+        else store.reset();
+        throw error;
+      }
       for (const thread of state.threads.filter(isPutAway)) {
         if (!jobs.has(thread.id)) left.close(thread.id);
         endKept(thread.id);
@@ -2076,6 +2114,7 @@ export function startHost(options: HostOptions) {
         id,
         store.read().threads.filter((thread) => thread.id !== id),
       );
+      store.forgetSteps(id);
       tasks.forget(id);
       agents.forget(id);
       remembered.forget(id);
@@ -2593,9 +2632,9 @@ export function startHost(options: HostOptions) {
             thread(id) {
               const saved = sync?.thread(id);
               if (!saved || saved.archivedAt) return;
-              const thread = structuredClone(saved);
               // What a running turn wrote is only in the journal so far.
-              checkouts.get(rootOf(thread) ?? "")?.journal.recover([thread], thread);
+              const journal = checkouts.get(rootOf(saved) ?? "")?.journal;
+              const thread = journal?.recover([saved], saved).find((item) => item.id === id) ?? saved;
               return { ...thread, running: jobs.has(id) };
             },
             title: (id) => sync?.thread(id)?.title,
@@ -2767,7 +2806,7 @@ export function startHost(options: HostOptions) {
       project(folder) {
         requireOpen();
         const { id, name, root } = store.add(ensureFolder(folder));
-        sync?.reload(id);
+        sync?.changed();
         return { name, root };
       },
       gateway: remote.gatewayPort,
@@ -2829,6 +2868,8 @@ export function startHost(options: HostOptions) {
       left.closeAll();
       stopKept();
       const browserClosed = browser?.close();
+      // A copy of a closed profile needs only the one file.
+      db.run("PRAGMA wal_checkpoint(TRUNCATE)");
       db.close();
       unlock();
       // Let connected clients receive their terminal event before closing sockets.

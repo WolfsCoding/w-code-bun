@@ -163,6 +163,7 @@ import { reconcileThread } from "./explorer/tabs";
 import { call, callIn } from "./app/api";
 import { applyChanges } from "@w-code/contracts/sync";
 import { Disconnected } from "./app/connection";
+import { stateSaves } from "./app/saves";
 import { useSync } from "./app/useSync";
 import { moveTo as inFolder, startingBranch } from "./worktrees/start";
 import { useWorktreeStarts } from "./worktrees/useWorktreeStarts";
@@ -707,7 +708,7 @@ export function Workbench({ info }: { info: Info }) {
     await save();
     const archived = await leave();
     const kept = latestState.current.threads.filter((x) => x.project !== project.id);
-    sent.current.delete(project.id);
+    saves.forget(project.id);
     setProjects((list) => list.flatMap((item) => (item.id === project.id ? (archived ?? []) : item)));
     set((s) => ({
       ...s,
@@ -940,8 +941,10 @@ export function Workbench({ info }: { info: Info }) {
     };
   }, [gitFetchSeconds, fetchRoot]);
   const writes = useRef(Promise.resolve());
-  // What the host last got: each project's part under its id, the state they share under "".
-  const sent = useRef(new Map<string, string>());
+  const [saves] = useState(() => {
+    const unsaved = new Set(info.unsaved);
+    return stateSaves(info.state.threads.filter((thread) => !unsaved.has(thread.id)));
+  });
   function save() {
     const recovery = Object.fromEntries(
       Object.entries(latestBuffers.current)
@@ -951,42 +954,15 @@ export function Workbench({ info }: { info: Info }) {
         ])
         .filter(([, files]) => Object.keys(files).length),
     );
-    const { threads, ...shared } = { ...latestState.current, recovery };
-    const { current, installed, theme, fontSize, wordWrap } = shared;
-    // A project's threads go in a request of their own, so the host's size limit applies to
-    // each project. A project is sent again only when what its saved row holds has changed.
-    const changed = projects
-      .map((project) => {
-        const mine = threads.filter((thread) => thread.project === project.id);
-        const selected = mine.some((thread) => thread.id === current) && current;
-        const row = [mine, recovery[project.root], selected, installed, theme, fontSize, wordWrap];
-        return { id: project.id, loaded: [project.id], threads: mine, json: JSON.stringify(row) };
-      })
-      .filter(
-        (part) =>
-          sent.current.get(part.id) !== part.json &&
-          // Nothing was ever saved for a scratch project without threads.
-          (part.id !== scratch || part.threads.length || sent.current.has(part.id)),
-      );
-    // A moved thread is saved where it went before it leaves the row of its old project. One whose
-    // folder became a project went to a project that was never saved.
-    const arrival = (part: { threads: Thread[] }) =>
-      Math.max(0, ...part.threads.map((thread) => thread.moved?.at ?? 0));
-    const known = (part: { id: string }) => Number(sent.current.has(part.id));
-    changed.sort((a, b) => arrival(b) - arrival(a) || known(a) - known(b));
-    // The shared state travels with every request. It goes alone when no project changed.
-    const rest = JSON.stringify(shared);
-    if (!changed.length && sent.current.get("") !== rest)
-      changed.push({ id: "", loaded: [], threads: [], json: rest });
-    for (const part of changed) sent.current.set(part.id, part.json);
-    if (changed.length) sent.current.set("", rest);
+    const next = { ...latestState.current, recovery };
+    // A project's threads go in requests of their own, so the host's size limit applies to each.
+    const changed = saves.take(next, projects, scratch);
     writes.current = writes.current.then(async () => {
       try {
-        for (const part of changed)
-          await call("persist", { ...shared, threads: part.threads }, part.loaded);
+        for (const { project, threads, removed } of changed)
+          await call("persist", { ...next, threads }, project ? [project] : [], true, removed);
       } catch (error) {
-        for (const part of changed) sent.current.delete(part.id);
-        sent.current.delete("");
+        saves.failed(changed);
         throw error;
       }
     });

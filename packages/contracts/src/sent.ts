@@ -18,15 +18,20 @@ export function sentMessage({ name, status, output, agent }: ToolStep): string |
 
 type Said = NonNullable<Message["workMessages"]>[number] & { sent?: true };
 
+/** What the agent sent, with the place of each in the turn. */
+export const sentDuring = (steps: ToolStep[]) =>
+  steps.flatMap((step, i) => {
+    const text = sentMessage(step);
+    return text ? [{ stepIndex: i + 1, text }] : [];
+  });
+
 /** The work messages of a turn along with what the agent sent, in order. */
 export function saidDuring({
-  steps = [],
+  steps,
+  sent = [],
   workMessages = [],
-}: Pick<Message, "steps" | "workMessages">): Said[] {
-  const sent = steps.flatMap<Said>((step, i) => {
-    const text = sentMessage(step);
-    return text ? [{ stepIndex: i + 1, text, sent: true }] : [];
-  });
-  if (!sent.length) return workMessages;
-  return [...workMessages, ...sent].sort((a, b) => a.stepIndex - b.stepIndex);
+}: Pick<Message, "steps" | "sent" | "workMessages">): Said[] {
+  const own = (steps ? sentDuring(steps) : sent).map<Said>((item) => ({ ...item, sent: true }));
+  if (!own.length) return workMessages;
+  return [...workMessages, ...own].sort((a, b) => a.stepIndex - b.stepIndex);
 }

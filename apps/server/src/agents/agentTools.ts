@@ -13,7 +13,7 @@ import { defaultFilters, type IssueScope } from "@w-code/issues/types";
 import { issueWriter } from "@w-code/issues/write";
 import type { AgentLink, Project, Thread } from "@w-code/contracts";
 import { workOf } from "@w-code/contracts/handoff";
-import { titleSeed } from "@w-code/contracts/transcript";
+import { stepCountOf, titleSeed } from "@w-code/contracts/transcript";
 import { defaults as pullDefaults, linkOf } from "@w-code/pulls/model";
 import type { PullProvider } from "@w-code/pulls/provider";
 import type { Workspace } from "@w-code/workspace";
@@ -27,6 +27,8 @@ type Deps = {
   threads: ReturnType<typeof agentThreads>;
   /** The threads of the open projects, with what their running turns did so far. */
   read: () => Promise<Thread[]>;
+  /** A thread with all its tool calls. */
+  whole: (thread: Thread) => Thread;
   activity: (thread: string) => "working" | "waiting for the user" | "idle";
   cancel: (thread: string) => void;
   projects: () => Project[];
@@ -241,14 +243,15 @@ export function agentTools(deps: Deps): AgentTool[] {
         const thread = await find(id);
         const end = Math.min(before ?? thread.messages.length, thread.messages.length);
         const first = Math.max(0, end - limit);
+        const asked = { ...thread, messages: thread.messages.slice(first, end) };
         return {
           ...row(thread),
           total: thread.messages.length,
-          messages: thread.messages.slice(first, end).map((message, i) => ({
+          messages: (work ? deps.whole(asked) : asked).messages.map((message, i) => ({
             index: first + i,
             role: message.role,
             text: clip(message.text),
-            ...(message.steps?.length ? { tools: message.steps.length } : {}),
+            ...(stepCountOf(message) ? { tools: stepCountOf(message) } : {}),
             ...(work && message.steps?.length ? { work: clip(workOf(message).join("\n\n")) } : {}),
             time: time(message.finishedAt ?? message.createdAt),
           })),

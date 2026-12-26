@@ -53,6 +53,7 @@ function setup(running: ActiveTurn[] = []) {
     thread,
     saved,
     store,
+    db,
     project,
     folder,
     close: () => (sync.close(), rmSync(folder, { recursive: true })),
@@ -119,6 +120,48 @@ test("new and deleted threads reach the other page, and a stale save does not br
   expect(desk.pull().added).toEqual([]);
   desk.save();
   expect(saved().threads).toHaveLength(2);
+  close();
+});
+
+test("a page that sends only what it changed names the threads that are gone or went elsewhere", () => {
+  const { sync, page, thread, saved, store, project, folder, close } = setup();
+  mkdirSync(join(folder, "other"));
+  const other = store.add(join(folder, "other")).id;
+  const desk = page("desk");
+  const [moves, stays, goes, last] = ["Moves", "Stays", "Goes", "Last"].map((title) => thread(title));
+  desk.edit((s) => ({ ...s, threads: [moves, stays, goes, last] }));
+  desk.save();
+  const send = (threads: Thread[], to: string, removed?: string[]) =>
+    sync.write("desk", { ...desk.state, threads }, [to], true, removed);
+  send([{ ...moves, project: other }], other);
+  send([{ ...last, pinned: true }], project, [moves.id, goes.id]);
+  expect(saved().threads.map((item) => [item.title, item.project, item.pinned])).toEqual([
+    ["Stays", project, false],
+    ["Last", project, true],
+    ["Moves", other, false],
+  ]);
+  close();
+});
+
+test("a save that did not reach the database can be sent again", () => {
+  const { sync, page, thread, store, db, close } = setup();
+  const desk = page("desk");
+  const [a, b] = [thread("A"), thread("B")];
+  desk.edit((s) => ({ ...s, threads: [a, b] }));
+  desk.save();
+  const phone = page("phone");
+  phone.patch(b.id, { title: "B2" });
+  phone.save();
+  desk.edit((s) => ({ ...s, threads: [{ ...a, title: "A2" }] }));
+  const fails = db.transaction(() => {
+    desk.save();
+    throw Error("The disk is full");
+  });
+  expect(fails).toThrow("The disk is full");
+  sync.revert("desk");
+  expect(store.read().threads.map(({ title }) => title)).toEqual(["A", "B2"]);
+  desk.save();
+  expect(store.read().threads.map(({ title }) => title)).toEqual(["A2"]);
   close();
 });
 
@@ -248,7 +291,7 @@ test("the only page hears of a thread the host changed itself", async () => {
   const movedTo = { label: "studio", project: "orbit" };
   const state = store.read();
   store.write({ ...state, threads: [{ ...state.threads[0], movedTo }] }, [project]);
-  sync.reload(project);
+  sync.changed();
   await heard.promise;
   // A save that was on its way does not undo it.
   desk.patch(a.id, { title: "B" });

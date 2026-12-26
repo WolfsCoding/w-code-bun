@@ -17,6 +17,8 @@ type Page = {
   turns: Set<string>;
   /** The save after which this page had everything, so that its next one needs no merge. */
   revision: number;
+  /** What it had before its last save. */
+  before?: Pick<Page, "threads" | "shared">;
   wake?: () => void;
   timer?: Timer;
 };
@@ -25,7 +27,8 @@ type Store = {
   write: (state: State, loaded: string[]) => void;
   list: () => Project[];
   open: () => Project[];
-  saved: (project: Project) => { threads: Thread[] };
+  threads: (project: Project) => readonly Thread[];
+  reset: () => void;
 };
 
 const MAX_PAGES = 12;
@@ -49,20 +52,14 @@ function mergeThread(base: Thread, theirs: Thread, mine: Thread): Thread {
 
 /**
  * Lets several pages work on one saved state. Each page has a base: what it last sent or was
- * sent. Threads in a base or in `held` are never changed in place.
+ * sent. Threads in a base or in the store are never changed in place.
  */
 export function stateSync(store: Store, running: () => ActiveTurn[]) {
   const pages = new Map<string, Page>();
-  // The threads as saved, by project. Reading a row parses it, and every page asks.
-  const held = new Map<string, Thread[]>();
   let shared: Shared | undefined;
   let revision = 0;
 
-  const threadsOf = (project: Project) => {
-    let threads = held.get(project.id);
-    if (!threads) held.set(project.id, (threads = store.saved(project).threads));
-    return threads;
-  };
+  const threadsOf = store.threads;
   const sharedOf = () => {
     if (!shared) {
       const { threads: _, ...rest } = store.read();
@@ -92,21 +89,30 @@ export function stateSync(store: Store, running: () => ActiveTurn[]) {
       if (found) return found;
     }
   }
-  function merge(page: Page, mine: Thread[], theirs: Thread[], partial: boolean) {
+  function merge(
+    page: Page,
+    mine: Thread[],
+    theirs: readonly Thread[],
+    stays: (thread: Thread) => boolean,
+  ) {
     const rest = new Map(theirs.map((thread) => [thread.id, thread]));
-    const merged: Thread[] = [];
+    const merged = new Map<string, Thread>();
     for (const thread of mine) {
       const base = page.threads.get(thread.id);
       // This page moved the thread here. Until its old project is saved too, it is still in there.
       const moved = base && base.project !== thread.project;
       const other = rest.get(thread.id) ?? (moved ? saved(thread.id) : undefined);
-      rest.delete(thread.id);
-      if (base && other) merged.push(mergeThread(base, other, thread));
+      if (base && other)
+        merged.set(thread.id, base === other ? thread : mergeThread(base, other, thread));
       // Known before and gone now: another page deleted it.
-      else if (!base) merged.push(thread);
+      else if (!base) merged.set(thread.id, thread);
     }
-    const added = [...rest.values()].filter((thread) => partial || !page.threads.has(thread.id));
-    return [...added, ...merged];
+    const kept = theirs.flatMap((thread) => {
+      const own = merged.get(thread.id);
+      merged.delete(thread.id);
+      return own ?? (stays(thread) ? thread : []);
+    });
+    return [...merged.values(), ...kept];
   }
   return {
     /** A page loaded. It starts from what is saved. */
@@ -142,13 +148,21 @@ export function stateSync(store: Store, running: () => ActiveTurn[]) {
     changed,
     /**
      * Saves a page's state and returns it as saved. A caller without an id replaces what is there.
-     * With `partial`, a thread the state leaves out stays as it is.
+     * With `partial`, a thread the state leaves out stays as it is, unless `removed` names it.
      */
-    write(id: string | undefined, state: State, loaded: string[], partial = false): State {
+    write(
+      id: string | undefined,
+      state: State,
+      loaded: string[],
+      partial = false,
+      removed: string[] = [],
+    ): State {
+      const gone = new Set(removed);
       const { threads, ...mine } = state;
       const page = id === undefined ? undefined : find(id);
       let next = state;
       if (partial && !page) throw new UnknownPage();
+      if (page) page.before = { threads: new Map(page.threads), shared: page.shared };
       if (page && (partial || page.revision !== revision)) {
         const theirs = sharedOf();
         const merged: Record<string, unknown> = { ...theirs };
@@ -177,22 +191,18 @@ export function stateSync(store: Store, running: () => ActiveTurn[]) {
                 page,
                 threads.filter((thread) => thread.project === project.id),
                 threadsOf(project),
-                partial,
+                (thread) => !page.threads.has(thread.id) || (partial && !gone.has(thread.id)),
               ),
             ),
         };
       }
       store.write(next, loaded);
-      const { threads: saved, ...rest } = next;
+      const { threads: _, ...rest } = next;
       shared = rest;
-      for (const project of loaded)
-        held.set(
-          project,
-          saved.filter((thread) => thread.project === project),
-        );
       if (page) {
         for (const [thread, known] of page.threads)
-          if (!partial && loaded.includes(known.project)) page.threads.delete(thread);
+          if ((!partial || gone.has(thread)) && loaded.includes(known.project))
+            page.threads.delete(thread);
         for (const thread of threads) page.threads.set(thread.id, thread);
         page.shared = mine;
       }
@@ -202,6 +212,14 @@ export function stateSync(store: Store, running: () => ActiveTurn[]) {
       else changed();
       if (page && alone) page.revision = revision;
       return next;
+    },
+    /** The last save of this page did not reach the database, so the page still has to send it. */
+    revert(id: string | undefined) {
+      store.reset();
+      shared = undefined;
+      const page = id === undefined ? undefined : pages.get(id);
+      if (page?.before) Object.assign(page, page.before, { before: undefined });
+      changed();
     },
     /** A thread as saved. Never to be changed in place. */
     thread: saved,
@@ -276,11 +294,6 @@ export function stateSync(store: Store, running: () => ActiveTurn[]) {
         page.shared = { ...page.shared, [key]: theirs[key] };
       }
       return result;
-    },
-    /** A project joined the list, left it or came back. */
-    reload(project: string) {
-      held.delete(project);
-      changed();
     },
     close() {
       for (const page of pages.values()) clearTimeout(page.timer);

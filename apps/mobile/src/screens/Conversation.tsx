@@ -85,6 +85,7 @@ export function Conversation(props: ScreenProps & { id: string; message?: number
         renderItem={({ item: { message, i } }) => (
           <Message
             message={message}
+            wholeMessages={session.wholeMessages}
             isFound={i === target}
             activity={message === newest[0].message ? doing : undefined}
           />

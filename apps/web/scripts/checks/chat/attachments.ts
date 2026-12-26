@@ -10,6 +10,7 @@ import { chromium } from "playwright";
 import { startHost } from "@w-code/server";
 import type { RunInput } from "@w-code/agents";
 import { fixture } from "@w-code/testing/fixture";
+import { savedThreads } from "@w-code/testing/savedThreads";
 import { draftOf, tip } from "@w-code/testing/ui";
 import { repoPath } from "@w-code/testing/repo";
 
@@ -130,9 +131,8 @@ try {
   // A restart keeps them, and the saved state holds small previews, not the files.
   await host.close();
   const db = new Database(project.database, { readonly: true });
-  const rows = db.query<{ data: string }, []>("SELECT data FROM projects").all();
+  const size = JSON.stringify(savedThreads(db)).length;
   db.close();
-  const size = rows.reduce((sum, { data }) => sum + data.length, 0);
   assert(size < 400000, `The saved state takes ${size} characters`);
   host = startHost(options);
   await page.goto(host.url);

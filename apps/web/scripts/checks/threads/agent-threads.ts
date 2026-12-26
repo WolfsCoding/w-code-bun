@@ -8,6 +8,7 @@ import { Database } from "bun:sqlite";
 import { chromium } from "playwright";
 import { startHost } from "@w-code/server";
 import { scriptedAgent } from "@w-code/testing/agentFixture";
+import { savedThreads } from "@w-code/testing/savedThreads";
 import { tip } from "@w-code/testing/ui";
 import { worktreeFixture } from "@w-code/testing/worktreeFixture";
 import { repoPath } from "@w-code/testing/repo";
@@ -137,12 +138,9 @@ try {
   await page.goto(host.url);
   await group.first().waitFor({ state: "attached" });
   using db = new Database(database, { readonly: true });
-  const saved = db
-    .query<{ data: string }, []>("SELECT data FROM projects")
-    .all()
-    .flatMap(({ data }) => JSON.parse(data).threads ?? []);
+  const saved = savedThreads(db);
   assert.equal(saved.length, 5);
-  const mine = saved.find((thread) => thread.title === "Search by tag");
+  const mine = saved.find((thread) => thread.title === "Search by tag")!;
   assert.equal(mine.settled, true);
   assert.equal(mine.worktree, worktree);
   assert.deepEqual(errors, []);

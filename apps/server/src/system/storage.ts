@@ -102,6 +102,8 @@ export function storage({ database, db, logs, log, busy, temporary = tmpdir() }:
         case "space":
           if (busy()) throw Error("An agent is working. Compact the database when it is done.");
           db.run("VACUUM");
+          // The file gets smaller once the journal is written back to it.
+          db.run("PRAGMA wal_checkpoint(TRUNCATE)");
           break;
         case "log":
           log.clear();

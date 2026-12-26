@@ -418,12 +418,18 @@ export function history(db: Database, scope: string, workspace: Workspace) {
     };
   }
   // Brings the saved threads of this checkout up to date with its journal. A turn whose
-  // thread was never saved gets a thread that belongs to `owner`.
+  // thread was never saved gets a thread that belongs to `owner`. It changes the list, where a
+  // thread that is behind gives way to a newer copy, and never the saved threads in it.
   function recover(threads: Thread[], owner: Pick<Thread, "project" | "worktree">) {
-    for (const thread of threads) thread.access = savedAccess(thread.access, thread.provider);
+    for (const [at, thread] of threads.entries()) {
+      const access = savedAccess(thread.access, thread.provider);
+      if (access !== thread.access) threads[at] = { ...thread, access };
+    }
     for (const turn of pending.all(scope)) {
-      let thread = threads.find((t) => t.id === turn.thread);
-      if (!thread) {
+      const at = threads.findIndex((t) => t.id === turn.thread);
+      let thread: Thread;
+      if (at >= 0) thread = threads[at] = { ...threads[at], messages: threads[at].messages.slice() };
+      else {
         thread = {
           ...owner,
           id: turn.thread,
@@ -540,7 +546,11 @@ export function history(db: Database, scope: string, workspace: Workspace) {
         finishedAt: turn.status === "running" ? undefined : finishedAt,
       };
       if (turn.status === "completed") response.text = completedText(response);
-      if (reply) Object.assign(reply, response);
+      if (reply)
+        messages[messages.indexOf(reply)] = {
+          ...{ ...reply, stepCount: undefined, sent: undefined },
+          ...response,
+        };
       else if (response.text || response.workMessages?.length || steps.size || turn.status === "running")
         messages.push(response);
       if (error && !messages.some((m) => m.turnId === turn.id && m.role === "error"))
@@ -576,12 +586,11 @@ export function history(db: Database, scope: string, workspace: Workspace) {
     }
     // A rewind can finish before the client saves its shorter transcript.
     const gone = new Set(rolledBack.all(scope).map((row) => row.thread + "\n" + row.id));
-    for (const thread of gone.size ? threads : []) {
-      const kept = thread.messages.filter((m) => !gone.has(thread.id + "\n" + m.turnId));
-      if (kept.length === thread.messages.length) continue;
-      thread.messages = kept;
+    for (const [at, thread] of gone.size ? threads.entries() : []) {
+      const messages = thread.messages.filter((m) => !gone.has(thread.id + "\n" + m.turnId));
+      if (messages.length === thread.messages.length) continue;
       // The saved session still holds the removed turns. Start from the kept transcript.
-      thread.sessionId = thread.resumeSessionAt = undefined;
+      threads[at] = { ...thread, messages, sessionId: undefined, resumeSessionAt: undefined };
     }
     return threads;
   }

@@ -4,16 +4,17 @@ import type { Message as Data } from "@w-code/contracts";
 import { isUserStop, workDuration } from "@w-code/web/chat/work";
 import { ownText, sentFiles } from "../core/files";
 import { piecesOf, stepText } from "../core/work";
-import { kit, Label, press } from "../ui/kit";
+import { kit, Label, press, Problem, useWork } from "../ui/kit";
 import { Code, Markdown } from "../ui/Markdown";
 import { color, mono } from "../ui/theme";
 import { Files } from "./Attach";
 
 type Steps = NonNullable<Data["steps"]>;
+const counted = (steps: number) => steps + (steps === 1 ? " step" : " steps");
 function Steps({ steps, isLive }: { steps: Steps; isLive: boolean }) {
   const [open, setOpen] = useState(false);
   const failed = steps.filter(({ status }) => status === "failed").length;
-  const count = steps.length + (steps.length === 1 ? " step" : " steps");
+  const count = counted(steps.length);
   return (
     <View>
       <Pressable
@@ -48,15 +49,22 @@ const Mine = ({ children }: { children: string }) => (
 
 /** `activity` is what the agent does right now, on the reply it is writing. */
 export const Message = memo(function Message({
-  message,
+  message: saved,
+  wholeMessages,
   activity,
   isFound,
 }: {
   message: Data;
+  /** Gets the tool calls the computer keeps apart. */
+  wholeMessages: (messages: Data[]) => Promise<Data[]>;
   activity?: string;
   /** A search led to this one. */
   isFound?: boolean;
 }) {
+  const [whole, setWhole] = useState<Data>();
+  const { busy, problem, run } = useWork();
+  const message = saved.steps ? saved : (whole ?? saved);
+  const apart = message.steps ? 0 : (message.stepCount ?? 0);
   const row = [styles.row, isFound && styles.found];
   if (message.role === "user") {
     const files = sentFiles(message);
@@ -84,6 +92,17 @@ export const Message = memo(function Message({
   const duration = workDuration(message);
   return (
     <View style={row}>
+      {apart > 0 && (
+        <Pressable
+          role="button"
+          disabled={busy}
+          onPress={() => run(async () => setWhole((await wholeMessages([saved]))[0]))}
+          style={press(styles.steps)}
+        >
+          <Text style={styles.step}>{busy ? "Loading…" : "Show " + counted(apart)}</Text>
+        </Pressable>
+      )}
+      <Problem>{problem}</Problem>
       {pieces.map((piece, i) =>
         "steps" in piece ? (
           <Steps

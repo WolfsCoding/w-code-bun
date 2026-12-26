@@ -6,6 +6,7 @@ import type {
   FollowUp,
   Info,
   Job,
+  Message,
   Methods,
   Project,
   Attachment,
@@ -17,6 +18,7 @@ import type {
   WorkspaceMethods,
 } from "@w-code/contracts";
 import { applyChanges, type SyncChanges } from "@w-code/contracts/sync";
+import { turnsApart, withSteps } from "@w-code/contracts/transcript";
 import type { TerminalState } from "@w-code/contracts/terminal";
 import { threadEffort, threadModel, type Live } from "@w-code/web/chat/models";
 import { enqueue, followUpAction, nextQueued, removeQueued, steerBlock } from "@w-code/web/chat/queue";
@@ -451,6 +453,13 @@ export function openSession(computer: Computer, net: Net, deps: { ended: () => v
     change(thread, (item) => restartTurn(item, id, started));
     void stay(turn).catch(() => forget(turn));
   }
+  /** The messages with the tool calls the computer keeps apart. */
+  async function wholeMessages(messages: Message[]) {
+    const turns = turnsApart(messages);
+    if (!turns.length) return messages;
+    const steps = await call("turnSteps", turns);
+    return messages.map((message) => withSteps(message, (turn) => steps[turn]));
+  }
   /** Resolves once the computer has the message, and rejects when it certainly does not. */
   async function launch(thread: Thread, message: FollowUp) {
     const { id, provider, account, access, fresh } = thread;
@@ -467,6 +476,11 @@ export function openSession(computer: Computer, net: Net, deps: { ended: () => v
     if (isNew) show({ threads: [thread, ...view.threads] });
     change(id, (item) => beginTurn(item, message, Date.now()));
     working(id, "Starting…");
+    // A session has the conversation. Without one it goes along, with what the commands printed.
+    const messages =
+      sessionId || fresh
+        ? thread.messages
+        : await wholeMessages(thread.messages).catch(() => thread.messages);
     const job: Job = {
       id,
       workspace,
@@ -481,7 +495,7 @@ export function openSession(computer: Computer, net: Net, deps: { ended: () => v
       fresh,
       sessionId,
       resumeSessionAt: sessionId ? thread.resumeSessionAt : undefined,
-      prompt: promptFor({ ...thread, sessionId }, promptOf(message)),
+      prompt: promptFor({ ...thread, sessionId, messages }, promptOf(message)),
       images: imagesOf(message),
       userText: message.text,
       prepareWorkspace: !thread.messages.length && !sessionId,
@@ -608,6 +622,7 @@ export function openSession(computer: Computer, net: Net, deps: { ended: () => v
       }
       queue(id, message);
     },
+    wholeMessages,
     unqueue: (id: string, message: string) => edit(id, (thread) => removeQueued(thread, message)),
     /** Starts the first waiting message. */
     async resumeQueue(id: string) {
