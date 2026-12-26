@@ -38,7 +38,7 @@ async function machine(label: string) {
           type: "text",
           startsMessage: true,
           value: allow
-            ? "All **12 tests** pass.\n\n| Suite | Tests |\n| --- | --- |\n| search | 9 |\n| tags | 3 |\n\n```ts\nsearchProjects(projects, { query: ' maps ' });\n```\n\n- It trims the query\n- It checks `tags` too"
+            ? "All **12 tests** pass.\n\n| Suite | Tests |\n| --- | --- |\n| search | 9 |\n| tags | 3 |\n\n```ts\nsearchProjects(projects, { query: ' maps ' });\n```\n\n- It trims the query\n- It checks `tags` too\n\nSee [the search](src/search.ts:3) and [the mail](mailto:a@example.com)."
             : "I left the tests alone.",
         });
         return;
@@ -154,20 +154,27 @@ try {
   await button(phone, "1 step").click();
   await phone.getByText("12 pass").waitFor();
   await shot(phone, "5-answer");
+  // A link to a file opens it at its line. One the phone cannot open is plain text.
+  assert.equal(await phone.getByRole("link", { name: "the mail" }).count(), 0);
+  await phone.getByRole("link", { name: "the search" }).click();
+  await phone.getByText("src/search.ts", { exact: true }).waitFor();
+  await phone.getByText("limit = 25").waitFor();
+  await shot(phone, "5-linked-file");
+  await button(phone, "Back").click();
   await message.fill("Add a filter");
   await button(phone, "Send").click();
+  // An option takes the place of a typed answer, which then stands in the message.
+  await phone.getByLabel("Answer to: Where should the filter go?").fill("Next to the title");
   await phone.getByRole("radio", { name: /^Menu/ }).click();
+  assert.equal(await message.inputValue(), "Next to the title");
+  await message.fill("");
   await phone.getByText("Tag", { exact: true }).waitFor();
   await shot(phone, "6-question");
   await button(phone, "Next").click();
   // Another screen in between loses no answer.
   await button(phone, "Back").click();
   await row("Improve project search").click();
-  // An option takes the place of a typed answer, which then stands in the message.
-  await phone.getByLabel("Answer to: Where should the filter go?").fill("Next to the title");
   await phone.getByText("2 of 2").waitFor();
-  assert.equal(await message.inputValue(), "Next to the title");
-  await message.fill("");
   await phone.getByLabel("Answer to: What is it called?").fill("Finder");
   await button(phone, "Send answer").click();
   await phone.getByText("Finder goes into the Menu.").waitFor();

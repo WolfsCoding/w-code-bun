@@ -9,6 +9,7 @@
     "./chat/limitStop": "./src/chat/limitStop.ts",
     "./chat/models": "./src/chat/models.ts",
     "./chat/queue": "./src/chat/queue.ts",
+    "./chat/reply/paths": "./src/chat/reply/paths.ts",
     "./chat/work": "./src/chat/work.ts",
     "./search/replace": "./src/search/replace.ts",
     "./settings/catalog": "./src/settings/catalog.ts",

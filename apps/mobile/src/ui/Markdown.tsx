@@ -1,11 +1,25 @@
 import { marked, type Token, type Tokens } from "marked";
-import { memo, type ReactNode } from "react";
+import { createContext, memo, use, type ReactNode } from "react";
 import { Linking, ScrollView, StyleSheet, Text, View } from "react-native";
 import { color, mono } from "./theme";
 
+const isPage = (href: string) => /^https?:\/\//i.test(href);
 /** Others write these addresses, so only links to web pages open. */
 export function openLink(href: string) {
-  if (/^https?:\/\//i.test(href)) void Linking.openURL(href).catch(() => {});
+  if (isPage(href)) void Linking.openURL(href).catch(() => {});
+}
+/** How a file that a text links to opens, or nothing when it names none. */
+export const FileLinks = createContext<(href: string) => (() => void) | undefined>(() => undefined);
+
+function Link({ href, children }: { href: string; children: ReactNode }) {
+  const file = use(FileLinks);
+  const open = isPage(href) ? () => openLink(href) : file(href);
+  if (!open) return <Text>{children}</Text>;
+  return (
+    <Text role="link" style={styles.link} onPress={open}>
+      {children}
+    </Text>
+  );
 }
 const decode = (text: string) =>
   text.replace(/&(amp|lt|gt|quot|#39);/g, (_, name: string) =>
@@ -28,11 +42,7 @@ function Inline({ token }: { token: Token }): ReactNode {
       return "\n";
     case "link": {
       const { href, tokens } = token as Tokens.Link;
-      return (
-        <Text role="link" style={styles.link} onPress={() => openLink(href)}>
-          {inline(tokens)}
-        </Text>
-      );
+      return <Link href={href}>{inline(tokens)}</Link>;
     }
     // Loading it would tell its server who reads this.
     case "image":
