@@ -386,6 +386,8 @@ export function openDatabase(file: string) {
   db.run("PRAGMA journal_mode=WAL");
   db.run("PRAGMA synchronous=NORMAL");
   db.run("PRAGMA journal_size_limit=16777216");
+  // A backup or another program that reads the file can hold it for a moment.
+  db.run("PRAGMA busy_timeout=2000");
   return db;
 }
 
