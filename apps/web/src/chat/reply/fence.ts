@@ -1,6 +1,8 @@
 const titleAttribute =
   /(?:^|\s)(?:title|file(?:name)?)=(?:"(?!\s*")([^"]+)"|'(?!\s*')([^']+)'|([^\s"']\S*))/i;
-const fileName = /^[\w@][\w@./-]*\.[A-Za-z0-9]+$/;
+// Routes name files such as [slug]/page.tsx and (auth)/login.tsx, so brackets come in pairs.
+const fileName =
+  /^(?:[a-z]:)?(?:[\p{L}\p{M}\p{N}_@.+$~\\/-]|\[{1,2}[^\s[\]]+\]{1,2}|\([^\s()]+\))*(?:\.[a-z][a-z0-9]*|(?<=^|[\\/])\.[a-z][\w.-]*)$/iu;
 
 /** The file a code block names after its language, as in ```ts title="src/search.ts". */
 export function fenceTitle(meta = "") {
