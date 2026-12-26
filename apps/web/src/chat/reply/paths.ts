@@ -1,3 +1,7 @@
+/** The Markdown parser also escapes the brackets around an IPv6 host, which no browser reads. */
+export const webAddress = (href: string) =>
+  href.replace(/^(https?:\/\/)%5B([\da-f:.]+)%5D(?=[:/?#]|$)/i, "$1[$2]");
+
 /** The path of a file in `root` as the workbench names it, or undefined when it is not in there. */
 export function projectPath(path: string, root: string) {
   let name = path.replaceAll("\\", "/");

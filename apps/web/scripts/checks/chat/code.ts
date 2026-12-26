@@ -225,6 +225,18 @@ try {
     });
   assert.equal(selected.trimEnd(), long.trimEnd());
   await shot("long");
+  // However far one reads, the button to copy it all stays in view.
+  await block(0)
+    .getByRole("button", { name: "Copy code" })
+    .evaluate((button) => {
+      const log = button.closest(".chat-log")!;
+      const code = button.closest(".chat-code")!;
+      log.scrollTop += code.getBoundingClientRect().top - log.getBoundingClientRect().top + 2000;
+      const { x, y, width, height } = button.getBoundingClientRect();
+      if (!button.contains(document.elementFromPoint(x + width / 2, y + height / 2)))
+        throw Error("The copy button scrolled away.");
+    });
+  await shot("long-scrolled");
 
   assert.deepEqual(errors, []);
   console.log("Code blocks hold up. Screenshots in " + shots);
