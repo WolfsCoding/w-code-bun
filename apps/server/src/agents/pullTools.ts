@@ -66,6 +66,7 @@ function reviewed(item: PullDetail, sha: string) {
   if (item.sha !== sha)
     throw Error(`#${item.number} is at ${item.sha} now, not at ${sha}. Read it again first.`);
 }
+const remarks: PullAction["kind"][] = ["comment", "reply", "resolve", "review"];
 const summary = (item: PullDetail) => ({
   number: item.number,
   url: item.url,
@@ -128,7 +129,10 @@ export function pullTools(deps: Deps): AgentTool[] {
         await settle(plan, caller).catch(() => {});
         throw Error((done.length ? `Done: ${done.join(", ")}. Then: ` : "") + reason(error));
       }
-    return settle(plan, caller);
+    // A comment changes nothing of what the agent hears back.
+    return plan.actions.every(({ kind }) => remarks.includes(kind))
+      ? summary(plan.item)
+      : settle(plan, caller);
   }
 
   type Update = Target & {
@@ -278,7 +282,7 @@ export function pullTools(deps: Deps): AgentTool[] {
       },
       required: ["number"],
       check: planUpdate,
-      run: async (args, caller) => send(await planUpdate(args, caller), caller),
+      run: (_, caller, __, plan) => send(plan, caller),
     }),
     agentTool({
       name: "respond_to_pull_request",
@@ -294,7 +298,7 @@ export function pullTools(deps: Deps): AgentTool[] {
       },
       required: ["number"],
       check: planResponse,
-      run: async (args, caller) => send(await planResponse(args, caller), caller),
+      run: (_, caller, __, plan) => send(plan, caller),
     }),
     agentTool({
       name: "review_pull_request",
@@ -328,7 +332,7 @@ export function pullTools(deps: Deps): AgentTool[] {
       },
       required: ["number", "verdict", "sha"],
       check: planReview,
-      run: async (args, caller) => send(await planReview(args, caller), caller),
+      run: (_, caller, __, plan) => send(plan, caller),
     }),
     agentTool({
       name: "merge_pull_request",
@@ -346,7 +350,7 @@ export function pullTools(deps: Deps): AgentTool[] {
       },
       required: ["number", "sha"],
       check: planMerge,
-      run: async (args, caller) => send(await planMerge(args, caller), caller),
+      run: (_, caller, __, plan) => send(plan, caller),
     }),
     agentTool({
       name: "read_check_logs",
@@ -383,13 +387,13 @@ export function pullTools(deps: Deps): AgentTool[] {
       async check({ check, ...args }, caller) {
         const { service, item } = await open(args, caller);
         if (!service.rerun) throw Error(`W Code cannot run checks of ${item.service} again.`);
-        if (!checksOf(item, check).length) throw Error(NO_FAILURE);
-      },
-      async run({ check, ...args }, caller) {
-        const { service, item } = await open(args, caller);
         const runs = checksOf(item, check);
-        return { checks: await service.rerun!(runs, check !== undefined) };
+        if (!runs.length) throw Error(NO_FAILURE);
+        return { rerun: service.rerun, runs };
       },
+      run: async ({ check }, _, __, { rerun, runs }) => ({
+        checks: await rerun(runs, check !== undefined),
+      }),
     }),
     agentTool({
       name: "link_pull_requests",

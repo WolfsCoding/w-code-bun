@@ -64,7 +64,7 @@ const detail = (rules: string) => `query WorkspacePull($owner: String!, $name: S
       locked viewerDidAuthor
       reviews(last: 50) { totalCount nodes { id author { login } createdAt body viewerCanUpdate state } }
       comments(last: 50) { totalCount nodes {
-        id author { login } createdAt body viewerCanUpdate viewerCanDelete
+        id author { __typename login } createdAt body viewerCanUpdate viewerCanDelete
       } }
       reviewThreads(last: 100) { totalCount nodes {
         id path line diffSide startLine startDiffSide
@@ -429,6 +429,7 @@ const remark = (comment: Comment): PullComment => ({
   author: comment.author?.login ?? "Deleted user",
   date: comment.createdAt,
   body: comment.body,
+  ...(comment.author?.__typename === "Bot" && { bot: true }),
   ...(comment.viewerCanUpdate && { canEdit: true }),
   ...(comment.viewerCanDelete && { canDelete: true }),
 });

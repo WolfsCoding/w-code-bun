@@ -67,18 +67,31 @@ export type AgentTool = {
   always?: boolean;
   /** Whether this run gets the tool. */
   offered?: (caller: Caller) => boolean;
-  /** Runs before the user is asked, so a call that cannot work is refused without a card. */
+  /**
+   * Runs before the user is asked, so a call that cannot work is refused without a card. It runs
+   * again after the answer, since things may have changed by then. `run` gets what it gave last.
+   */
   check?: (args: Record<string, unknown>, caller: Caller) => unknown;
-  run: (args: Record<string, unknown>, caller: Caller, signal: AbortSignal) => Promise<unknown>;
+  run: (
+    args: Record<string, unknown>,
+    caller: Caller,
+    signal: AbortSignal,
+    checked?: unknown,
+  ) => Promise<unknown>;
 };
 /** Declares a tool. Its handlers get arguments that match `fields`. */
-export function agentTool<const F extends Fields, const R extends keyof F & string = never>(
+export function agentTool<const F extends Fields, const R extends keyof F & string = never, C = void>(
   tool: Omit<AgentTool, "fields" | "required" | "effect" | "run" | "check"> & {
     fields: F;
     effect: EffectOf<Args<F, R>>;
     required?: readonly R[];
-    check?: (args: Args<F, R>, caller: Caller) => unknown;
-    run: (args: Args<F, R>, caller: Caller, signal: AbortSignal) => Promise<unknown>;
+    check?: (args: Args<F, R>, caller: Caller) => C;
+    run: (
+      args: Args<F, R>,
+      caller: Caller,
+      signal: AbortSignal,
+      checked: Awaited<C>,
+    ) => Promise<unknown>;
   },
 ): AgentTool {
   return { ...tool, required: tool.required ?? [] } as unknown as AgentTool;
@@ -168,7 +181,7 @@ export function agentServer(version = "0.1.0", about = instructions) {
     if (wrong) return text(wrong, true);
     const signal = AbortSignal.any([caller.signal, gone]);
     try {
-      await tool.check?.(args, caller);
+      let checked = await tool.check?.(args, caller);
       const { effect } = tool;
       const reach = typeof effect === "string" ? effect : await effect(args, caller);
       if (asksFirst(reach, caller.access)) {
@@ -185,9 +198,10 @@ export function agentServer(version = "0.1.0", about = instructions) {
           ...(caller.project && { project: { id: caller.project, tool: tool.name, outside } }),
         });
         if (!allow) return text("The user declined this.", true);
+        checked = await tool.check?.(args, caller);
       }
       signal.throwIfAborted();
-      const result = await tool.run(args, caller, signal);
+      const result = await tool.run(args, caller, signal, checked);
       if (typeof result === "string") return text(result);
       if (result && typeof result === "object" && "content" in result) return result;
       return text(JSON.stringify(result, null, 1));

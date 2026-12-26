@@ -53,10 +53,12 @@ const caller = { thread: "mine", project: "p", root: "/p", access: "full-access"
 function setup(item = pull(), refuse?: PullAction["kind"]) {
   const sent: PullAction[] = [];
   const named: [string[], boolean?][] = [];
+  const reads: number[] = [];
   let thread = { id: "mine", project: "p" } as Thread;
   const service = {
     scope: { repository: "northstar/orbit" },
     async detail({ number }) {
+      reads.push(number);
       if (number !== item.number) throw Error("Pull request unavailable.");
       return item;
     },
@@ -92,6 +94,7 @@ function setup(item = pull(), refuse?: PullAction["kind"]) {
     }).map((tool) => [tool.name, tool]),
   );
   return {
+    reads,
     sent,
     named,
     edits,
@@ -99,8 +102,8 @@ function setup(item = pull(), refuse?: PullAction["kind"]) {
     thread: () => thread,
     async call(name: string, args: object): Promise<any> {
       const tool = tools.get(name)!;
-      await tool.check?.(args as never, caller);
-      return tool.run(args as never, caller, new AbortController().signal);
+      const checked = await tool.check?.(args as never, caller);
+      return tool.run(args as never, caller, new AbortController().signal, checked);
     },
   };
 }
@@ -190,6 +193,16 @@ test("a response goes to one conversation or to the pull request", async () => {
     "Unknown review thread",
   );
   expect(call("respond_to_pull_request", { number: 7, resolved: true })).rejects.toThrow("Give the");
+});
+
+test("a write reads the pull request once, and again only when that shows something new", async () => {
+  const { call, reads } = setup();
+  await call("respond_to_pull_request", { number: 7, body: "Thanks" });
+  expect(reads.splice(0)).toEqual([7]);
+  await call("rerun_checks", { number: 7 });
+  expect(reads.splice(0)).toEqual([7]);
+  await call("merge_pull_request", { number: 7, sha });
+  expect(reads).toEqual([7, 7]);
 });
 
 test("logs and reruns take the failed checks, or one by its name", async () => {

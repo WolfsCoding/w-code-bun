@@ -149,6 +149,8 @@ export type LinePlace = { line: number; side: "left" | "right" };
 export type LineRange = LinePlace & { start?: LinePlace };
 export type LineComment = LineRange & { path: string; body: string };
 export type PullComment = {
+  /** Written by an app, where the service tells. */
+  bot?: boolean;
   id: string;
   author: string;
   date: string;
