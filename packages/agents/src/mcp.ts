@@ -254,10 +254,10 @@ export async function privateFolder() {
   const dir = await mkdtemp(join(tmpdir(), `wcb-mcp-${process.pid}-`));
   if (process.platform === "win32") {
     // Drops what the folder inherits and lets in its owner (S-1-3-4) alone.
-    const { exitCode } = Bun.spawnSync(
+    const exitCode = await Bun.spawn(
       ["icacls.exe", dir, "/inheritance:r", "/grant:r", "*S-1-3-4:(OI)(CI)F"],
-      { stdout: "ignore", stderr: "ignore" },
-    );
+      { stdout: "ignore", stderr: "ignore", windowsHide: true, timeout: 10_000 },
+    ).exited;
     if (exitCode !== 0) {
       await rm(dir, { recursive: true, force: true });
       throw Error("Could not protect the folder for the MCP server settings.");

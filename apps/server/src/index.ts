@@ -84,6 +84,7 @@ import {
   type Steer,
   type ToolStep,
 } from "@w-code/agents";
+import { allStopped, stopAtOnce } from "@w-code/agents/process";
 import type { ToolCall } from "@w-code/agents/toolCalls";
 import { accountId, type AccountRef } from "@w-code/agents/accounts";
 import { cachedLimits, isLimitProvider, type ProviderLimits } from "@w-code/agents/limits";
@@ -2223,6 +2224,7 @@ export function startHost(options: HostOptions) {
       }
       edits.persisted();
       tasks.resume(state.threads.flatMap((thread) => (thread.queue?.length ? [] : [thread.id])));
+      await allStopped();
       return true;
     },
     // The thread's folder can be gone, so this never opens the checkout.
@@ -2243,6 +2245,7 @@ export function startHost(options: HostOptions) {
       browser?.forget(id);
       void devices.closeDevice(id);
       endKept(id);
+      await allStopped();
       return true;
     },
     async openLink(url) {
@@ -2396,7 +2399,18 @@ export function startHost(options: HostOptions) {
             title: sync?.thread(id)?.title,
             project: store.find(body.project ?? owner(root) ?? "")?.name,
           });
-        const emit = (reported: WireEvent) => {
+        // Why the turn could not be recorded any more, such as a full disk.
+        let unrecorded: { error: unknown } | undefined;
+        const emit = (event: WireEvent) => {
+          try {
+            record(event);
+          } catch (error) {
+            // Agents also report from timers, where a throw would end the app with every turn.
+            if (!job.signal.aborted) unrecorded = { error };
+            job.abort("unrecorded");
+          }
+        };
+        const record = (reported: WireEvent) => {
           let event = reported;
           if (event.type === "output") return outputs.write(id, event);
           if (event.type === "tool") {
@@ -2638,10 +2652,15 @@ export function startHost(options: HostOptions) {
               );
           } catch (e) {
             thrown = e;
-            result = { type: "error", value: e instanceof Error ? e.message : String(e) };
           }
+          if (unrecorded) thrown = unrecorded.error;
+          if (thrown !== undefined)
+            result = { type: "error", value: thrown instanceof Error ? thrown.message : String(thrown) };
           // Also when the turn was stopped before its process read of it.
-          if (job.signal.aborted) left.close(id);
+          if (job.signal.aborted) {
+            left.close(id);
+            await allStopped();
+          }
           if (kept?.process) kept.app?.rest();
           else kept?.app?.end();
           await Promise.all(lookups);
@@ -2664,8 +2683,9 @@ export function startHost(options: HostOptions) {
             if (step.status === "running" && outputs.printed(id, step.id))
               emit({ type: "tool", value: { ...step, status: "interrupted" } });
           outputs.close(id);
-          if (job.signal.aborted) result = { type: "error", value: "Stopped", stoppedByUser: true };
-          outcome = job.signal.aborted ? "stopped" : result.type === "end" ? "completed" : "failed";
+          const stopped = job.signal.aborted && !unrecorded;
+          if (stopped) result = { type: "error", value: "Stopped", stoppedByUser: true };
+          outcome = stopped ? "stopped" : result.type === "end" ? "completed" : "failed";
           if (!stopping) ledger.leave({ thread: id, turn: turn.id });
           result = {
             ...result,
@@ -2675,7 +2695,7 @@ export function startHost(options: HostOptions) {
           };
           turn.finish(
             result,
-            job.signal.aborted ? "interrupted" : result.type === "end" ? "completed" : "failed",
+            stopped ? "interrupted" : result.type === "end" ? "completed" : "failed",
             review.coverage,
             review.files,
           );
@@ -2686,7 +2706,7 @@ export function startHost(options: HostOptions) {
             ...(thrown !== undefined && outcome === "failed" && { problem: describeError(thrown) }),
           });
           finish(result);
-          if (!job.signal.aborted) alertPhones(result.type === "end" ? "finished" : "failed");
+          if (!stopped) alertPhones(result.type === "end" ? "finished" : "failed");
         }
         void execute()
           .catch((e) => finish({ type: "error", value: String(e) }))
@@ -2994,8 +3014,11 @@ export function startHost(options: HostOptions) {
     browser,
     /** Answers a request to a task's webhook that reached this computer another way than loopback. */
     webhook: tasks.webhook,
+    /** The page in the window did not answer for this many seconds and was loaded again. */
+    pageLost: (seconds: number) => health?.log.stall("window", seconds),
     close() {
       if (stopping) return stopping;
+      stopAtOnce();
       commands?.remove();
       stopUpdates?.();
       void remote?.close();

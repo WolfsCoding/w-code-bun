@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, test, expect, spyOn } from "bun:test";
 import { Workspace } from "@w-code/workspace";
 import * as agents from "@w-code/agents";
@@ -209,6 +210,32 @@ test("Stop ends a turn whose agent never lets go, and the thread takes the next 
   const next = await api("run", { ...job, prompt: "next" });
   expect(await next.text()).toContain('"type":"end"');
 }, 10_000);
+test("a turn that cannot be recorded fails by itself, and the host goes on", async () => {
+  host.close();
+  host = startHost({
+    ...project,
+    assets,
+    run: ({ prompt, signal }, emit) =>
+      new Promise((done, stop) => {
+        signal.addEventListener("abort", () => stop(Error("Aborted")), { once: true });
+        // Agents also report from timers, where nobody catches what they throw.
+        setTimeout(() => {
+          emit({ type: "text", value: prompt });
+          if (prompt === "next") done();
+        });
+      }),
+  });
+  const disk = new Database(project.database);
+  disk.exec(`CREATE TRIGGER full BEFORE INSERT ON turnEvents WHEN NEW.payload LIKE '%too much%'
+    BEGIN SELECT RAISE(FAIL, 'database or disk is full'); END`);
+  disk.close();
+  const job = { workspace: root, provider: "codex", access: "read-only", id: "a" };
+  const failed = await (await api("run", { ...job, prompt: "too much" })).text();
+  expect(failed).toContain('"value":"database or disk is full"');
+  expect(failed).not.toContain("stoppedByUser");
+  const next = await api("run", { ...job, prompt: "next" });
+  expect(await next.text()).toContain('"type":"end"');
+});
 test("an attached folder is one that exists, and a turn gets the folders of its thread", async () => {
   const lib = resolve(project.profile, "lib");
   await mkdir(lib);

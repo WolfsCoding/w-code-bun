@@ -326,6 +326,7 @@ export async function fakeAcp(provider: string, mode: string, lines: AsyncIterat
 
   async function answer(method: string, params: Json): Promise<Json> {
     if (method === "initialize") {
+      if (mode === "silent") return new Promise(() => {});
       asks = !!params.clientCapabilities.elicitation?.form;
       return {
         protocolVersion: mode === "future" ? 9 : params.protocolVersion,

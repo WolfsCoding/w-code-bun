@@ -4,6 +4,7 @@ import { existsSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startHost, type HostOptions } from "..";
+import { diagnostics } from "./diagnostics";
 import { eventLog } from "./eventLog";
 import { parsePs, processTree } from "./processes";
 import { resources } from "./resources";
@@ -33,6 +34,20 @@ test("the log keeps what happened, and the next start sees whether the app was c
   expect(third.list().map((event) => event.event)).toEqual(["start"]);
   second.close();
   third.close();
+});
+
+test("a host that stood still says for how long", async () => {
+  const machine = { every: 1e9 };
+  const watched = diagnostics(join(folder, "state.sqlite"), {
+    desktop: false,
+    tools: false,
+    projects: () => [],
+    machine,
+  });
+  Bun.sleepSync(3100);
+  await new Promise((done) => setTimeout(done));
+  expect(watched.log.list()[0]).toMatchObject({ event: "stall", where: "host", seconds: 2 });
+  watched.close();
 });
 
 test("an error that ends the app is in the log without its message", async () => {

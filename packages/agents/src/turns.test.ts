@@ -327,6 +327,13 @@ test("a Claude session that comes back in a looser mode is stopped", async () =>
   expect((await resume("full-access", "default")).error).toBeUndefined();
 });
 
+test("a run does not wait for a Codex subagent that was closed", async () => {
+  const { of, text, error } = await run("codex", "lost-agent");
+  expect(error).toBeUndefined();
+  expect(text).toBe("Closed it");
+  expect(of("subagent").at(-1)?.value.status).toBe("interrupted");
+});
+
 test("a subagent's steps and text carry its ID, and the run waits for its report", async () => {
   const seen = {
     codex: { id: "agent-1", name: "Scout", task: "Look around", report: "Found it" },

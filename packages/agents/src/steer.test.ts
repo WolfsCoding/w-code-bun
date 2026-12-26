@@ -89,6 +89,14 @@ test("Stop ends a run at once while a message waits for its answer", async () =>
   expect(offers.at(-1)).toBeUndefined();
 });
 
+test("a message sent as Codex dies is given back", async () => {
+  const { offers, promise, seen } = run("codex", "steer-dies");
+  const failure = promise.catch(String);
+  await seen((event) => event.type === "text");
+  expect(await offers[0]!("Use tabs")).toBeFalse();
+  expect(await failure).toBe("Error: codex exited with code 3");
+});
+
 test("a message sent while Codex works joins the turn, and one after it is refused", async () => {
   const { events, offers, promise, seen } = run("codex", "steer");
   await seen((event) => event.type === "tool");

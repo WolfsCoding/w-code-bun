@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { mkdtemp, mkdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -1124,6 +1124,36 @@ test("steps that start together share what came before, and the next one gets al
   expect(s.world.started[5].prompt).toMatch(/^Weigh <([\w-]+)>Not sure\.<\/\1>\n\n<\1>Agreed\.<\/\1>\n/);
   await s.finish(s.world.started[5], answered("Done."));
   expect(await s.ended()).toMatchObject({ outcome: "completed" });
+});
+
+test("a run that is to pause sets no timer for the step it will not try again", async () => {
+  const s = session();
+  const both = { ...review![0], together: true as const };
+  const steps = [review![0], { ...both, retries: 1 }];
+  await s.saveTask(workflow({ steps, schedule: { kind: "manual" } }));
+  const { id } = (await s.runTask((await s.only()).id)).tasks[0].runs[0];
+  await s.finish(s.world.started[0], answered("Two bugs."));
+  await s.settled(() => s.world.started.length === 3);
+  await s.finish(s.world.started[2], { type: "error", value: "Overloaded" });
+  expect(s.world.delay).toBeDefined();
+  await s.pauseRun(id);
+  expect(s.world.delay).toBeUndefined();
+  await s.resumeRun(id);
+  expect(s.world.delay).toBeDefined();
+});
+
+test("a database that fails for a while does not end the scheduler", async () => {
+  const db = new Database(":memory:");
+  const s = session(db);
+  await s.saveTask(task());
+  const logged = spyOn(console, "error").mockImplementation(() => {});
+  db.exec("ALTER TABLE scheduledTasks RENAME TO away");
+  await s.advance(start + 30 * MINUTE, false).catch(() => {});
+  expect(s.world.delay).toBe(30_000);
+  expect(logged).toHaveBeenCalled();
+  logged.mockRestore();
+  db.exec("ALTER TABLE away RENAME TO scheduledTasks");
+  await s.advance(start + 31 * MINUTE, () => s.world.started.length === 1);
 });
 
 test("a step that cannot start lets the one beside it finish, and stopping ends both", async () => {

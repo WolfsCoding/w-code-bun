@@ -740,6 +740,15 @@ export function scheduledTasks(db: Database, deps: Deps) {
   function tick() {
     cancel = undefined;
     if (closed) return;
+    try {
+      lookForWork();
+    } catch (error) {
+      // Such as a full disk. Thrown from a timer, it would end the app with every agent.
+      console.error("Could not look for scheduled tasks.", error);
+      cancel ??= clock.after(HEARTBEAT, tick);
+    }
+  }
+  function lookForWork() {
     flows.retry();
     let moved = false;
     if (!paused()) {
