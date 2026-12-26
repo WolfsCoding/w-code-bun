@@ -14,6 +14,8 @@ const relay = startRelay({ accessKey, port: 0 });
 const pushes: Push[] = [];
 let onPush = (_: Push) => {};
 const nextPush = () => new Promise<Push>((resolve) => (onPush = resolve));
+/** The phone shows the first part of a reply. */
+const isRead = Promise.withResolvers<void>();
 
 async function machine(label: string) {
   const made = await computer(label, {
@@ -62,6 +64,12 @@ async function machine(label: string) {
         });
         const [place, name] = Object.values(answers!);
         emit({ type: "text", value: `${name} goes into the ${place}.` });
+        return;
+      }
+      if (asked.includes("source")) {
+        emit({ type: "text", value: "It is in [the project][1].\n\nOne moment." });
+        await isRead.promise;
+        emit({ type: "text", value: "\n\n[1]: src/project.ts" });
         return;
       }
       if (asked.includes("deploy")) {
@@ -178,6 +186,12 @@ try {
   await phone.getByLabel("Answer to: What is it called?").fill("Finder");
   await button(phone, "Send answer").click();
   await phone.getByText("Finder goes into the Menu.").waitFor();
+  // Where a link leads can come at the end of a reply that is on screen already.
+  await message.fill("Where is the source?");
+  await button(phone, "Send").click();
+  await phone.getByText("It is in [the project][1].").waitFor();
+  isRead.resolve();
+  await phone.getByRole("link", { name: "the project" }).waitFor();
   await message.fill("Now deploy");
   await button(phone, "Send").click();
   await button(phone, "Always allow in this project").waitFor();

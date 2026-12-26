@@ -132,8 +132,23 @@ export const Code = ({ children }: { children: string }) => (
     </Text>
   </ScrollView>
 );
+/** A reply grows at its end, so the blocks before that are not drawn again. */
+const Part = memo(
+  ({ token }: { token: Token; targets: string }) => <Block token={token} />,
+  (old, now) =>
+    old.token.raw === now.token.raw && old.token.type === now.token.type && old.targets === now.targets,
+);
 export const Markdown = memo(function Markdown({ children }: { children: string }) {
-  return <View style={styles.all}>{blocks(marked.lexer(children))}</View>;
+  const tokens = marked.lexer(children);
+  // Where `[text][name]` leads can stand after it.
+  const targets = JSON.stringify(tokens.links);
+  return (
+    <View style={styles.all}>
+      {tokens.map((token, i) => (
+        <Part key={i} token={token} targets={targets} />
+      ))}
+    </View>
+  );
 });
 
 const styles = StyleSheet.create({
