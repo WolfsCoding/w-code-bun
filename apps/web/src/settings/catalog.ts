@@ -29,6 +29,7 @@ import { languages } from "@w-code/preferences/languages";
 import { browserSettings } from "../browser/settings";
 import { permissionLabels } from "../chat/permissions";
 import { numbered } from "../i18n";
+import { lower } from "../palette/match";
 
 export const sections = {
   General: Settings2,
@@ -1352,11 +1353,11 @@ export const searchItems: Result[] = [
   },
 ];
 export function searchSettings(query: string, context: Omit<Context, "scope">) {
-  const words = query.trim().toLowerCase().split(/\s+/);
+  const words = lower(query.trim().normalize("NFC")).split(/\s+/);
   return searchItems
     .filter((item) => {
       const texts = [item.title, item.page, ...(item.texts ?? [])];
-      const text = [...texts, ...texts.map(numbered), item.terms].join(" ").toLowerCase();
+      const text = lower([...texts, ...texts.map(numbered), item.terms].join(" "));
       return (
         words.every((word) => text.includes(word)) &&
         (item.when?.({ ...context, scope: "device" }) ?? true)
@@ -1364,7 +1365,7 @@ export function searchSettings(query: string, context: Omit<Context, "scope">) {
     })
     .sort(
       (a, b) =>
-        Number(numbered(b.title).toLowerCase().startsWith(words[0])) -
-        Number(numbered(a.title).toLowerCase().startsWith(words[0])),
+        Number(lower(numbered(b.title)).startsWith(words[0])) -
+        Number(lower(numbered(a.title)).startsWith(words[0])),
     );
 }

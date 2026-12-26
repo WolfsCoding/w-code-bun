@@ -1,7 +1,12 @@
 import { expect, test } from "bun:test";
-import { fileLink } from "./paths";
+import { fileLink, webAddress } from "./paths";
 
 const root = "C:\\code\\orbit";
+
+test("an IPv6 host keeps its brackets", () => {
+  expect(webAddress("http://%5B::1%5D:5173/a%5Bb%5D")).toBe("http://[::1]:5173/a%5Bb%5D");
+  expect(webAddress("https://%5B::1%5D@example.test/")).toBe("https://%5B::1%5D@example.test/");
+});
 
 test("finds the file and the line of a link into the project", () => {
   const search = { named: "src/search.ts", path: "src/search.ts" };

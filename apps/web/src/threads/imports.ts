@@ -1,14 +1,15 @@
 import type { SavedConversation, SavedSession, Thread } from "@w-code/contracts";
 import { createThread } from "../app/state";
+import { lower } from "../palette/match";
 
 export type FolderGroup = { folder: string; sessions: SavedSession[] };
 
 /** The conversations that match every typed word, by folder. The folder used last comes first. */
 export function byFolder(sessions: SavedSession[], query: string): FolderGroup[] {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const words = lower(query).split(/\s+/).filter(Boolean);
   const groups = new Map<string, SavedSession[]>();
   for (const session of sessions) {
-    const text = [session.title, session.folder, session.provider].join("\n").toLowerCase();
+    const text = lower([session.title, session.folder, session.provider].join("\n"));
     if (!words.every((word) => text.includes(word))) continue;
     const group = groups.get(session.folder);
     if (group) group.push(session);

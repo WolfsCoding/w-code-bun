@@ -51,6 +51,11 @@ test("Tab completes the only match, or the part all matches share", () => {
   expect(completeFolder(["comet"], "or")).toBeUndefined();
 });
 
+test("a folder is found without typing its accents", () => {
+  expect(matchFolders(["comet", "Übungen"], "ub")).toEqual(["Übungen"]);
+  expect(completeFolder(["comet", "Übungen"], "ub")).toEqual({ name: "Übungen", whole: true });
+});
+
 test("a pasted path replaces what was there and loses its quotes", () => {
   expect(pastedPath("~/", '~/"C:\\code\\orbit"')).toBe("C:\\code\\orbit");
   expect(pastedPath("~/cod", "~/code")).toBe("~/code");

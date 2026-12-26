@@ -33,14 +33,15 @@ const alphanumeric = /[\p{L}\p{N}]/u;
 const unspaced = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
 const quotes = /^["“”\s]+|["“”\s]+$/g;
 
-/** In lower case, with every character where it was. */
+/** In lower case and without accents, with every character where it was. */
 export function lower(text: string) {
   const result = text.toLowerCase();
-  return result.length === text.length ? result : text.replaceAll("İ", "i").toLowerCase();
+  const same = result.length === text.length ? result : text.replaceAll("İ", "i").toLowerCase();
+  return same.replace(/[\u00e0-\u024f\u1e00-\u1eff]/g, (letter) => letter.normalize("NFD")[0]);
 }
 
 export function parseQuery(text: string): Query {
-  const trimmed = text.trim();
+  const trimmed = text.trim().normalize("NFC");
   const words = lower(trimmed.replace(quotes, "")).split(/\s+/).filter(Boolean);
   return { words, phrase: words.join(" "), exact: /^["“”].+["“”]$/s.test(trimmed) };
 }

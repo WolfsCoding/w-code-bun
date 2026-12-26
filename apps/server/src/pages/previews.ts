@@ -73,7 +73,7 @@ export function previewServer(
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
-    fetch(req, server) {
+    async fetch(req, server) {
       const { pathname } = new URL(req.url);
       const refuse = (status: number) => new Response(null, { status });
       if (req.headers.get("host") !== "127.0.0.1:" + server.port) return refuse(403);
@@ -85,12 +85,15 @@ export function previewServer(
         const file = locate(place, decodeURIComponent(encoded));
         const size = statSync(file).size;
         const type = types[extension(file)] ?? "application/octet-stream";
+        // The browser would read a page that does not name its encoding in the one of the system.
+        const unnamed =
+          type === "text/html" && !/charset/i.test(await Bun.file(file).slice(0, 1024).text());
         const headers: Record<string, string> = {
           "Accept-Ranges": "bytes",
           "Access-Control-Allow-Origin": workbench(),
           "Cache-Control": "no-store",
           "Content-Security-Policy": policy(type, `${origin}/${key}/`),
-          "Content-Type": type,
+          "Content-Type": type + (unnamed ? "; charset=utf-8" : ""),
           // The address is a secret, so it never leaves with a request to another server.
           "Referrer-Policy": "no-referrer",
           "X-Content-Type-Options": "nosniff",

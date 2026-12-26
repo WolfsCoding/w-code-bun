@@ -64,7 +64,10 @@ const token = /\\([a-z]+)(-?\d+)? ?|\\'([\da-f]{2})|\\([^a-z])|([{}])|([^\\{}\r\
 
 type State = {
   marks: Set<Mark>;
+  /** In a group that is not text. */
   skip: boolean;
+  /** Text that the author hid. */
+  hidden?: boolean;
   fonts: boolean;
   unicode: number;
   page: string;
@@ -97,7 +100,7 @@ export function readRtf(text: string): Block[] {
     add(new TextDecoder(state.page || ansi).decode(held));
   }
   function add(text: string) {
-    if (state.skip || !text) return;
+    if (state.skip || state.hidden || !text) return;
     const last = runs.at(-1);
     const now = [...state.marks];
     if (last?.marks && String(last.marks) === String(now)) last.text += text;
@@ -146,7 +149,7 @@ export function readRtf(text: string): Block[] {
     }
     const value = number === undefined ? undefined : Number(number);
     if (word === "fonttbl") state = { ...state, skip: true, fonts: true };
-    else if (hidden.has(word) || (starred && word !== "shppict")) state.skip = true;
+    else if (hidden.has(word) || (starred && word !== "shppict" && word !== "cs")) state.skip = true;
     starred = false;
     if (word === "f" && value !== undefined) {
       font = value;
@@ -163,12 +166,16 @@ export function readRtf(text: string): Block[] {
     else if (marks.has(word)) {
       if (value === 0) state.marks.delete(marks.get(word)!);
       else state.marks.add(marks.get(word)!);
-    } else if (word === "ulnone") state.marks.delete("u");
+    } else if (word === "v") state.hidden = value !== 0;
+    else if (word === "ulnone") state.marks.delete("u");
     else if (word === "nosupersub") {
       state.marks.delete("sup");
       state.marks.delete("sub");
-    } else if (word === "plain") state.marks.clear();
-    else if (word === "pard") Object.assign(state, { level: undefined, align: undefined, table: false });
+    } else if (word === "plain") {
+      state.marks.clear();
+      state.hidden = false;
+    } else if (word === "pard")
+      Object.assign(state, { level: undefined, align: undefined, table: false });
     else if (word === "intbl") state.table = true;
     else if (word === "outlinelevel") state.level = value! < 6 ? value! + 1 : undefined;
     else if (word === "qc") state.align = "center";

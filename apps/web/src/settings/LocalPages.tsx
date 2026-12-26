@@ -17,6 +17,7 @@ import { ConfirmDialog } from "../ui/dialogs";
 import { dateTime } from "../app/time";
 import type { ProjectActions } from "../app/workspace";
 import { checkAccounts } from "../agents/accounts";
+import { lower } from "../palette/match";
 import { Switch } from "../ui/Switch";
 import { SearchField } from "../ui/TextField";
 import { FieldControl, Group, Row, type ControlProps } from "./Controls";
@@ -185,9 +186,7 @@ function ArchivedThreads({ state, projects, format, ask, restore, remove, report
   const archived = state.threads
     .filter((thread) => thread.archivedAt)
     .sort((a, b) => b.archivedAt! - a.archivedAt!);
-  const matches = archived.filter((thread) =>
-    thread.title.toLowerCase().includes(query.trim().toLowerCase()),
-  );
+  const matches = archived.filter((thread) => lower(thread.title).includes(lower(query.trim())));
   const drop = (thread: Thread) => void remove(thread.id).catch(report);
   return (
     <section id="pref-archive" tabIndex={-1}>

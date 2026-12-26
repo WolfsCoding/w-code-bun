@@ -49,13 +49,23 @@ let policy: Awaited<ReturnType<typeof desktopPolicy>>;
 let account: ReturnType<typeof desktopAccount>;
 /** `w-code serve` or the background service, when one of them has the profile. */
 let service: { url: string } | undefined;
+const windowOfHost = () => control(profile, "window").catch(() => undefined);
+/** An app that closed a moment ago is still ending. It has the profile but does not answer. */
+async function takeProfile() {
+  for (let tries = 50; ; tries--)
+    try {
+      return desktopAccount(profile, bundled, database);
+    } catch (error) {
+      if (!(error instanceof ProfileInUse) || !tries || (await windowOfHost())) throw error;
+      await Bun.sleep(100);
+    }
+}
 try {
   policy = await desktopPolicy();
-  account = desktopAccount(profile, bundled, database);
+  account = await takeProfile();
 } catch (error) {
   if (!(error instanceof ProfileInUse || error instanceof PolicyError)) throw error;
-  const host =
-    error instanceof ProfileInUse ? await control(profile, "window").catch(() => undefined) : undefined;
+  const host = error instanceof ProfileInUse ? await windowOfHost() : undefined;
   if (!host || host.kind === "app") {
     console.error(error.message);
     if (process.env.WCB_VERIFY !== "1")

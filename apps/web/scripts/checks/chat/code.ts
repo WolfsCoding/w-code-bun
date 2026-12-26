@@ -225,6 +225,35 @@ try {
     });
   assert.equal(selected.trimEnd(), long.trimEnd());
   await shot("long");
+  // However far one reads, the button to copy it all stays in view.
+  await block(0)
+    .getByRole("button", { name: "Copy code" })
+    .evaluate((button) => {
+      const log = button.closest(".chat-log")!;
+      const code = button.closest(".chat-code")!;
+      log.scrollTop += code.getBoundingClientRect().top - log.getBoundingClientRect().top + 2000;
+      const { x, y, width, height } = button.getBoundingClientRect();
+      if (!button.contains(document.elementFromPoint(x + width / 2, y + height / 2)))
+        throw Error("The copy button scrolled away.");
+    });
+  await shot("long-scrolled");
+
+  // Slowly scrolling up while text arrives is not pulled back to the end.
+  await send("Once more: Write all of it");
+  await block(0).locator("code", { hasText: "part40 " }).waitFor();
+  const log = chat.locator(".chat-log");
+  const top = () => log.evaluate((el) => el.scrollTop);
+  const slowly = async () => {
+    for (let i = 0; i < 20; i++) await page.mouse.wheel(0, -6);
+    return await top();
+  };
+  await log.hover();
+  // The end moves on until the first step arrives.
+  const from = await slowly();
+  const wentUp = from - (await slowly());
+  assert.ok(await stop.isVisible());
+  assert.ok(wentUp > 60, `The conversation went ${wentUp} px up instead of about 120.`);
+  await chat.getByRole("button", { name: "Scroll to bottom" }).waitFor();
 
   assert.deepEqual(errors, []);
   console.log("Code blocks hold up. Screenshots in " + shots);

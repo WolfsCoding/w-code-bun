@@ -4,6 +4,7 @@ import type { RowLayout } from "@w-code/preferences/rowLayout";
 import type { SnoozePreset } from "@w-code/preferences/snooze";
 import { isUserStop } from "../chat/work";
 import type { TimeFormat } from "../app/time";
+import { lower } from "../palette/match";
 import type { MessageHit, MessageHits } from "../palette/messages";
 import { joinPinned } from "./groups";
 import { placement } from "@w-code/contracts/placement";
@@ -118,7 +119,7 @@ export const jumpIndex = (
     ? Number(e.key) - 1
     : undefined;
 
-const folded = (text: string) => text.normalize("NFC").toLowerCase();
+const folded = (text: string) => lower(text.normalize("NFC"));
 
 /** Projects whose name contains `query`, or whose folder does when `paths` is set. */
 export function matchProjects<P extends Pick<Project, "name" | "root">>(
@@ -169,7 +170,7 @@ export function projectRows(
   now: number,
   hits?: MessageHits,
 ) {
-  const needle = query.trim().toLowerCase();
+  const needle = folded(query.trim());
   const separateWorking = !prefs.folders && prefs.workingSection !== false;
   const buckets = new Map<Section, Row[]>(sections.map((section) => [section, []]));
   for (const t of threads) {
@@ -180,9 +181,9 @@ export function projectRows(
         ?.number.toString()
         .includes(needle.replace(/^#(?=\d)/, "")) &&
       ![names[t.project] ?? "", t.title, t.provider, t.model, row.section, row.label, t.draft].some(
-        (value) => value.toLowerCase().includes(needle),
+        (value) => folded(value).includes(needle),
       ) &&
-      !t.messages.some((m) => m.role === "error" && m.text.toLowerCase().includes(needle)) &&
+      !t.messages.some((m) => m.role === "error" && folded(m.text).includes(needle)) &&
       !(row.hit = hits?.get(t.id))
     )
       continue;

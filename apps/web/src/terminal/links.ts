@@ -12,8 +12,8 @@ const position =
   /^(.+?)(?::(\d+)(?::(\d+))?|\((\d+)(?:[,:] ?(\d+))?\)|#L(\d+)(?:C(\d+))?)(?![\p{L}\p{N}_.\\/])/u;
 const drive = /^[A-Za-z]:(?=[\\/])/;
 const looksLikePath = /[\\/]|\.[\p{L}\p{N}]|:\d/u;
-// Python and PHP name the line after the path, and .NET prints `file.cs:line 12`.
-const lineAfter = /^(?:["'`]?,? (?:on )?line |: line )(\d+)\b/;
+// Python, PHP and shells name the line after the path, and .NET prints `file.cs:line 12`.
+const lineAfter = /^(?:(?:["'`]?,? (?:on )?line |: line )(\d+)\b|: (\d+): )/;
 
 const opener: Record<string, string> = { ")": "(", "]": "[", "}": "{" };
 /** Drops the punctuation of the sentence or the brackets around a link. */
@@ -65,12 +65,8 @@ export function findLinks(text: string, folder: string): LinkMatch[] {
     }
     const whole = trimEnd(raw);
     if (!looksLikePath.test(whole)) return;
-    add(
-      start,
-      whole,
-      start + whole.length,
-      number(lineAfter.exec(text.slice(start + whole.length))?.[1]),
-    );
+    const [, named, bare] = lineAfter.exec(text.slice(start + whole.length)) ?? [];
+    add(start, whole, start + whole.length, number(named, bare));
     // `grep` without line numbers prints `file.ts:text`, and compilers print `error:file.ts`.
     const skip = drive.exec(whole)?.[0].length ?? 0;
     const colon = whole.indexOf(":", skip);

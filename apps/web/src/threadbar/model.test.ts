@@ -156,12 +156,21 @@ test("case insensitive project, draft, status, model and message search", () => 
     {
       ...thread(1),
       model: "Astra",
-      draft: "unpublished",
+      draft: "unpublished Übersicht",
       unread: true,
       messages: [{ role: "error" as const, text: "timeout" }],
     },
   ];
-  for (const query of [" ORBIT ", "FaILEd", "astra", "timeout", "unpublished", "item", "codex"]) {
+  for (const query of [
+    "ubersicht",
+    " ORBIT ",
+    "FaILEd",
+    "astra",
+    "timeout",
+    "unpublished",
+    "item",
+    "codex",
+  ]) {
     expect(projectRows(threads, names, {}, {}, query, 200).get("Active")).toHaveLength(1);
   }
   expect(projectRows(threads, names, {}, {}, "missing", 200).get("Active")).toHaveLength(0);
@@ -204,6 +213,7 @@ test("the project filter toggles, searches by name, and the picker lists the cur
   expect(ids(matchProjects(projects, " OM "))).toEqual(["/comet"]);
   // A decomposed accent, as macOS folder names carry it, matches the composed one.
   expect(ids(matchProjects(projects, "cafe\u0301"))).toEqual(["/Café"]);
+  expect(ids(matchProjects(projects, "cafe"))).toEqual(["/Café"]);
   expect(ids(matchProjects(projects, "code"))).toEqual([]);
   expect(ids(matchProjects(projects, "code/c", true))).toEqual(["/comet", "/Café"]);
   expect(ids(pickerProjects(projects, "/comet"))).toEqual(["/comet", "/orbit", "/Café"]);

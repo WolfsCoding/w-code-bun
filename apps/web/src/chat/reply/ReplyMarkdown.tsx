@@ -21,7 +21,7 @@ import { remarkMath } from "./math";
 import { MentionText } from "../MentionText";
 import { mediaKind, ReplyMedia } from "./media";
 import { FileButton, FileLinks, type FileActions } from "./FileLinks";
-import { fileLink } from "./paths";
+import { fileLink, webAddress } from "./paths";
 import { tableCsv, tableHtml } from "./table";
 import { remarkWritten } from "./written";
 import "./reply.css";
@@ -140,7 +140,7 @@ function LinkTarget({ children, href = "", id }: Tag<"a">) {
       <a
         target="_blank"
         rel="noopener noreferrer"
-        href={href}
+        href={webAddress(href)}
         onClick={(e) => {
           if (!pull || e.ctrlKey || e.metaKey || e.shiftKey) return;
           e.preventDefault();

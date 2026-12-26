@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { Check, ChevronDown } from "@w-code/icons";
+import { lower } from "../palette/match";
 import { Popover } from "./popover";
 import { TextField } from "./TextField";
 import "./ui.css";
@@ -201,11 +202,9 @@ export function SuggestInput({
   const id = useId();
   const [anchor, open] = useState<HTMLInputElement | null>(null);
   const [index, move] = useState(-1);
-  const query = value.trim().toLowerCase();
+  const query = lower(value.trim());
   const options = (
-    suggestions.includes(value)
-      ? suggestions
-      : suggestions.filter((item) => item.toLowerCase().includes(query))
+    suggestions.includes(value) ? suggestions : suggestions.filter((item) => lower(item).includes(query))
   ).map((item) => [item, item] as const);
   const list = options.length > 0 ? anchor : null;
   function show(field: HTMLInputElement) {

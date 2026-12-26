@@ -1,16 +1,21 @@
 /** Decoding happens in memory, so a larger one stays a file. */
 const largestHeic = 50 * 1024 * 1024;
 
-/** Windows and some browsers give a HEIC photo no type. */
-const isHeic = ({ name, type }: Pick<File, "name" | "type">) =>
-  /^image\/hei[cf]$/i.test(type) ||
-  (/^(application\/octet-stream)?$/i.test(type) && /\.hei[cf]$/i.test(name));
+const extensions: Record<string, string> = { jpg: "jpeg", jfif: "jpeg", dib: "bmp", heif: "heic" };
+/** The type of a file, by its name when the system gave it none. Windows does so for HEIC photos. */
+export function pictureType({ name, type }: Pick<File, "name" | "type">) {
+  if (!/^(application\/octet-stream)?$/i.test(type)) return type.toLowerCase();
+  const extension = /\.(\w+)$/.exec(name)?.[1].toLowerCase() ?? "";
+  return "image/" + (extensions[extension] ?? extension);
+}
+const isHeic = (file: File) => /^image\/hei[cf]$/.test(pictureType(file));
 
 /** The type to send a picture as. No provider takes HEIC, AVIF or BMP. Nothing for other files. */
 export function sentType(file: Pick<File, "name" | "type">) {
-  if (isHeic(file)) return "image/jpeg";
-  if (/^image\/(avif|bmp)$/.test(file.type)) return "image/webp";
-  if (/^image\/(jpeg|png|gif|webp)$/.test(file.type)) return file.type;
+  const type = pictureType(file);
+  if (/^image\/hei[cf]$/.test(type)) return "image/jpeg";
+  if (/^image\/(avif|bmp)$/.test(type)) return "image/webp";
+  if (/^image\/(jpeg|png|gif|webp)$/.test(type)) return type;
 }
 
 /** The name of a picture that was converted to a type. */

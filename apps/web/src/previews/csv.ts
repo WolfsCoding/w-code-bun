@@ -9,13 +9,16 @@ export type Table = {
   cut: boolean;
 };
 
+/** The first line that tells Excel the separator. It is not part of the table. */
+const directive = /^\ufeff?"?sep=([^\r\n])"?(?:\r?\n|$)/i;
+
 /** Reads comma or tab separated values. A quote that is never closed ends with its line. */
 export function parseTable(text: string, separator: string): Table {
   const rows: string[][] = [];
   let row: string[] = [];
   let columns = 0;
   let cut = false;
-  let at = text.charCodeAt(0) === 0xfeff ? 1 : 0;
+  let at = directive.exec(text)?.[0].length ?? (text.charCodeAt(0) === 0xfeff ? 1 : 0);
   // Once no quote closes any more, looking again from every later quote would take forever.
   let quotes = true;
   function add(cell: string) {
@@ -63,8 +66,10 @@ export function parseTable(text: string, separator: string): Table {
 
 /** `sep=;` on the first line, a tab in a `.tsv`, or the likeliest of the usual ones. */
 export function separatorOf(text: string, path: string) {
+  const [, told] = directive.exec(text) ?? [];
+  if (told) return told;
   if (/\.tsv$/i.test(path)) return "\t";
-  const line = /^\ufeff?([^\r\n]*)/.exec(text.slice(0, 10_000))![1].replace(/"[^"]*"/g, "");
+  const line = /^\ufeff?[\r\n]*([^\r\n]*)/.exec(text.slice(0, 10_000))![1].replace(/"[^"]*"/g, "");
   const count = (separator: string) => line.split(separator).length;
   return [",", ";", "\t", "|"].reduce((best, next) => (count(next) > count(best) ? next : best));
 }

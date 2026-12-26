@@ -143,7 +143,8 @@ export function Questions({
     });
   }
   async function attach(picked: File[]) {
-    if (copying || !picked.length) return;
+    if (!picked.length) return;
+    if (copying) return setError("Wait for the files to finish attaching before adding more.");
     setError("");
     try {
       const all = answers.flatMap((item) => item.files);

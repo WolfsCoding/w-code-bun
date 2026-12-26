@@ -54,8 +54,17 @@ export function expandMentions(text: string, threads: Thread[], projects: Projec
   return [prompt, ...context].join("\n\n");
 }
 
+/** "$5", "$10k" and "$20/month", but not a skill such as "$3d-tools". */
+const price = /^\$[\d.][\d.,]*(?:[kmbt]n?)?(?![\p{L}\d])/iu;
+
+const opener =
+  /(?:^|\s)(\/\S*)$|(?:^|[\s(（［「『【〈《、。，；：！？])([@$]\S*|#(?:[\p{L}\p{N}][\p{L}\p{M}\p{N}_-]*)?)$/u;
+
 /** The word before the cursor when it opens the menu, such as "@src" or "#12". */
 export function tokenBefore(text: string, cursor: number) {
   const line = text.slice(text.lastIndexOf("\n", cursor - 1) + 1, cursor);
-  return /(?:^|\s)([@$/]\S*|#(?:[\p{L}\p{N}][\p{L}\p{M}\p{N}_-]*)?)$/u.exec(line)?.[1] ?? "";
+  const [, command, name] = opener.exec(line) ?? [];
+  const token = command ?? name ?? "";
+  const closed = token.split(")").length > token.split("(").length;
+  return closed || price.test(token) ? "" : token;
 }

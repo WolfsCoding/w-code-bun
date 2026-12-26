@@ -10,6 +10,28 @@ test("reads the file a code block names", () => {
   expect(fenceTitle()).toBeUndefined();
 });
 
+test("a bare file name can be any path", () => {
+  for (const path of [
+    "./src/index.ts",
+    "../../package.json",
+    "/home/me/app/src/index.ts",
+    "C:\\repo\\src\\App.tsx",
+    "~/.zshrc",
+    ".gitignore",
+    "./.eslintrc.json",
+    "src/日本語.ts",
+    "docs/cafe\u0301.md",
+    "(auth)/[slug]/page.tsx",
+    "[[...slug]].tsx",
+    "+page.svelte",
+    "$postId.tsx",
+  ])
+    expect(fenceTitle(path + " {1,3}")).toBe(path);
+  expect(fenceTitle("(Next.js 15) [Node.js 22] +1.5 $1.5M app/page.tsx")).toBe("app/page.tsx");
+  for (const meta of ["... metadata", "https://a.example/b.ts", "v1.2.3", "--open=a.ts"])
+    expect(fenceTitle(meta)).toBeUndefined();
+});
+
 test("a block has the colors of its language, then of its file", () => {
   expect(fencePath("TypeScript")).toBe("code.ts");
   expect(fencePath("bash")).toBe("code.sh");

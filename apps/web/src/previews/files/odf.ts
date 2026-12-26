@@ -64,6 +64,7 @@ function reader(styles: Map<string, Element>) {
           frame(child, runs, after);
           break;
         case "annotation":
+        case "script":
         case "tracked-changes":
           break;
         default:
@@ -150,6 +151,7 @@ function reader(styles: Map<string, Element>) {
             ),
           },
         ];
+      case "annotation":
       case "tracked-changes":
       case "forms":
       case "sequence-decls":

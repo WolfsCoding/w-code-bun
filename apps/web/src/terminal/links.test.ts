@@ -35,6 +35,7 @@ test.each([
   ['  File "/srv/my app/a.py", line 12, in run', "/srv/my app/a.py", 12, undefined, "/srv/my app/a.py"],
   ["   at X.Run() in C:\\x\\a.cs:line 29", "C:\\x\\a.cs", 29, undefined, "C:\\x\\a.cs:line 29"],
   ["PHP Warning: no in /x/a.php on line 4", "/x/a.php", 4, undefined, "/x/a.php"],
+  ["./run.sh: 3: foo: not found", "./run.sh", 3, undefined, "./run.sh"],
   ["Makefile:2: *** missing separator.", "Makefile", 2, undefined, "Makefile:2"],
   ["./src/a.js:function run() {", "./src/a.js", undefined, undefined, "./src/a.js"],
   ["src/a.js:42:const a = 1", "src/a.js", 42, undefined, "src/a.js:42"],

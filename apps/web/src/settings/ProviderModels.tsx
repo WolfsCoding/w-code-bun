@@ -8,6 +8,7 @@ import { modelPattern, type Preferences } from "@w-code/preferences";
 import type { ShownAccount } from "../agents/accounts";
 import { loadModels, useLiveModels } from "../chat/useModels";
 import { counted, t } from "../i18n";
+import { lower } from "../palette/match";
 import { Button } from "../ui/Button";
 import { ConfirmDialog } from "../ui/dialogs";
 import { MenuButton } from "../ui/MenuButton";
@@ -252,8 +253,8 @@ export function ProviderModels({ account, prefs, extendable, write }: Props) {
   const favorites = shown.filter(isFavorite).length;
   const hidden = shown.filter(isHidden).length;
   const filterable = known.length >= FILTER_FROM;
-  const words = filterable ? query.trim().toLowerCase() : "";
-  const matches = shown.filter(({ id, name }) => (name + "\n" + id).toLowerCase().includes(words));
+  const words = filterable ? lower(query.trim()) : "";
+  const matches = shown.filter(({ id, name }) => lower(name + "\n" + id).includes(words));
   const short =
     matches.length < FOLD_FROM
       ? matches

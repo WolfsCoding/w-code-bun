@@ -109,6 +109,7 @@ import {
   checkAttachments,
   droppedFiles,
   inlineText,
+  joinCopying,
   pastedName,
   pathNote,
   useCopying,
@@ -238,6 +239,7 @@ export function Chat(props: ChatProps) {
   const asText = useRef(false);
   const [loading, load] = useState(false);
   const copying = useCopying(t.id);
+  const copyingSize = copying?.files.reduce((sum, file) => sum + file.size, 0) ?? 0;
   const reading = loading || !!copying;
   const held = useHeld(t.id);
   const [error, warn] = useState("");
@@ -592,10 +594,13 @@ export function Chat(props: ChatProps) {
   }
   /** Copying a large file takes a while, so the thread is named and another one may be open then. */
   async function upload(picked: File[]) {
-    if (reading || !picked.length) return;
+    if (!picked.length) return;
     try {
-      checkAttachments([...attachments, ...picked.map(({ name }) => ({ name }))]);
+      const attachments = latest.current.thread.attachments ?? [];
+      const coming = [...(copying?.files ?? []), ...picked];
+      checkAttachments([...attachments, ...coming.map(({ name }) => ({ name }))]);
       close();
+      if (joinCopying(t.id, picked)) return;
       // This puts a new thread into the list, where the files find it.
       patch({ attachments });
       const { added, failed } = await attachFiles(t.id, picked, attachments, preferences.resizeImages);
@@ -832,7 +837,15 @@ export function Chat(props: ChatProps) {
                   here.
                 </p>
               ) : (
-                <DraftHeading projects={props.projects} current={t.project} moveTo={props.moveTo} />
+                <DraftHeading
+                  projects={props.projects}
+                  current={t.project}
+                  moveTo={(project) =>
+                    reading
+                      ? warn("Wait for the files to finish attaching before moving this message.")
+                      : props.moveTo(project)
+                  }
+                />
               )}
               {t.group && <p className="th-side-note">In group {t.group.name}</p>}
             </div>
@@ -923,8 +936,8 @@ export function Chat(props: ChatProps) {
             <Banner
               icon={<LoaderCircle className="spin" />}
               title={
-                copying && copying.files > 1
-                  ? `Sending once ${copying.files} files are ready`
+                copying && copying.files.length > 1
+                  ? `Sending once ${copying.files.length} files are ready`
                   : "Sending once the file is ready"
               }
               detail="Edit or press Esc to cancel"
@@ -1008,8 +1021,8 @@ export function Chat(props: ChatProps) {
                 {reading && (
                   <small role="status">
                     Attaching…
-                    {copying && copying.total > 32 * 1024 * 1024
-                      ? ` ${Math.floor((copying.copied / copying.total) * 100)}%`
+                    {copyingSize > 32 * 1024 * 1024
+                      ? ` ${Math.floor((copying!.copied / copyingSize) * 100)}%`
                       : ""}
                   </small>
                 )}
@@ -1040,7 +1053,8 @@ export function Chat(props: ChatProps) {
                 if (key) askSecret({ ...key, text });
                 if (key) return true;
                 if (asText.current || new Blob([text]).size < inlineText) return false;
-                void upload([new File([text], pastedName(attachments), { type: "text/plain" })]);
+                const name = pastedName([...attachments, ...(copying?.files ?? [])]);
+                void upload([new File([text], name, { type: "text/plain" })]);
                 return true;
               }}
               onChange={(text, at) => {

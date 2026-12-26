@@ -15,7 +15,7 @@ export function listKeys(
 ) {
   const list = e.currentTarget;
   const target = e.target as HTMLElement;
-  if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+  if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.nativeEvent.isComposing) return;
   if (renaming) {
     // The row's button comes back once the title is saved or left alone.
     if (e.key === "Enter" || e.key === "Escape")

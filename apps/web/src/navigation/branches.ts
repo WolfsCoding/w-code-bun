@@ -1,5 +1,6 @@
 import type { Branches, LocalBranch } from "@w-code/contracts";
 import { pullReference } from "@w-code/pulls/model";
+import { lower } from "../palette/match";
 
 export type RefRow = Partial<LocalBranch> & {
   kind: "ref";
@@ -37,8 +38,8 @@ export const canCreate = ({ local, remote }: Branches, name: string) =>
   !!name && !remote.includes(name) && !local.some((branch) => branch.name === name);
 
 export function matcher(query: string) {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  return (name: string) => words.every((word) => name.toLowerCase().includes(word));
+  const words = lower(query).split(/\s+/).filter(Boolean);
+  return (name: string) => words.every((word) => lower(name).includes(word));
 }
 
 /** The visible rows of the tree. `toggled` holds the folds that are not in their first state. */

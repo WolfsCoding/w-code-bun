@@ -3,14 +3,14 @@ import { providerNames } from "@w-code/agents/providers";
 import type { Attachment, Provider } from "@w-code/contracts";
 import { attachLimits, fitClaude } from "@w-code/contracts/attachments";
 import { copyToHost } from "../app/api";
-import { convertedName, openPicture, sentType } from "./pictureFormats";
+import { convertedName, openPicture, pictureType, sentType } from "./pictureFormats";
 
 /** Shorter text goes into the message itself, up to a total. The rest is a file the agent reads. */
 export const inlineText = 32 * 1024;
 const inlineTotal = 120000;
 
 /** The name for a pasted text that is too long for the message. */
-export function pastedName(files: Attachment[]) {
+export function pastedName(files: { name: string }[]) {
   const names = new Set(files.map(({ name }) => name));
   let number = 1;
   const name = () => "pasted-text" + (number > 1 ? "-" + number : "") + ".txt";
@@ -47,7 +47,7 @@ async function readImage(file: File, resize: boolean) {
   const image = type && (await openPicture(file));
   if (!image) return;
   try {
-    const converted = type !== file.type;
+    const converted = type !== pictureType(file);
     // A canvas would drop the animation of a GIF.
     const large = resize && type !== "image/gif" && Math.max(image.width, image.height) > 2000;
     const name = converted ? convertedName(file.name, type) : file.name;
@@ -114,7 +114,7 @@ export function droppedFiles({ items }: DataTransfer) {
   return { files, folder };
 }
 
-type Copying = { files: number; copied: number; total: number };
+type Copying = { files: File[]; copied: number };
 const copying = new Map<string, Copying>();
 const listeners = new Set<() => void>();
 function progress(thread: string, state?: Copying) {
@@ -132,27 +132,38 @@ export const useCopying = (thread: string) =>
     () => copying.get(thread),
   );
 
+/** Adds files to the ones being attached to a thread. False when there are none. */
+export function joinCopying(thread: string, files: File[]) {
+  const state = copying.get(thread);
+  if (!state) return false;
+  // The loop in attachFiles goes on to what is added here.
+  state.files.push(...files);
+  progress(thread, { ...state });
+  return true;
+}
+
 /**
  * Turns files into attachments of a thread, copying to the host what does not go into the message.
  * A file that fails does not keep the others from being attached.
  */
 export async function attachFiles(
   thread: string,
-  files: File[],
+  picked: File[],
   current: Attachment[],
   resize: boolean,
 ) {
   const added: Attachment[] = [];
   const failed: string[] = [];
-  const state = { files: files.length, copied: 0, total: files.reduce((sum, f) => sum + f.size, 0) };
+  const files = [...picked];
+  let copied = 0;
   let room = inlineTotal - current.reduce((sum, file) => sum + (file.text?.length ?? 0), 0);
   let imageRoom =
     attachLimits.images - current.reduce((sum, file) => sum + (file.image ? (file.size ?? 0) : 0), 0);
-  progress(thread, { ...state });
+  progress(thread, { files, copied });
   const copy = (file: File) =>
     copyToHost(file, (bytes) => {
-      state.copied += bytes;
-      progress(thread, { ...state });
+      copied += bytes;
+      progress(thread, { files, copied });
     });
   try {
     for (const file of files) {

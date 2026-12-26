@@ -51,6 +51,14 @@ test("serves files from an origin of their own, under a secret address", async (
   expect(await statusOf(url, { headers: { host: "example.com" } })).toBe(403);
 });
 
+test("a page that does not name its encoding is read as UTF-8", async () => {
+  const typeOf = async (path: string) =>
+    (await fetch((await preview(path)).url)).headers.get("content-type");
+  expect(await typeOf("docs/a page.html")).toBe("text/html; charset=utf-8");
+  await Bun.write(join(root, "docs/old.html"), '<meta charset="windows-1252"><p>Old</p>');
+  expect(await typeOf("docs/old.html")).toBe("text/html");
+});
+
 test("stays inside the workspace and ends with it", async () => {
   await Bun.write(join(project.profile, "outside/secret.txt"), "secret");
   await mkdir(join(root, "docs"), { recursive: true });

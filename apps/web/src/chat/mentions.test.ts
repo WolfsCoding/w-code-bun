@@ -70,3 +70,21 @@ test("the menu opens on the word before the cursor", () => {
   for (const text of ["", "\n", "## ", "a#12", "#12 ", "mail me@x", "##"]) expect(at(text)).toBe("");
   expect(tokenBefore("@src rest", 4)).toBe("@src");
 });
+
+test("the menu opens after a bracket and full-width punctuation", () => {
+  const at = (text: string) => tokenBefore(text, text.length);
+  expect(at("look (@src/a")).toBe("@src/a");
+  expect(at("look (#12")).toBe("#12");
+  expect(at("(@app/(home)/a")).toBe("@app/(home)/a");
+  expect(at("请看，@src")).toBe("@src");
+  expect(at("（$review")).toBe("$review");
+  for (const text of ["(@src/a.ts)", "(/usr", "f(a@b"]) expect(at(text)).toBe("");
+});
+
+test("a price is not a skill", () => {
+  const at = (text: string) => tokenBefore(text, text.length);
+  for (const text of ["$5", "$9.99", "$1,000", "$10k", "$5-10", "$20/month", "($5)", "$1.5M."])
+    expect(at("for " + text)).toBe("");
+  expect(at("$1password")).toBe("$1password");
+  expect(at("$3d-tools")).toBe("$3d-tools");
+});

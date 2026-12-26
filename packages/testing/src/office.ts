@@ -148,7 +148,7 @@ export const ods = () =>
   );
 export const odp = () =>
   odf(
-    '<office:presentation><draw:page><draw:frame presentation:class="title"><draw:text-box><text:p>Welcome aboard</text:p></draw:text-box></draw:frame><presentation:notes><draw:frame><draw:text-box><text:p>Speaker notes</text:p></draw:text-box></draw:frame></presentation:notes></draw:page></office:presentation>',
+    '<office:presentation><draw:page><draw:frame presentation:class="title"><draw:text-box><text:p>Welcome aboard</text:p></draw:text-box></draw:frame><office:annotation><text:p>Slide comment</text:p></office:annotation><presentation:notes><draw:frame><draw:text-box><text:p>Speaker notes</text:p></draw:text-box></draw:frame></presentation:notes></draw:page></office:presentation>',
   );
 
 export const epub = () =>
