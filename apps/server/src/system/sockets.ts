@@ -11,6 +11,8 @@ export function socketRouter<Name extends string>(handlers: Record<Name, WebSock
     idleTimeout: 0,
     open: (ws) => of(ws).open?.(ws),
     message: (ws, message) => of(ws).message!(ws, message),
+    // Pages and dev server connections come here too, and have no service.
+    drain: (ws) => (of(ws) as WebSocketHandler<any> | undefined)?.drain?.(ws),
     close: (ws, code, reason) => of(ws).close?.(ws, code, reason),
   } satisfies WebSocketHandler<{ service: Name }>;
 }

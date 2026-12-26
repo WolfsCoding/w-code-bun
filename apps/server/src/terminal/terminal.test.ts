@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { fixture } from "@w-code/testing/fixture";
 import { terminalTaken, type TerminalScreen } from "@w-code/contracts/terminal";
 import { startHost } from "..";
+import { terminalServer } from "./terminal";
 
 let project: Awaited<ReturnType<typeof fixture>>;
 let host: ReturnType<typeof startHost>;
@@ -296,6 +297,65 @@ test.if(windows)(
     expect(rows).toEqual(Array.from({ length: 3000 }, (_, i) => i + 1));
     host.close();
     await until(() => !running(Number(finished.exec(second.output())![1])));
+  },
+  20000,
+);
+test.if(windows)(
+  "a page that reads too slowly skips to the latest screen",
+  async () => {
+    const terminals = terminalServer(
+      () => ({}),
+      "token",
+      () => [],
+    );
+    let unread = 0;
+    let output = "";
+    let screen = "";
+    let closed: number | undefined;
+    const ws = {
+      data: {},
+      readyState: 1,
+      getBufferedAmount: () => unread,
+      sendBinary: (data: Uint8Array) => (output += new TextDecoder().decode(data)),
+      send: (text: string) => ({ screen } = JSON.parse(text) as TerminalScreen),
+      close: (code: number) => (closed = code),
+    } as unknown as Parameters<NonNullable<typeof terminals.websocket.drain>>[0];
+    const { open, message, drain } = terminals.websocket;
+    const send = (request: object) => message!(ws, JSON.stringify(request));
+    try {
+      void open!(ws);
+      const size = { cols: 120, rows: 20 };
+      const shell = { id: "slow", thread: "thread", profile: "PowerShell", cwd: root };
+      void send({ type: "open", token: "token", ...shell, ...size });
+      await until(() => output.includes("❯"));
+
+      unread = 1e6;
+      const printed = resolve(project.profile, "printed");
+      const flood = `1..300 | % { "row $_ end" }; ni '${printed}' | Out-Null`;
+      void send({ type: "input", data: flood + "\r" });
+      await until(() => existsSync(printed));
+      expect(output).not.toContain("row 1 end");
+      void drain!(ws);
+      expect(screen).toBe("");
+      unread = 0;
+      void drain!(ws);
+      await until(() => (screen + output).includes("row 300 end"));
+      expect(screen).toStartWith("\x1bc");
+      expect(screen).toContain("row 1 end");
+
+      // A shell that ends meanwhile still shows its last output.
+      unread = 1e6;
+      void send({ type: "input", data: "'la' + 'st'; exit 7\r" });
+      await until(() => !terminals.folders().length);
+      expect(closed).toBeUndefined();
+      unread = 0;
+      void drain!(ws);
+      await until(() => closed !== undefined);
+      expect(closed).toBe(1000);
+      expect(screen).toContain("last");
+    } finally {
+      terminals.close();
+    }
   },
   20000,
 );
