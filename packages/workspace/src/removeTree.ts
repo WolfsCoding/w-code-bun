@@ -1,7 +1,8 @@
 import { chmod, lstat, readdir, realpath, rmdir, unlink } from "node:fs/promises";
 import { join, relative } from "node:path";
 
-export type TreeFile = { path: string; bytes: number; modified: number };
+/** `shared` when the file has another name elsewhere, so deleting this one frees nothing. */
+export type TreeFile = { path: string; bytes: number; modified: number; shared: boolean };
 export type Tree = {
   files: TreeFile[];
   /** Folders below the root that hold a `.git`. */
@@ -29,7 +30,8 @@ export async function readTree(root: string): Promise<Tree> {
         await insist(full);
         folders.push(path);
       } else {
-        tree.files.push({ path, bytes: Number(stat.size), modified: Number(stat.mtimeMs) });
+        const [bytes, modified] = [Number(stat.size), Number(stat.mtimeMs)];
+        tree.files.push({ path, bytes, modified, shared: stat.nlink > 1n });
         lines.push([path, stat.size, stat.mtimeNs, stat.isSymbolicLink()].join("\0"));
       }
     }

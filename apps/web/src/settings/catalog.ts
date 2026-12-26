@@ -1033,7 +1033,7 @@ export const pages: Partial<Record<Page, Section[]>> = {
           id: "worktreeCleanup",
           title: "Remove old worktrees automatically",
           description:
-            "Checks once an hour for worktrees W Code made that a rule below picks. Only ones with nothing to lose are removed. Any uncommitted, untracked, ignored or unsaved file keeps a worktree, and branches always stay.",
+            "Checks once an hour for worktrees W Code made that a rule below picks. Only ones with nothing to lose are removed. Any uncommitted, untracked, ignored or unsaved file keeps a worktree, and branches always stay. Installed packages (node_modules) do not count. They are deleted from worktrees that stay, unless one was used in the last day.",
           terms: "delete storage disk",
         },
         {

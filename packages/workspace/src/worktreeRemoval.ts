@@ -307,6 +307,10 @@ export async function removeWorktree(
     await git(item.home, "worktree", "remove", "--force", "--", join(path, item.path)).catch(() => {
       problems.push(`Git still lists the worktree of ${item.path}. Run git worktree prune there.`);
     });
+  // Before the branch, as Git needs room for a file to delete that and a full disk has none until now.
+  await deleteTree(aside).catch(() => {
+    problems.push("Some files could not be deleted. They are in " + aside);
+  });
   if (deleteBranch && branch)
     try {
       const tip = await git(main, "rev-parse", "--verify", "refs/heads/" + branch);
@@ -315,12 +319,33 @@ export async function removeWorktree(
     } catch {
       problems.push("The branch " + branch + " was kept.");
     }
-  await deleteTree(aside).catch(() => {
-    problems.push("Some files could not be deleted. They are in " + aside);
-  });
   // The folder W Code made for this project's worktrees goes with the last one.
   if (dirname(path).endsWith(".wc-worktrees")) await rmdir(dirname(path)).catch(() => {});
   return problems.join(" ") || undefined;
+}
+
+/** The ignored `node_modules` folders of a worktree, which its package manager can install again. */
+export const installedPackages = ({ loss, tree }: Reviewed) =>
+  loss.ignored
+    .map(({ path }) => path)
+    .filter((path) => /(^|\/)node_modules\/$/.test(path))
+    .filter((path) => !tree.repositories.some((folder) => (folder + "/").startsWith(path)))
+    .map((path) => {
+      const own = tree.files.filter((file) => file.path.startsWith(path) && !file.shared);
+      return { path, frees: own.reduce((sum, file) => sum + file.bytes, 0) };
+    });
+
+const packagesAside = (root: string) => root + ".packages";
+/** Finishes what `deletePackages` did not get to. */
+export const sweepPackages = async (root: string) =>
+  existsSync(packagesAside(root)) && deleteTree(packagesAside(root));
+/** Each folder moves aside in one step first, so one that a program uses stays whole. */
+export async function deletePackages(root: string, folders: string[]) {
+  for (const folder of folders) {
+    await sweepPackages(root);
+    await move(join(root, folder), packagesAside(root));
+  }
+  await sweepPackages(root);
 }
 
 /** Finishes a removal that ended with the app. Until Git let go, the folder goes back. */

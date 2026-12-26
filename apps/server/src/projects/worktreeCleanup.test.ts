@@ -1,6 +1,7 @@
-import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
+import { Database } from "bun:sqlite";
+import { afterEach, beforeEach, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { mkdir, realpath, rename, rm, symlink } from "node:fs/promises";
+import { link, mkdir, realpath, rename, rm, symlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { worktreeFixture } from "@w-code/testing/worktreeFixture";
 import type { Info, Thread, WorktreeCatalog } from "@w-code/contracts";
@@ -224,11 +225,12 @@ test("cleanup is off by default and then removes only what a rule picks and noth
   ];
   await Bun.write(join(dirty, "draft.md"), "draft");
   // The exclude file is shared by every worktree and is not a change in any of them.
-  await Bun.write(join(root, ".git", "info", "exclude"), "node_modules/\n");
+  await Bun.write(join(root, ".git", "info", "exclude"), "node_modules/\n.env\n");
   const outside = join(project.profile, "store");
   await Bun.write(join(outside, "index.js"), "shared");
   await mkdir(join(ignored, "node_modules"));
   await symlink(outside, join(ignored, "node_modules", "store"), "junction");
+  await Bun.write(join(ignored, ".env"), "KEY=1");
   await save(
     { worktree: open },
     { worktree: old },
@@ -258,6 +260,74 @@ test("cleanup is off by default and then removes only what a rule picks and noth
   expect(project.git("branch", "--list", "w/old")).toContain("w/old");
   expect(existsSync(join(outside, "index.js"))).toBeTrue();
   expect(await call<CleanupReport>("cleanWorktrees")).toEqual(report);
+});
+
+test("installed packages keep no worktree, and go from one that stays for something else", async () => {
+  const [clean, kept, shared, recent] = [
+    await create("w/clean"),
+    await create("w/kept"),
+    await create("w/shared"),
+    await create("w/recent"),
+  ];
+  await Bun.write(join(root, ".git", "info", "exclude"), "node_modules/\nbuild/\n");
+  const outside = join(project.profile, "store");
+  await Bun.write(join(outside, "index.js"), "shared");
+  const large = new Uint8Array(51 * 1024 * 1024);
+  await Bun.write(join(outside, "large.bin"), large);
+  for (const path of [clean, kept, recent]) {
+    await Bun.write(join(path, "packages/web/node_modules/large/index.bin"), large);
+    await symlink(outside, join(path, "packages/web/node_modules/store"), "junction");
+  }
+  await mkdir(join(shared, "node_modules"));
+  await link(join(outside, "large.bin"), join(shared, "node_modules", "large.bin"));
+  for (const path of [kept, shared, recent]) {
+    await Bun.write(join(path, "draft.md"), "draft");
+    await Bun.write(join(path, "build/out.js"), "built");
+  }
+  now += 8 * day;
+  await save(
+    {},
+    ...[clean, kept, shared].map((worktree) => ({ worktree, settled: true, settledAt: 0, updated: 0 })),
+    { worktree: recent, settled: true, settledAt: 0 },
+  );
+  await settings({ worktreeCleanup: true });
+  const report = await call<CleanupReport>("cleanWorktrees", true);
+  expect(report.removed.map(({ branch }) => branch)).toEqual(["w/clean"]);
+  const has = "Has 1 untracked file, 1 ignored file or folder";
+  expect(Object.fromEntries(report.kept.map(({ branch, reason }) => [branch, reason]))).toEqual({
+    "w/kept": has + ". Its installed packages were deleted, 51.0 MB",
+    "w/shared": has,
+    "w/recent": has,
+  });
+  expect(existsSync(clean)).toBeFalse();
+  expect(existsSync(join(kept, "packages/web/node_modules"))).toBeFalse();
+  expect(existsSync(kept + ".packages")).toBeFalse();
+  expect(existsSync(join(kept, "draft.md"))).toBeTrue();
+  expect(existsSync(join(kept, "build/out.js"))).toBeTrue();
+  expect(existsSync(join(shared, "node_modules/large.bin"))).toBeTrue();
+  expect(existsSync(join(recent, "packages/web/node_modules/large/index.bin"))).toBeTrue();
+  expect(existsSync(join(outside, "index.js"))).toBeTrue();
+});
+
+test("a worktree can be removed when the disk has no room for a note about it", async () => {
+  const path = await create("w/tags");
+  const { fingerprint } = await loss(path);
+  const run = Database.prototype.run;
+  const full = spyOn(Database.prototype, "run").mockImplementation(function (
+    this: Database,
+    ...args: Parameters<typeof run>
+  ) {
+    if (existsSync(path) && String(args[0]).includes("SET aside=?"))
+      throw Object.assign(Error("database or disk is full"), { code: "SQLITE_FULL" });
+    return run.apply(this, args);
+  });
+  try {
+    await call("removeWorktree", root, path, { fingerprint });
+  } finally {
+    full.mockRestore();
+  }
+  expect(existsSync(path)).toBeFalse();
+  expect(await call<RemovedWorktree[]>("removedWorktrees")).toMatchObject([{ root: path }]);
 });
 
 test("settled threads and merged pull requests pick a worktree by their own rules", async () => {
@@ -295,7 +365,6 @@ test("a removal the app did not finish is settled at the next start", async () =
   await host.close();
   const aside = path + ".removing-1";
   await rename(path, aside);
-  const { Database } = await import("bun:sqlite");
   const db = new Database(project.database);
   db.run("UPDATE createdWorktrees SET aside=?", [aside]);
   db.close();

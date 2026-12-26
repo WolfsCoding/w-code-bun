@@ -24,7 +24,7 @@ The review carries a fingerprint of every name, size and time in the folder. Rem
 
 Other repositories that came along go with the worktree. The review names those with files no commit has, commits on no branch, or a merge or rebase in progress, and the cleanup rules keep such a worktree. Their branches always stay, also when the project's branch is deleted, and restoring the worktree brings back each repository that still has the branch.
 
-**Settings → Worktrees → Cleanup** can do this on its own. It is off by default. Once an hour it takes the worktrees its rules pick, and only those with nothing to lose: an ignored folder such as `node_modules` keeps a worktree too, and branches always stay. The open thread, pinned threads and threads with an unsent message keep theirs.
+**Settings → Worktrees → Cleanup** can do this on its own. It is off by default. Once an hour it takes the worktrees its rules pick, and only those with nothing to lose: an ignored file such as `.env` keeps a worktree too, and branches always stay. Ignored `node_modules` folders do not count, since they can be installed again. From a worktree that stays for something else they are deleted, if that frees 50 MB and nothing happened there for a day. Files that share their space with a package manager's store free nothing, and a folder with a Git repository in it stays. The open thread, pinned threads and threads with an unsent message keep theirs.
 
 ## Integration and verification
 
