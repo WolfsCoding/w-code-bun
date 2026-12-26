@@ -53,6 +53,13 @@ test("a push publishes only the checked out branch and tracks it", async () => {
   expect((await checkout()).ahead).toBe(1);
 });
 
+test("a tag with the name of the branch does not stop a push", async () => {
+  git("remote", "add", "origin", origin);
+  git("tag", "main");
+  await ws.push(head());
+  expect(gitIn(origin, "for-each-ref", "--format=%(refname)")).toBe("refs/heads/main");
+});
+
 test("a push that is stopped keeps the commits and can be repeated", async () => {
   git("remote", "add", "origin", origin);
   writeFileSync(join(origin, "hold"), "");

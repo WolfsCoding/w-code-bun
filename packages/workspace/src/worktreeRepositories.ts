@@ -5,7 +5,7 @@ import { addNested, dropWorktree, git, openNested, type WorktreeOptions } from "
 
 const lines = (text: string) => text.split(/\r?\n/).filter(Boolean);
 const branchesOf = async (root: string) =>
-  lines(await git(root, "for-each-ref", "--format=%(refname:short)", "refs/heads/"));
+  lines(await git(root, "for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads/"));
 
 /** The repositories inside a project that are no submodules of it, which Git checks out itself. */
 async function others(root: string, ignored: readonly string[]) {

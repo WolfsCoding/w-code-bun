@@ -98,6 +98,22 @@ test("clean repositories go with the worktree, keep their commits and come back 
   expect(existsSync(join(folder, "packages/core/a.txt"))).toBeTrue();
 });
 
+test("a tag with the name of a branch does not hide the branch", async () => {
+  const api = join(root, "api");
+  git(api, "branch", "release");
+  git(api, "tag", "release");
+  await Bun.write(join(api, "a.txt"), "two\n");
+  git(api, "commit", "-qam", "Two");
+  await add("api");
+  expect(await Bun.file(join(folder, "api/a.txt")).text()).toBe("one\n");
+  git(api, "tag", branch);
+  const { loss } = await review();
+  await remove();
+  await restoreWorktree(root, folder, branch, loss.head);
+  expect(await restoreRepositories(root, folder, branch, [])).toEqual([]);
+  expect(existsSync(join(folder, "api/a.txt"))).toBeTrue();
+});
+
 test("work that only a repository in the worktree has is named before it goes", async () => {
   await add("api", "packages/core");
   await Bun.write(join(folder, "api/a.txt"), "edited\n");

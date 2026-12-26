@@ -74,7 +74,7 @@ const list = (text: string) => text.split("\0").filter(Boolean);
 
 /** The branch checked out in a folder. Empty for a detached one. */
 export const branchOf = (root: string) =>
-  git(root, ["symbolic-ref", "--short", "-q", "HEAD"]).then(
+  git(root, ["branch", "--show-current"]).then(
     (name) => name.trim(),
     () => "",
   );

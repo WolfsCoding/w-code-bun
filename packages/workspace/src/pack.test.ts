@@ -80,6 +80,12 @@ test("unpushed commits, staged and unstaged changes and new files arrive as they
   expect([state(there), git(there, "rev-parse", "main")]).toEqual(hostBefore);
 });
 
+test("a tag with the name of the branch does not rename the branch on the way", async () => {
+  git(here, "switch", "-qc", "release");
+  git(here, "tag", "release");
+  expect((await move()).branch).toBe("release");
+});
+
 test("files that look secret stay behind, whether new, changed or staged", async () => {
   await write(here, "config/.env", "TOKEN=committed\n");
   git(here, "add", "-f", ".");
