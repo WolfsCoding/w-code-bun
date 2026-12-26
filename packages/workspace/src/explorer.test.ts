@@ -126,6 +126,13 @@ test("path search respects Git ignores with bracketed paths, caps results and sk
   expect((await ws.findPaths("nOtes")).entries.map((e) => e.path)).toEqual([
     "docs/[folder]/My Notes.md",
   ]);
+  // Git tracks this one, so the rule that matches it has no effect.
+  await ws.save("logs/kept/notes.temp", "", null);
+  expect(Bun.spawnSync(["git", "add", "-f", "logs"], { cwd: root }).exitCode).toBe(0);
+  await ws.save(".gitignore", "cache/\n*.temp\nlogs/\n", (await ws.read(".gitignore")).version);
+  expect((await ws.findPaths("notes.temp")).entries.map((e) => e.path)).toEqual([
+    "logs/kept/notes.temp",
+  ]);
   for (let i = 0; i < 201; i++) writeFileSync(join(root, "item" + i), "");
   const result = await ws.findPaths("item");
   expect(result.entries).toHaveLength(200);

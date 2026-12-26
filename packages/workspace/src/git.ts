@@ -97,6 +97,15 @@ export async function checkIgnoredPaths(root: string, paths: string[], ...flags:
   const result = await git(root, args, paths.join("\0") + "\0", true);
   return new Set(result.split("\0"));
 }
+/** The paths ignore rules match and Git tracks all the same, with the folders they are in. */
+export async function trackedIgnored(root: string) {
+  const files = await git(root, ["ls-files", "-z", "--cached", "--ignored", "--exclude-standard"]);
+  const found = new Set<string>();
+  for (let path of files.split("\0"))
+    for (; path && !found.has(path); path = path.slice(0, Math.max(0, path.lastIndexOf("/"))))
+      found.add(path);
+  return found;
+}
 
 const statusArgs = [
   "status",
