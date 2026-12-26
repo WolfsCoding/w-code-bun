@@ -973,8 +973,17 @@ export function Workbench({ info }: { info: Info }) {
     });
     return done;
   }
+  // Saves at the first pause, or after two seconds of typing or streaming without one.
+  const unsavedSince = useRef<number>(undefined);
   useEffect(() => {
-    const timer = setTimeout(() => void save().catch(() => {}), 120);
+    unsavedSince.current ??= performance.now();
+    const timer = setTimeout(
+      () => {
+        unsavedSince.current = undefined;
+        void save().catch(() => {});
+      },
+      Math.min(120, unsavedSince.current + 2000 - performance.now()),
+    );
     return () => clearTimeout(timer);
   }, [state, buffers, projects]);
   const titles = useTitles(patch, rootOf, notify, report);

@@ -116,6 +116,11 @@ try {
   assert.deepEqual([...new Set(sent.flat())], ["Add keyboard shortcuts"]);
   await shot("answered");
 
+  // A draft is saved while someone is still typing it.
+  sent.length = 0;
+  await page.getByLabel("Message agent").pressSequentially("Look at it ".repeat(8), { delay: 50 });
+  assert.deepEqual([...new Set(sent.flat())], ["Add keyboard shortcuts"]);
+
   // The tool calls of the new turn leave the thread with the next start, and stay in sight.
   await host.close();
   host = start();
