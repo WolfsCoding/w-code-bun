@@ -29,12 +29,14 @@ import {
   Monitor,
   Paperclip,
   Pencil,
+  Play,
   Redo2,
   Square,
 } from "@w-code/icons";
 import type { Info, Message, Thread, Attachment, Stashed, WireEvent } from "@w-code/contracts";
 import type { AgentRequest } from "@w-code/agents";
 import { accountId } from "@w-code/agents/accounts";
+import { heldAccess } from "@w-code/agents/providers";
 import { accountLabel, accountTrouble, useAccounts } from "../agents/accounts";
 import { call } from "../app/api";
 import { useWorkspace, type ProjectActions } from "../app/workspace";
@@ -101,7 +103,7 @@ import { SuggestionMenu } from "./SuggestionMenu";
 import { useAgentCommands } from "./useAgentCommands";
 import { isCompact, useStaleContext } from "./compaction";
 import { contextOf } from "./context";
-import { waitingForCommand } from "./work";
+import { isUserStop, waitingForCommand } from "./work";
 import { addAttachments, detectSecret, hasContent } from "./attachments";
 import { recall, sentPrompts, type Recalled } from "./history";
 import { StashMenu, stashLimit } from "./Stash";
@@ -111,6 +113,7 @@ import {
   droppedFiles,
   inlineText,
   joinCopying,
+  messageLimit,
   pastedName,
   pathNote,
   useCopying,
@@ -133,7 +136,7 @@ import { ThreadDetails, useDetailsRoom, type ThreadDetail } from "../threads/Thr
 import { ProviderLimits } from "../usage/ProviderLimits";
 import type { LimitsState } from "../usage/limits";
 import { modelLimit } from "../usage/model";
-import { stops } from "./stopKey";
+import { stops, useCtrlHeld, useStop } from "./stopping";
 import "./chat.css";
 
 type ChatProps = {
@@ -231,7 +234,7 @@ const forkActions = {
   rewind: "Rewind Conversation",
   fork: "Fork from Response",
 };
-type Picker = "model" | "attach" | "permissions" | "limits";
+type Picker = "model" | "effort" | "attach" | "permissions" | "limits";
 
 export function Chat(props: ChatProps) {
   const ws = useWorkspace();
@@ -453,14 +456,34 @@ export function Chat(props: ChatProps) {
   const attachments = t.attachments ?? [];
   // A message can be sent while its files are attached, and goes out with them.
   const waits = !!copying && !t.editing && !several.length && !isCommand(t.draft);
+  const empty = !hasContent(t.draft, attachments) && !copying && !t.editing;
+  const excess = t.draft.length - messageLimit;
   const valid =
     (hasContent(t.draft, attachments) || !!copying) &&
+    excess <= 0 &&
     !trouble &&
     !starting &&
     !props.preparing &&
     (!reading || waits);
   const note = pathNote(attachments, t.provider);
   const permission = permissionModes[t.access];
+  const permissionButton = (
+    <button
+      className="chat-permission"
+      data-tip="Permissions"
+      aria-keyshortcuts={ariaKey("permissions")}
+      aria-label={"Permissions: " + permission.label}
+      aria-haspopup="menu"
+      aria-expanded={picker === "permissions"}
+      disabled={queued}
+      onClick={() => pick("permissions")}
+    >
+      <permission.icon aria-hidden="true" />
+      <span>{permission.label}</span>
+    </button>
+  );
+  /** The message is ready, and something else is not yet. */
+  const waiting = held || starting || !!props.preparing;
   const context = contextOf(t);
   const stale = useStaleContext(t, preferences.compactIdleThreads && !queued && !pending);
   const live = useLiveModels();
@@ -541,12 +564,38 @@ export function Chat(props: ChatProps) {
   const preferred = busy === waitingForCommand ? "steer" : preferences.followUpBehavior;
   const followUp = (other: boolean) =>
     busy ? followUpAction(preferred, other, steerBlocked) : undefined;
-  const steers = !t.editing && followUp(false) === "steer";
+  const [stopPhase, stop] = useStop(!!busy, cancel);
+  const last = t.messages.at(-1);
+  const stopped = !busy && !t.fresh && last?.role === "error" && isUserStop(last);
+  const canResume = empty && !busy && !trouble && (stopped || !!t.queue?.length);
+  function goOn() {
+    if (!stopped) return startQueued();
+    warn("");
+    // Its end starts what waits in the queue.
+    if (t.queueHeld) patch({ queueHeld: false });
+    props.resume();
+  }
+  const inverted = useCtrlHeld(!!busy && !empty && !t.editing && !steerBlocked);
+  const steers = !t.editing && followUp(inverted) === "steer";
   const moves = props.moveOn && !queued && !t.editing ? (draft ? "background" : "next") : undefined;
+  const compacting = stale && !t.keepHistory && !isCompact(t.draft);
+  const label = sendLabel(followUp(inverted), steerBlocked, queued, moves);
   const sending: { name: string; tip?: string } = t.editing
     ? { name: "Save queued message" }
-    : sendLabel(followUp(false), steerBlocked, queued, moves);
+    : canResume
+      ? { name: "Resume thread" }
+      : held
+        ? { ...label, tip: "Sending when ready" }
+        : inverted
+          ? { name: label.name }
+          : compacting
+            ? { ...label, tip: `Summarize ${stale} tokens of history, then send` }
+            : label;
   function submit(other = false) {
+    if (empty && !pending) {
+      if (other && t.queue?.length) return sendFirstQueued();
+      if (canResume) return goOn();
+    }
     if (pending || !valid || held) return;
     close();
     if (t.editing) return finishEdit(true);
@@ -564,8 +613,7 @@ export function Chat(props: ChatProps) {
     const blocked = isCommand(t.draft) && !queued && commandBlock(t);
     if (blocked) return warn(blocked);
     if (several.length) return void startSeveral();
-    const compacts = stale && !t.keepHistory && !isCompact(t.draft);
-    const how = compacts ? "compact" : followUp(other) === "steer" ? "steer" : "send";
+    const how = compacting ? "compact" : followUp(other) === "steer" ? "steer" : "send";
     const leave = other && moves ? props.moveOn!() : undefined;
     if (copying) holdSend(t.id, how);
     else send(how);
@@ -589,6 +637,17 @@ export function Chat(props: ChatProps) {
     close();
     warn("");
     props.sendQueued(item);
+  }
+  function sendFirstQueued() {
+    const [first] = t.queue ?? [];
+    if (!first || t.editing || trouble) return;
+    const block = busy && steerBlock(t, first);
+    if (block) warn(block + ".");
+    else startQueued();
+  }
+  function editQueued(id: string) {
+    patch(beginEdit(t, id, !!busy));
+    input.current?.focus();
   }
   function add(files: Attachment[]) {
     const attachments = checkAttachments(addAttachments(latest.current.thread.attachments ?? [], files));
@@ -752,7 +811,17 @@ export function Chat(props: ChatProps) {
         openStash(undefined);
       } else if (command === "stopThread" && stops(e)) {
         e.preventDefault();
-        cancel();
+        if (busy) stop();
+        else cancel();
+      }
+      if (command === "sendQueued" && t.queue?.length && !e.defaultPrevented) {
+        e.preventDefault();
+        if (!e.repeat) sendFirstQueued();
+      }
+      const newest = t.queue?.at(-1);
+      if (command === "editQueued" && newest && !t.editing && !reading && input.current?.cursor === 0) {
+        e.preventDefault();
+        editQueued(newest.id);
       }
       if (command === "stash") {
         e.preventDefault();
@@ -761,6 +830,10 @@ export function Chat(props: ChatProps) {
       if ((command === "model" || command === "permissions") && !queued && !isClosed(t)) {
         e.preventDefault();
         pick(command);
+      }
+      if (command === "chooseEffort" && !queued && !isClosed(t)) {
+        e.preventDefault();
+        pick("effort");
       }
       if ((command === "effortUp" || command === "effortDown") && !queued && !isClosed(t)) {
         e.preventDefault();
@@ -940,14 +1013,7 @@ export function Chat(props: ChatProps) {
             busy={!!busy}
             disabled={!!trouble}
             sendNow={startQueued}
-            edit={
-              reading
-                ? undefined
-                : (id) => {
-                    patch(beginEdit(t, id, !!busy));
-                    input.current?.focus();
-                  }
-            }
+            edit={reading ? undefined : editQueued}
           />
           {t.editing && (
             <Banner
@@ -1031,6 +1097,11 @@ export function Chat(props: ChatProps) {
               </DraftAttachments>
             )}
             {note && <p className="chat-file-note">{note}</p>}
+            {excess > 0 && (
+              <p className="chat-file-note too-long" role="alert">
+                {`This message is ${excess.toLocaleString("en-US")} characters over the limit of ${messageLimit.toLocaleString("en-US")}. Shorten it or attach the text as a file.`}
+              </p>
+            )}
             {(starting || props.preparing) && (
               <p className="chat-starting" role="status">
                 {starting ? `Starting ${several.length} threads…` : "Creating a worktree…"}
@@ -1054,7 +1125,9 @@ export function Chat(props: ChatProps) {
                 const key = detectSecret(text);
                 if (key) askSecret({ ...key, text });
                 if (key) return true;
-                if (asText.current || new Blob([text]).size < inlineText) return false;
+                const fits =
+                  new Blob([text]).size < inlineText && t.draft.length + text.length <= messageLimit;
+                if (asText.current || fits) return false;
                 const name = pastedName([...attachments, ...(copying?.files ?? [])]);
                 void upload([new File([text], name, { type: "text/plain" })]);
                 return true;
@@ -1144,6 +1217,9 @@ export function Chat(props: ChatProps) {
                   Local
                 </span>
               )}
+              {t.messages.length > 0 &&
+                t.access !== heldAccess(t.provider, preferences.defaultAccess) &&
+                permissionButton}
               <span className="fill" />
               {stale && (
                 <button
@@ -1180,7 +1256,7 @@ export function Chat(props: ChatProps) {
               )}
               <button
                 data-tip="Select agent and model"
-                aria-expanded={picker === "model"}
+                aria-expanded={picker === "model" || picker === "effort"}
                 className="model"
                 disabled={queued || starting || props.preparing}
                 onClick={() => pick("model")}
@@ -1211,23 +1287,38 @@ export function Chat(props: ChatProps) {
                   data-tip={sending.tip ?? true}
                   aria-label={sending.name}
                   aria-keyshortcuts={
-                    moves || (busy && !steerBlocked)
+                    !canResume && !inverted && (moves || (busy && !steerBlocked))
                       ? otherShortcut(preferences.sendShortcut)
                       : undefined
                   }
-                  disabled={!valid || held}
+                  aria-busy={waiting || undefined}
+                  disabled={!(valid || canResume) || held || stopPhase === "stopped"}
                   onClick={(e) => submit(e.ctrlKey || e.metaKey)}
                 >
-                  {t.editing ? <Check /> : steers ? <Redo2 /> : queued ? <ListPlus /> : <ArrowUp />}
+                  {waiting ? (
+                    <LoaderCircle className="spin" />
+                  ) : t.editing ? (
+                    <Check />
+                  ) : canResume ? (
+                    <Play />
+                  ) : steers ? (
+                    <Redo2 />
+                  ) : queued ? (
+                    <ListPlus />
+                  ) : (
+                    <ArrowUp />
+                  )}
                 </button>
               )}
               {busy && !pending && (
                 <button
                   className="submit"
-                  data-tip
+                  data-tip={stopPhase === "stopping" ? "Stopping…" : true}
                   aria-label="Stop agent"
-                  aria-keyshortcuts={ariaKey("stopThread")}
-                  onClick={cancel}
+                  aria-keyshortcuts={stopPhase === "stopping" ? undefined : ariaKey("stopThread")}
+                  aria-busy={stopPhase === "stopping" || undefined}
+                  disabled={stopPhase === "stopping"}
+                  onClick={stop}
                 >
                   <Square />
                 </button>
@@ -1236,8 +1327,11 @@ export function Chat(props: ChatProps) {
             {picker && (
               <>
                 <div className="scrim" onClick={close} />
-                {picker === "model" ? (
+                {picker === "model" || picker === "effort" ? (
                   <ModelPicker
+                    key={picker}
+                    atEffort={picker === "effort"}
+                    addProvider={props.openProviders}
                     t={t}
                     patch={patch}
                     close={close}
@@ -1348,21 +1442,7 @@ export function Chat(props: ChatProps) {
                 {context.label}
               </span>
             )}
-            {t.messages.length === 0 && (
-              <button
-                className="chat-permission"
-                data-tip="Permissions"
-                aria-keyshortcuts={ariaKey("permissions")}
-                aria-label={"Permissions: " + permission.label}
-                aria-haspopup="menu"
-                aria-expanded={picker === "permissions"}
-                disabled={queued}
-                onClick={() => pick("permissions")}
-              >
-                <permission.icon aria-hidden="true" />
-                <span>{permission.label}</span>
-              </button>
-            )}
+            {t.messages.length === 0 && permissionButton}
           </div>
         </div>
       )}

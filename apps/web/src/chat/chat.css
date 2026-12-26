@@ -871,6 +871,13 @@ a.chat-mention:hover {
   border-radius: 50%;
   mask: radial-gradient(closest-side, transparent 65%, black 70%);
 }
+.agent-chat .compose-tools .chat-permission {
+  flex: 0 1 auto;
+  padding-inline: 7px;
+  font-size: 12px;
+  overflow: hidden;
+  white-space: nowrap;
+}
 .agent-chat .compose-tools .chat-compact {
   flex: none;
   padding-inline: 8px;
@@ -1063,6 +1070,9 @@ a.chat-mention:hover {
   margin: 0 8px 6px;
   color: var(--muted);
   font-size: 12px;
+}
+.agent-chat .too-long {
+  color: var(--negative);
 }
 .agent-chat .chat-queue {
   max-height: 22vh;

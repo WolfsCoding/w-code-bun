@@ -106,8 +106,14 @@ export const commands = {
   model: entry("Composer", "Choose model", outsideTerminal, "Ctrl+Shift+M"),
   effortDown: entry("Composer", "Lower effort", outsideTerminal, "Ctrl+Shift+,"),
   effortUp: entry("Composer", "Raise effort", outsideTerminal, "Ctrl+Shift+."),
+  chooseEffort: entry("Composer", "Choose effort", outsideTerminal, "Ctrl+Alt+R"),
   permissions: entry("Composer", "Choose permissions", outsideTerminal, "Ctrl+Shift+A"),
   stash: entry("Composer", "Stash prompt, or restore it when empty", "composerFocus", "Ctrl+S"),
+  sendQueued: entry("Composer", "Send first queued message now", undefined, {
+    key: "Ctrl+Shift+Enter",
+    when: "!terminalFocus && !editorTextFocus",
+  }),
+  editQueued: entry("Composer", "Edit last queued message", "composerFocus", "Alt+ArrowUp"),
   // T3 Code has these on Ctrl+Shift, where W Code opens Extensions, Source control and Worktrees.
   chooseWorkspace: entry("Composer", "Choose workspace", outsideTerminal, "Ctrl+Alt+X"),
   chooseBranch: entry("Composer", "Choose branch", outsideTerminal, "Ctrl+Alt+G"),

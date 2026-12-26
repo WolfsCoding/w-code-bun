@@ -8,6 +8,8 @@ import { convertedName, openPicture, pictureType, sentType } from "./pictureForm
 /** Shorter text goes into the message itself, up to a total. The rest is a file the agent reads. */
 export const inlineText = 32 * 1024;
 const inlineTotal = 120000;
+/** Characters in the text of one message. */
+export const messageLimit = 120000;
 
 /** The name for a pasted text that is too long for the message. */
 export function pastedName(files: { name: string }[]) {

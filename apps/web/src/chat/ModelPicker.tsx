@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
-import { Check, ChevronUp, Search, Star, StarOutline } from "@w-code/icons";
+import { Check, ChevronUp, Plus, Search, Star, StarOutline } from "@w-code/icons";
 import { accountId, accountName, refOf } from "@w-code/agents/accounts";
 import { findModel, optionsFor } from "@w-code/agents/modelOptions";
 import { inOrder } from "@w-code/agents/ownModels";
@@ -26,6 +26,7 @@ import {
 } from "./models";
 import { SpeedControl, UltracodeControl, WindowControl } from "./ModelTraits";
 import { permissionOptions } from "./permissions";
+import { useCtrlHeld } from "./stopping";
 import { switchTo } from "./switches";
 import { loadModels, useLiveModels } from "./useModels";
 import type { ModelPick } from "../threads/severalModels";
@@ -50,6 +51,9 @@ export function ModelPicker(props: {
   several: readonly ModelPick[];
   /** Absent where the message can only go to one. */
   setSeveral?: (picks: ModelPick[]) => void;
+  /** Starts at the reasoning levels, not in the search. */
+  atEffort?: boolean;
+  addProvider?: () => void;
 }) {
   const { t, patch } = props;
   const policy = usePolicy();
@@ -96,6 +100,7 @@ export function ModelPicker(props: {
   );
   const [highlighted, highlight] = useState<string>();
   const [permissions, showPermissions] = useState(false);
+  const ctrl = useCtrlHeld(true);
 
   const searching = !!query.trim();
   const { models, older } = pickerRows({ all, tab, query, favorites, expanded });
@@ -125,6 +130,27 @@ export function ModelPicker(props: {
       column?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]') ??
       column?.querySelector<HTMLElement>('[role="radio"]')
     )?.focus({ preventScroll: true });
+  }
+  useEffect(() => {
+    if (props.atEffort) focusEffort();
+  }, []);
+  /** Ctrl+1 to Ctrl+9 pick a listed model, Ctrl+Shift+Up and Down go to the next provider. */
+  function pickerKeys(e: KeyboardEvent<HTMLDivElement>) {
+    if (e.altKey || !(e.ctrlKey || e.metaKey)) return;
+    const by = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+    const number = /^Digit([1-9])$/.exec(e.code)?.[1];
+    if (e.shiftKey ? !by : !number) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.repeat) return;
+    if (!e.shiftKey) {
+      const choice = models[Number(number) - 1];
+      if (choice) choose(choice);
+      return;
+    }
+    const tabs: Tab[] = [FAVORITES, ...accounts.filter(({ ready }) => ready).map(({ id }) => id)];
+    setQuery("");
+    selectTab(tabs[(tabs.indexOf(tab) + by + tabs.length) % tabs.length]);
   }
   /** With Shift a model joins the others or leaves them. */
   function choose(choice: Choice, shift = false) {
@@ -251,6 +277,7 @@ export function ModelPicker(props: {
       role="dialog"
       aria-label="Choose model"
       onKeyDown={(e) => {
+        pickerKeys(e);
         if (e.key !== "Escape" || !permissions) return;
         // Escape closes the permissions menu first; the picker's turn comes after.
         e.stopPropagation();
@@ -306,6 +333,11 @@ export function ModelPicker(props: {
                 </button>
               );
             })}
+            {props.addProvider && (
+              <button data-tip aria-label="Add provider" tabIndex={-1} onClick={props.addProvider}>
+                <Plus />
+              </button>
+            )}
           </div>
         )}
         <div className="chat-model-list">
@@ -334,7 +366,7 @@ export function ModelPicker(props: {
             aria-label="Models"
             aria-multiselectable={!!props.setSeveral}
           >
-            {models.map((choice) => {
+            {models.map((choice, i) => {
               const key = keyOf(choice);
               const favorite = favorites.has(key);
               return (
@@ -357,6 +389,7 @@ export function ModelPicker(props: {
                     )}
                     {picked.includes(key) && <Check aria-hidden="true" />}
                   </span>
+                  {ctrl && i < 9 && <kbd aria-hidden="true">{i + 1}</kbd>}
                   <button
                     data-tip
                     // In Favorites every row is starred, so the star shows only on hover.
@@ -415,7 +448,11 @@ export function ModelPicker(props: {
                 onClick={() => patch({ effort: level.id })}
               >
                 <span className="clip fill">{effortLabel(level.id)}</span>
-                {level.id === effort && <Check aria-hidden="true" />}
+                {level.id === effort ? (
+                  <Check aria-hidden="true" />
+                ) : (
+                  level.id === active.model?.effort && <small>Default</small>
+                )}
               </button>
             ))}
             {!levels.length && <p>No effort levels</p>}
