@@ -1460,7 +1460,6 @@ try {
   await input.press("Enter");
   const liveCommand = running.getByText("Running bun", { exact: true });
   await liveCommand.waitFor();
-  await running.locator('details.chat-step[data-status="completed"]').waitFor({ state: "attached" });
   await liveCommand.waitFor();
   assert.equal(await thinking.count(), 0);
   await timer.filter({ hasText: /^Working for 4s$/ }).waitFor();
@@ -1532,7 +1531,8 @@ try {
     group
       .locator(".chat-step")
       .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-status")));
-  async function checkLiveGroup(labels: string[], states: string[]) {
+  /** `states` are the ones of the steps, which are only there once the group was opened. */
+  async function checkLiveGroup(labels: string[], states: string[] = []) {
     await heading.getByText(labels.at(-1)!, { exact: true }).waitFor();
     assert.deepEqual(await heading.locator("span").allTextContents(), labels);
     assert.deepEqual(await statuses(), states);
@@ -1541,7 +1541,7 @@ try {
   }
   const allDone = Array(4).fill("completed");
   const projectLabel = ["Using", "Read src/project.ts"];
-  await checkLiveGroup(projectLabel, Array(4).fill("running"));
+  await checkLiveGroup(projectLabel);
   assert.equal(await operations.first().isVisible(), false);
   await capture("running");
   await heading.click();
@@ -1624,7 +1624,7 @@ try {
     await input.press("Enter");
     const live = edit ? ["Editing", "src/search.ts"] : ["Using", "Read src/search.ts"];
     const settled = edit ? ["Edited", "src/search.ts"] : ["Used", "Read src/search.ts"];
-    await checkLiveGroup(live, ["running"]);
+    await checkLiveGroup(live);
     assert.equal(
       await heading.locator("svg:first-child path").getAttribute("d"),
       edit ? pencil : wrench,
@@ -1670,7 +1670,6 @@ try {
   await checkApproval("bun test");
   await heading.getByText("Used 1 tool and ran 1 command", { exact: true }).waitFor();
   assert.equal(await thinking.count(), 0);
-  assert.deepEqual(await statuses(), ["running", "running"]);
   assert.equal(await timer.count(), 0);
   assert.equal(await chat.locator(".chat-log [role=status]").count(), 0);
   await singleShot("pending");
@@ -1799,10 +1798,6 @@ try {
   const liveRead = heading.filter({ hasText: "Read test.ts" });
   await liveRead.getByText("Using", { exact: true }).waitFor();
   await capture("read-running");
-  await running
-    .locator(".chat-step pre")
-    .filter({ hasText: "Fixture complete" })
-    .waitFor({ state: "attached" });
   await timer.filter({ hasText: /^Working for 4s$/ }).waitFor();
   assert.deepEqual(await liveRead.locator("span").allTextContents(), ["Using", "Read test.ts"]);
   assert.equal(await thinking.count(), 0);
@@ -1926,7 +1921,6 @@ try {
   await input.press("Enter");
   await heading.getByText("Thinking", { exact: true }).waitFor();
   assert.equal(await thinking.count(), 1);
-  assert.deepEqual(await statuses(), ["failed"]);
   await capture("lone-wait");
   await heading.click();
   await operations.getByText("Exit 1", { exact: true }).waitFor();
