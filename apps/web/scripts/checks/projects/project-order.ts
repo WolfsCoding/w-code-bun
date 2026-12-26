@@ -77,8 +77,12 @@ try {
   await folder("orbit").getByText("Try it in the clone").waitFor();
   // The clone's message from three hours ago counts for the group, before nova and after comet.
   assert.deepEqual(await names(), ["comet", "orbit", "nova"]);
-  assert.equal(await folder("orbit").locator(".tb-total").textContent(), "2");
+  assert.equal(await folder("orbit").locator(".tb-row").count(), 2);
   await shot("grouped");
+  // A closed folder says how many threads it holds.
+  await folder("orbit").locator(".tb-toggle").click();
+  assert.equal(await folder("orbit").locator(".tb-total").textContent(), "2");
+  await folder("orbit").locator(".tb-toggle").click();
 
   // A new thread and the filter know both folders.
   await folder("orbit").getByLabel("Project options").click();

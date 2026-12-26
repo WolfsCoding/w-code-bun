@@ -16,6 +16,13 @@ function closes(line: string, fence: { mark: string; indent: number }) {
   return !!mark && mark[0] === fence.mark[0] && mark.length >= fence.mark.length;
 }
 
+/** The fenced block that starts on a line and goes on below it. */
+function opens(line: string) {
+  const [, indent, mark, rest] = opener.exec(line) ?? [];
+  const oneLine = mark === "$$" ? rest.includes("$$") : mark === "\\[" && rest.includes("\\]");
+  return mark && !oneLine ? { mark, indent: indent.length } : undefined;
+}
+
 /** Whether the end of a fenced block has streamed in. `column` is where its first line starts. */
 export function isClosed(block: string, column: number) {
   const lines = block.trimEnd().split(/\r?\n/);
@@ -37,7 +44,7 @@ export function splitBlocks(text: string): string[] {
   let at = 0;
   let blank = false;
   let details = 0;
-  let fence: { mark: string; indent: number } | undefined;
+  let fence: ReturnType<typeof opens>;
   for (const raw of text.split("\n")) {
     const line = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
     if (fence) {
@@ -52,12 +59,45 @@ export function splitBlocks(text: string): string[] {
       blank = false;
       if (detailsStart.test(line)) details += count(line, /<details\b/gi);
       if (detailsEnd.test(line)) details = Math.max(0, details - count(line, /<\/details\s*>/gi));
-      const [, indent, mark, rest] = opener.exec(line) ?? [];
-      const oneLine = mark === "$$" ? rest.includes("$$") : mark === "\\[" && rest.includes("\\]");
-      if (mark && !oneLine) fence = { mark, indent: indent.length };
+      fence = opens(line);
     }
     at += raw.length + 1;
   }
   blocks.push(text.slice(start));
   return blocks;
+}
+
+const heading = /^#{1,6}(?:[ \t]|$)/;
+const title = /^ {0,3}(?:#{1,6}(?:[ \t]|$)|\*\*(?:[^*]|\*(?!\*))+\*\*:?$)/;
+const startedItem = /^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+\S/;
+
+/**
+ * The part of a streaming text that will not change: its whole paragraphs, list items and code
+ * blocks. A title waits for what is below it. T3 Code cuts at the same places.
+ */
+export function finishedText(text: string) {
+  let end = 0;
+  let at = 0;
+  let titled = false;
+  let fence: ReturnType<typeof opens>;
+  for (const raw of text.split("\n")) {
+    const line = raw.trimEnd();
+    const next = at + raw.length + 1;
+    const whole = next <= text.length;
+    if (fence) {
+      if (whole && closes(line, fence)) {
+        fence = undefined;
+        end = next;
+      }
+    } else {
+      if (!titled && (startedItem.test(line) || (whole && heading.test(line)))) end = at;
+      if (whole && !line && !titled) end = next;
+      if (whole && line) {
+        fence = opens(line);
+        titled = !fence && title.test(line);
+      }
+    }
+    at = next;
+  }
+  return text.slice(0, end).trimEnd();
 }

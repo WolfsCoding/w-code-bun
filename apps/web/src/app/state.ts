@@ -1,4 +1,5 @@
 import type { Info, Thread, State, Provider } from "@w-code/contracts";
+import { titleSeed } from "@w-code/contracts/transcript";
 import { defaults } from "@w-code/preferences";
 
 /** `home` is the project the thread belongs to, with the worktree it works in if it has one. */
@@ -33,23 +34,32 @@ export function createThread(
     ...(parent?.folders ? { folders: parent.folders } : {}),
   };
 }
-/** A thread that takes no messages. */
-export const isClosed = (t: Thread) => t.settled || !!t.movedTo;
-/** A thread nothing was typed into or done with. No list shows it, and New Thread returns to it. */
-export function isBlank(t: Thread) {
+/** A thread that takes no messages. A settled one does, and a message un-settles it. */
+export const isClosed = (t: Thread) => !!t.movedTo;
+/** A thread that was never sent, renamed or put anywhere. What its message box holds is a draft. */
+export function isUnsent(t: Thread) {
   return !(
     t.title !== "New thread" ||
     t.messages.length ||
-    t.draft.trim() ||
-    t.attachments?.length ||
     t.queue?.length ||
     t.pinned ||
     t.settled ||
     t.archivedAt ||
-    t.snoozedUntil ||
-    t.issues?.length ||
-    t.pullRequests?.length
+    t.snoozedUntil
   );
+}
+/** Whether the message box holds something. */
+export const hasDraft = (t: Thread) => !!(t.draft.trim() || t.attachments?.length);
+/** A thread nothing was typed into or done with. No list shows it, and New Thread returns to it. */
+export const isBlank = (t: Thread) =>
+  isUnsent(t) && !(hasDraft(t) || t.issues?.length || t.pullRequests?.length);
+/** What lists call a thread. One that was never sent goes by what it holds. */
+export function titleOf(t: Thread) {
+  if (!isUnsent(t)) return t.title;
+  if (t.draft.trim()) return titleSeed(t.draft);
+  const { length = 0 } = t.attachments ?? [];
+  if (length) return length + (length === 1 ? " attachment" : " attachments");
+  return (t.issues?.[0] ?? t.pullRequests?.[0] ?? t).title;
 }
 /** Whether the lists of threads show it. */
 export const isListed = (t: Thread) => !t.side && !isBlank(t);
@@ -64,7 +74,7 @@ export function initial(info: Info): State {
 }
 
 export { promptFor } from "@w-code/contracts/handoff";
-export { titleSeed } from "@w-code/contracts/transcript";
+export { titleSeed };
 export function age(time: number) {
   const min = Math.floor((Date.now() - time) / 60000);
   return min < 1

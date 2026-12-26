@@ -68,7 +68,8 @@ try {
   await page.getByLabel("New branch", { exact: true }).fill("w/tag-filter");
   await page.getByRole("button", { name: "Create and Open" }).click();
   // The worktree opens in this window, as the workspace of a new thread of the same project.
-  const branch = (name: string) => page.getByRole("button", { name: "Branch: " + name, exact: true });
+  const branch = (name: string) =>
+    page.getByRole("banner").getByRole("button", { name: "Branch: " + name, exact: true });
   const composer = page.getByLabel("Message agent");
   const source = page
     .locator(".threadbar")

@@ -85,7 +85,8 @@ export function toolKind(step: ToolStep) {
   if (["Command", "Bash", "PowerShell"].includes(step.name)) return "command";
   if (step.changes?.length || ["Edit", "Write", "MultiEdit", "NotebookEdit"].includes(step.name))
     return "edit";
-  if (["Glob", "Grep"].includes(step.name)) return "search";
+  if (["Read", "NotebookRead", "View image"].includes(step.name)) return "read";
+  if (["Glob", "Grep", "Search files"].includes(step.name)) return "search";
   if (["Search", "WebSearch"].includes(step.name)) return "web";
   return "tool";
 }
@@ -101,24 +102,32 @@ export function needsToolGroup(steps: ToolStep[], liveIds: ReadonlySet<string>) 
 
 export function toolLabel(step: ToolStep, live = false) {
   if (step.asked) return { icon: "tool", verb: "Answered", detail: step.detail ?? "" } as const;
-  const kind = toolKind(step);
-  const icon = kind === "web" ? "search" : kind;
-  const verbs = live
-    ? { edit: "Editing", tool: "Using", search: "Searched", command: "Running" }
-    : { edit: "Edited", tool: "Used", search: "Searched", command: "Ran" };
+  const icon = toolKind(step);
+  const failed = step.status === "failed";
+  // The tools of an MCP server are named mcp__server__some_tool.
+  const name = step.name.startsWith("mcp__") ? step.name.slice(5).replace(/_+/g, " ") : step.name;
   const detail =
-    icon === "tool"
-      ? [step.name, step.detail].filter(Boolean).join(" ")
+    icon === "tool" || (failed && icon === "read")
+      ? [name, step.detail].filter(Boolean).join(" ")
       : step.detail || step.changes?.map((c) => c.path).join(", ") || step.name;
-  return step.status === "failed"
+  return failed
     ? ({ icon: "failed", verb: "Failed", detail } as const)
-    : ({ icon, verb: verbs[icon], detail } as const);
+    : ({ icon, verb: verbs[icon][live ? 0 : 1], detail } as const);
 }
 
 type Kind = ReturnType<typeof toolKind>;
+const verbs: Record<Kind, [string, string]> = {
+  command: ["Running", "Ran"],
+  edit: ["Editing", "Edited"],
+  read: ["Reading", "Read"],
+  search: ["Searching", "Searched"],
+  web: ["Searching", "Searched"],
+  tool: ["Using", "Used"],
+};
 const formats: Record<Kind | "other", [string, string]> = {
   command: ["ran 1 command", "ran # commands"],
   edit: ["changed 1 file", "changed # files"],
+  read: ["read 1 file", "read # files"],
   search: ["searched code 1 time", "searched code # times"],
   web: ["searched the web 1 time", "searched the web # times"],
   tool: ["used 1 tool", "used # tools"],
@@ -128,21 +137,17 @@ const list = new Intl.ListFormat("en");
 
 export function summarizeTools(steps: ToolStep[]) {
   const counts = new Map<Kind, number>();
-  const paths = new Set<string>();
-  let unnamed = 0;
+  const files = { edit: new Set<string>(), read: new Set<string>() };
   for (const step of steps) {
     const kind = toolKind(step);
     counts.set(kind, (counts.get(kind) ?? 0) + 1);
-    if (kind === "edit") {
-      if (step.changes?.length) for (const change of step.changes) paths.add(change.path);
-      else if (step.detail) paths.add(step.detail);
-      else unnamed++;
-    }
+    if (kind === "edit" && step.changes?.length)
+      for (const change of step.changes) files.edit.add(change.path);
+    else if (kind === "edit" || kind === "read") files[kind].add(step.detail || step.id);
   }
-  // Keep first-use order, prioritizing specific categories over generic tools.
-  const primary = [...counts.keys()]
-    .sort((a, b) => Number(a === "tool") - Number(b === "tool"))
-    .slice(0, 2);
+  // Keep first-use order. What changed something matters most, and generic tools the least.
+  const rank = (kind: Kind) => (kind === "command" || kind === "edit" ? 0 : kind === "tool" ? 2 : 1);
+  const primary = [...counts.keys()].sort((a, b) => rank(a) - rank(b)).slice(0, 2);
   const parts: string[] = [];
   let others = 0;
   function add(kind: Kind | "other", count: number) {
@@ -150,13 +155,12 @@ export function summarizeTools(steps: ToolStep[]) {
   }
   for (const [kind, count] of counts) {
     if (!primary.includes(kind)) others += count;
-    else add(kind, kind === "edit" ? paths.size + unnamed : count);
+    else add(kind, kind === "edit" || kind === "read" ? files[kind].size : count);
   }
   if (others) add("other", others);
   const text = list.format(parts);
-  const kind = counts.size === 1 ? primary[0] : "mixed";
   return {
-    icon: kind === "web" ? "search" : kind,
+    icon: counts.size === 1 ? primary[0] : "mixed",
     text: text.charAt(0).toUpperCase() + text.slice(1),
   } as const;
 }

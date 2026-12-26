@@ -17,8 +17,10 @@ import {
   ChevronRight,
   CircleAlert,
   Eraser,
+  Eye,
   FileCode,
   GitFork,
+  Globe,
   Hammer,
   Link,
   LoaderCircle,
@@ -28,6 +30,7 @@ import {
   Rewind,
   RotateCcw,
   Search,
+  SquarePen,
   Terminal,
   Wrench,
 } from "@w-code/icons";
@@ -45,9 +48,11 @@ import { SentAttachments, type View } from "./AttachmentChips";
 import { Minimap } from "./Minimap";
 import { inset } from "./turns";
 import { keepPlace, placeIn, placeOf, scrollTopFor, type Place } from "./readingPlace";
+import { isClosed } from "../app/state";
 import { clock } from "../app/time";
+import { useWorkspace } from "../app/workspace";
 import { Answered } from "./Answered";
-import { isPending, shownWork, streamedMessage } from "./display";
+import { isPending, openText, shownWork, streamedMessage } from "./display";
 import { Copy } from "./reply/Copy";
 import { Find } from "./reply/FindBar";
 import { Visuals } from "./reply/Frame";
@@ -75,8 +80,8 @@ import {
   isPreparation,
   isUserStop,
   liveActivity,
+  liveCommand,
   liveDuration,
-  runningCommand,
   stepDetails,
   transcriptRows,
   workDuration,
@@ -106,8 +111,10 @@ function WorkingTimer({ started }: { started?: number }) {
 // wc-threads uses 16px activity icons and a smaller arrow on fold headings.
 const workIcons = {
   mixed: Hammer,
-  edit: Pencil,
+  edit: SquarePen,
+  read: Eye,
   search: Search,
+  web: Globe,
   bottom: ArrowDown,
   command: Terminal,
   failed: CircleAlert,
@@ -121,33 +128,40 @@ function WorkIcon({ name, failed }: { name: keyof typeof workIcons; failed?: boo
 
 type StepProps = { step: ToolStep; live?: boolean; grouped?: boolean };
 function StepLabel({ step, live }: StepProps) {
+  const { root } = useWorkspace();
   if (step.subagent)
     return (
       <>
         {step.status === "failed" ? <WorkIcon name="failed" /> : <Bot />}
-        <span>{step.subagent.kind ?? "Subagent"}</span>
-        <span className="clip fill">{step.subagent.title}</span>
+        <span className="chat-label clip fill">
+          {step.subagent.kind ?? "Subagent"} {step.subagent.title}
+        </span>
       </>
     );
   const kind = isPreparation(step) ? "tool" : toolKind(step);
   const failed = step.status === "failed";
+  const running = step.status === "running";
   if (kind === "command") {
     const display = commandText(step.detail ?? "");
     return (
       <>
         <WorkIcon name={failed ? "failed" : "command"} />
         {failed && <span className="chat-command-status">{commandFailure(step.exitCode)}</span>}
-        <span className="clip fill">{live ? runningCommand(display) : display || step.name}</span>
+        <span className="chat-label clip fill">
+          {live ? liveCommand(display, running) : display || step.name}
+        </span>
       </>
     );
   }
   if (failed || !isPreparation(step)) {
-    const { icon, verb, detail } = toolLabel(step, live);
+    const { icon, verb, detail } = toolLabel(step, live && running);
+    const file = (icon === "read" || icon === "edit") && projectPath(detail, root);
     return (
       <>
         <WorkIcon name={icon} />
-        <span>{verb}</span>
-        <span className="clip fill">{detail}</span>
+        <span className="chat-label clip fill">
+          {verb} {file || detail}
+        </span>
         {step.changes && <ChangeCounts changes={step.changes} />}
       </>
     );
@@ -245,14 +259,18 @@ function Step(props: StepProps) {
   );
 }
 
-function GroupLabel({ steps, current }: { steps: ToolStep[]; current?: ToolStep }) {
-  if (current?.status === "failed")
-    return (
-      <>
-        <WorkIcon name="thinking" />
-        Thinking
-      </>
-    );
+const thinkingLabel = (
+  <>
+    <WorkIcon name="thinking" />
+    <span className="chat-label">Thinking</span>
+  </>
+);
+
+type GroupProps = { steps: ToolStep[]; current?: ToolStep; busy?: string };
+function GroupLabel({ steps, current, busy }: GroupProps) {
+  // The agent reads the result of a tool that worked before it says that it thinks.
+  const { status } = current ?? {};
+  if (status === "failed" || (status === "completed" && busy !== "Working…")) return thinkingLabel;
   if (current) return <StepLabel step={current} live />;
   const { icon, text } = summarizeTools(steps);
   const failed = steps.at(-1)?.status === "failed";
@@ -268,10 +286,12 @@ function GroupLabel({ steps, current }: { steps: ToolStep[]; current?: ToolStep 
 
 function ToolGroup({
   steps,
+  busy,
   liveIds,
   expanded,
 }: {
   steps: ToolStep[];
+  busy?: string;
   liveIds: ReadonlySet<string>;
   expanded: Set<string>;
 }) {
@@ -293,11 +313,11 @@ function ToolGroup({
     >
       <summary
         className="chat-activity"
-        data-live={!!current && current.status !== "failed"}
+        data-live={!!current}
         // The click comes before the group opens, so its steps are there in the same frame.
         onClick={() => setOpened(true)}
       >
-        <GroupLabel steps={steps} current={current} />
+        <GroupLabel {...{ steps, current, busy }} />
         <ChevronRight />
       </summary>
       {opened && (
@@ -311,12 +331,9 @@ function ToolGroup({
   );
 }
 
-function MessageBody({ text, actions, work }: { text: string; actions: Actions; work?: boolean }) {
-  return <ReplyMarkdown className={work ? "" : "answer"} text={text} actions={actions} />;
-}
-
 function Work({
   actions,
+  arriving,
   items,
   message,
   busy,
@@ -325,6 +342,7 @@ function Work({
   stop,
 }: {
   actions: Actions;
+  arriving: boolean;
   items: WorkItem[];
   message: Message;
   busy?: string;
@@ -355,12 +373,17 @@ function Work({
             </div>
           ) : !Array.isArray(batch) ? (
             <div className="chat-work-message" data-commentary={batch.commentary} key={"message-" + i}>
-              <MessageBody actions={actions} text={batch.text} work />
+              <ReplyMarkdown text={batch.text} actions={actions} arriving={arriving && !!busy} />
             </div>
           ) : batch[0].asked ? (
             <Answered key={batch[0].id} asked={batch[0].asked} actions={actions} />
           ) : needsToolGroup(batch, liveIds) ? (
-            <ToolGroup key={batch[0].id} steps={batch} liveIds={liveIds} expanded={expanded.current} />
+            <ToolGroup
+              key={batch[0].id}
+              steps={batch}
+              expanded={expanded.current}
+              {...{ busy, liveIds }}
+            />
           ) : (
             <Step key={batch[0].id} step={batch[0]} live={liveIds.has(batch[0].id)} />
           ),
@@ -399,6 +422,17 @@ function Work({
     );
   });
 }
+/** Whether a reply got no more text for as long as T3 Code waits before it shows an open paragraph. */
+function usePause(message: Message, streaming: boolean) {
+  const [paused, pause] = useState<Message>();
+  useEffect(() => {
+    if (!streaming) return;
+    const timer = setTimeout(() => pause(message), 800);
+    return () => clearTimeout(timer);
+  }, [message, streaming]);
+  return streaming && paused === message;
+}
+
 const Row = memo(function Row({
   m: message,
   thread,
@@ -429,10 +463,17 @@ const Row = memo(function Row({
   const { root, open, onReviewTurn } = actions;
   const preferences = usePreferences();
   const { toolCalls } = preferences;
-  const m = streamedMessage(message, busy, preferences);
+  const shown = useRef("");
+  const paused = usePause(message, busy === "Streaming…");
+  const m = streamedMessage(message, paused ? "Working…" : busy, preferences, shown.current);
+  shown.current = openText(m);
+  // What is there when the thread opens does not fade in, even when more follows.
+  const [opened] = useState(message);
+  const arriving = message !== opened;
   const [expand, toggle] = useState(false);
+  // The list would move down with every step of a running turn.
   const changes = Map.groupBy(
-    m.steps?.flatMap((s) => (s.status === "completed" && s.changes) || []) ?? [],
+    (!busy && m.steps?.flatMap((s) => (s.status === "completed" && s.changes) || [])) || [],
     (change) => change.path,
   );
   const { turnId } = message;
@@ -491,17 +532,19 @@ const Row = memo(function Row({
   const user = m.role === "user";
   const link = user && promptLink(m.text);
   const pending = isPending(busy);
-  const inlineAnswer =
-    !!m.text &&
-    toolCalls !== "zen" &&
-    (!!busy || !fold) &&
+  const followed =
     m.answerStepIndex !== undefined &&
     (m.answerStepIndex < (m.steps?.length ?? 0) || m.answerWorkIndex !== undefined);
+  const inlineAnswer = !!m.text && toolCalls !== "zen" && (!!busy || !fold) && followed;
   const items = orderedWork(m, inlineAnswer);
-  const activity = liveActivity(items, busy, !!m.text && !inlineAnswer);
-  const { liveIds } = activity;
+  // Text that is held back has not arrived yet for the reader.
+  const held = busy === "Streaming…" && (toolCalls === "zen" || !shown.current);
+  const activity = held ? "Working…" : busy;
+  const { liveIds, ...live } = liveActivity(items, activity, !!m.text && !inlineAnswer);
+  const visible = shownWork(items, toolCalls);
   const thinking =
-    activity.thinking || (liveIds.size > 0 && (toolCalls === "hideAll" || toolCalls === "zen"));
+    live.thinking ||
+    (liveIds.size > 0 && !visible.some((item) => "status" in item && liveIds.has(item.id)));
   const stepsOnly = (!busy || pending) && !m.text && items.length && !changes.size;
   const long = user && (m.text.length > 750 || m.text.split("\n").length > 8);
   return (
@@ -513,9 +556,10 @@ const Row = memo(function Row({
         <TurnContext value={recorded}>
           <Work
             actions={actions}
+            arriving={arriving}
             items={items}
             message={m}
-            busy={busy}
+            busy={activity}
             liveIds={liveIds}
             fold={fold}
             stop={stopped && notice}
@@ -554,7 +598,16 @@ const Row = memo(function Row({
           )}
         </div>
       ) : (
-        m.text && !inlineAnswer && <MessageBody actions={actions} text={m.text} />
+        m.text &&
+        !inlineAnswer && (
+          // An answer other work followed was on screen in between it.
+          <ReplyMarkdown
+            className="answer"
+            text={m.text}
+            actions={actions}
+            arriving={arriving && !followed}
+          />
+        )
       )}
       {changes.size > 0 && toolCalls !== "zen" && (
         <details className="chat-changes" open>
@@ -579,12 +632,7 @@ const Row = memo(function Row({
           })}
         </details>
       )}
-      {thinking && (
-        <div className="chat-status chat-thinking">
-          <WorkIcon name="thinking" />
-          Thinking
-        </div>
-      )}
+      {thinking && <div className="chat-status chat-thinking">{thinkingLabel}</div>}
       {!busy && (
         <div className="chat-meta">
           {m.createdAt && <time>{clock(m.createdAt, preferences.timeFormat)}</time>}
@@ -647,6 +695,7 @@ export function Timeline({
   openSubagent,
   openDiff,
   readOnly,
+  end,
   children,
 }: {
   thread: Thread;
@@ -657,6 +706,8 @@ export function Timeline({
   openDiff?: (turnId: string, step: string) => void;
   /** Set for a subagent's timeline, which has no turns of its own to go back to. */
   readOnly?: boolean;
+  /** Goes below the last message. */
+  end?: ReactNode;
   /** Lies over the conversation, which keeps its place meanwhile. */
   children?: ReactNode;
 }) {
@@ -815,6 +866,7 @@ export function Timeline({
           </Fragment>
         ))}
         {pending && <Handoff from={pending} to={thread} pending />}
+        {end}
       </div>
       {!children && !readOnly && <Minimap {...{ log, start, jump, messages }} />}
       {!children && (
@@ -827,7 +879,7 @@ export function Timeline({
           load={(from) => show(thread.messages.length - from)}
         />
       )}
-      {!thread.settled && <QuoteSelection log={log} quote={reuse} />}
+      {!isClosed(thread) && <QuoteSelection log={log} quote={reuse} />}
       {away && !children && (
         <button className="chat-bottom" data-tip aria-label="Scroll to bottom" onClick={bottom}>
           <WorkIcon name="bottom" />

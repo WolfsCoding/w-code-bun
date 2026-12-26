@@ -21,7 +21,7 @@ export function staleContext(thread: Pick<Thread, "provider" | "sessionId" | "fr
 /** A typed `/compact` is already the compaction. */
 export const isCompact = (text: string) => /^\s*\/compact(\s|$)/i.test(text);
 
-function clock(tick: () => void) {
+export function clock(tick: () => void) {
   const timer = setInterval(tick, 30_000);
   return () => clearInterval(timer);
 }

@@ -131,6 +131,8 @@ try {
   await page.keyboard.press("Enter");
   await group("Finishing touches").locator('.tb-row [data-status="Working"]').waitFor();
   await heading.click();
+  // Under the pointer, the options take the place of the status.
+  await page.mouse.move(700, 400);
   await heading.getByText("Working").waitFor();
   assert.deepEqual(await titles("Finishing touches"), [members[0]]);
   await page.screenshot({ path: join(shots, "5-closed.png") });

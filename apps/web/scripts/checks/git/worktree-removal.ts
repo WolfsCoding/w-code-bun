@@ -22,7 +22,8 @@ try {
   const screenshot = async (name: string) => {
     if (shots) await page.screenshot({ path: join(shots, name + ".png"), animations: "disabled" });
   };
-  const branch = (name: string) => page.getByRole("button", { name: "Branch: " + name, exact: true });
+  const branch = (name: string) =>
+    page.getByRole("banner").getByRole("button", { name: "Branch: " + name, exact: true });
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   const manage = page.locator('[data-tip="Manage Worktrees"]');
   const dialog = page.locator("dialog.worktrees");
@@ -115,8 +116,7 @@ try {
   await page.keyboard.press("Escape");
 
   // The thread stays, and brings its worktree back.
-  // The newest thread comes first, and this is the one before it.
-  await page.locator(".threadbar").getByText("New thread", { exact: true }).nth(1).click();
+  await page.locator(".threadbar").getByText("Work on w/empty-search", { exact: true }).click();
   await page.getByText("The worktree of this thread was removed.").waitFor();
   await screenshot("removed-thread");
   await button("Restore worktree").click();

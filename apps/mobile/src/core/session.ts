@@ -593,7 +593,7 @@ export function openSession(computer: Computer, net: Net, deps: { ended: () => v
     /** Sends a message. While the thread works it goes into that turn or waits for its end. */
     async send(id: string, text: string, files: Attachment[] = []) {
       const thread = find(id);
-      if (!thread || isClosed(thread)) throw Error("This thread takes no messages.");
+      if (!thread || thread.settled || isClosed(thread)) throw Error("This thread takes no messages.");
       const message = messageOf(text, files);
       if (!turns.has(id) && !thread.queue?.length) return launch(thread, message);
       const preferred = preferencesOf(thread.project).followUpBehavior;

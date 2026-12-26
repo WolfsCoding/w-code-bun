@@ -121,6 +121,27 @@
   width: 13px;
   height: 13px;
 }
+.chat-settled {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.chat-settled svg.lunicon {
+  width: 14px;
+  height: 14px;
+}
+.chat-log .chat-settled button {
+  padding: 0;
+  background: none;
+  color: var(--fg);
+  font-weight: 500;
+}
+.chat-settled button:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 .chat-handoff,
 .chat-handoff-end {
   display: inline-flex;
@@ -365,8 +386,7 @@
 .chat-log .chat-tool-group > summary:not(:hover, :focus-visible) > svg:last-child {
   opacity: 0;
 }
-.chat-log .chat-tool-group > summary > svg.lunicon:not(.chat-work-icon),
-.chat-log .chat-tool-group > summary[data-live="false"] > .chat-work-icon {
+.chat-log .chat-tool-group > summary > svg.lunicon:not(.chat-work-icon) {
   width: 14px;
   height: 14px;
 }
@@ -381,17 +401,25 @@
 .chat-thinking {
   padding: 2px 4px;
 }
-@media (prefers-reduced-motion: no-preference) {
-  .chat-thinking {
-    /* About the muted color. Fading needs no repaint, unlike a change of color. */
-    color: var(--fg);
-    animation: chat-thinking 2s ease-in-out infinite;
+/* T3 Code's sweep of light over what the agent does now. The steps save repaints. */
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  :is(.chat-thinking, [data-live="true"]) > .chat-label {
+    color: transparent;
+    background: linear-gradient(90deg, transparent, var(--fg), transparent) -72px 0 / 72px 100% no-repeat
+      var(--muted);
+    background-clip: text;
+    animation: chat-live 2.2s steps(30) infinite;
+  }
+  .chat-log [data-arriving] > * {
+    transition: opacity 0.6s ease-out;
+    @starting-style {
+      opacity: 0;
+    }
   }
 }
-@keyframes chat-thinking {
-  0%,
-  100% {
-    opacity: 0.72;
+@keyframes chat-live {
+  to {
+    background-position-x: calc(100% + 72px);
   }
 }
 .chat-log .chat-step pre {

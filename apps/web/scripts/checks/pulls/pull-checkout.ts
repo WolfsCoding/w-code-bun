@@ -61,7 +61,8 @@ await pullPage(
         .filter((line) => line.startsWith("worktree "))
         .map((line) => line.slice("worktree ".length));
     const treeOf = (branch: string) => trees().find((path) => branchOf(path) === branch)!;
-    const on = (name: string) => page.getByRole("button", { name: "Branch: " + name, exact: true });
+    const on = (name: string) =>
+      page.getByRole("banner").getByRole("button", { name: "Branch: " + name, exact: true });
     const title = (pull: typeof own) =>
       page.locator(".chat-head").getByText(`#${pull.number} ${pull.title}`);
     const notice = page.locator(".popup.notice");

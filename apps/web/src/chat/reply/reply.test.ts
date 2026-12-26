@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { PluggableList } from "unified";
-import { isClosed, splitBlocks } from "./blocks";
+import { finishedText, isClosed, splitBlocks } from "./blocks";
 import { remarkDetails } from "./details";
 import { remarkMath } from "./math";
 import { remarkWritten } from "./written";
@@ -47,6 +47,26 @@ test("finished blocks keep their text while the last one grows", () => {
     before = now;
   }
   expect(before.length).toBeGreaterThan(8);
+});
+
+test("a streaming text shows whole paragraphs, items and code blocks", () => {
+  expect(finishedText("One\ntwo")).toBe("");
+  expect(finishedText("One\ntwo\n\nThr")).toBe("One\ntwo");
+  expect(finishedText("Steps:\n- one\n- tw")).toBe("Steps:\n- one");
+  expect(finishedText("1. a\n2.")).toBe("");
+  expect(finishedText("One\n\n## Two\n\nThr")).toBe("One");
+  expect(finishedText("One\n\n**Two**\n\nThree\n\n")).toBe("One\n\n**Two**\n\nThree");
+  expect(finishedText("One\n\n```ts\na\n\n- b\n")).toBe("One");
+  expect(finishedText("One\n\n```ts\na\n\n- b\n```\nTw")).toBe("One\n\n```ts\na\n\n- b\n```");
+  expect(finishedText("One\r\n\r\nTwo")).toBe("One");
+  for (const text of Object.values(samples)) {
+    let before = "";
+    for (let end = 0; end <= text.length; end++) {
+      const now = finishedText(text.slice(0, end));
+      expect(now.startsWith(before)).toBe(true);
+      before = now;
+    }
+  }
 });
 
 test("knows when a fenced block has ended", () => {

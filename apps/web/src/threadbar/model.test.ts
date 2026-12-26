@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Thread } from "@w-code/contracts";
-import { createThread, isBlank } from "../app/state";
+import { createThread, isBlank, titleOf } from "../app/state";
 import {
   finishRun,
   inScope,
@@ -36,12 +36,20 @@ test("a new thread is blank until it holds a draft, a message or anything else t
   ])
     expect(isBlank({ ...blank, ...change })).toBeFalse();
 });
-test("working, pinned, settled, archived and snoozed placement and wake times", () => {
+test("a thread that was never sent goes by what it holds", () => {
+  const draft = createThread("codex", { project: "/orbit" });
+  expect(titleOf({ ...draft, draft: "\nFix the search\nand the tags" })).toBe("Fix the search");
+  const file = { name: "a.ts", text: "" };
+  expect(titleOf({ ...draft, attachments: [file] })).toBe("1 attachment");
+  expect(titleOf({ ...draft, attachments: [file, file] })).toBe("2 attachments");
+  const sent = { ...draft, title: "Search", messages: [{ role: "user" as const, text: "Fix" }] };
+  expect(titleOf({ ...sent, draft: "And the tags" })).toBe("Search");
+});
+test("working, pinned, settled and snoozed placement and wake times", () => {
   const threads = [
     thread(1),
     { ...thread(2), pinned: true },
     { ...thread(3), settled: true },
-    { ...thread(4), archivedAt: 90 },
     { ...thread(5), snoozedUntil: 501 },
     { ...thread(6), snoozedUntil: 451 },
     { ...thread(7), snoozedUntil: 100, pinned: true },
@@ -51,7 +59,6 @@ test("working, pinned, settled, archived and snoozed placement and wake times", 
   expect(rows.get("Working")![0].label).toBe("Working");
   expect(rows.get("Pinned")!.map((r) => r.label)).toEqual(["Woke", "Setting up"]);
   expect(rows.get("Settled")![0].thread.id).toBe("3");
-  expect(rows.get("Archived")![0].thread.id).toBe("4");
   expect(rows.get("Snoozed")!.map((r) => r.thread.id)).toEqual(["6", "5"]);
   expect(projectRows(threads, names, status, { folders: true }, "", 200).get("Active")![0].label).toBe(
     "Working",

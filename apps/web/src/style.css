@@ -429,8 +429,7 @@ main {
   color: var(--muted);
   padding: 3px;
 }
-.parent,
-.restore {
+.parent {
   font-size: 12px !important;
   color: var(--muted) !important;
   margin: 4px 10px;

@@ -5,7 +5,6 @@ import {
   Bug,
   CalendarClock,
   CircleAlert,
-  Clock,
   FolderGit2,
   GitBranch,
   GitFork,
@@ -16,7 +15,6 @@ import type { RowItem } from "@w-code/preferences/rowLayout";
 import { issueName, type IssueLink } from "@w-code/issues/types";
 import type { Project, Thread } from "@w-code/contracts";
 import type { PullLink } from "@w-code/pulls/model";
-import { dateTime, type TimeFormat } from "../app/time";
 import { ProjectIcon } from "../projects/ProjectIcon";
 import { signals } from "../pulls/Controls";
 
@@ -131,8 +129,7 @@ export function ThreadCard({
   facts,
   origin,
   failed,
-  timeFormat,
-}: Item & { origin?: string; failed: boolean; timeFormat?: TimeFormat }) {
+}: Item & { origin?: string; failed?: "Failed" | "Limited" }) {
   const { pullRequests = [], issues = [], worktree, scheduled } = thread;
   const line = (Icon: ComponentType, text: ReactNode, key?: string) => (
     <span className="tb-card-line" key={key}>
@@ -169,8 +166,12 @@ export function ThreadCard({
         );
       })}
       {issues.map((link) => line(Bug, issueName(link) + " " + link.title, link.url))}
-      {failed && line(CircleAlert, thread.messages.at(-1)?.text.slice(0, 300))}
-      {line(Clock, dateTime(thread.updated, timeFormat))}
+      {failed && (
+        <span className="tb-card-line" data-status={failed}>
+          <CircleAlert />
+          <span>{failed === "Limited" ? "Usage limit reached" : thread.messages.at(-1)?.text}</span>
+        </span>
+      )}
     </span>
   );
 }

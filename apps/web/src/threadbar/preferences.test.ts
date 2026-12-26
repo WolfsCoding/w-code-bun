@@ -12,7 +12,7 @@ test("sidebar responds to device preferences, local overrides and modal shortcut
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage({
-      viewport: { width: 520, height: 730 },
+      viewport: { width: 520, height: 800 },
       reducedMotion: "reduce",
     });
     page.setDefaultTimeout(2500);
@@ -47,7 +47,9 @@ test("sidebar responds to device preferences, local overrides and modal shortcut
     await menu("Project Folders");
     const folders = page.locator(".tb-group .tb-toggle");
     expect(await folders.locator(".clip").allTextContents()).toEqual(["orbit", "comet"]);
-    expect(await folders.locator(".tb-total").allTextContents()).toEqual(["2", "1"]);
+    await folders.first().click();
+    expect(await folders.locator(".tb-total").allTextContents()).toEqual(["2"]);
+    await folders.first().click();
     await page.getByLabel("Project options").nth(1).click();
     await page.getByText("New Thread in comet", { exact: true }).click();
     expect(await page.locator("body").getAttribute("data-started")).toBe("/comet");
@@ -111,14 +113,15 @@ test("sidebar responds to device preferences, local overrides and modal shortcut
     await question.getByRole("button", { name: "Unpin" }).click();
     expect(await row("Pinned").getAttribute("data-section")).toBe("Active");
     await page.locator(".tb-toggle").filter({ hasText: "Settled" }).click();
-    await button("Past").hover();
-    await row("Past").getByLabel("Archive Thread").click();
+    await button("Past").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Archive Thread" }).click();
     await question.getByRole("button", { name: "Cancel" }).click();
     expect(await row("Past").getAttribute("data-section")).toBe("Settled");
     await button("Past").click({ button: "right" });
     await page.getByRole("menuitem", { name: "Archive Thread" }).click();
     await question.getByRole("button", { name: "Archive" }).click();
-    await page.locator(".tb-toggle").filter({ hasText: "Archived" }).waitFor();
+    await row("Past").waitFor({ state: "detached" });
+    expect(await page.locator(".tb-toggle").filter({ hasText: "Archived" }).count()).toBe(0);
     await button("Busy").click({ button: "right" });
     expect(await page.getByRole("menuitem", { name: "Delete Thread" }).isDisabled()).toBeTrue();
     await page.keyboard.press("Escape");

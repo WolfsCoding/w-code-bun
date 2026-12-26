@@ -177,7 +177,7 @@ try {
   const view = page.getByRole("region", { name: "Subagent: Find every search call" });
   const theirsLog = view.getByRole("log");
   await theirsLog.getByText("Look", { exact: true }).waitFor();
-  await theirsLog.getByText("Read src/search.ts").first().waitFor();
+  await theirsLog.getByText("Reading src/search.ts").first().waitFor();
   await theirsLog.getByRole("timer").waitFor();
   assert.equal(await view.getByRole("button", { name: /Rewind|Edit from|Fork|Review/ }).count(), 0);
   await capture("timeline-working");
