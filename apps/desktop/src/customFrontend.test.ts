@@ -207,6 +207,7 @@ test("a dev server's address shows its page, and the page returns when the same 
 
 test("the picker offers running servers, keeps what was typed and closes once a frontend is used", async () => {
   const used: string[] = [];
+  const grown: number[] = [];
   let closed = 0;
   const running = { server: "http://127.0.0.1:5873", root: "C:\\code\\<fork>" };
   const picker = servePicker({
@@ -217,6 +218,7 @@ test("the picker offers running servers, keeps what was typed and closes once a 
       if (source === "wrong") throw Error("No <server> answers");
       return source !== "declined";
     },
+    grow: (by) => grown.push(by),
     close: () => closed++,
   });
   const press = (action: string, form: Record<string, string>) =>
@@ -235,6 +237,8 @@ test("the picker offers running servers, keeps what was typed and closes once a 
     expect(refused).toContain("No &lt;server&gt; answers");
     expect(refused).toContain('value="wrong"');
     expect(await (await press("use", { source: "declined" })).text()).toContain('value="declined"');
+    expect((await press("grow", { by: "-42" })).status).toBe(204);
+    expect(grown).toEqual([-42]);
     expect(closed).toBe(0);
     expect((await press("use", { source: running.server })).status).toBe(204);
     expect(closed).toBe(1);

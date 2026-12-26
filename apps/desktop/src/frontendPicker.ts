@@ -9,6 +9,8 @@ export type PickerActions = {
   browse: () => Promise<string | undefined>;
   /** Shows the frontend. False keeps the picker open. Throws a message for the user. */
   use: (source: string) => Promise<boolean>;
+  /** Makes the window this many pixels taller, or shorter when negative. */
+  grow: (by: number) => void;
   close: () => void;
 };
 
@@ -25,10 +27,11 @@ const styles = `
   --warning: light-dark(#92400e, #fbbf24);
 }
 * { box-sizing: border-box; }
+html { scrollbar-width: none; }
 body, h1, p { margin: 0; }
 body { color: var(--text); background: light-dark(#fdfdfd, #101010); }
 h1 { font-size: 18px; font-weight: 600; }
-form { display: grid; gap: 20px; padding: 22px 24px; }
+form { display: grid; gap: 16px; padding: 18px 20px; }
 header p { margin-top: 3px; color: var(--muted); }
 .field, .source, footer { display: flex; align-items: center; gap: 8px; }
 .field { justify-content: space-between; margin-bottom: 7px; }
@@ -107,6 +110,8 @@ ${
 <button class="primary" id="use">Trust and Use</button>
 </footer></form>
 <script>
+const by = Math.ceil((document.forms[0].getBoundingClientRect().height - innerHeight) * devicePixelRatio);
+if (by) fetch("grow", { method: "POST", body: new URLSearchParams({ by }) });
 addEventListener("keydown", (event) => {
   if (event.key === "Escape") document.getElementById("cancel").click();
   // The first button of a form answers Enter, and that is Browse.
@@ -137,12 +142,17 @@ export function servePicker(actions: PickerActions) {
             "Content-Type": "text/html; charset=utf-8",
             "Cache-Control": "no-store",
             "Content-Security-Policy":
-              "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+              "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
           },
         });
       if (req.method !== "POST") {
         const running = actions.saved === undefined ? (await actions.servers())[0]?.server : undefined;
         return page(actions.saved ?? running ?? "");
+      }
+      if (pathname === secret + "grow") {
+        const by = Number((await req.formData()).get("by"));
+        if (Number.isInteger(by)) actions.grow(by);
+        return new Response(null, { status: 204 });
       }
       if (busy) return new Response(null, { status: 204 });
       busy = true;

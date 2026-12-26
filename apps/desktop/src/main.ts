@@ -148,9 +148,13 @@ async function chooseFrontend() {
       servers: () => runningDevServers(profile),
       browse: () => chooseFolder(),
       use: async (source) => (chosen = await frontend.use(source, acceptChange)),
+      grow(by) {
+        const { width, height } = win.getSize();
+        win.setSize(width, height + by);
+      },
       close: () => win.close(),
     });
-    const size = { width: 576, height: 480 };
+    const size = { width: 520, height: 350 };
     const owner = views.get("")?.getFrame();
     const win = new BrowserWindow({
       title: "Custom frontend",

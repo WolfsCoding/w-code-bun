@@ -165,11 +165,18 @@ try {
   };
   const source = (picker: Page) => picker.getByLabel("Development server URL or build folder");
   const trust = (picker: Page) => picker.getByRole("button", { name: "Trust and Use" }).click();
+  /** The window is as tall as what it shows. */
+  const fits = (picker: Page) =>
+    picker.waitForFunction(
+      () => Math.abs(document.forms[0].getBoundingClientRect().height - innerHeight) <= 1,
+    );
   let picker = await pick();
+  await fits(picker);
   assert.equal(await source(picker).inputValue(), "");
   await source(picker).fill(join(profile, "missing"));
   await trust(picker);
   await picker.getByRole("alert").getByText("index.html").waitFor();
+  await fits(picker);
   await Promise.all([picker.waitForEvent("close"), picker.keyboard.press("Escape")]);
   assert(!existsSync(choice));
   assert.equal(origin(page), address);
@@ -218,6 +225,7 @@ try {
   assert.equal(await source(picker).inputValue(), server.url);
   await picker.getByRole("button", { name: server.url }).click();
   await picker.locator("[aria-pressed=true]").waitFor();
+  await fits(picker);
   const shots = process.argv[2];
   if (shots) await picker.screenshot({ path: join(shots, "picker.png") });
   page = await swap(() => trust(picker));
