@@ -48,7 +48,8 @@ type CodexRecord = {
     info?: { total_token_usage?: Record<string, unknown> };
   };
 };
-type SessionFile = { provider: Provider; id: string; path: string; updated: number };
+/** Codex goes on in another file after a rewind. `part` is the ID that one has besides the session's. */
+type SessionFile = { provider: Provider; id: string; part?: string; path: string; updated: number };
 
 const LISTED = 500;
 const HEAD = 128 * 1024;
@@ -66,7 +67,7 @@ export const sessionHomes = (): SessionHomes => ({
 const uuid = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const names = {
   claude: RegExp(`^(${uuid})\\.jsonl$`, "i"),
-  codex: RegExp(`^rollout-.*-(${uuid})\\.jsonl(?:\\.zst)?$`, "i"),
+  codex: RegExp(`^rollout-.*-(${uuid})(?:_(${uuid}))?\\.jsonl(?:\\.zst)?$`, "i"),
 };
 
 async function sessionFiles(provider: Provider, folder: string, depth: number): Promise<SessionFile[]> {
@@ -75,25 +76,23 @@ async function sessionFiles(provider: Provider, folder: string, depth: number): 
     entries.map(async (entry): Promise<SessionFile[]> => {
       const path = join(folder, entry.name);
       if (entry.isDirectory()) return depth ? sessionFiles(provider, path, depth - 1) : [];
-      const id = !depth && entry.isFile() && names[provider].exec(entry.name)?.[1];
+      const [, id, part] = (!depth && entry.isFile() && names[provider].exec(entry.name)) || [];
       if (!id) return [];
       const details = await stat(path).catch(() => undefined);
-      return details ? [{ provider, id, path, updated: Math.round(details.mtimeMs) }] : [];
+      return details ? [{ provider, id, part, path, updated: Math.round(details.mtimeMs) }] : [];
     }),
   );
   return found.flat();
 }
 
+/** The newest first. The names of Codex's files sort in the order it made them. */
 async function allFiles(provider: Provider, home: string, archived = false) {
   const files = await (provider === "claude"
     ? sessionFiles(provider, join(home, "projects"), 1)
     : sessionFiles(provider, join(home, "sessions"), 3));
   if (archived && provider === "codex")
     files.push(...(await sessionFiles(provider, join(home, "archived_sessions"), 0)));
-  const newest = new Map<string, SessionFile>();
-  for (const file of files.sort((a, b) => b.updated - a.updated))
-    if (!newest.has(file.id)) newest.set(file.id, file);
-  return newest;
+  return files.sort((a, b) => b.updated - a.updated || (a.path < b.path ? 1 : -1));
 }
 
 function parse<T>(text: string): T[] {
@@ -395,16 +394,20 @@ export function savedSessions(homes: SessionHomes) {
         };
     }
   }
-  /** A session that Codex branched off holds its own records and points at the start in another file. */
-  async function codexRecords(id: string, files: Map<string, SessionFile>, end?: number, depth = 0) {
-    const file = files.get(id);
+  /** A session that Codex branched off or rewound points at the start in another file. */
+  async function codexRecords(
+    file: SessionFile | undefined,
+    files: SessionFile[],
+    end?: number,
+    depth = 0,
+  ) {
     if (!file || depth > 20) throw Error("Part of this conversation is missing.");
     const data = await contents(file.path);
     const records = parse<CodexRecord>(data.toString("utf8", 0, end ?? data.length));
     const base = records.find((record) => record.type === "session_meta")?.payload?.history_base;
     if (!base?.thread_id) return records;
     const before: CodexRecord[] = await codexRecords(
-      base.thread_id,
+      files.find(({ id, part = id }) => part === base.thread_id),
       files,
       base.end_byte_offset,
       depth + 1,
@@ -417,9 +420,13 @@ export function savedSessions(homes: SessionHomes) {
       const renamed = await codexNames();
       const lists = await Promise.all(
         (["claude", "codex"] as const).map(async (provider) => {
-          const files = [...(await allFiles(provider, homes[provider])).values()]
-            .filter((file) => !known.has(file.id))
-            .slice(0, LISTED);
+          const newest = new Map<string, SessionFile>();
+          for (const file of await allFiles(provider, homes[provider])) {
+            const { updated } = newest.get(file.id) ?? file;
+            // The start of a rewound session is in its first file.
+            if (!newest.has(file.id) || !file.part) newest.set(file.id, { ...file, updated });
+          }
+          const files = [...newest.values()].filter((file) => !known.has(file.id)).slice(0, LISTED);
           const found: SavedSession[] = [];
           async function next() {
             for (let file = files.shift(); file; file = files.shift()) {
@@ -435,12 +442,12 @@ export function savedSessions(homes: SessionHomes) {
     },
     async read(provider: Provider, id: string): Promise<SavedConversation & { total?: TokenUsage }> {
       const files = await allFiles(provider, homes[provider], true);
-      const file = files.get(id);
+      const file = files.find((file) => file.id === id);
       if (!file) throw Error("This conversation is no longer saved.");
       const conversation =
         provider === "claude"
           ? claudeConversation(parse<ClaudeRecord>((await contents(file.path)).toString()))
-          : codexConversation(await codexRecords(id, files));
+          : codexConversation(await codexRecords(file, files));
       if (!conversation.messages.length) throw Error("This conversation has no messages.");
       return conversation;
     },

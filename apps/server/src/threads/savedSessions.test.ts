@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readdir, realpath, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, realpath, rm, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -125,6 +125,38 @@ test("shows a typed command, a message sent mid-turn and undone Codex turns as t
   ]);
   const codex = await sessions.read("codex", undone);
   expect(codex.messages.map(({ text }) => text)).toEqual(["Keep this", "Kept.", "Then this"]);
+});
+
+test("a Codex conversation that was rewound is read without the turns that were taken back", async () => {
+  const id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const parts = ["bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "cccccccc-cccc-4ccc-8ccc-cccccccccccc"];
+  const meta = (history_base?: object) => ({
+    type: "session_meta",
+    payload: { id, cwd: comet, history_mode: "paginated", history_base },
+  });
+  const turn = (text: string) => [said("user", text), said("assistant", text + " done")];
+  const from = (thread_id: string, kept: Parameters<typeof codexFile>[0]) =>
+    meta({ thread_id, end_byte_offset: Buffer.byteLength(codexFile(kept)) });
+  const first = [meta(), ...turn("One")];
+  const second = [from(id, first), ...turn("Three")];
+  const files = {
+    [id]: [...first, ...turn("Two")],
+    [`${id}_${parts[0]}`]: [...second, ...turn("Four")],
+    [`${id}_${parts[1]}`]: [from(parts[0], second), ...turn("Five")],
+  };
+  const time = new Date("2026-11-05T09:00:00Z");
+  for (const [name, records] of Object.entries(files)) {
+    const path = join(homes.codex, `sessions/2026/11/05/rollout-2026-11-05T09-00-00-${name}.jsonl`);
+    await Bun.write(path, codexFile(records));
+    await utimes(path, time, time);
+  }
+  const sessions = savedSessions(homes);
+  const { messages } = await sessions.read("codex", id);
+  expect(messages.map(({ text }) => text)).toEqual([
+    ...["One", "One done", "Three", "Three done", "Five", "Five done"],
+  ]);
+  const listed = (await sessions.list(new Set())).filter((session) => session.id === id);
+  expect(listed.map(({ title }) => title)).toEqual(["One"]);
 });
 
 test("keeps the first and the latest messages of a long conversation", async () => {
