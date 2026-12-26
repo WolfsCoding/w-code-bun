@@ -107,7 +107,10 @@ const statusArgs = [
   "--",
 ];
 const fieldsBeforePath: Record<string, number> = { "?": 1, "1": 8, "2": 9, u: 10 };
-const diffArgs = ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-relative"];
+const diffArgs = [
+  ...["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-relative"],
+  "--submodule=short",
+];
 // Keep previews applicable even if the user's Git defaults omit path prefixes or context.
 export const patchArgs = [...diffArgs, "--src-prefix=a/", "--dst-prefix=b/", "--unified=3"];
 type Validate = (path: string) => string;

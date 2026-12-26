@@ -60,6 +60,17 @@ test("staged indentation ignores binary, invalid, oversized and non-regular blob
     expect(await ws.indexIndentation(path)).toBeNull();
 });
 
+test("a submodule update is a patch, whatever format the user's Git shows it in", async () => {
+  const [before, after] = ["a", "b"].map((digit) => digit.repeat(40));
+  git("update-index", "--add", "--cacheinfo", `160000,${before},lib`);
+  git("commit", "-m", "Add lib");
+  git("update-index", "--cacheinfo", `160000,${after},lib`);
+  git("config", "diff.submodule", "log");
+  expect(await ws.diff("lib", "staged")).toContain(
+    `-Subproject commit ${before}\n+Subproject commit ${after}`,
+  );
+});
+
 async function selectHunk(path: string, scope: "staged" | "unstaged", hunk: number) {
   const state = await checkout();
   const entry = state[scope].find((item) => item.path === path)!;

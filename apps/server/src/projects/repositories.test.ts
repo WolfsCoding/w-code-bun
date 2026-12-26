@@ -116,3 +116,23 @@ test("branches of a repository stay while an agent works in the project", async 
   await (await turn).text();
   expect((await call<Repo>("git", api)).branch).toBe("main");
 });
+
+test("branches stay while an agent works in a project that is a folder of the repository", async () => {
+  const api = join(root, "api");
+  const web = join(api, "web");
+  await mkdir(web);
+  const vendor = await repository(join(api, "vendor"));
+  for (const path of [api, web, vendor]) await call("addProject", path);
+  const during = async (workspace: string, name: string) => {
+    const working = new Promise<void>((done) => (begun = done));
+    const job = { id: name, provider: "codex", prompt: "go", access: "read-only", workspace };
+    const turn = post("run", { ...job, turnId: crypto.randomUUID(), userText: "go" });
+    await working;
+    const switched = await call("branchAction", api, { kind: "create", name }).then(() => true, String);
+    end();
+    await (await turn).text();
+    return switched;
+  };
+  expect(await during(web, "in-folder")).toContain("An agent is working in this folder.");
+  expect(await during(vendor, "in-other-repository")).toBe(true);
+});

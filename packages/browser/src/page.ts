@@ -131,6 +131,7 @@ export function createPage(chromium: Chromium, session: string, target: string, 
   /** Counts documents, so a reference read from one page never points into the next. */
   let documents = 0;
   let dialog: PageDialog | undefined;
+  let dialogOpened = () => {};
   /** The file field that waits for an answer. */
   let field: number | undefined;
   /** Frames inside the page, whose downloads are the page's. */
@@ -406,6 +407,7 @@ export function createPage(chromium: Chromium, session: string, target: string, 
           value: clip(params.defaultPrompt, 2000),
         };
         on.change({ dialog });
+        dialogOpened();
         break;
       case "Page.javascriptDialogClosed":
         dialog = undefined;
@@ -631,17 +633,24 @@ export function createPage(chromium: Chromium, session: string, target: string, 
       const address = webAddress(url);
       if (!address) throw Error("Only http and https pages open in the built-in browser.");
       on.change({ url: address, error: undefined, notice: undefined, loading: true });
-      const { errorText, isDownload } = await within(send("Page.navigate", { url: address }), 30_000);
-      if (isDownload) {
-        // The page before is still there. A new tab has none and goes back to its start.
-        const { currentIndex, entries } = await history();
-        on.change({ url: entries[currentIndex]?.url ?? "", loading: false });
-        return;
-      }
-      // Aborted means a download or a newer navigation took its place.
-      if (errorText && errorText !== "net::ERR_ABORTED")
-        on.change({ error: failure(errorText), loading: false });
-      return errorText ? failure(errorText) : undefined;
+      // The page before can ask whether to leave it. Chromium answers once somebody has replied.
+      let asked = false;
+      const asks = new Promise<undefined>((resolve) => {
+        dialogOpened = () => resolve(void (asked = true));
+      });
+      const gone = send("Page.navigate", { url: address }).then(async ({ errorText, isDownload }) => {
+        const aborted = errorText === "net::ERR_ABORTED";
+        if (isDownload || (asked && aborted)) {
+          // The page before is still there. A new tab has none and goes back to its start.
+          const { currentIndex, entries } = await history();
+          on.change({ url: entries[currentIndex]?.url ?? "", loading: false });
+          return;
+        }
+        // Aborted means a download or a newer navigation took its place.
+        if (errorText && !aborted) on.change({ error: failure(errorText), loading: false });
+        return errorText ? failure(errorText) : undefined;
+      });
+      return within(Promise.race([gone, asks]), 30_000);
     },
     async go(delta: -1 | 1) {
       const { currentIndex, entries } = await history();

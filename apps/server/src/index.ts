@@ -773,9 +773,17 @@ export function startHost(options: HostOptions) {
     return !!job || left.close(id);
   }
   const outputs = commandOutputs();
-  /** Whether an agent works in a folder, or around it when it is a repository in a project. */
+  const repositoryAround = (folder: string): string | undefined => {
+    if (existsSync(join(folder, ".git"))) return folder;
+    const parent = dirname(folder);
+    return parent === folder ? undefined : repositoryAround(parent);
+  };
+  /** Whether an agent works in a repository, or around it when it is one in a project. */
   const working = (root: string) =>
-    [...jobs.values()].some((job) => job.root === root || job.root === repositoryHolders.get(root));
+    [...jobs.values()].some(
+      (job) =>
+        [root, repositoryHolders.get(root)].includes(job.root) || repositoryAround(job.root) === root,
+    );
   let releaseAwake: (() => void) | undefined;
   function syncAwake() {
     const wanted = !stopping && jobs.size > 0 && resolvePreferences(preferences.read()).keepAwake;

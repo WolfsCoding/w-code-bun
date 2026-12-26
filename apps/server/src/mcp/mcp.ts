@@ -87,11 +87,15 @@ export function mcpStore(
 
   const grants = grantStore(secrets, vault);
   const signIns = new Map<string, { flow: SignIn; done: Promise<McpServerEntry[]> }>();
-  /** Puts a sign-in in the place of the one `server` had, unless the server changed since. */
-  const replaceGrant = (server: McpServer, grant?: Grant) =>
+  /**
+   * Replaces the sign-in of `server`, unless the server changed since. A turn that `renews` it does
+   * so only while the user has not signed in or out meanwhile.
+   */
+  const replaceGrant = (server: McpServer, grant?: Grant, renews = false) =>
     change(async () => {
       const now = list().find(({ id }) => id === server.id);
-      if (!now || party(now) !== party(server) || now.grant?.join() !== server.grant?.join()) return;
+      if (!now || party(now) !== party(server)) return;
+      if (renews && now.grant?.join() !== server.grant?.join()) return;
       const { grant: before = [], ...rest } = now;
       const keys: string[] = [];
       try {
@@ -276,7 +280,7 @@ export function mcpStore(
           // Read again, as another turn may have renewed it while this one was preparing.
           const signedIn = list().find((server) => server.id === id && server.grant);
           if (signedIn) {
-            const token = await grants.token(signedIn, (grant) => replaceGrant(signedIn, grant));
+            const token = await grants.token(signedIn, (grant) => replaceGrant(signedIn, grant, true));
             values.push({ name: "Authorization", value: "Bearer " + token, sensitive: true });
           }
           servers.push({ name, transport: withValues(transport, values) });

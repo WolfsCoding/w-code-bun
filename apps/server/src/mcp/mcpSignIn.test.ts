@@ -9,7 +9,10 @@ let db: Database;
 let saved: Map<string, string>;
 let tracker: ReturnType<typeof oauthFixture>;
 let store: ReturnType<typeof mcpStore>;
+/** Called when the credential store is about to take a value. */
+let saving: (() => void) | undefined;
 beforeEach(() => {
+  saving = undefined;
   db = new Database(":memory:");
   saved = new Map();
   tracker = oauthFixture();
@@ -17,7 +20,10 @@ beforeEach(() => {
     db,
     (key) => ({
       get: async () => saved.get(key) ?? null,
-      set: async (value) => void saved.set(key, value),
+      async set(value) {
+        saving?.();
+        saved.set(key, value);
+      },
       delete: async () => void saved.delete(key),
     }),
     () => true,
@@ -103,6 +109,32 @@ test("a sign-in the provider ended is dropped, and Settings says so", async () =
       statuses: [{ state: "failed", error: expect.stringContaining("Sign in again") }],
     },
   ]);
+  expect(saved.size).toBe(0);
+});
+
+test("a new sign-in counts although a turn renewed or dropped the old one meanwhile", async () => {
+  tracker.rules.lasts = 60;
+  const id = await signedIn();
+  for (const between of [() => {}, tracker.revoke]) {
+    const url = await store.signIn(id);
+    const done = store.signedIn(id);
+    between();
+    await store.forTurn("a", "claude", {});
+    const before = new Set(saved.values());
+    await answerSignIn(url);
+    expect(await done).toMatchObject([{ signedIn: true }]);
+    expect([...saved.values()].filter((value) => before.has(value))).toEqual([]);
+  }
+});
+
+test("signing out holds although a turn renews the sign-in at that moment", async () => {
+  tracker.rules.lasts = 60;
+  const id = await signedIn();
+  let out: Promise<unknown> | undefined;
+  saving = () => void (out ??= store.signOut(id));
+  await store.forTurn("a", "claude", {});
+  await out;
+  expect(store.entries()).toMatchObject([{ signedIn: false }]);
   expect(saved.size).toBe(0);
 });
 

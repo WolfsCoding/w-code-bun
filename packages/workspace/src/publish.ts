@@ -6,7 +6,7 @@ const remoteHead = "refs/remotes/origin/";
 
 /** The checked out branch, or "" on a detached HEAD. */
 async function currentBranch(root: string) {
-  return (await git(root, ["symbolic-ref", "--short", "-q", "HEAD"]).catch(() => "")).trim();
+  return (await git(root, ["branch", "--show-current"]).catch(() => "")).trim();
 }
 
 /** The branches last fetched from origin. */

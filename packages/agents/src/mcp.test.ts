@@ -244,6 +244,35 @@ describe("reports", () => {
     ]);
   });
 
+  test("codex keeps its own server where one of the same name uses the other transport", async () => {
+    const home = await mkdtemp(join(tmpdir(), "wcb-codex-home-"));
+    try {
+      await Bun.write(
+        join(home, "config.toml"),
+        '[mcp_servers.notes]\nurl = "https://notes.example/mcp"\n[mcp_servers.tracker]\nurl = "https://old.example/mcp"\n',
+      );
+      const reports: McpReport[] = [];
+      const given = {
+        servers: [notes, tracker],
+        report: (items: McpReport[]) => reports.push(...items),
+      };
+      const turn = input("codex", "auto");
+      const { args } = await prepareServers(turn, buildArgs(turn), given, { CODEX_HOME: home });
+      expect(args.filter((arg) => arg.startsWith("mcp_servers.notes."))).toEqual([]);
+      expect(args).toContain('mcp_servers.tracker.url="https://tracker.example/mcp"');
+      expect(reports).toEqual([
+        {
+          name: "notes",
+          state: "failed",
+          error: "Codex has another server named notes in its own config.toml and uses that one.",
+        },
+        { name: "tracker", state: "unreported" },
+      ]);
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
+  });
+
   test("a secret is replaced wherever a server repeats it", () => {
     const redact = redactor(mcp);
     expect(redact("401 for http-secret and Bearer http-secret")).toBe("401 for •••• and ••••");

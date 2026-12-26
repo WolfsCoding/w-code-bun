@@ -11,15 +11,18 @@ const projectFolders = {
 
 /** The `name` and `description` at the top of a skill file. */
 function header(text: string) {
+  const lines = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? "";
   try {
-    const parsed: unknown = Bun.YAML.parse(/^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? "");
+    const parsed: unknown = Bun.YAML.parse(lines);
     const { name, description } = (parsed ?? {}) as Record<string, unknown>;
     return {
       name: typeof name === "string" ? name.trim() : "",
       description: typeof description === "string" ? description.trim().slice(0, 300) : "",
     };
   } catch {
-    return { name: "", description: "" };
+    // Claude Code also takes text that YAML wants in quotes, such as "Use when: asked".
+    const [, , description = ""] = /^description:[ \t]*(["']?)(.+?)\1\s*$/m.exec(lines) ?? [];
+    return { name: "", description: description.slice(0, 300) };
   }
 }
 

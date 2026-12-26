@@ -10,7 +10,11 @@ type Table = Record<string, Record<string, unknown> | undefined>;
 export function priceOf(table: Table, model: string): ModelPrice | undefined {
   // Claude names its long context variants "model[1m]".
   const key = model.trim().toLowerCase().split("[")[0];
-  const entry = Object.hasOwn(table, key) ? table[key] : undefined;
+  const find = (name: unknown) =>
+    typeof name === "string" && Object.hasOwn(table, name) ? table[name] : undefined;
+  const named = find(key);
+  // "claude-opus-latest" and its like only name the model they stand for.
+  const entry = find(named?.alias_of) ?? named;
   const price = (name: string) => {
     const value = entry?.[name];
     return typeof value === "number" && Number.isFinite(value) ? value : undefined;
