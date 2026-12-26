@@ -163,8 +163,14 @@ function dynamic(a: number[], b: number[], score = (_i: number, _j: number) => 1
   return result.reverse();
 }
 
+/** What the character comparisons of one patch may still cost together. */
+export type Work = { steps: number };
+export const allWork = (): Work => ({ steps: 20_000_000 });
+/** Enough for a run of lines with a few hundred edited characters. */
+const always = 200_000;
+
 type Path = { prev?: Path; x: number; y: number; length: number };
-function myers(a: number[], b: number[]) {
+function myers(a: number[], b: number[], work = allWork()) {
   const n = a.length,
     m = b.length,
     zero = n + m + 2;
@@ -176,12 +182,17 @@ function myers(a: number[], b: number[]) {
   };
   reach[zero] = snake(0, 0);
   paths[zero] = reach[zero] ? { x: 0, y: 0, length: reach[zero] } : undefined;
-  let k = 0;
-  search: for (let d = 1, steps = 0; ; d++) {
+  const most = Math.max(work.steps, always);
+  let k = 0,
+    steps = 0;
+  search: for (let d = 1; ; d++) {
     const low = -Math.min(d, m + (d % 2)),
       high = Math.min(d, n + (d % 2));
     // W Code gives up after five seconds and marks everything. Bound the work instead.
-    if ((steps += high - low) > 20_000_000) return [diff(0, n, 0, m)];
+    if ((steps += high - low) > most) {
+      work.steps = 0;
+      return [diff(0, n, 0, m)];
+    }
     for (k = low; k <= high; k += 2) {
       const top = k === high ? -1 : reach[zero + k + 1];
       const left = k === low ? -1 : reach[zero + k - 1] + 1;
@@ -195,6 +206,7 @@ function myers(a: number[], b: number[]) {
       if (stop === n && stop - k === m) break search;
     }
   }
+  work.steps -= steps;
   const result: Diff[] = [];
   let e1 = n,
     e2 = m;
@@ -397,23 +409,29 @@ function joinLong(a: Slice, b: Slice, input: Diff[]) {
   return result;
 }
 
-function refine(a: Slice, b: Slice) {
+function refine(a: Slice, b: Slice, work?: Work) {
   let diffs =
     !a.length || !b.length
       ? [diff(0, a.length, 0, b.length)]
       : a.length + b.length < 500
         ? dynamic(a.codes, b.codes)
-        : myers(a.codes, b.codes);
+        : myers(a.codes, b.codes, work);
   diffs = joinByShifting(a, b, joinByShifting(a, b, diffs));
   return joinLong(a, b, joinNear(extendWords(a, b, shiftAll(a, b, diffs))));
 }
 
 // The inline change ranges for one replaced run of lines.
-export function inlineChanges(before: string[], after: string[], trim: boolean, tail: boolean) {
+export function inlineChanges(
+  before: string[],
+  after: string[],
+  trim: boolean,
+  tail: boolean,
+  work?: Work,
+) {
   const a = new Slice(before, trim, tail),
     b = new Slice(after, trim, tail);
   const result = [before.map((): Span[] => []), after.map((): Span[] => [])];
-  for (const d of refine(a, b)) {
+  for (const d of refine(a, b, work)) {
     a.spans(d.s1, d.e1, result[0]);
     b.spans(d.s2, d.e2, result[1]);
   }
@@ -454,7 +472,7 @@ function joinShort(lines: string[], input: Diff[]) {
 // The changed line ranges of a whole file as W Code's diff editor shows them.
 // Lines are aligned by their trimmed text. With `trim` an edit of leading or
 // trailing whitespace is no change.
-export function lineMappings(original: string[], modified: string[], trim: boolean) {
+export function lineMappings(original: string[], modified: string[], trim: boolean, work = allWork()) {
   if (original.length <= 1 && original.join() === modified.join() && modified.length <= 1) return [];
   if (original.join("\n") === "" || modified.join("\n") === "")
     return [diff(0, original.length, 0, modified.length)];
@@ -484,7 +502,7 @@ export function lineMappings(original: string[], modified: string[], trim: boole
     const lead = !tail && (d.s1 === d.e1 || d.s2 === d.e2) ? 1 : 0;
     const a = new Slice(original.slice(d.s1 - lead, d.e1), trim, tail, !!lead),
       b = new Slice(modified.slice(d.s2 - lead, d.e2), trim, tail, !!lead);
-    for (const inner of refine(a, b)) {
+    for (const inner of refine(a, b, work)) {
       const one = a.range(inner.s1, inner.e1),
         two = b.range(inner.s2, inner.e2);
       // A change that ends at the start of a line leaves that line alone, and

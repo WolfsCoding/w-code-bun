@@ -1,6 +1,6 @@
 import { lineStarts } from "@w-code/editor/model";
 import { syntax, type Token } from "@w-code/editor/syntax";
-import { inlineChanges, type Span } from "./inline";
+import { allWork, inlineChanges, type Span } from "./inline";
 import type { Line, Row } from "./patch";
 import { alignChanges, lineChanges } from "./lineChanges";
 
@@ -89,6 +89,7 @@ function runs(text: string, offset: number, tokens: Token[], ranges: Span[]) {
 export function patchCode(rows: Row[], path: string, split: boolean, ignoreTrim = false) {
   const code = new Map<Line, Run[]>();
   const edits = new Map<Line, Span[]>();
+  const work = allWork();
   const before: Line[] = [],
     after: Line[] = [];
   let removed = 0,
@@ -96,7 +97,7 @@ export function patchCode(rows: Row[], path: string, split: boolean, ignoreTrim 
     note = false;
   function mark(old: Line[], next: Line[], trim: boolean, tail: boolean) {
     const texts = [old, next].map((lines) => lines.map((line) => line.text));
-    inlineChanges(texts[0], texts[1], trim, tail).forEach((lines, side) =>
+    inlineChanges(texts[0], texts[1], trim, tail, work).forEach((lines, side) =>
       lines.forEach((spans, i) =>
         // W Code's stacked view draws no empty marker on a removed line.
         edits.set(

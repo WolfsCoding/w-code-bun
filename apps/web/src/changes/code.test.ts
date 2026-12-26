@@ -157,3 +157,27 @@ test("inline changes leave out edge whitespace only while trim whitespace is ign
   // The added line ends with an empty mark where the removed one had spaces.
   expect(marked(false)).toEqual(["  run", "  ", "\tgo", " |"]);
 });
+
+test("a patch with many rewritten sections keeps marks in short edits and bounds the long ones", () => {
+  const word = (i: number, part: number) => ((i * 2654435761 + part * 40503) >>> 0).toString(36);
+  const lines = (section: number, sign: string, part: number) =>
+    Array.from({ length: 45 }, (_, i) => {
+      const at = section * 1000 + i;
+      return `${sign}${word(at, part)} = ${word(at, part + 1)}(${word(at, part + 2)});\n`;
+    }).join("");
+  const sections = Array.from(
+    { length: 30 },
+    (_, i) => `@@ -${i * 100 + 1},45 +${i * 100 + 1},45 @@\n${lines(i, "-", 1)}${lines(i, "+", 4)}`,
+  );
+  const patch = sections.join("") + "@@ -9000 +9000 @@\n-limit = 10;\n+limit = 20;\n";
+  const { rows } = parsePatch(patch, false);
+  const code = patchCode(rows, "a.txt", false);
+  const marked = (row?: (typeof rows)[number]) =>
+    code
+      .get(row!.left!)
+      ?.filter((run) => run.changed)
+      .map((run) => run.text);
+  const added = rows.filter((row) => row.left?.sign === "+");
+  expect(marked(added.at(-1))).toEqual(["20"]);
+  expect(marked(added.at(-2))).toEqual([added.at(-2)!.left!.text]);
+});

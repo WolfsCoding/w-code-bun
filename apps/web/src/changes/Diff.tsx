@@ -424,6 +424,11 @@ export function FilePatch({
       onMetadataChange?.(null);
     };
   }, [path, given, scope, from, unavailable, showContext, single, deleted, onMetadataChange]);
+  // Without its height every file of a long list would be in view at once, and all would render.
+  const waiting =
+    given &&
+    !patch &&
+    `calc(${Math.min(given.split("\n").length, limit)} * (var(--code-size, 13px) + 5px))`;
   const parts = useMemo(() => textHunks(entry, patch), [entry, patch]);
   const show = !!whitespace?.show;
   // The notes are new with every render. Only their lines matter to the rows.
@@ -484,6 +489,7 @@ export function FilePatch({
         return Math.max(1, Math.floor(width / ch));
       });
       setColumns((prev) => (prev[0] === counts[0] && prev[1] === counts[1] ? prev : counts));
+      if (!split) return;
       let extra = 0;
       for (const text of pane.querySelectorAll<HTMLElement>(".patch-text.pan")) {
         extra = Math.max(extra, text.firstElementChild!.scrollWidth - text.clientWidth);
@@ -834,7 +840,7 @@ export function FilePatch({
             <p className="muted">Unsaved editor changes are excluded.</p>
           )}
           {!rows.length ? (
-            <p className="muted">
+            <p className="muted" style={waiting ? { height: waiting } : undefined}>
               {projected
                 ? `Only ${(trimmed.hidden ?? "whitespace").toLowerCase()} changes, which are hidden.`
                 : metadata.join(" · ") || message}

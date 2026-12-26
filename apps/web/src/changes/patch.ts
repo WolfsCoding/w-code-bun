@@ -1,4 +1,4 @@
-import { lineMappings } from "./inline";
+import { allWork, lineMappings, type Work } from "./inline";
 
 export type ChangePosition = { hunk: number; index: number };
 export type Line = {
@@ -117,7 +117,7 @@ export function parsePatch(patch: string, split: boolean) {
 // on that side. `hunks` names the Git hunks whose shown lines are not exactly
 // their Git change lines, true where one of them is hidden. Staging such a
 // hunk whole would stage something else than is shown.
-export function whitespacePreview(rows: Row[], split: boolean, show: boolean) {
+export function whitespacePreview(rows: Row[], split: boolean, show: boolean, work?: Work) {
   const old: Line[] = [],
     next: Line[] = [];
   for (const row of rows) {
@@ -128,7 +128,7 @@ export function whitespacePreview(rows: Row[], split: boolean, show: boolean) {
   }
   if (!old.length || !next.length) return;
   const text = (line: Line) => line.text;
-  const changes = lineMappings(old.map(text), next.map(text), !show);
+  const changes = lineMappings(old.map(text), next.map(text), !show, work);
   const result: Row[] = [];
   const hunks = new Map<number, boolean>(),
     placed = new Set<number>();
@@ -198,6 +198,7 @@ export function whitespacePreview(rows: Row[], split: boolean, show: boolean) {
 export function hunkPreviews(rows: Row[], split: boolean, keep?: (hunk: Row[]) => boolean) {
   const shown: Row[] = [];
   const hunks = new Map<number, boolean>();
+  const work = allWork();
   let found = false,
     whitespace = false,
     plain = true,
@@ -207,7 +208,7 @@ export function hunkPreviews(rows: Row[], split: boolean, keep?: (hunk: Row[]) =
     while (end < rows.length && rows[end].hunkIndex === undefined) end++;
     const [header, ...lines] = rows.slice(start, end);
     start = end;
-    const view = whitespacePreview(lines, split, false);
+    const view = whitespacePreview(lines, split, false, work);
     if (!view) {
       shown.push(header, ...lines);
       plain = false;
