@@ -16,6 +16,9 @@ type Options = {
   projects: () => string[];
   machine?: Partial<Machine>;
 };
+const PULSE = 1000;
+/** As in T3 Code. */
+const STALL = 2000;
 export function diagnostics(database: string, options: Options) {
   const folder = join(dirname(database), "logs");
   // The desktop app and the web workbench can share a profile, and each has a database of its own.
@@ -24,11 +27,20 @@ export function diagnostics(database: string, options: Options) {
   const saved = join(folder, name + "-report.txt");
   let last: Diagnostics | undefined;
   const watched = resources(() => [dirname(database), ...options.projects()], options.machine);
+  // Everything in the app shares this thread. When something holds it up, the log says so.
+  let beat = performance.now();
+  const pulse = setInterval(() => {
+    const late = performance.now() - beat - PULSE;
+    beat += PULSE + late;
+    if (late >= STALL) log.stall("host", late / 1000);
+  }, PULSE);
+  pulse.unref();
   return {
     log,
     history: watched.history,
     low: watched.low,
     close() {
+      clearInterval(pulse);
       watched.close();
       log.close();
     },

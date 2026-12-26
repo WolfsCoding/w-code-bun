@@ -152,6 +152,7 @@ export async function fakeCodex(mode: string, args: string[], lines: Lines) {
       say("MCP " + reply.action);
       return end();
     }
+    if (mode === "steer-dies") return say("Listening");
     if (mode === "steer") {
       item({ type: "commandExecution", id: "work", command: "bun test", status: "inProgress" }, false);
       if (!steers.length) await new Promise<void>((resolve) => (steered = resolve));
@@ -217,6 +218,14 @@ export async function fakeCodex(mode: string, args: string[], lines: Lines) {
       notify("turn/completed", { threadId: child, turn: { id: "child-turn", status: "completed" } });
       start();
       say("Scout found it");
+      return end();
+    }
+    if (mode === "lost-agent") {
+      const call = { type: "collabAgentToolCall", status: "completed", receiverThreadIds: ["agent-1"] };
+      item({ ...call, id: "spawn", tool: "spawnAgent", prompt: "Look around" });
+      const agentsStates = { "agent-1": { status: "shutdown", message: null } };
+      item({ ...call, id: "close", tool: "closeAgent", agentsStates });
+      say("Closed it");
       return end();
     }
     const total = usage(1200, 800, 300, 100);
@@ -358,6 +367,7 @@ export async function fakeCodex(mode: string, args: string[], lines: Lines) {
       return { turn: { id: turn, status: "inProgress" } };
     },
     "turn/steer": ({ input }) => {
+      if (mode === "steer-dies") process.exit(3);
       steers.push(input[0].text);
       steered();
       return { turnId: turn };

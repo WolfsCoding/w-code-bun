@@ -51,8 +51,15 @@ export function connect(
         );
     })
     .finally(() => (open = false));
+  // Those who watch `closed` can say why it ended, so they come first.
+  void Promise.allSettled([closed, cli.child.exited, cli.stderr]).then(() =>
+    setTimeout(() => {
+      for (const { reject } of waiting.values()) reject(Error(`${name} closed the connection.`));
+      waiting.clear();
+    }),
+  );
   return {
-    /** Settles once the server is gone. A call it left open stays open, so watch this too. */
+    /** Settles once the server is gone. */
     closed,
     notify: (method: string, params?: Json) => send({ method, params }),
     call: (method: string, params: Json) =>

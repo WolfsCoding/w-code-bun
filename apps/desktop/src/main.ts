@@ -1,12 +1,6 @@
 import { on as onMenu, setApplicationMenu } from "electrobun/main/app-menu";
 import { BrowserWindow } from "electrobun/main/browser-window";
-import {
-  openExternal,
-  openFileDialog,
-  openPath,
-  showMessageBox,
-  showItemInFolder,
-} from "electrobun/main/utils";
+import { openExternal, openPath, showItemInFolder } from "electrobun/main/utils";
 import { GlobalShortcut, Screen } from "electrobun/main/native";
 import { join, dirname, resolve } from "node:path";
 import { homedir } from "node:os";
@@ -27,6 +21,7 @@ import { launcher } from "@w-code/launch";
 import { control } from "@w-code/remote/control";
 import { closeQuestion } from "./closeQuestion";
 import { copyFile } from "./copyFile";
+import { openFolderDialog, showMessageBox } from "./dialogs";
 import { defaultSize, windowPlacement } from "./placement";
 import { bridgePreload, openRemoteWindow } from "./remoteWindow";
 import { desktopUpdates } from "./updates";
@@ -85,15 +80,7 @@ const running = () => [...hosts].reduce((count, host) => count + host.running, 0
 const updates = policy?.limits.updates === false ? undefined : await desktopUpdates(profile, running);
 await updates?.installAtStart();
 
-async function chooseFolder(startingFolder = homedir()) {
-  const [path] = await openFileDialog({
-    startingFolder,
-    canChooseFiles: false,
-    canChooseDirectory: true,
-    allowsMultipleSelection: false,
-  });
-  return path || undefined;
-}
+const chooseFolder = (startingFolder = homedir()) => openFolderDialog(startingFolder);
 
 /** Asks for a build folder to open on a project, and then for trust in it. */
 async function chooseBuild(project: string) {
@@ -223,7 +210,9 @@ function openWindow(folder?: string, assets = bundled) {
   }
   /** Whether the page draws the window controls in place of the system's title bar. */
   let chrome = false;
+  let asking = false;
   async function quit() {
+    if (asking) return;
     let question: ReturnType<typeof closeQuestion>;
     try {
       question = closeQuestion(host.running, host.busyTerminals);
@@ -231,7 +220,12 @@ function openWindow(folder?: string, assets = bundled) {
       // An error in here would keep the window from ever closing.
       console.error(error);
     }
-    if (!question || (await showMessageBox(question)).response === 1) views.get(key)?.close();
+    try {
+      asking = true;
+      if (!question || (await showMessageBox(question)).response === 1) views.get(key)?.close();
+    } finally {
+      asking = false;
+    }
   }
   function bringBack() {
     const win = views.get(key);
@@ -396,7 +390,12 @@ function openWindow(folder?: string, assets = bundled) {
     windows?.setWindowIcon(win, join(bundled, "code.ico"));
     // A custom frontend may draw no window controls or menus, or nothing at all. It then gets
     // the system's title bar and a menu that leads back.
-    if (chrome) windows?.installWindowControls(win, host.origin, custom ? () => show(true) : undefined);
+    const lost = (seconds: number) => {
+      host.pageLost(seconds);
+      show();
+    };
+    if (chrome)
+      windows?.installWindowControls(win, host.origin, lost, custom ? () => show(true) : undefined);
     win.on("will-close", (event) => {
       (event as { response: { allow: boolean } }).response = { allow: false };
       let hidden = false;

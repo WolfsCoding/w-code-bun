@@ -359,7 +359,7 @@ async function start(
   async function close() {
     void cli.end();
     await Promise.race([cli.child.exited, Bun.sleep(1500)]);
-    cli.stop();
+    await cli.stop();
     cli.close();
   }
   try {
@@ -648,8 +648,14 @@ async function run(agent: AcpAgent, input: RunInput, emit: Emit, launch: Launch)
   if (open) Object.assign(open.server.handlers, handlers);
   // Stopped by `close` alone, so that it can wait for the agent to save the turn.
   else {
-    const signal = new AbortController().signal;
-    open = { server: await start(agent, launch, { cwd, signal, access }, handlers) };
+    const starting = new AbortController();
+    const halt = () => starting.abort();
+    signal.addEventListener("abort", halt, { once: true });
+    try {
+      open = { server: await start(agent, launch, { cwd, signal: starting.signal, access }, handlers) };
+    } finally {
+      signal.removeEventListener("abort", halt);
+    }
   }
   const current: Session = open;
   const { server } = current;

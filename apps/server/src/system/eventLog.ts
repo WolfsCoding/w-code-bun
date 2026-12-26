@@ -61,6 +61,8 @@ export function eventLog(file: string) {
     request: (method: string, error: unknown) =>
       add({ event: "request", method, problem: describeError(error) }),
     page: (problem: Problem) => add({ event: "page", problem }),
+    stall: (where: "host" | "window", seconds: number) =>
+      add({ event: "stall", where, seconds: Math.round(seconds) }),
     /** Newest first. */
     list() {
       const events = lines(file).slice(-SHOWN);

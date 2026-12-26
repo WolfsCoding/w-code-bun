@@ -334,6 +334,14 @@ test("a stopped turn is cancelled, and a message can join a running one", async 
   expect(await steer!("Too late")).toBeFalse();
 });
 
+test("an agent that never answers can be stopped", async () => {
+  const stop = new AbortController();
+  const { promise } = run("acp", "hi", { signal: stop.signal }, "silent");
+  setImmediate(() => stop.abort());
+  // It settles once the process is gone.
+  expect(await failureOf(promise)).not.toBe("no failure");
+});
+
 test("failures say what to do and keep secrets out", async () => {
   expect(await failureOf(run("kiro", "hi", {}, "signed-out").promise)).toBe(
     "Kiro is not signed in. Sign in under Settings → Providers.",

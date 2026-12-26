@@ -8,10 +8,12 @@ export type Problem = {
   at: string[];
 };
 const outcomes = ["completed", "failed", "stopped"] as const;
+const places = ["host", "window"] as const;
 /** A line of the app's log. Every part is a number, one of a few words, or checked to be a name in code. */
 export type LogEvent = { time: number } & (
   | { event: "start" | "stop" | "unclean" }
   | { event: "crash" | "page"; problem: Problem }
+  | { event: "stall"; where: (typeof places)[number]; seconds: number }
   | { event: "request"; method: string; problem: Problem }
   | {
       event: "turn";
@@ -104,7 +106,7 @@ export function checkedProblem(value: unknown): Problem {
 
 /** Undefined for a line that is no event of this log. */
 export function checkedEvent(value: unknown): LogEvent | undefined {
-  const { time, event, method, provider, outcome, seconds, problem } = record(value);
+  const { time, event, method, provider, outcome, seconds, problem, where } = record(value);
   if (typeof time !== "number" || !Number.isFinite(time)) return;
   switch (event) {
     case "start":
@@ -114,6 +116,10 @@ export function checkedEvent(value: unknown): LogEvent | undefined {
     case "crash":
     case "page":
       return { time, event, problem: checkedProblem(problem) };
+    case "stall": {
+      const place = places.find((item) => item === where);
+      return place && typeof seconds === "number" ? { time, event, where: place, seconds } : undefined;
+    }
     case "request":
       if (!matches(method, methodPattern)) return;
       return { time, event, method: method as string, problem: checkedProblem(problem) };
@@ -145,6 +151,10 @@ export function eventText(event: LogEvent) {
       return "W Code's host stopped on an error";
     case "page":
       return "The window hit an error";
+    case "stall":
+      return event.where === "host"
+        ? `W Code's host stood still for ${duration(event.seconds)}, or the computer slept`
+        : `The window did not answer for ${duration(event.seconds)} and was loaded again`;
     case "request":
       return `The request ${event.method} was refused or failed`;
     case "turn":

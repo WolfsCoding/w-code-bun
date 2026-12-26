@@ -168,6 +168,13 @@ const goalText = ({ objective, status }: Goal) =>
   `Goal ${status.replace(/[A-Z]/g, (letter) => " " + letter.toLowerCase())}: ${objective}`;
 // Codex starts the next turn of a goal milliseconds after the last one. This leaves it time.
 const GRACE = 5000;
+/** What Codex calls an agent that does not work any more, other than by completing. */
+const ENDED: Record<string, Subagent["status"] | undefined> = {
+  errored: "failed",
+  interrupted: "interrupted",
+  shutdown: "interrupted",
+  notFound: "interrupted",
+};
 
 /** All that Codex says about a command, but for what names this one request or only describes it. */
 function commandGrant(params: Params): Grant | undefined {
@@ -350,6 +357,11 @@ async function run(input: RunInput, emitFirst: Emit, launch: Launch) {
           ...(item.prompt ? { task: item.prompt } : {}),
           ...(child ? { parent: child } : {}),
         });
+    // An agent that was closed or lost does not always end its own turn, and nothing waits for it.
+    for (const [id, state] of Object.entries(item.agentsStates ?? {})) {
+      const ended = ENDED[state?.status ?? ""];
+      if (ended && agents.get(id)?.status === "running") agent(id, { status: ended });
+    }
     const value = codexStep(item, completed);
     if (!value) return;
     if (!child && !completed) emit({ type: "status", value: item.type! });
@@ -596,7 +608,7 @@ async function run(input: RunInput, emitFirst: Emit, launch: Launch) {
     // The app server saves the session, ends its commands and leaves when its input ends.
     void cli.end();
     await Promise.race([cli.child.exited, Bun.sleep(1500)]);
-    cli.stop();
+    await cli.stop();
     cli.close();
     await mcp?.clean();
     leave();
@@ -953,7 +965,7 @@ async function commands(scope: CommandScope, launch: Launch) {
       })),
     ];
   } finally {
-    cli.stop();
+    await cli.stop();
     cli.close();
   }
 }

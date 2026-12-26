@@ -32,17 +32,35 @@ export function checkTokens(input: Partial<RunInput>) {
 }
 export const isShim = (binary: string) => /\.(cmd|bat)$/i.test(binary);
 
-export function stopProcess(child: { pid: number; exitCode: number | null; kill: () => void }) {
+let leaving = false;
+/** From now on a process has ended once `stopProcess` returns. What an app that exits started last would not. */
+export const stopAtOnce = () => void (leaving = true);
+
+type Child = { pid: number; exitCode: number | null; kill: () => void };
+const stopping = new Map<Child, Promise<void>>();
+/** Settles once the processes that were told to stop are gone, and let go of their folders. */
+export const allStopped = async () => void (await Promise.all(stopping.values()));
+/** Ends a process with all that it started. Settles once that is done. */
+export async function stopProcess(child: Child): Promise<void> {
   if (child.exitCode !== null) return;
-  if (process.platform === "win32") {
-    const stop = Bun.spawnSync(["taskkill.exe", "/PID", String(child.pid), "/T", "/F"], {
-      stdout: "ignore",
-      stderr: "ignore",
-      timeout: 2000,
-    });
-    if (!stop.exitCode) return;
+  if (process.platform !== "win32") return child.kill();
+  const command = ["taskkill.exe", "/PID", String(child.pid), "/T", "/F"];
+  const options = { stdout: "ignore", stderr: "ignore", windowsHide: true } as const;
+  if (leaving) {
+    if (Bun.spawnSync(command, { ...options, timeout: 2000 }).exitCode !== 0) child.kill();
+    return;
   }
-  child.kill();
+  const known = stopping.get(child);
+  if (known) return known;
+  // It can take seconds on a busy computer, and everything else in the app would wait for it.
+  const stop = Promise.try(() => Bun.spawn(command, { ...options, timeout: 5000 }).exited)
+    .catch(() => undefined)
+    .then((code) => {
+      stopping.delete(child);
+      if (code !== 0 && child.exitCode === null) child.kill();
+    });
+  stopping.set(child, stop);
+  return stop;
 }
 
 /** How long after its end a process is still read. */
@@ -51,7 +69,7 @@ const LAST_WORDS = 1000;
  * What a process writes, until it ends. A command it left behind can hold the pipe open for as long
  * as it runs, so the pipe alone does not tell.
  */
-async function* outputOf(
+export async function* outputOf(
   { exited }: { exited: Promise<number> },
   stream: ReadableStream<Uint8Array<ArrayBuffer>>,
 ) {
@@ -153,7 +171,8 @@ export function startCli(
     },
     close() {
       signal.removeEventListener("abort", stop);
-      if (child.exitCode === null) child.kill();
+      // Killed on its own, it would leave behind what `stopProcess` is about to end.
+      if (child.exitCode === null && !stopping.has(child)) child.kill();
     },
   };
 }

@@ -2,7 +2,7 @@ import "./insecure";
 import type { Job, Methods, OutputFrame, WireEvent, WorkspaceMethods } from "@w-code/contracts";
 import type { TerminalRequest, TerminalSize } from "@w-code/contracts/terminal";
 import { serveProjectFiles } from "@w-code/editor/language/services";
-import { LONGEST_CALL } from "@w-code/contracts/calls";
+import { alive, LONGEST_CALL } from "@w-code/contracts/calls";
 import { socketCalls } from "./calls";
 import { connected, Disconnected, keepConnected, noAnswer, untilLost } from "./connection";
 
@@ -37,6 +37,8 @@ export async function signOut() {
 }
 /** Fires a "change" event when `listen` hears of one, for what is not part of the saved state. */
 export const hostChanges = new EventTarget();
+/** How often the page asks whether the host is there. A dead connection can look open for minutes. */
+const BEAT = 15_000;
 /** Calls `apply` when another page changed something, and after every new connection. */
 export function listen(apply: () => void) {
   const changed = () => {
@@ -45,7 +47,19 @@ export function listen(apply: () => void) {
   };
   function open() {
     const socket = new WebSocket("/api/live?page=" + page, protocols);
-    socket.onopen = socket.onmessage = changed;
+    let asked = false;
+    const beat = setInterval(() => {
+      if (socket.readyState !== WebSocket.OPEN) return;
+      if (asked) return noAnswer();
+      asked = true;
+      socket.send(alive);
+    }, BEAT);
+    socket.onopen = changed;
+    socket.onmessage = ({ data }) => {
+      asked = false;
+      if (data !== alive) changed();
+    };
+    socket.addEventListener("close", () => clearInterval(beat));
     return socket;
   }
   return keepConnected(open, (code) => {
@@ -126,11 +140,14 @@ const OPEN_CALLS = new Set([
   "agentEvents",
   "cliRun",
   "snapShots",
+  "devices",
   "deviceVideo",
 ]);
 // A browser keeps at most six requests to a host open, from all its windows together, and every
 // other one waits behind them: files, threads and even Stop.
 const MOST_REQUESTS = 4;
+/** Long enough for a large thread over a phone's connection. The page then connects and saves again. */
+const LONGEST_SAVE = 120_000;
 let requests = 0;
 const overSocket = socketCalls(() => new WebSocket("/api/calls?page=" + page, protocols));
 async function send(name: string, body: BodyInit, type: string, signal?: AbortSignal) {
@@ -140,15 +157,17 @@ async function send(name: string, body: BodyInit, type: string, signal?: AbortSi
       if (answer) return answer;
     }
   requests++;
+  const connection = untilLost();
   try {
     return await fetch("/api/" + name, {
       method: "POST",
       headers: { authorization: "Bearer " + token, "Content-Type": type, "x-w-code-page": page },
       body,
-      signal,
+      signal: signal ? AbortSignal.any([signal, connection.signal]) : connection.signal,
     });
   } finally {
     requests--;
+    connection.stop();
   }
 }
 async function request(name: string, body: BodyInit, type: string, signal?: AbortSignal) {
@@ -178,7 +197,9 @@ export async function call<M extends Exclude<keyof Methods, keyof WorkspaceMetho
   name: M,
   ...args: Parameters<Methods[M]>
 ): Promise<ReturnType<Methods[M]>> {
-  return (await post(name, args)).json();
+  // Saves go one after the other, so one that is never answered would hold up all that follow.
+  const signal = name === "persist" ? AbortSignal.timeout(LONGEST_SAVE) : undefined;
+  return (await post(name, args, signal)).json();
 }
 /** Waits until the host has events after `seen`. Stop it when nobody waits for them any more. */
 export async function nextEvents<M extends "taskEvents" | "agentEvents">(

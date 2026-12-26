@@ -1,6 +1,6 @@
 import type { Socket } from "bun";
 
-type Peer = { other?: Socket<Peer>; waiting: Buffer[] };
+type Peer = { other?: Socket<Peer>; waiting: Buffer[]; dead?: boolean };
 
 /**
  * A connection to the host that can be cut. The page opens `url`, and the port in what it sends is
@@ -14,7 +14,8 @@ export function cable(hostUrl: string) {
     Buffer.from(data.toString("latin1").replaceAll(`127.0.0.1:${from}`, `127.0.0.1:${to}`), "latin1");
   // Bun's sockets take what fits, and the rest waits for `drain`.
   function send(socket: Socket<Peer>, data: Buffer) {
-    const { waiting } = socket.data;
+    const { waiting, dead } = socket.data;
+    if (dead) return;
     if (waiting.length) return void waiting.push(data);
     const sent = socket.write(data);
     if (sent < data.length) waiting.push(data.subarray(sent));
@@ -75,6 +76,11 @@ export function cable(hostUrl: string) {
         socket.terminate();
       }
       open.clear();
+    },
+    /** What is open looks open and carries nothing more, as after a change of network. */
+    silence() {
+      for (const socket of open)
+        for (const end of [socket, socket.data.other]) if (end?.data) end.data.dead = true;
     },
     join() {
       cut = false;

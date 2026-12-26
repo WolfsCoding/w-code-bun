@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { realpath, rm } from "node:fs/promises";
 import { resolve } from "node:path";
-import { kinds, packFrame, readFrame } from "@w-code/contracts/calls";
+import { alive, kinds, packFrame, readFrame } from "@w-code/contracts/calls";
 import { fixture } from "@w-code/testing/fixture";
 import { startHost } from "..";
 import { pageCalls } from "./calls";
@@ -82,6 +82,23 @@ test("answers many calls at once over one socket, with the status a request woul
     expect(text).toContain("Stopped");
   }
   page.socket.close();
+});
+
+test("tells a page that asks that it is still there", async () => {
+  const token = new URL(host.url).hash.slice(1);
+  await fetch(host.origin + "/api/init", {
+    method: "POST",
+    headers: { origin: host.origin, authorization: "Bearer " + token, "x-w-code-page": "p" },
+    body: "[]",
+  });
+  const socket = new WebSocket(host.origin.replace("http", "ws") + "/api/live?page=p", {
+    protocols: ["w-code", token],
+    headers: { origin: host.origin },
+  } as unknown as string[]);
+  const heard = new Promise((resolve) => (socket.onmessage = ({ data }) => resolve(data)));
+  socket.onopen = () => socket.send(alive);
+  expect(await heard).toBe(alive);
+  socket.close();
 });
 
 test("only opens for this session's own page", async () => {

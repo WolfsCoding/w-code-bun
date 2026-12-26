@@ -75,7 +75,7 @@ export type CodexItem = {
   changes?: { path: string; kind: { type: string; move_path?: string | null }; diff?: string }[];
   result?: { content?: unknown } | null;
   error?: { message?: string } | null;
-  agentsStates?: Record<string, { message?: string | null } | undefined>;
+  agentsStates?: Record<string, { status?: string; message?: string | null } | undefined>;
 };
 type ClaudeBlock = {
   id?: string;

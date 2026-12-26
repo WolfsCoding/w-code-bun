@@ -3,7 +3,7 @@ import { agents, findCli, type Launch } from "@w-code/agents";
 import { accountName, refOf, type Account, type AccountRef } from "@w-code/agents/accounts";
 import type { CliAction, CliInfo, CliRun } from "@w-code/agents/clis";
 import { redactor, startOfSecret } from "@w-code/agents/mcp";
-import { commandFor, stopProcess, withEnv } from "@w-code/agents/process";
+import { commandFor, outputOf, stopProcess, withEnv } from "@w-code/agents/process";
 import { providerInfo, type Provider } from "@w-code/agents/providers";
 import type { accountStore } from "./accounts";
 import type { AgentRegistry } from "./registry";
@@ -315,9 +315,10 @@ export function cliTools({
           child.stdin?.write(text + "\n");
           void child.stdin?.flush();
         };
-        const follow = async (stream: ReadableStream<Uint8Array>) => {
+        const follow = async (stream: ReadableStream<Uint8Array<ArrayBuffer>>) => {
           const decoder = new TextDecoder();
-          for await (const chunk of stream) print(decoder.decode(chunk, { stream: true }));
+          for await (const chunk of outputOf(child, stream))
+            print(decoder.decode(chunk, { stream: true }));
         };
         try {
           await Promise.all([follow(child.stdout), follow(child.stderr)]);

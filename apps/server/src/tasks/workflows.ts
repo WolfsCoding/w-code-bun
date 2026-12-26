@@ -264,6 +264,8 @@ export function workflowRuns(db: Database, deps: Deps) {
     next: () =>
       going
         .all()
+        // One that is to halt starts no step, so its time would come again and again.
+        .filter(({ run }) => !stopping.has(run) && !refused.has(run) && !one.get(run)?.hold)
         .flatMap(({ run }) => steps.of(run))
         .flatMap(({ outcome, again }) => (outcome === "retrying" && again !== undefined ? [again] : [])),
     retry() {
