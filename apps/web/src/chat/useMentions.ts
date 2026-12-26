@@ -37,6 +37,7 @@ function listReferences(ws: Workspace, query: string) {
           name: `#${pull.number} ${pull.title}`,
           hint: `${pull.draft ? "draft" : pull.state} · ${pull.author}`,
           mention: referenceLink("pull", pull),
+          pull,
           number: pull.number,
           updated: Date.parse(pull.updatedAt) || 0,
         });
@@ -93,7 +94,7 @@ function linkedReferences(thread: Thread): Reference[] {
     linked: true,
   });
   return [
-    ...(thread.pullRequests ?? []).map((link) => row("pull", link)),
+    ...(thread.pullRequests ?? []).map((link) => ({ ...row("pull", link), pull: link })),
     ...(thread.issues ?? []).map((link) => row("issue", link)),
   ];
 }
@@ -195,6 +196,7 @@ export function useMentions(
           group: "Models",
           name: model.name,
           hint: names[model.provider],
+          provider: model.provider,
           mention: mentionLink(model.name, { kind: "model", provider: model.provider, id: model.id }),
         })),
     ];

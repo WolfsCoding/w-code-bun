@@ -98,13 +98,37 @@ try {
   await list.getByText("/goal", { exact: true }).waitFor();
   await list.getByText("$ship", { exact: true }).waitFor();
   assert.deepEqual(await names(), [
-    ...["/model", "/attach", "/actions", "/permissions", "/fork", "/side", "/clear"],
+    ...["/model", "/attach", "/secret", "/actions", "/permissions", "/fork", "/side", "/btw", "/clear"],
     ...["/compact", "/goal", "/tidy", "$ship"],
   ]);
   await shot("codex-list");
+  await input.fill("/skill:");
+  assert.deepEqual(await names(), ["/tidy", "$ship"]);
   // In the middle of a message the agent would not run them.
   await input.fill("Look at /");
-  assert.ok(!(await names()).some((name) => ["/compact", "/clear"].includes(name)));
+  await list.getByText("$ship", { exact: true }).waitFor();
+  assert.deepEqual(await names(), ["/model", "/attach", "/secret", "$ship", "$tidy"]);
+
+  // ":" puts the text of a skill into the message, and leaves a smiley alone.
+  await input.fill("Fine :)");
+  assert.equal(await list.count(), 0);
+  await input.fill("First :sh");
+  await list.getByRole("option", { name: ":ship Project", exact: true }).waitFor();
+  await shot("skill-text");
+  await input.press("Enter");
+  await list.waitFor({ state: "detached" });
+  await page.waitForFunction(() =>
+    document.querySelector(".composer")!.textContent!.includes("Ship it."),
+  );
+  assert.equal(await draftOf(input), "First Ship it.");
+
+  // /secret opens the dialog, also in the middle of a message.
+  await input.fill("Use /secr");
+  await input.press("Enter");
+  await page.getByRole("dialog").getByText("secret", { exact: false }).first().waitFor();
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "detached" });
+  assert.equal(await draftOf(input), "Use ");
 
   // The saved conversation has no session yet, so a command would run without it.
   await input.fill("/compact ");
@@ -202,7 +226,7 @@ try {
   await thread("Add keyboard shortcuts");
   await input.fill("/");
   await list.getByText("/tidy", { exact: true }).waitFor();
-  assert.deepEqual((await names()).slice(7), ["/tidy", "/compact", "$ship"]);
+  assert.deepEqual((await names()).slice(9), ["/tidy", "/compact", "$ship"]);
   assert.equal(await list.getByText("[files] · Tidy the code (user)", { exact: true }).count(), 1);
   await shot("claude-list");
   await input.fill("$ti");

@@ -96,7 +96,8 @@ import {
   steerBlock,
 } from "./queue";
 import { useSuggestions } from "./composer";
-import { commandBlock, isClear, isCommand, type Suggestion } from "./commands";
+import { commandBlock, isClear, isCommand, skillText, type Suggestion } from "./commands";
+import { SuggestionMenu } from "./SuggestionMenu";
 import { useAgentCommands } from "./useAgentCommands";
 import { isCompact, useStaleContext } from "./compaction";
 import { contextOf } from "./context";
@@ -413,12 +414,13 @@ export function Chat(props: ChatProps) {
     input.current?.focus();
   }, []);
   const agentCommands = useAgentCommands(token[0] === "/" || token[0] === "$", t);
-  const commands = useSuggestions(token, t.tabs, agentCommands ?? [], {
+  const commands = useSuggestions(token, t.tabs, agentCommands, {
     atStart: !t.draft.slice(0, cursor.current - token.length).trim(),
     skillsWithCommands: preferences.skillsInSlashMenu,
+    sideChats: !!props.askAside,
   });
   const mentions = useMentions(token, t, props.threads, props.projects.list, info);
-  const suggestions = [...commands, ...mentions.items];
+  const suggestions = [...mentions.items, ...commands.items];
   const busy = status[t.id];
   const request = requests[0];
   const pending = !!request;
@@ -665,13 +667,30 @@ export function Chat(props: ChatProps) {
     input.current!.insert(text);
     closeSecret();
   }
+  /** Puts the text of a skill into the message, where it can be changed before it is sent. */
+  async function insertSkill({ name, path }: Suggestion, start: number, end: number) {
+    const before = input.current!.text;
+    close();
+    load(true);
+    try {
+      const text = path
+        ? skillText((await ws.call("read", path)).text)
+        : (await call("readSkill", name)).body.trim();
+      if (!text) throw Error(`The skill “${name}” has no text.`);
+      if (input.current?.text === before) input.current.replace(start, end, text);
+    } catch (e) {
+      report(e);
+    }
+    load(false);
+  }
   async function complete(item: Suggestion) {
     const end = cursor.current;
     const start = end - token.length;
+    if (token[0] === ":") return insertSkill(item, start, end);
     // A project skill picked from the / list goes in the way $ would add it. The agent's own
     // skill runs as a command where it can.
     const leads = !t.draft.slice(0, start).trim();
-    const kind = item.agent && leads ? "/" : token[0] === "/" && item.path ? "$" : token[0];
+    const kind = item.agent && leads ? "/" : (item.sign ?? token[0]);
     const typed = kind === "/" && !item.agent ? "" : kind + item.name + (item.directory ? "" : " ");
     // Picking a folder leaves "@folder/" before the cursor, which lists what is in it.
     input.current!.replace(start, end, item.mention ? item.mention + " " : typed);
@@ -698,7 +717,11 @@ export function Chat(props: ChatProps) {
         case "attach":
           pick("attach");
           break;
+        case "secret":
+          askSecret({ name: "", value: "" });
+          break;
         case "side":
+        case "btw":
           props.askAside?.();
           break;
       }
@@ -981,44 +1004,14 @@ export function Chat(props: ChatProps) {
             }}
           >
             {token && !picker && (
-              <div className="chat-suggestions scroll" role="listbox" aria-label="Suggestions">
-                {(mentions.note || !suggestions.length) && (
-                  <p>
-                    {mentions.note ??
-                      (agentCommands || !"$/".includes(token[0]) ? "No matching " : "Loading ") +
-                        {
-                          $: "skills",
-                          "@": "files, threads, projects or models",
-                          "#": "pull requests or issues",
-                          "/": "commands",
-                        }[token[0]]}
-                  </p>
-                )}
-                {suggestions.map((item, i) => [
-                  item.group && item.group !== suggestions[i - 1]?.group && (
-                    <div className="group" key={item.group} role="presentation">
-                      {item.group}
-                    </div>
-                  ),
-                  <button
-                    className="item"
-                    role="option"
-                    aria-selected={i === index}
-                    ref={(node) => {
-                      if (i === index) node?.scrollIntoView({ block: "nearest" });
-                    }}
-                    key={item.mention || item.path || item.name}
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => complete(item)}
-                  >
-                    <span className="clip">
-                      {item.mention ? "" : token[0] === "/" && item.path ? "$" : token[0]}
-                      {item.name}
-                    </span>
-                    <small className="clip">{item.hint}</small>
-                  </button>,
-                ])}
-              </div>
+              <SuggestionMenu
+                trigger={token[0]}
+                items={suggestions}
+                index={index}
+                loading={commands.loading}
+                note={mentions.note}
+                pick={(item) => void complete(item)}
+              />
             )}
             {(attachments.length > 0 || reading) && (
               <DraftAttachments

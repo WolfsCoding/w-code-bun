@@ -1085,6 +1085,21 @@ a.chat-mention:hover {
   color: var(--muted);
   font-size: 11px;
 }
+.workbench .chat-suggestions .item {
+  gap: 8px;
+}
+.chat-suggestions .item > :is(img, svg, .pr-signal) {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+.chat-suggestions .name {
+  flex: 0 1 auto;
+}
+.chat-suggestions small {
+  flex: 1 1 0;
+  margin-left: 0;
+}
 .chat-suggestions button[aria-selected="true"] {
   background: var(--hover);
 }

@@ -58,7 +58,7 @@ export function expandMentions(text: string, threads: Thread[], projects: Projec
 const price = /^\$[\d.][\d.,]*(?:[kmbt]n?)?(?![\p{L}\d])/iu;
 
 const opener =
-  /(?:^|\s)(\/\S*)$|(?:^|[\s(（［「『【〈《、。，；：！？])([@$]\S*|#(?:[\p{L}\p{N}][\p{L}\p{M}\p{N}_-]*)?)$/u;
+  /(?:^|\s)(\/\S*)$|(?:^|[\s(（［「『【〈《、。，；：！？])([@$]\S*|:(?:[\p{L}\p{N}_-]\S*)?|#(?:[\p{L}\p{N}][\p{L}\p{M}\p{N}_-]*)?)$/u;
 
 /** The word before the cursor when it opens the menu, such as "@src" or "#12". */
 export function tokenBefore(text: string, cursor: number) {

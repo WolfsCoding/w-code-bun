@@ -131,9 +131,16 @@ try {
     .filter({ hasText: "Add keyboard shortcuts" })
     .waitFor({ state: "detached" });
   await page.keyboard.press("Control+Backspace");
-  await page.keyboard.type("s");
-  await menu.getByRole("option", { name: "@src/", exact: true }).click();
-  await menu.getByRole("option").filter({ hasText: "@src/project.ts" }).waitFor();
+  // A name finds a file in any folder. A folder lists what is in it.
+  await page.keyboard.type("project.t");
+  const file = menu.getByRole("option", { name: "project.ts src", exact: true });
+  await file.waitFor();
+  assert.ok(await file.locator("img").getAttribute("src"));
+  await shot("files");
+  for (const _ of "project.t") await page.keyboard.press("Backspace");
+  await page.keyboard.type("src");
+  await menu.getByRole("option", { name: "src/", exact: true }).click();
+  await file.waitFor();
   while (!(await draftOf(composer)).endsWith("@")) await page.keyboard.press("Backspace");
   await menu.locator(".group").filter({ hasText: "Models" }).waitFor();
   await shot("names");
