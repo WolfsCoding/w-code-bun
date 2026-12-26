@@ -212,6 +212,8 @@ export type HostOptions = {
   /** Whether the page draws the window controls. Read again on each load. */
   windows?: boolean;
   revealEntry?: (absolutePath: string) => void;
+  /** Puts a file on the clipboard of this computer, to paste in a folder or a message. */
+  copyFile?: (absolutePath: string) => void;
   /** Opens files and folders in other apps on this computer. */
   launcher?: Launcher;
   /** Names a custom frontend. It keeps its own project list, threads and preferences. */
@@ -224,6 +226,8 @@ export type HostOptions = {
   chooseFolder?: (startIn: string) => Promise<string | undefined>;
   openFrontend?: (root: string) => Promise<boolean>;
   openBuiltin?: () => boolean;
+  /** Ends the app, after a question while something runs. */
+  quit?: () => void;
   /**
    * What the shell can show in place of `assets`, on the same projects, threads and agents. The
    * shell asks for trust before `current` changes and then loads the window again.
@@ -1028,6 +1032,12 @@ export function startHost(options: HostOptions) {
       options.revealEntry(path !== undefined ? at.workspace.existingEntry(path) : file);
       return true;
     },
+    copyFile(at, named) {
+      if (!options.copyFile) throw Error("Only the desktop app can copy files.");
+      const { file, path } = replyFile(at.root, named, builtin);
+      options.copyFile(path !== undefined ? at.workspace.existingFile(path) : file);
+      return true;
+    },
     read: (at, path) => at.workspace.read(path),
     save: (at, path, text, version) => at.workspace.save(path, text, version),
     search: (at, q) => at.workspace.search(q),
@@ -1506,6 +1516,7 @@ export function startHost(options: HostOptions) {
         projects: store.list,
         start: agents.start,
         steer: agents.steer,
+        senderOf: agents.senderOf,
         asks: (id) => replies.get(id)?.pending() ?? [],
         respond: (id, request, reply) => replies.get(id)?.respond(request, reply) ?? false,
         turnOf: ({ id }) =>
@@ -2085,6 +2096,7 @@ export function startHost(options: HostOptions) {
         policy,
         desktop: !!options.chooseFolder && !this.device,
         ...(remote ? { remote: { host: remote.label(), device: this.device?.name } } : {}),
+        copyFiles: !!options.copyFile && !this.device,
         popouts: builtin && !!options.popouts && !this.device,
         newProjectsFolder,
         scratch,
@@ -2209,6 +2221,10 @@ export function startHost(options: HostOptions) {
     leftOutput: (id, command) => left.output(id, command),
     async openBuiltin() {
       return options.openBuiltin?.() ?? false;
+    },
+    async quit() {
+      options.quit?.();
+      return !!options.quit;
     },
     async useFrontend() {
       return (await options.customFrontend?.choose()) ?? false;
@@ -2844,6 +2860,10 @@ export function startHost(options: HostOptions) {
       }),
       access: remote.access,
       window: () => ({ url: self.url, kind: options.remote!.kind ?? "app" }),
+      show() {
+        options.remote!.show?.();
+        return !!options.remote!.show;
+      },
       project(folder) {
         requireOpen();
         const { id, name, root } = store.add(ensureFolder(folder));
@@ -2851,6 +2871,8 @@ export function startHost(options: HostOptions) {
         return { name, root };
       },
       gateway: remote.gatewayPort,
+      usageLimits: () => limits(),
+      usage: () => ledger.list(),
       stop() {
         setTimeout(options.remote!.stop ?? self.close, 50);
         return true;
@@ -2861,6 +2883,10 @@ export function startHost(options: HostOptions) {
     /** How many agents are working, or have a command running that closing the host would end. */
     get running() {
       return new Set([...jobs.keys(), ...left.list().map(({ thread }) => thread)]).size;
+    },
+    /** Whether closing the window leaves the app running in the notification area. */
+    get closesToTray() {
+      return resolvePreferences(preferences.read()).closeToTray;
     },
     /** How many terminals a close would interrupt, when the user wants to be asked about that. */
     get busyTerminals() {

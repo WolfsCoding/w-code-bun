@@ -12,6 +12,8 @@ export const threadHelp = `
                                    Send a message, or answer the question the thread waits with
   w-code thread show <id>          Show its state and latest messages
   w-code thread list               List a project's threads, the latest first
+  w-code thread settle|unsettle <id>
+                                   Put it away as done, or back in the list
   w-code thread configure <id>     Show who works on it, or change that`;
 export const threadOptionsHelp = `  --wait                           thread start, send: wait for the reply and print it. Exits
                                    with 1 when the run fails and with 2 when it asks something
@@ -97,7 +99,9 @@ export async function threadCommand(profile: string, [name, ...rest]: string[], 
           facts,
           ...(thread.worktree ? [thread.worktree] : []),
           ...(thread.error ? ["Error: " + thread.error] : []),
-          ...thread.messages.map(({ role, text }) => `\n[${role}]\n${text}`),
+          ...thread.messages.map(
+            ({ role, text, from }) => `\n[${role}${from ? " from " + from : ""}]\n${text}`,
+          ),
         ].join("\n"),
       );
     }
@@ -107,12 +111,17 @@ export async function threadCommand(profile: string, [name, ...rest]: string[], 
       for (const { id, status, title } of threads) say(`${id}  ${status.padEnd(11)}  ${title}`);
       return;
     }
+    case "settle":
+    case "unsettle": {
+      const saved = await control(profile, "threadSettle", id(), name === "settle");
+      return print(saved, saved.settled ? "Settled." : "Back in the list.");
+    }
     case "configure": {
       const saved = await control(profile, "threadConfigure", id(), wanted);
       return print(saved, setup(saved));
     }
     default:
-      throw Error("Use: w-code thread start|send|show|list|configure");
+      throw Error("Use: w-code thread start|send|show|list|settle|unsettle|configure");
   }
 }
 const setup = ({ provider, model, effort }: { provider: string; model: string; effort?: string }) =>

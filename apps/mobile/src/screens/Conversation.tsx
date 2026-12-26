@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import {
   FlatList,
   KeyboardAvoidingView,
@@ -12,11 +12,13 @@ import { issueName, issueRef } from "@w-code/issues/types";
 import { pullRef } from "@w-code/pulls/model";
 import { modelName } from "@w-code/web/chat/models";
 import { queueNotice } from "@w-code/web/chat/queue";
+import { fileLink } from "@w-code/web/chat/reply/paths";
 import { changeDraft, draftOf, dropDraft } from "../core/drafts";
 import { ownText } from "../core/files";
 import { accessTitle } from "../core/modes";
 import { Button, Header, kit, Label, Problem, useWork } from "../ui/kit";
 import { useStart } from "../ui/load";
+import { FileLinks } from "../ui/Markdown";
 import { color } from "../ui/theme";
 import { AttachButton, DraftFiles, Files, useDraft } from "./Attach";
 import { Message } from "./Message";
@@ -34,6 +36,14 @@ export function Conversation(props: ScreenProps & { id: string; message?: number
   // A thread opened from a search starts at the message that matched.
   const at = newest.findIndex(({ i }) => i === target);
   const start = useStart<(typeof newest)[number]>(at < 0 ? undefined : at, newest.length > 0);
+  const root = thread && session.rootOf(thread);
+  const fileLinks = useCallback(
+    (href: string) => {
+      const { path, line } = (root && fileLink(href, root)) || {};
+      if (path) return () => phone.go({ name: "file", host: session.computer.id, id, path, line });
+    },
+    [phone, session, id, root],
+  );
   if (!thread)
     return (
       <Box style={kit.body}>
@@ -83,12 +93,14 @@ export function Conversation(props: ScreenProps & { id: string; message?: number
         data={newest}
         keyExtractor={({ message, i }) => (message.turnId ?? i) + message.role}
         renderItem={({ item: { message, i } }) => (
-          <Message
-            message={message}
-            wholeMessages={session.wholeMessages}
-            isFound={i === target}
-            activity={message === newest[0].message ? doing : undefined}
-          />
+          <FileLinks value={fileLinks}>
+            <Message
+              message={message}
+              wholeMessages={session.wholeMessages}
+              isFound={i === target}
+              activity={message === newest[0].message ? doing : undefined}
+            />
+          </FileLinks>
         )}
         contentContainerStyle={styles.messages}
         keyboardDismissMode="interactive"
@@ -100,6 +112,9 @@ export function Conversation(props: ScreenProps & { id: string; message?: number
           request={request}
           answer={(reply) => session.respond(id, request.id, reply)}
           stop={() => session.stop(id)}
+          keep={(answer) =>
+            changeDraft(id, { text: [text.trimEnd(), answer].filter(Boolean).join("\n\n") })
+          }
         />
       )}
       {queue.length > 0 && (

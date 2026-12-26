@@ -234,7 +234,8 @@ async function tabsCheck(page: Page) {
   const before = (await canvas.boundingBox())!;
   const divider = page.locator("main > .divider:has(+ .right)");
   const at = (await divider.boundingBox())!;
-  await page.mouse.move(at.x + 2, at.y + 200);
+  // It can be grabbed right beside the line too, over the page.
+  await page.mouse.move(at.x + at.width + 1, at.y + 200);
   await page.mouse.down();
   await page.mouse.move(at.x - 180, at.y + 200, { steps: 6 });
   await page.mouse.up();

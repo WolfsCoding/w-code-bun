@@ -19,8 +19,20 @@ const user = dlopen("user32.dll", {
   SetWindowPos: { args: ["ptr", "ptr", "i32", "i32", "i32", "i32", "u32"], returns: "i32" },
   ShowWindowAsync: { args: ["ptr", "i32"], returns: "i32" },
   PostMessageW: { args: ["ptr", "u32", "usize", "usize"], returns: "i32" },
+  FindWindowExW: { args: ["i64", "ptr", "ptr", "ptr"], returns: "ptr" },
 }).symbols;
 
+const shell = dlopen("shell32.dll", {
+  Shell_NotifyIconGetRect: { args: ["ptr", "ptr"], returns: "i32" },
+}).symbols;
+/** Whether the notification area shows the icon with number `id` of a window. */
+function hasIcon(window: Pointer, id: number) {
+  const icon = Buffer.alloc(40);
+  icon.writeUInt32LE(icon.length, 0);
+  icon.writeBigUInt64LE(BigInt(window), 8);
+  icon.writeUInt32LE(id, 16);
+  return shell.Shell_NotifyIconGetRect(ptr(icon), ptr(new Int32Array(4))) >= 0;
+}
 function text(read: typeof user.GetClassNameW, window: Pointer) {
   const buffer = Buffer.alloc(1024);
   return buffer.toString("utf16le", 0, read(window, ptr(buffer), 512) * 2);
@@ -66,7 +78,7 @@ export async function openApp(profile: string, env: Record<string, string> = {})
   await new Promise<void>((done) => socket.listen(0, "127.0.0.1", done));
   const { port } = socket.address() as { port: number };
   socket.close();
-  const launcher = Bun.spawn([join(bin, "launcher.exe")], {
+  const options = {
     cwd: bin,
     env: {
       ...process.env,
@@ -78,9 +90,11 @@ export async function openApp(profile: string, env: Record<string, string> = {})
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`,
       ...env,
     },
-    stdout: "pipe",
-    stderr: "pipe",
-  });
+    stdout: "pipe" as const,
+    stderr: "pipe" as const,
+  };
+  const launch = () => Bun.spawn([join(bin, "launcher.exe")], options);
+  const launcher = launch();
   let output = "";
   for (const stream of [launcher.stdout, launcher.stderr])
     void stream.pipeTo(
@@ -133,6 +147,19 @@ export async function openApp(profile: string, env: Record<string, string> = {})
       /** What Alt+F4 and the title bar send. */
       close: () => post(0x112 /* WM_SYSCOMMAND */, 0xf060 /* SC_CLOSE */),
       ended: () => eventually("the app ends", () => launcher.exitCode !== null),
+      /** What a second start of the app on this profile exits with. */
+      again: () => launch().exited,
+      /** The icon in the notification area, if any. */
+      tray() {
+        const name = Buffer.from("TrayWindowClass\0", "utf16le");
+        let icon: Pointer | null = null;
+        const next = () =>
+          user.FindWindowExW(-3 /* HWND_MESSAGE */, icon, ptr(name), null) as Pointer | null;
+        while ((icon = next())) if (owner(icon) === pid && hasIcon(icon, 1)) break;
+        const found = icon;
+        if (!found) return;
+        return { click: () => user.PostMessageW(found, 0x464, 1, 0x202 /* WM_LBUTTONUP */) };
+      },
       /** The native message box the app shows, if any. */
       box() {
         const box = windows().find(
@@ -140,8 +167,11 @@ export async function openApp(profile: string, env: Record<string, string> = {})
         );
         if (!box) return;
         const buttons = windows(box).filter((child) => text(user.GetClassNameW, child) === "Button");
+        const labels = buttons.map((button) => text(user.GetWindowTextW, button)).filter(Boolean);
+        // It gets its buttons and their labels one after the other.
+        if (labels.length < 2) return;
         return {
-          buttons: buttons.map((button) => text(user.GetWindowTextW, button)).filter(Boolean),
+          buttons: labels,
           /** Its own picture, whatever is in front of it. */
           capture(path: string) {
             const script = `Add-Type -AssemblyName System.Drawing

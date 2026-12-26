@@ -14,9 +14,12 @@ let audio: AudioContext | undefined;
 const clips = new Map<string, Promise<AudioBuffer>>();
 const playingUntil = new Map<string, number>();
 
+const wants = (prefs: Preferences, news: ThreadNews, kind: "sound" | "notifications") =>
+  prefs.notificationMode.includes(kind) && !(prefs.alertsWhenNeeded && news === "done");
+
 /** One sound says a thread is done, another that it needs the user. `front`: W Code has the focus. */
 export async function playAlert(prefs: Preferences, news: ThreadNews, front: boolean) {
-  if (!prefs.notificationMode.includes("sound") || (front && !prefs.soundInFront)) return;
+  if (!wants(prefs, news, "sound") || (front && !prefs.soundInFront)) return;
   // Before the user's first click or key the browser would hold the sound back until then.
   if (typeof AudioContext === "undefined" || !navigator.userActivation?.hasBeenActive) return;
   const file = news === "done" ? "alert-done.mp3" : "alert-needs-you.mp3";
@@ -86,7 +89,7 @@ export async function threadAlert(
   { id, message, news }: { id: string; message: string; news: ThreadNews },
   open: () => void,
 ) {
-  if (!prefs.notificationMode.includes("notifications")) return;
+  if (!wants(prefs, news, "notifications")) return;
   waiting.set(id, waiting.get(id));
   window.addEventListener("focus", readAll, { once: true });
   count();

@@ -1,4 +1,4 @@
-import type { CustomModel } from "@w-code/agents/ownModels";
+import { modelKey, type CustomModel } from "@w-code/agents/ownModels";
 import { heldAccess } from "@w-code/agents/providers";
 import type { BranchNaming } from "@w-code/agents/textPrompts";
 import type { Scheme, SearchEngine } from "@w-code/browser/types";
@@ -51,6 +51,8 @@ export type Preferences = {
   wordWrap: boolean;
   notifications: boolean;
   notificationMode: "off" | "notifications" | "sound" | "notifications-and-sound";
+  /** Threads that finish make no alert and no sound. */
+  alertsWhenNeeded: boolean;
   /** Sounds also play while W Code has the focus. */
   soundInFront: boolean;
   hiddenNavigationEntries: string[];
@@ -85,6 +87,8 @@ export type Preferences = {
   sendShortcut: "enter" | "mod-enter" | "mod-enter-multiline";
   /** What a message sent while a turn runs does unless the other is asked for. */
   followUpBehavior: "steer" | "queue";
+  /** Where a click on a link to a file in a reply shows it. */
+  fileLinks: "dialog" | "editor";
   resizeImages: boolean;
   skillsInSlashMenu: boolean;
   /** Names of skills the agents do not get. Codex and Claude Code can know one by different names. */
@@ -174,6 +178,8 @@ export type Preferences = {
   branchNaming: BranchNaming;
   branchInstructions: string;
   branchPrefix: string;
+  /** Closing the window keeps the app and its agents running behind an icon. Only on Windows. */
+  closeToTray: boolean;
   keepAwake: boolean;
   continueAfterRestart: boolean;
   resumeAfterLimits: boolean;
@@ -213,6 +219,7 @@ export const defaults: Preferences = {
   fontSmoothing: true,
   wordWrap: false,
   notificationMode: "off",
+  alertsWhenNeeded: false,
   soundInFront: false,
   hiddenNavigationEntries: [],
   showHiddenFiles: true,
@@ -241,6 +248,7 @@ export const defaults: Preferences = {
   terminalShells: [],
   sendShortcut: "enter",
   followUpBehavior: "steer",
+  fileLinks: "dialog",
   resizeImages: true,
   skillsInSlashMenu: true,
   disabledSkills: [],
@@ -321,6 +329,7 @@ export const defaults: Preferences = {
   branchNaming: "static",
   branchInstructions: "",
   branchPrefix: "",
+  closeToTray: false,
   keepAwake: true,
   continueAfterRestart: true,
   resumeAfterLimits: true,
@@ -460,10 +469,14 @@ export function applyPatch(stored: StoredPreferences, scope: Scope, patch: Prefe
 export function freshThreadDefaults(previous: Thread, prefs: Preferences) {
   const last = prefs.defaultProvider === "last";
   const provider = prefs.defaultProvider === "last" ? previous.provider : prefs.defaultProvider;
-  const reuse = prefs.reuseModel && previous.provider === provider;
+  const account = last ? previous.account : undefined;
+  const reuse =
+    prefs.reuseModel &&
+    previous.provider === provider &&
+    !prefs.hiddenModels.includes(modelKey({ provider, account }, previous.model));
   return {
     provider,
-    ...(last && previous.account ? { account: previous.account } : {}),
+    ...(account && { account }),
     access: heldAccess(provider, prefs.defaultAccess),
     model: defaultModel(prefs, provider) || (reuse ? previous.model : ""),
     effort: prefs.effort || (reuse ? previous.effort : undefined),

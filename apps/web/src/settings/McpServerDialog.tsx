@@ -18,7 +18,8 @@ import type { Project } from "@w-code/contracts";
 import { Checkbox } from "../ui/Checkbox";
 import { Modal } from "../ui/dialogs";
 import { Segments } from "../ui/Segments";
-import { TextArea, TextField } from "../ui/TextField";
+import { TextField } from "../ui/TextField";
+import { ArgumentRows } from "./ArgumentRows";
 import { Choice } from "./Controls";
 
 const types = { stdio: "Command", http: "URL" } as const;
@@ -133,15 +134,28 @@ export function McpServerDialog({ server, found, taken, projects, save, close }:
                   onChange={(e) => edit({ command: e.target.value })}
                 />
               </Field>
-              <Field label={t("Arguments, one per line")} problem={problemIn("args")}>
-                <TextArea
-                  code
-                  rows={3}
-                  spellCheck={false}
-                  value={draft.args}
-                  onChange={(e) => edit({ args: e.target.value })}
+              <div className="mcp-values" role="group" aria-label={t("Arguments")}>
+                <div>
+                  <span className="pj-picker-label">{t("Arguments")}</span>
+                  <button
+                    type="button"
+                    className="pref-action"
+                    onClick={() => edit({ args: [...draft.args, ""] })}
+                  >
+                    <Plus />
+                    {t("Add argument")}
+                  </button>
+                </div>
+                <ArgumentRows
+                  rows={draft.args}
+                  placeholder="notes-mcp"
+                  change={(args) => edit({ args })}
                 />
-              </Field>
+                {problem?.field === "args" && <p role="alert">{t(problem.message)}</p>}
+                <small>
+                  {t("One per row, in order. Each is passed exactly as written, so leave out quotes.")}
+                </small>
+              </div>
             </>
           )}
           <div

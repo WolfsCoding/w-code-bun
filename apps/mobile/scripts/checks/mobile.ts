@@ -14,6 +14,8 @@ const relay = startRelay({ accessKey, port: 0 });
 const pushes: Push[] = [];
 let onPush = (_: Push) => {};
 const nextPush = () => new Promise<Push>((resolve) => (onPush = resolve));
+/** The phone shows the first part of a reply. */
+const isRead = Promise.withResolvers<void>();
 
 async function machine(label: string) {
   const made = await computer(label, {
@@ -38,7 +40,7 @@ async function machine(label: string) {
           type: "text",
           startsMessage: true,
           value: allow
-            ? "All **12 tests** pass.\n\n| Suite | Tests |\n| --- | --- |\n| search | 9 |\n| tags | 3 |\n\n```ts\nsearchProjects(projects, { query: ' maps ' });\n```\n\n- It trims the query\n- It checks `tags` too"
+            ? "All **12 tests** pass.\n\n| Suite | Tests |\n| --- | --- |\n| search | 9 |\n| tags | 3 |\n\n```ts\nsearchProjects(projects, { query: ' maps ' });\n```\n\n- It trims the query\n- It checks `tags` too\n\nSee [the search](src/search.ts:3) and [the mail](mailto:a@example.com)."
             : "I left the tests alone.",
         });
         return;
@@ -62,6 +64,12 @@ async function machine(label: string) {
         });
         const [place, name] = Object.values(answers!);
         emit({ type: "text", value: `${name} goes into the ${place}.` });
+        return;
+      }
+      if (asked.includes("source")) {
+        emit({ type: "text", value: "It is in [the project][1].\n\nOne moment." });
+        await isRead.promise;
+        emit({ type: "text", value: "\n\n[1]: src/project.ts" });
         return;
       }
       if (asked.includes("deploy")) {
@@ -154,9 +162,20 @@ try {
   await button(phone, "1 step").click();
   await phone.getByText("12 pass").waitFor();
   await shot(phone, "5-answer");
+  // A link to a file opens it at its line. One the phone cannot open is plain text.
+  assert.equal(await phone.getByRole("link", { name: "the mail" }).count(), 0);
+  await phone.getByRole("link", { name: "the search" }).click();
+  await phone.getByText("src/search.ts", { exact: true }).waitFor();
+  await phone.getByText("limit = 25").waitFor();
+  await shot(phone, "5-linked-file");
+  await button(phone, "Back").click();
   await message.fill("Add a filter");
   await button(phone, "Send").click();
+  // An option takes the place of a typed answer, which then stands in the message.
+  await phone.getByLabel("Answer to: Where should the filter go?").fill("Next to the title");
   await phone.getByRole("radio", { name: /^Menu/ }).click();
+  assert.equal(await message.inputValue(), "Next to the title");
+  await message.fill("");
   await phone.getByText("Tag", { exact: true }).waitFor();
   await shot(phone, "6-question");
   await button(phone, "Next").click();
@@ -167,6 +186,12 @@ try {
   await phone.getByLabel("Answer to: What is it called?").fill("Finder");
   await button(phone, "Send answer").click();
   await phone.getByText("Finder goes into the Menu.").waitFor();
+  // Where a link leads can come at the end of a reply that is on screen already.
+  await message.fill("Where is the source?");
+  await button(phone, "Send").click();
+  await phone.getByText("It is in [the project][1].").waitFor();
+  isRead.resolve();
+  await phone.getByRole("link", { name: "the project" }).waitFor();
   await message.fill("Now deploy");
   await button(phone, "Send").click();
   await button(phone, "Always allow in this project").waitFor();

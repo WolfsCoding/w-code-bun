@@ -279,20 +279,23 @@
   overflow-wrap: anywhere;
   font-size: 11px;
 }
-.provider-args,
+.argument-rows,
 .provider-variables {
   display: grid;
   gap: 8px;
   min-width: 0;
+}
+.pref-row .argument-rows,
+.provider-variables {
   margin-top: 12px;
   padding-bottom: 8px;
 }
-.provider-args > div {
+.argument-rows > div {
   display: flex;
   align-items: center;
   gap: 6px;
 }
-:is(.provider-variables, .provider-args) .wc-field {
+:is(.provider-variables, .argument-rows) .wc-field {
   flex: 1;
 }
 .provider-variables > div {

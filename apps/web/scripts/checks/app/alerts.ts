@@ -219,6 +219,26 @@ try {
   await sounds(before + 2);
   assert.deepEqual((await recorded()).sounds.slice(-2), [needsYou, done]);
 
+  // With the other switch a thread that finishes stays quiet, and one that asks does not.
+  const { told: soFar, sounds: played } = await recorded();
+  await start(feed, "Ask quietly");
+  await page.keyboard.press("Control+Comma");
+  await page.getByRole("switch", { name: "Only when a thread needs you" }).click();
+  await page.keyboard.press("Escape");
+  await here(feed);
+  await focus(false);
+  await end("Ask quietly");
+  await alerts(soFar.length + 1);
+  await chat.getByRole("button", { name: "Approve", exact: true }).click();
+  await chat.getByText("Done.").last().waitFor();
+  await row(feed).getByText("Working").waitFor({ state: "detached" });
+  const quiet = await recorded();
+  assert.equal(quiet.told.at(-1)!.body, feed + " needs approval");
+  assert.equal(quiet.told.length, soFar.length + 1);
+  assert.ok(!quiet.sounds.slice(played.length).includes(done));
+  await focus(true);
+  await prefer({ alertsWhenNeeded: false });
+
   // The page reads the running turn again after a reload. What was answered is no news.
   const opened = await row(search).evaluate(
     (item) => item.closest<HTMLElement>("[data-thread]")!.dataset.thread,

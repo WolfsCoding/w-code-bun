@@ -11,6 +11,7 @@ import { backgroundService } from "@w-code/remote/service";
 import type { AccessSnapshot, NetworkMode } from "@w-code/remote/types";
 import { runRelay } from "./relay";
 import { serve, stopWaiting } from "./serve";
+import { usageCommand, usageHelp, usageOptions, usageOptionsHelp } from "./usage";
 import { threadCommand, threadHelp, threadOptions, threadOptionsHelp } from "./thread";
 
 const help = `w-code: W Code without its window, and access from other devices
@@ -37,11 +38,13 @@ const help = `w-code: W Code without its window, and access from other devices
   w-code relay [--host <address>] [--port <number>]
                                    Run a relay in this terminal, on 127.0.0.1:4790 unless told
 ${threadHelp}
+${usageHelp}
 
 Options
   --profile <folder>               Use another profile than ~/.w-code-bun
-  --json                           Print status, pair, devices and threads as JSON
+  --json                           Print status, pair, devices, threads and usage as JSON
 ${threadOptionsHelp}
+${usageOptionsHelp}
 `;
 
 const { values, positionals } = parseArgs({
@@ -58,6 +61,7 @@ const { values, positionals } = parseArgs({
     service: { type: "boolean" },
     help: { type: "boolean", short: "h" },
     ...threadOptions,
+    ...usageOptions,
   },
 });
 const [command = "help", ...rest] = positionals;
@@ -176,13 +180,18 @@ const commands: Record<string, () => Promise<unknown>> = {
       say(`Added ${name} (${root}).`);
     }
     const { url, kind } = await control(profile, "window");
-    if (kind === "app") say("W Code is open in its own window.");
-    else browse(url);
+    if (kind === "app") {
+      await control(profile, "show");
+      say("W Code is open in its own window.");
+    } else browse(url);
   },
   async stop() {
     const state = await running();
     if (!state) return say("W Code is not running.");
-    if (state.kind === "app") throw Error("W Code runs in its window. Close that window instead.");
+    if (state.kind === "app")
+      throw Error(
+        "W Code runs in its window. Close that window instead, or choose Quit in its File menu if closing only hides it.",
+      );
     if (state.kind === "service")
       throw Error("The background service would start it again. Use: w-code service uninstall");
     await stop(state);
@@ -252,6 +261,7 @@ const commands: Record<string, () => Promise<unknown>> = {
     say(found[0].name + " is out.");
   },
   thread: () => threadCommand(profile, rest, values),
+  usage: () => usageCommand(profile, rest, values),
   relay: () =>
     runRelay({
       profile,

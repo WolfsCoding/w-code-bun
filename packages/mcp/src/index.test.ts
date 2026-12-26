@@ -26,7 +26,7 @@ const tracker: McpServer = {
     ],
   },
 };
-const notes: McpDraft = { ...draftOf(), name: "notes", command: "npx", args: "-y\nnotes-mcp" };
+const notes: McpDraft = { ...draftOf(), name: "notes", command: "npx", args: ["-y", "notes-mcp"] };
 const problem = (draft: McpDraft, taken: string[] = []) => serverProblem(inputOf(draft), taken);
 
 describe("the server form", () => {
@@ -62,9 +62,8 @@ describe("the server form", () => {
       transport: { type: "stdio", command: "notes-mcp", args, env: [] },
     });
     expect(inputOf(draft).transport).toMatchObject({ args });
-    expect(inputOf({ ...draft, args: "--label\n\nnew one" }).transport).toMatchObject({
-      args: ["--label", "new one"],
-    });
+    const edited = { ...draft, args: ["--label", " ", "two\nlines", "new one"] };
+    expect(inputOf(edited).transport).toMatchObject({ args: ["--label", "two\nlines", "new one"] });
   });
 
   test("names the field that stops a save", () => {

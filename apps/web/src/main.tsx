@@ -581,6 +581,12 @@ export function Workbench({ info }: { info: Info }) {
   function fork(source: Thread, through?: number) {
     const next = createThread(source.provider, source, source);
     if (through !== undefined) next.messages = next.messages.slice(0, through + 1);
+    else if (status[source.id]) {
+      // The reply that is still being written stays behind, with its question.
+      const running = source.messages.at(-1)?.turnId;
+      next.messages = next.messages.filter((m) => m.turnId !== running);
+      if (!next.messages.length) return notify("No completed responses are available.");
+    }
     if (source.side) {
       // It becomes a thread of its own, with the part of the parent the side chat knew.
       const parent = state.threads.find((x) => x.id === source.parent);
@@ -2013,6 +2019,7 @@ export function Workbench({ info }: { info: Info }) {
       s && browser.enabled ? { run: () => toggleBrowser(), active: browser.shown && !page } : undefined,
     connect: () => view("W Connect"),
     usage: () => showUsage(!usageOpen),
+    quit: info.windows && preferences.closeToTray ? () => void call("quit").catch(report) : undefined,
     frontend: info.frontend && {
       use: () => void call("useFrontend").catch(report),
       restore: info.frontend.saved ? () => void call("restoreFrontend").catch(report) : undefined,
@@ -2617,6 +2624,11 @@ export function Workbench({ info }: { info: Info }) {
                   cancel={() => call("cancel", chatThread.id).catch(report)}
                   fork={(through) => fork(chatThread, through)}
                   openParent={() => select(chatThread.parent!)}
+                  openSender={(id) =>
+                    state.threads.some((x) => x.id === id && !x.archivedAt)
+                      ? () => select(id)
+                      : undefined
+                  }
                   askAside={s && ((question) => askAside(chatThread, question))}
                   tools={
                     listed &&

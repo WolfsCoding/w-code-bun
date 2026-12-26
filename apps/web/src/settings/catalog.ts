@@ -85,6 +85,8 @@ export type Context = {
   desktop: boolean;
   mac: boolean;
   snapShots?: boolean;
+  /** The window of the Windows app. */
+  windows?: boolean;
   scope: Scope;
   preferences: Preferences;
 };
@@ -245,6 +247,13 @@ export const pages: Partial<Record<Page, Section[]>> = {
         },
         {
           kind: "switch",
+          id: "alertsWhenNeeded",
+          title: "Only when a thread needs you",
+          description: "Approvals, questions and failures. Threads that finish stay quiet.",
+          when: ({ preferences }) => preferences.notificationMode !== "off",
+        },
+        {
+          kind: "switch",
           id: "soundInFront",
           title: "Sounds while you use W Code",
           description: "Play the sounds also while this app has focus.",
@@ -256,6 +265,20 @@ export const pages: Partial<Record<Page, Section[]>> = {
           title: "In-app notifications",
           description:
             "Show a toast when another thread finishes, fails or needs you while this app has focus.",
+        },
+      ],
+    },
+    {
+      title: "Window",
+      fields: [
+        {
+          kind: "switch",
+          id: "closeToTray",
+          title: "Keep running when the window closes",
+          description:
+            "Closing the window hides it, and agents and terminals keep working. Click the W Code icon in the notification area of the taskbar to open it again. Quit is in the File menu.",
+          terms: "tray background minimize hide quit exit system icon",
+          when: ({ windows }) => !!windows,
         },
       ],
     },
@@ -618,6 +641,20 @@ export const pages: Partial<Record<Page, Section[]>> = {
           id: "skillsInSlashMenu",
           title: "Show skills in slash menu",
           description: "List skills next to commands when you type /. $ always lists them.",
+        },
+      ],
+    },
+    {
+      title: "Files",
+      fields: [
+        {
+          kind: "choice",
+          id: "fileLinks",
+          title: "Open file links in",
+          description:
+            "Where a click on a file in a reply shows it. Files the dialog cannot show open in the editor.",
+          options: { dialog: "Dialog", editor: "Editor" },
+          terms: "viewer preview link click path",
         },
       ],
     },

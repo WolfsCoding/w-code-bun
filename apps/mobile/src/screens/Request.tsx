@@ -25,6 +25,8 @@ type Props = {
   answer: (reply: Reply) => Promise<void>;
   /** Stops the agent, which declines the request too. */
   stop: () => Promise<void>;
+  /** Takes an answer the user typed and then replaced by an option. */
+  keep: (text: string) => void;
 };
 
 /** What an agent waits for: a yes or no to what it wants to do, or answers to its questions. */
@@ -100,7 +102,7 @@ const drafts = new Map<string, { at: number; answers: Answer[] }>();
 const words = ({ picked, written }: Answer) => [...picked, written.trim()].filter(Boolean).join(", ");
 
 /** One question at a time, as in the workbench. */
-function Questions({ request, questions, answer }: Props & { questions: AgentQuestion[] }) {
+function Questions({ request, questions, answer, keep }: Props & { questions: AgentQuestion[] }) {
   const { id } = request;
   const { busy, problem, run } = useWork();
   const [draft, setDraft] = useState(
@@ -143,6 +145,7 @@ function Questions({ request, questions, answer }: Props & { questions: AgentQue
                   style={press([styles.option, isPicked && styles.picked])}
                   onPress={() => {
                     const others = multiSelect ? picked.filter((item) => item !== label) : [];
+                    if (!multiSelect && written.trim()) keep(written.trim());
                     write({
                       picked: isPicked ? others : [...others, label],
                       written: multiSelect ? written : "",

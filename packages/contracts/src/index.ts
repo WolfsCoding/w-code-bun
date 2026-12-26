@@ -114,6 +114,8 @@ export type Message = {
   text: string;
   /** The title of the thread whose agent sent this message. The user sent the others. */
   from?: string;
+  /** The id of that thread. Missing when a script or an outside agent sent it. */
+  fromThread?: string;
   turnId?: string;
   createdAt?: number;
   finishedAt?: number;
@@ -513,7 +515,7 @@ export type ActiveTurn = Pick<
   fresh?: true;
 };
 /** A turn an agent started. `from` is the title of the thread that agent works in. */
-export type AgentTurn = ActiveTurn & { from: string };
+export type AgentTurn = ActiveTurn & Required<Pick<Message, "from">> & Pick<Message, "fromThread">;
 /** What agents did in the app since the workbench last asked. */
 export type AgentEvents = {
   version: number;
@@ -580,6 +582,8 @@ export type Info = {
   snapShots?: boolean;
   /** The host has native dialogs. */
   desktop: boolean;
+  /** The host can put a file on the clipboard. */
+  copyFiles?: boolean;
   /** The shell can show a thread in a window of its own. */
   popouts?: boolean;
   /**
@@ -720,6 +724,8 @@ export type WorkspaceMethods = IssueMethods & {
   /** The same for a file a reply names, which can be outside the project. `file` is its full path. */
   replyFile: (path: string) => PreviewFile & { file: string };
   revealReplyFile: (path: string) => boolean;
+  /** Puts a file on the clipboard, by any name a reply can have for it. Not its text. */
+  copyFile: (path: string) => boolean;
   read: (path: string) => { text: string; version: string };
   save: (path: string, text: string, version: string | null) => { version: string };
   /** The commands and skills the agent itself would run in this folder. */
@@ -1028,6 +1034,8 @@ export type Methods = {
    * Asks for a dev server or build folder and for trust, then shows it in this window in place of
    * the bundled workbench. It is remembered. False when the user cancels.
    */
+  /** Ends the app, after a question while something runs. */
+  quit: () => boolean;
   useFrontend: () => boolean;
   /** Forgets the custom frontend and shows the bundled workbench. */
   restoreFrontend: () => boolean;

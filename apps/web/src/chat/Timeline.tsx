@@ -84,6 +84,8 @@ import {
 
 type Actions = ReplyActions & {
   fork: (through?: number) => void;
+  /** Opens the thread whose agent sent a message. Undefined when it is gone. */
+  openSender?: (id: string) => (() => void) | undefined;
   view: View;
   /** Called when the reply a quote is from is not in this conversation. */
   quoteMissing: () => void;
@@ -449,6 +451,7 @@ const Row = memo(function Row({
     [rewindable, thread, turnId, reviewable, root, openSubagent, openDiff],
   );
   // The files of a turn sent elsewhere are recorded with the other thread or folder.
+  const openSender = m.fromThread ? actions.openSender?.(m.fromThread) : undefined;
   const review =
     rewindable && !readOnly && m.turnId && m.finishedAt && onReviewTurn
       ? () => onReviewTurn(m.turnId!)
@@ -527,7 +530,14 @@ const Row = memo(function Row({
           {m.from !== undefined && (
             <div className="row">
               <Bot />
-              From {m.from}
+              From{" "}
+              {openSender ? (
+                <button className="chat-link" onClick={openSender}>
+                  {m.from}
+                </button>
+              ) : (
+                m.from
+              )}
             </div>
           )}
           {m.files?.map((file, i) => (

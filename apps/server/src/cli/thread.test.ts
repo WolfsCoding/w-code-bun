@@ -84,12 +84,42 @@ test("a script starts a thread from a path in the project, reads it and goes on 
   expect(JSON.parse(sent.out)).toMatchObject({ thread: id, status: "completed", reply: "Two\n" });
   const shown = await thread(["show", id, "--messages", "2"]);
   expect(shown.out).toContain(id + "  completed  claude");
-  expect(shown.out).toEndWith("[user]\nSAY Two\n\n[assistant]\nTwo");
-  expect(shown.out).not.toContain("[user]\nSAY One");
+  expect(shown.out).toEndWith("[user from the command line]\nSAY Two\n\n[assistant]\nTwo");
+  expect(shown.out).not.toContain("]\nSAY One");
 
   await host.close();
   start();
   expect((await thread(["list", "--project", project.root])).out).toContain(id + "  completed");
+});
+
+test("a script puts a thread away, and a message brings it back", async () => {
+  const { out: id } = await thread(["start", ".", "HOLD it"]);
+  expect((await thread(["settle", id])).error).toContain("once it is done");
+  agent.release("it");
+  // The first turn can still be ending.
+  if ((await thread(["send", id, "SAY Two", "--wait"])).code)
+    await thread(["send", id, "SAY Two", "--wait"]);
+  const settled = () =>
+    fetch(host.origin + "/api/init", {
+      method: "POST",
+      headers: { origin: host.origin, authorization: "Bearer " + new URL(host.url).hash.slice(1) },
+      body: "[]",
+    })
+      .then((response) => response.json())
+      .then(({ state }) => state.threads.find((item: { id: string }) => item.id === id).settled);
+  expect((await thread(["settle", id])).out).toBe("Settled.");
+  expect(await settled()).toBeTrue();
+  expect((await thread(["unsettle", id])).out).toBe("Back in the list.");
+  expect(await settled()).toBeFalse();
+  await thread(["settle", id]);
+  await thread(["send", id, "SAY Three", "--wait"]);
+  expect(await settled()).toBeFalse();
+
+  const { messages } = JSON.parse((await thread(["show", id, "--messages", "2", "--json"])).out);
+  expect(messages).toEqual([
+    { role: "user", text: "SAY Three", from: "the command line" },
+    { role: "assistant", text: "Three\n" },
+  ]);
 });
 
 test("--wait tells a script how the run ended", async () => {
@@ -132,6 +162,6 @@ test("what cannot work is refused with a reason", async () => {
   expect((await thread(["start", ".", "Hello", "--provider", "nobody"])).error).toContain("codex (");
   expect((await thread(["start", ".", "Hello", "--worktree", "main"])).code).toBe(1);
   expect((await thread(["show", "nothing"])).error).toContain("no thread");
-  expect((await thread(["dance"])).error).toContain("start|send|show|list|configure");
+  expect((await thread(["dance"])).error).toContain("start|send|show|list|settle|unsettle|configure");
   expect(agent.inputs).toEqual([]);
 });

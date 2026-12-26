@@ -13,6 +13,7 @@ import {
   Pencil,
   Trash2,
   ExternalLink,
+  Files,
   FileText,
   Square,
   SquareCheck,
@@ -213,6 +214,9 @@ export function Actions({
     const copy = (value: string) => void navigator.clipboard.writeText(value).catch(error);
     items.push(
       null,
+      ...(info.copyFiles && !folder
+        ? [[Files, "Copy file", () => void ws.call("copyFile", name).catch(error)] as Item]
+        : []),
       [Copy, "Copy path", () => copy(absolute(ws.root, name))],
       [Clipboard, "Copy relative path", () => copy(name)],
       [AtSign, "Copy mention", () => copy(mention(name))],

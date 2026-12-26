@@ -1,8 +1,9 @@
 import { createContext, use, useMemo, useState, type ReactNode } from "react";
-import { Clipboard, Copy, FileDiff, FileText } from "@w-code/icons";
+import { Clipboard, Copy, FileDiff, Files, FileText } from "@w-code/icons";
 import { useWorkspace, type Workspace } from "../../app/workspace";
+import { usePreferences } from "../../settings/context";
 import { ActionMenu, type MenuItem } from "../../ui/popover";
-import { OutsideFile } from "./OutsideFile";
+import { LinkedFile, viewable } from "./LinkedFile";
 import type { FileLink } from "./paths";
 import { takeOut } from "./takeOut";
 
@@ -12,6 +13,10 @@ export type FileActions = {
   openChange?: (path: string) => (() => void) | undefined;
   /** Whether this is the window of the app, which shows files in folders and downloads none. */
   desktop?: boolean;
+  /** Whether the host can put a file on the clipboard of this computer. */
+  copyFiles?: boolean;
+  /** Whether this is a device the host sends no files to. */
+  paired?: boolean;
   report?: (error: unknown) => void;
 };
 
@@ -35,15 +40,20 @@ const fullPath = async ({ named, path }: FileLink, ws: Workspace) => {
 export function FileLinks({ actions, children }: { actions: FileActions; children: ReactNode }) {
   const ws = useWorkspace();
   const [menu, setMenu] = useState<{ file: FileLink; at: Place }>();
-  const [outside, setOutside] = useState<FileLink>();
+  const [viewed, setViewed] = useState<FileLink>();
+  const { fileLinks } = usePreferences();
   const links = useMemo<Links>(
     () => ({
-      open: (file) => (file.path === undefined ? setOutside(file) : actions.open(file.path, file.line)),
+      open(file) {
+        const inDialog = fileLinks === "dialog" && !actions.paired && viewable(file.named);
+        if (file.path === undefined || inDialog) setViewed(file);
+        else actions.open(file.path, file.line);
+      },
       menu: (file, at) => setMenu({ file, at }),
     }),
-    [actions],
+    [actions, fileLinks],
   );
-  const { desktop, openChange, report = () => {} } = actions;
+  const { desktop, copyFiles, openChange, report = () => {} } = actions;
   function itemsOf(file: FileLink): MenuItem[] {
     const { named, path } = file;
     const change = path === undefined ? undefined : openChange?.(path);
@@ -54,11 +64,21 @@ export function FileLinks({ actions, children }: { actions: FileActions; childre
     if (change) items.push({ label: "Open diff", action: change, icon: <FileDiff /> });
     items.push(
       { label, icon, action: () => void run().catch(report) },
+      ...(copyFiles
+        ? [
+            {
+              label: "Copy file",
+              icon: <Files />,
+              action: () => void ws.call("copyFile", named).catch(report),
+              separatorBefore: true,
+            },
+          ]
+        : []),
       {
         label: "Copy path",
         action: () => void copy(fullPath(file, ws)),
         icon: <Copy />,
-        separatorBefore: true,
+        separatorBefore: !copyFiles,
       },
     );
     if (path !== undefined)
@@ -76,7 +96,21 @@ export function FileLinks({ actions, children }: { actions: FileActions; childre
           onClose={() => setMenu(undefined)}
         />
       )}
-      {outside && <OutsideFile file={outside} desktop={desktop} close={() => setOutside(undefined)} />}
+      {viewed && (
+        <LinkedFile
+          file={viewed}
+          desktop={desktop}
+          edit={
+            viewed.path === undefined
+              ? undefined
+              : () => {
+                  setViewed(undefined);
+                  actions.open(viewed.path!, viewed.line);
+                }
+          }
+          close={() => setViewed(undefined)}
+        />
+      )}
     </>
   );
 }

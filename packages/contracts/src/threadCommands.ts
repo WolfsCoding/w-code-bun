@@ -26,7 +26,8 @@ export type ThreadView = ThreadRow &
     access: Access;
     worktree?: string;
     error?: string;
-    messages: { role: "user" | "assistant" | "error"; text: string }[];
+    /** `from` is the title of the thread whose agent sent it, or who else did. The user sent the others. */
+    messages: { role: "user" | "assistant" | "error"; text: string; from?: string }[];
   };
 export type ThreadReply = {
   thread: string;
@@ -44,6 +45,8 @@ export type ThreadMethods = {
   /** `project` is given as in `ThreadStart`. The latest one comes first. */
   threadList: (project: string) => ThreadRow[];
   threadShow: (id: string, messages: number) => ThreadView;
+  /** Puts a thread away as done, or back in the list. */
+  threadSettle: (id: string, settled: boolean) => { thread: string; settled: boolean };
   /** Saves what is given and returns how the thread is set up. */
   threadConfigure: (id: string, wanted: Partial<ThreadModel>) => ThreadModel;
 };

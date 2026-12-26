@@ -65,10 +65,11 @@ export function agentThreads(db: Database, deps: Deps) {
     prompt: string,
     from: string,
     {
+      fromThread,
       created = false,
       wake = false,
       claim,
-    }: { created?: boolean; wake?: boolean; claim?: (turn: string) => void } = {},
+    }: { fromThread?: string; created?: boolean; wake?: boolean; claim?: (turn: string) => void } = {},
   ) {
     if (closed) throw Error("Workspace closed");
     if (working.size >= maxAgentRuns && !wake)
@@ -127,6 +128,7 @@ export function agentThreads(db: Database, deps: Deps) {
       userText: prompt,
       started,
       from,
+      fromThread,
     });
     changed();
     // The journal keeps the answer, and `ended` says when it is there.
@@ -166,6 +168,7 @@ export function agentThreads(db: Database, deps: Deps) {
       waiting.length === 1 ? "The delegated task is done." : "The delegated tasks are done.";
     reporting.add(parent);
     await start(thread, [heading, ...results].join("\n\n"), waiting[0].title, {
+      fromThread: waiting[0].thread,
       claim: () => tasks.collect(waiting),
     }).finally(() => reporting.delete(parent));
   }
@@ -186,7 +189,7 @@ export function agentThreads(db: Database, deps: Deps) {
       const { id, title } = thread;
       const claim = (turn: string) =>
         tasks.add({ thread: id, parent, title, started: Date.now(), turn });
-      await start(thread, prompt, from, { created, claim });
+      await start(thread, prompt, from, { fromThread: parent, created, claim });
       return tasks.get(id)!;
     },
     delegates: tasks.of,
@@ -197,6 +200,7 @@ export function agentThreads(db: Database, deps: Deps) {
     began(thread: string, turn: string) {
       if (tasks.resume(thread, turn)) working.set(turn, thread);
     },
+    senderOf: (turn?: string) => turns.find((item) => item.id === turn)?.from,
     isTask: (turn: string) => tasks.all().some((task) => task.turn === turn && !task.ending),
     /** Sends into the running turn. False when it takes no message now. */
     steer: (thread: string, text: string) => deps.steer(thread, { text, prompt: text }),

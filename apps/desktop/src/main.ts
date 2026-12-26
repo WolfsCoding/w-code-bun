@@ -26,10 +26,12 @@ import { windowsSnapShots } from "@w-code/snapshots/windows";
 import { launcher } from "@w-code/launch";
 import { control } from "@w-code/remote/control";
 import { closeQuestion } from "./closeQuestion";
+import { copyFile } from "./copyFile";
 import { defaultSize, windowPlacement } from "./placement";
 import { bridgePreload, openRemoteWindow } from "./remoteWindow";
 import { desktopUpdates } from "./updates";
 import { desktopPolicy } from "./policy";
+import { trayIcon } from "./tray";
 import { PolicyError } from "@w-code/policy/read";
 
 const profile = process.env.WCB_PROFILE || join(homedir(), ".w-code-bun");
@@ -66,6 +68,8 @@ try {
 } catch (error) {
   if (!(error instanceof ProfileInUse || error instanceof PolicyError)) throw error;
   const host = error instanceof ProfileInUse ? await windowOfHost() : undefined;
+  // The app runs already, maybe with its window hidden.
+  if (host?.kind === "app" && (await control(profile, "show").catch(() => false))) process.exit(0);
   if (!host || host.kind === "app") {
     console.error(error.message);
     if (process.env.WCB_VERIFY !== "1")
@@ -114,6 +118,8 @@ let reloadMain = () => {};
 const frontend = customFrontend(profile, () => reloadMain());
 /** Opens the main window again on the same host. Agents and terminals keep running. */
 let reopenMain = () => {};
+/** Brings the main window to the front, also when it was closed to the tray. */
+let showMain = () => {};
 async function acceptChange(server: string) {
   const { response } = await showMessageBox({
     type: "warning",
@@ -207,11 +213,30 @@ function openWindow(folder?: string, assets = bundled) {
   const key = builtin ? "" : JSON.stringify([root, assets]);
   const existing = views.get(key);
   if (existing) {
-    existing.activate();
+    if (builtin) showMain();
+    else existing.activate();
     return;
   }
   /** Whether the page draws the window controls in place of the system's title bar. */
   let chrome = false;
+  async function quit() {
+    let question: ReturnType<typeof closeQuestion>;
+    try {
+      question = closeQuestion(host.running, host.busyTerminals);
+    } catch (error) {
+      // An error in here would keep the window from ever closing.
+      console.error(error);
+    }
+    if (!question || (await showMessageBox(question)).response === 1) views.get(key)?.close();
+  }
+  function bringBack() {
+    const win = views.get(key);
+    if (tray.hide() && process.env.WCB_VERIFY !== "1") win?.show();
+    if (win?.isMinimized()) win.unminimize();
+    win?.activate();
+  }
+  /** Shown while the main window is hidden behind it. */
+  const tray = trayIcon(join(bundled, "code.ico"), bringBack);
   /** The windows of single threads. They show what the page in the main window tells them. */
   const popouts = new Map<string, BrowserWindow>();
   const host = startHost({
@@ -227,6 +252,7 @@ function openWindow(folder?: string, assets = bundled) {
     remote: builtin
       ? {
           profile,
+          show: bringBack,
           // A verify run leaves nothing in the system's credential store.
           machineSecrets:
             process.env.WCB_VERIFY === "1"
@@ -271,6 +297,8 @@ function openWindow(folder?: string, assets = bundled) {
         }
       : undefined,
     revealEntry: showItemInFolder,
+    copyFile: windows ? copyFile : undefined,
+    quit: () => void quit(),
     launcher: apps,
     database,
     chooseFolder(startIn) {
@@ -303,11 +331,7 @@ function openWindow(folder?: string, assets = bundled) {
           },
           close: (thread) => popouts.get(thread)?.close(),
           setTitle: (thread, title) => popouts.get(thread)?.setTitle(title),
-          showMain() {
-            const main = views.get(key);
-            if (main?.isMinimized()) main.unminimize();
-            main?.activate();
-          },
+          showMain: bringBack,
         }
       : undefined,
     promptLinks: builtin ? links.take : undefined,
@@ -341,6 +365,7 @@ function openWindow(folder?: string, assets = bundled) {
           : [],
       );
     const previous = views.get(key);
+    tray.hide();
     // They mirror the page that goes away, and another frontend need not know them.
     for (const popout of popouts.values()) popout.close();
     const create = (frame: typeof defaultSize) =>
@@ -369,26 +394,24 @@ function openWindow(folder?: string, assets = bundled) {
     // the system's title bar and a menu that leads back.
     if (chrome) windows?.installWindowControls(win, host.origin, custom ? () => show(true) : undefined);
     win.on("will-close", (event) => {
-      let question: ReturnType<typeof closeQuestion>;
+      (event as { response: { allow: boolean } }).response = { allow: false };
+      let hidden = false;
       try {
-        question = closeQuestion(host.running, host.busyTerminals);
+        hidden = !!windows && builtin && host.closesToTray && tray.show();
       } catch (error) {
-        // An error in here would keep the window from ever closing.
         console.error(error);
       }
-      if (!question) return;
-      (event as { response: { allow: boolean } }).response = { allow: false };
-      void showMessageBox(question).then(({ response }) => {
-        if (response === 1) win.close();
-      });
+      if (hidden) win.hide();
+      else void quit();
     });
     win.on("close", () => {
       stopReload?.();
       // Another window took this one's place on the host.
       if (views.get(key) !== win) return;
       views.delete(key);
+      tray.remove();
       if (builtin) {
-        reopenMain = reloadMain = () => {};
+        reopenMain = reloadMain = showMain = () => {};
         picker?.close();
         frontend.stop();
       }
@@ -403,10 +426,10 @@ function openWindow(folder?: string, assets = bundled) {
   show();
   if (builtin) {
     reopenMain = () => show();
+    showMain = bringBack;
     showPromptLinks = () => {
-      const main = views.get(key);
-      main?.activate();
-      main?.webview.executeJavascript('dispatchEvent(new Event("prompt-link"))');
+      bringBack();
+      views.get(key)?.webview.executeJavascript('dispatchEvent(new Event("prompt-link"))');
     };
   }
 }

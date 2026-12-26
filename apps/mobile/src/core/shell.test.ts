@@ -262,4 +262,6 @@ test("what a phone's keyboard changes reaches the shell as keys", () => {
   expect(typed("run -", "run —")).toBe("-");
   expect(control("[")).toBe("\x1b");
   expect(control("ä")).toBe("ä");
+  expect([..." /2345678?"].map(control).join("")).toBe("\0\x1f\0\x1b\x1c\x1d\x1e\x1f\x7f\x7f");
+  expect(control("25")).toBe("25");
 });
