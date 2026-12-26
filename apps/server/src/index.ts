@@ -122,6 +122,7 @@ import type { Machine } from "./system/resources";
 import { storage } from "./system/storage";
 import { describeError } from "@w-code/diagnostics";
 import { mcpStore, noSecrets, type McpSecrets } from "./mcp/mcp";
+import { mcpRelay, relayPath } from "./mcp/relay";
 import type { AgentConfigs } from "./agents/agentConfigs";
 import { findServers } from "./mcp/mcpImport";
 import { findSkills } from "./agents/skills";
@@ -514,6 +515,7 @@ export function startHost(options: HostOptions) {
     return clis;
   }
   const apps = mcpApps(frames, async (project) => mcp?.forTurn(project, "claude"));
+  const relay = mcpRelay();
   // The token of a service belongs to the user, so a custom frontend cannot use or replace one.
   const forgeAccess = builtin ? forgeStore(db, options.forges ?? { secrets: noSecrets }) : undefined;
   function forges() {
@@ -2406,8 +2408,16 @@ export function startHost(options: HostOptions) {
             let send: (event: AgentEvent) => void = emit;
             if (process) send = kept.app?.renew(caller, emit) ?? emit;
             else if (mcp && access !== "read-only") {
-              kept.app = agents.join(caller, origin, emit, others);
-              send = kept.app.emit;
+              const relayed = others && relay.join(others, provider, root, origin);
+              const app = agents.join(caller, origin, emit, relayed?.mcp);
+              kept.app = {
+                ...app,
+                end() {
+                  app.end();
+                  relayed?.end();
+                },
+              };
+              send = app.emit;
             }
             const servers = kept.app?.servers;
             const { disabledSkills } = resolvePreferences(
@@ -2704,6 +2714,10 @@ export function startHost(options: HostOptions) {
         server.timeout(req, 0);
         return agents.fetch(req);
       }
+      if (url.pathname === relayPath) {
+        server.timeout(req, 0);
+        return relay.fetch(req);
+      }
       if (req.method === "GET" && url.pathname.startsWith(framePath))
         return frames.serve(url.pathname.slice(framePath.length), "http://" + host);
       if (url.pathname === "/api/live") {
@@ -2832,6 +2846,7 @@ export function startHost(options: HostOptions) {
       sync?.close();
       connections?.close();
       apps.close();
+      relay.close();
       secrets.close();
       mcp?.close();
       attachments.close();

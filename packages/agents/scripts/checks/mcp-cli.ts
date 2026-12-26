@@ -12,6 +12,7 @@ import {
 } from "../../src";
 import type { ToolCall } from "../../src/toolCalls";
 import { agentServer, agentTool } from "@w-code/server/agents/agentServer";
+import { mcpRelay, relayPath } from "@w-code/server/mcp/relay";
 import type { McpReport, ReadyServer } from "@w-code/mcp";
 import { repoPath } from "@w-code/testing/repo";
 
@@ -156,9 +157,10 @@ const own = Bun.serve({
   port: 0,
   fetch(request, server) {
     server.timeout(request, 0);
-    return app.fetch(request);
+    return new URL(request.url).pathname === relayPath ? relay.fetch(request) : app.fetch(request);
   },
 });
+const relay = mcpRelay();
 
 let count = 0;
 type Case = {
@@ -170,6 +172,8 @@ type Case = {
   sessionId?: string;
   /** Whether the run also gets W Code's own server. */
   own?: boolean;
+  /** A server the host may start for the run. */
+  relayed?: ReadyServer;
   /** Skills in the project, by the folder and the name in the file. */
   skills?: Record<string, string>;
   disabledSkills?: string[];
@@ -211,6 +215,10 @@ async function turn(
     const caller = { thread: "t", turn: "t", root: cwd, provider, access, delegate: false, signal, ask };
     servers = [app.admit(caller, "http://127.0.0.1:" + own.port).server, ...servers];
   }
+  const report = (items: McpReport[]) => void reports.push(...items);
+  const joined =
+    options.relayed &&
+    relay.join({ servers: [options.relayed], report }, provider, base, "http://127.0.0.1:" + own.port);
   await runAgentWith(
     {
       provider,
@@ -222,8 +230,9 @@ async function turn(
       signal,
       ask,
       mcp: {
+        report,
         servers: [server, ...servers],
-        report: (items) => reports.push(...items),
+        ...joined?.mcp,
         disabledSkills: options.disabledSkills,
         called: (item) => calls.push(item),
       },
@@ -235,6 +244,7 @@ async function turn(
     // Claude ends an Auto turn with an error when its safety check cannot be reached.
     (error) => assert.ok(provider === "claude" && access === "auto", String(error)),
   );
+  joined?.end();
   assert.ok(!JSON.stringify([seen, reports]).includes(SECRET), "a secret reached the app");
   const steps = seen.flatMap((event) => (event.type === "tool" ? event.value : []));
   return {
@@ -437,6 +447,35 @@ if (claudePath) {
       ]);
   checks.push(
     ["claude tells what an app needs", () => checkApp("claude", "mcp__apps__chart")],
+    [
+      "claude starts a relayed server on its first call",
+      async () => {
+        const starts = join(base, "starts.log");
+        const started = async () => (await Bun.file(starts).text()).trim().split("\n").length;
+        const lazy: ReadyServer = {
+          name: "lazy",
+          transport: {
+            type: "stdio",
+            command: process.execPath,
+            args: [probe],
+            env: [
+              { name: "PROBE_TOKEN", value: SECRET, sensitive: true },
+              { name: "PROBE_STARTS", value: starts, sensitive: false },
+            ],
+          },
+        };
+        const claude = { provider: "claude", access: "full-access", relayed: lazy } as const;
+        await turn(claude);
+        await relay.learned();
+        assert.equal(await started(), 2);
+        const { reports } = await turn(claude);
+        assert.deepEqual(reports.lazy, { state: "connected", tools: ["echo", "look"] });
+        assert.equal(await started(), 2);
+        const { output } = await turn({ ...claude, call: ["mcp__lazy__echo", { text: "hi" }] });
+        assert.match(output, /hi with a token/);
+        assert.equal(await started(), 3);
+      },
+    ],
     [
       "claude tells which tools have no app",
       async () => {

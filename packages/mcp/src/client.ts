@@ -106,7 +106,13 @@ function http(
 }
 
 /** A connection of the host's own to a server, as the CLIs share neither theirs nor an app's page. */
-export async function connectServer({ transport }: ReadyServer, cwd: string, signal: AbortSignal) {
+export async function connectServer(
+  { transport }: ReadyServer,
+  cwd: string,
+  signal: AbortSignal,
+  /** Told what the server says without being asked. */
+  notified?: (message: object) => void,
+) {
   const pending = new Map<number, PromiseWithResolvers<Record<string, unknown>>>();
   let count = 0;
   let open = true;
@@ -122,7 +128,7 @@ export async function connectServer({ transport }: ReadyServer, cwd: string, sig
       return;
     }
     const { id, method, result, error } = message ?? {};
-    if (id === undefined) return;
+    if (id === undefined) return void (method && notified?.(message));
     if (method) {
       const answer =
         method === "ping" ? { result: {} } : { error: { code: -32601, message: "Not supported" } };
@@ -140,7 +146,11 @@ export async function connectServer({ transport }: ReadyServer, cwd: string, sig
     if (!open) throw Error("The server stopped.");
     const id = ++count;
     const asked = Promise.withResolvers<Record<string, unknown>>();
-    const stop = () => asked.reject(signal.reason);
+    const stop = () => {
+      asked.reject(signal.reason);
+      const params = { requestId: id };
+      channel.send({ jsonrpc: "2.0", method: "notifications/cancelled", params }).catch(() => {});
+    };
     signal.addEventListener("abort", stop, { once: true });
     pending.set(id, asked);
     channel.send({ jsonrpc: "2.0", id, method, params }, signal).then(
@@ -159,8 +169,9 @@ export async function connectServer({ transport }: ReadyServer, cwd: string, sig
     ended();
     channel.close();
   }
+  let hello: Record<string, unknown>;
   try {
-    const { protocolVersion } = await request(
+    hello = await request(
       "initialize",
       {
         protocolVersion: "2025-06-18",
@@ -169,12 +180,18 @@ export async function connectServer({ transport }: ReadyServer, cwd: string, sig
       },
       signal,
     );
-    channel.started?.(String(protocolVersion));
+    channel.started?.(String(hello.protocolVersion));
     await channel.send({ jsonrpc: "2.0", method: "notifications/initialized" }, signal);
   } catch (error) {
     close();
     throw error;
   }
-  return { request, close, isOpen: () => open };
+  return {
+    /** What the server said about itself. */
+    hello,
+    request,
+    close,
+    isOpen: () => open,
+  };
 }
 export type Connection = Awaited<ReturnType<typeof connectServer>>;
