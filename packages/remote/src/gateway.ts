@@ -19,7 +19,7 @@ type Upgrade = (request: Request, data: SocketData, headers: Record<string, stri
 export type GatewayDeps = {
   store: RemoteStore;
   /** Serves the workbench's files to anyone. `host` and `secure` name the page's own address. */
-  asset: (path: string, host: string) => Response;
+  asset: (path: string, host: string, request: Request) => Promise<Response>;
   /** Answers a call of a paired device. */
   call: (method: string, request: Request, device: Device) => Promise<Response>;
   /** Opens a terminal or change socket. False when the path is not one. */
@@ -180,7 +180,7 @@ export function createGateway(deps: GatewayDeps) {
         return new Response(null, { status: 404 });
       }
       if (request.method === "GET") {
-        if (path !== "/.well-known/w-code-bun") return deps.asset(path, host);
+        if (path !== "/.well-known/w-code-bun") return await deps.asset(path, host, request);
         const { id, label, publicKey: key } = store;
         return Response.json({ id, label, key, protocol: 1 } satisfies HostDescriptor);
       }

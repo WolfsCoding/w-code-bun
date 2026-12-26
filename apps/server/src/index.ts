@@ -188,6 +188,7 @@ import { threadCommands, type Sender } from "./threads/threadCommands";
 import { threadMoves } from "@w-code/remote/move";
 import { createRemote, type Remote, type RemoteOptions } from "@w-code/remote";
 import type { AlertEvent } from "@w-code/remote/alerts";
+import { sendAsset } from "@w-code/remote/assets";
 import { announceHost } from "@w-code/remote/control";
 import { protocolHeader, socketToken, type SocketData } from "@w-code/remote/gateway";
 import { localOnly } from "@w-code/remote/policy";
@@ -2653,25 +2654,22 @@ export function startHost(options: HostOptions) {
           ownPorts: () => [server.port!],
           left: terminals.closeDevice,
           // The bundled workbench, never a custom frontend: that one was trusted for this window.
-          asset(path, host) {
+          async asset(path, host, request) {
             if (path.startsWith(framePath))
               return frames.serve(path.slice(framePath.length), "http://" + host);
             const file = path === "/" ? "/index.html" : path;
             try {
-              return new Response(
-                Bun.file(
-                  assetPath(
-                    assets,
-                    file === "/pair" || file === "/guest"
-                      ? file.slice(1) + "/index.html"
-                      : decodeURIComponent(file.slice(1)),
-                  ),
+              return await sendAsset(
+                request,
+                assetPath(
+                  assets,
+                  file === "/pair" || file === "/guest"
+                    ? file.slice(1) + "/index.html"
+                    : decodeURIComponent(file.slice(1)),
                 ),
-                {
-                  headers: pageHeaders(
-                    `; connect-src 'self' ws://${host} wss://${host}; frame-src http://${host}${framePath}`,
-                  ),
-                },
+                pageHeaders(
+                  `; connect-src 'self' ws://${host} wss://${host}; frame-src http://${host}${framePath}`,
+                ),
               );
             } catch {
               return new Response(null, { status: 404 });

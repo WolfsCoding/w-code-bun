@@ -1,11 +1,13 @@
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { realpath, rm } from "node:fs/promises";
+import { mkdtemp, realpath, rm, utimes } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fixture } from "@w-code/testing/fixture";
 import { startHost } from "@w-code/server";
 import type { Info } from "@w-code/contracts";
+import { sendAsset } from "./assets";
 import { control, NoHost } from "./control";
 import { isOwnHost, mayConnect, type Exec } from "./network";
 import { newCode, readCode, tries } from "./store";
@@ -349,6 +351,40 @@ test("without a session only the page, the descriptor and pairing answer", async
   const big = await fetch(gateway + "/pair", { method: "POST", body: "x".repeat(100_000) });
   expect(big.status).toBe(403);
   expect((await fetch(gateway + "/pair", { method: "POST", body: "[1]" })).status).toBe(400);
+});
+
+test("a device gets a file of the workbench small, and only again after it changed", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "w-code-assets-"));
+  try {
+    const path = join(folder, "main.js");
+    const send = (headers: Record<string, string>) =>
+      sendAsset(new Request("http://host/main.js", { headers }), path, { "Cache-Control": "no-store" });
+    const time = new Date(1e12);
+    const first = "export const value = 1;\n".repeat(1000);
+    await Bun.write(path, first);
+    await utimes(path, time, time);
+    const plain = await send({});
+    expect(plain.headers.get("content-encoding")).toBeNull();
+    expect(await plain.text()).toBe(first);
+    const packed = await send({ "accept-encoding": "gzip, br" });
+    expect(packed.headers.get("content-encoding")).toBe("gzip");
+    expect(packed.headers.get("content-type")).toStartWith("text/javascript");
+    const bytes = await packed.bytes();
+    expect(bytes.length).toBeLessThan(first.length / 10);
+    expect(new TextDecoder().decode(Bun.gunzipSync(bytes))).toBe(first);
+
+    const tag = { "if-none-match": packed.headers.get("etag")! };
+    expect((await send(tag)).status).toBe(304);
+    // The next build has the same size and time.
+    const next = first.replaceAll("1", "2");
+    await Bun.write(path, next);
+    await utimes(path, time, time);
+    const changed = await send(tag);
+    expect(changed.status).toBe(200);
+    expect(await changed.text()).toBe(next);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
 });
 
 test("a page an agent showed opens on a device, in the device's workbench only", async () => {
