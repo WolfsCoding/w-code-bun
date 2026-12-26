@@ -502,7 +502,7 @@ export function PullInspector(props: Props) {
             {tab === "Summary" ? (
               <Summary item={item} act={act} />
             ) : tab === "Timeline" ? (
-              <Timeline item={item} act={act} />
+              <Timeline item={item} act={act} save={props.save} />
             ) : tab === "Guide" ? (
               <Guide
                 item={item}

@@ -101,6 +101,8 @@ export type Preferences = {
   diffColors: "red-green" | "orange-blue";
   wrapDiff: boolean;
   openPullsInApp: boolean;
+  /** The order of the comments on a pull request. */
+  pullsOldestFirst: boolean;
   /** Where a plain click on a link goes. A modified click goes to the other place. */
   browserLinkTarget: "system" | "app";
   /** The editor files and projects open in. Empty takes the first one found. */
@@ -253,6 +255,7 @@ export const defaults: Preferences = {
   diffColors: "red-green",
   wrapDiff: true,
   openPullsInApp: true,
+  pullsOldestFirst: false,
   browserLinkTarget: "system",
   openIn: "",
   browserSearch: "duckduckgo",

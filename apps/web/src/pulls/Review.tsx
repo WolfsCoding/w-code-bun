@@ -10,6 +10,8 @@ import {
 } from "@w-code/icons";
 import type { LinePlace, PullComment, PullDetail, PullThread, ReviewVerdict } from "@w-code/pulls/model";
 import type { Act } from "./Actions";
+import type { PreferencePatch } from "@w-code/preferences";
+import { usePreferences } from "../settings/context";
 import { Radio } from "../ui/Checkbox";
 import { ConfirmDialog, Modal } from "../ui/dialogs";
 import { RemoteMarkdown } from "../ui/RemoteMarkdown";
@@ -344,9 +346,17 @@ export function PendingLine({
   );
 }
 
-export function Timeline({ item, act }: { item: PullDetail; act: Act }) {
+export function Timeline({
+  item,
+  act,
+  save,
+}: {
+  item: PullDetail;
+  act: Act;
+  save: (change: PreferencePatch) => void;
+}) {
   const draft = draftKey(item);
-  const [newest, order] = useState(true);
+  const newest = !usePreferences().pullsOldestFirst;
   const entries = [
     // GitHub wraps line comments in a review without a text. The conversations stand for it.
     ...item.events
@@ -389,7 +399,7 @@ export function Timeline({ item, act }: { item: PullDetail; act: Act }) {
         />
       )}
       {entries.length ? (
-        <button className="pr-order" onClick={() => order(!newest)}>
+        <button className="pr-order" onClick={() => save({ pullsOldestFirst: newest })}>
           {newest ? "Newest first" : "Oldest first"}
         </button>
       ) : (

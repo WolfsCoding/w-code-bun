@@ -85,6 +85,13 @@ await pullPage(pulls, async (view) => {
   await tab("Timeline");
   await reaction("archived projects", "thumbs up, 1").waitFor();
   assert.equal(await under("archived projects").getByLabel("Comment actions").count(), 0);
+  const kept = page.waitForResponse((response) => response.url().endsWith("/api/preferences"));
+  await detail.getByRole("button", { name: "Newest first" }).click();
+  assert.match((await kept).request().postData()!, /"pullsOldestFirst":true/);
+  await tab("Summary");
+  await tab("Timeline");
+  await detail.getByRole("button", { name: "Oldest first" }).click();
+  await detail.getByRole("button", { name: "Newest first" }).waitFor();
   const change = async (text: string, item: string) => {
     await under(text).getByLabel("Comment actions").last().click();
     await page.locator(".pr-menu:popover-open").getByText(item, { exact: true }).click();
