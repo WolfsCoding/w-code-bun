@@ -153,7 +153,7 @@ try {
   await picker.getByRole("option", { name: "picked" }).click();
   await page.getByText("What should we build in picked?").waitFor();
   assert.equal(await draftOf(composer), "draw the stars");
-  assert.equal(await page.locator(".threadbar [data-thread]", { hasText: "New thread" }).count(), 1);
+  assert.equal(await page.locator('.threadbar [data-section="Draft"]').count(), 0);
   await hero.click();
   await picker.getByRole("option", { name: "Add project" }).click();
   await option(/Git URL/).click();

@@ -2,7 +2,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type { Project, Thread } from "@w-code/contracts";
 import { commandOf } from "@w-code/preferences/keys";
-import { age } from "../app/state";
+import { age, titleOf } from "../app/state";
 import { Logo } from "../chat/Controls";
 import { ProjectIcon } from "../projects/ProjectIcon";
 import { activityLabel } from "../threadbar/model";
@@ -99,7 +99,7 @@ export function RecentThreadSwitcher(props: Props) {
       {/* The focus stays where it was, so the row is read out here. */}
       <div className="chat-announcer" aria-live="polite">
         {at &&
-          [at.thread.title, at.project?.name, at.label, at.current && "current"]
+          [titleOf(at.thread), at.project?.name, at.label, at.current && "current"]
             .filter(Boolean)
             .join(", ")}
       </div>
@@ -127,7 +127,7 @@ export function RecentThreadSwitcher(props: Props) {
                     onClick={() => choose(at)}
                   >
                     {project && <ProjectIcon project={project} />}
-                    <span className="clip">{thread.title}</span>
+                    <span className="clip">{titleOf(thread)}</span>
                     <small className="clip">{project?.name}</small>
                     <Logo id={thread.provider} />
                     <span className="tb-time" data-status={label || undefined}>

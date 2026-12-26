@@ -45,7 +45,8 @@ function find(event: Event) {
 
 /**
  * The one tooltip of the workbench. An element opts in with `data-tip="Text"`, or with a bare
- * `data-tip` to show its aria-label. Its aria-keyshortcuts become the shortcut hint.
+ * `data-tip` to show its aria-label. Its aria-keyshortcuts become the shortcut hint. It shows
+ * above the element, or beside it with `data-tip-side="right"`.
  */
 export function Tooltip() {
   const popup = useRef<HTMLDivElement>(null);
@@ -143,8 +144,10 @@ export function Tooltip() {
     const root = anchor.getRootNode();
     const refresh = () =>
       show((tip) => {
+        // The tip may have moved on before this observer is gone.
+        if (tip?.anchor !== anchor) return tip;
         const content = anchor.isConnected && read(anchor);
-        if (!tip || !content) return;
+        if (!content) return;
         return tip.text === content.text ? tip : { anchor, instant: true, ...content };
       });
     const observer = new MutationObserver(refresh);
@@ -174,7 +177,8 @@ export function Tooltip() {
     if (!node || !tip) return;
     // Showing it again lifts it above a dialog or popover opened since.
     node.showPopover();
-    place(node, tip.anchor, tip.card ? "right" : "top", tip.card ? "start" : "center");
+    const side = tip.card || tip.anchor.dataset.tipSide === "right" ? "right" : "top";
+    place(node, tip.anchor, side, tip.card ? "start" : "center");
     return () => node.hidePopover();
   }, [tip]);
 

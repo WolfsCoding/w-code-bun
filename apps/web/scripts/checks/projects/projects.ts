@@ -159,14 +159,7 @@ try {
   await folder.press("Enter");
   await ui.footer("comet").waitFor();
   await page.locator(".tab").filter({ hasText: "README.md" }).waitFor();
-  // The sidebar lists a new thread once something is typed into it.
-  assert.equal(await ui.row("New thread").count(), 0);
   await ui.composer.fill("comet draft");
-  await ui.row("New thread").waitFor();
-  await ui.composer.fill("");
-  await ui.row("New thread").waitFor({ state: "detached" });
-  await ui.composer.fill("comet draft");
-  assert.match(await ui.row("New thread").innerText(), /comet/);
   assert.match(await ui.row(first).innerText(), /orbit/);
   await ui.tool("Thread Files").click();
   await ui.file("lib/").click();
@@ -187,8 +180,11 @@ try {
   await ui.shot("02-second-project");
 
   // The first thread still has its own project, tabs and panels, and no terminal yet.
+  // The sidebar lists what was only written once it is left.
+  assert.equal(await ui.row("comet draft").count(), 0);
   await ui.thread(first).click();
   await ui.footer("orbit").waitFor();
+  assert.match(await ui.row("comet draft").innerText(), /comet\s+comet draft/);
   assert.deepEqual(await ui.tabs(), ["search.ts", "project.ts"]);
   await ui.terminal.waitFor({ state: "hidden" });
   await ui.tool("Thread Files").click();
@@ -212,7 +208,7 @@ try {
 
   // Coming back, the second thread is as it was left: panel, query and results, tabs, and
   // the same shell, still in the folder it moved to.
-  await ui.thread("New thread").click();
+  await ui.thread("comet draft").click();
   await ui.footer("comet").waitFor();
   await ui.change("lib/rocket.ts").waitFor();
   assert.equal(await page.getByLabel("Changes preview").count(), 0, "orbit's diff in comet");
@@ -242,7 +238,7 @@ try {
   await ui.composer.fill("orbit hold");
   await page.getByRole("button", { name: "Send message", exact: true }).click();
   await page.getByRole("button", { name: "Stop agent", exact: true }).waitFor();
-  await ui.thread("New thread").click();
+  await ui.thread("comet draft").click();
   await ui.tool("Conversation").click();
   await ui.composer.fill("comet go");
   await page.getByRole("button", { name: "Send message", exact: true }).click();

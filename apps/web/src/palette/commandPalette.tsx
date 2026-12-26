@@ -4,7 +4,7 @@ import type { Info, Project, Thread } from "@w-code/contracts";
 import { isLocked } from "@w-code/policy";
 import { library, modesOf } from "@w-code/themes";
 import { callIn } from "../app/api";
-import { age, isListed } from "../app/state";
+import { age, isListed, titleOf } from "../app/state";
 import { numbered, t } from "../i18n";
 import { ProjectIcon } from "../projects/ProjectIcon";
 import { searchItems, sections, type Context } from "../settings/catalog";
@@ -174,7 +174,7 @@ export function commandPalette(options: Options): Dialog {
   function threadPick(thread: Thread): Pick {
     const branch = branches[thread.worktree ?? ""];
     return {
-      label: thread.title,
+      label: titleOf(thread),
       description: [names.get(thread.project), branch].filter(Boolean).join(" · "),
       icon: <MessageSquare />,
       hint: thread.id === current ? "Current" : age(thread.updated),
@@ -182,8 +182,8 @@ export function commandPalette(options: Options): Dialog {
     };
   }
   function threadEntry(thread: Thread): Entry {
-    const { title, pullRequests = [], issues = [], worktree = "", project } = thread;
-    const fields: Field[] = [{ text: title, weight: 1 }];
+    const { pullRequests = [], issues = [], worktree = "", project } = thread;
+    const fields: Field[] = [{ text: titleOf(thread), weight: 1 }];
     for (const pull of pullRequests) {
       fields.push({ text: `#${pull.number} ${pull.title}`, weight: 0.9, label: "Pull request" });
       if (pull.head) fields.push({ text: pull.head, weight: 0.6, label: "Branch" });

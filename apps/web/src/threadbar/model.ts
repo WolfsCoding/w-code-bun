@@ -11,7 +11,7 @@ import { placement } from "@w-code/contracts/placement";
 
 export { placement };
 
-export const sections = ["Pinned", "Active", "Working", "Snoozed", "Settled", "Archived"] as const;
+export const sections = ["Pinned", "Active", "Working", "Snoozed", "Settled"] as const;
 export type Section = (typeof sections)[number];
 export type Preferences = NonNullable<State["threadbar"]>;
 // Device settings are inputs only. Never copy them into the per-project overrides.
@@ -47,7 +47,10 @@ export type Edit = Partial<
     | "title"
     | "group"
     | "neverAutoSettle"
-    | "neverAutoSettle"
+    | "draft"
+    | "attachments"
+    | "issues"
+    | "pullRequests"
   >
 >;
 export type Row = ReturnType<typeof describe> & {
@@ -84,18 +87,17 @@ export function activityLabel(thread: Thread, status: string) {
 }
 
 function describe(thread: Thread, status: string, separateWorking: boolean, now: number) {
-  const { archivedAt, settled, pinned, snoozedUntil, updated } = thread;
+  const { settled, pinned, snoozedUntil, updated } = thread;
   const activity = activityLabel(thread, status);
   const attention = activity === "Input" || activity === "Approval";
   const sleeping = !attention && snoozedUntil && snoozedUntil > now;
   let section: Section = "Active";
-  if (archivedAt) section = "Archived";
-  else if (sleeping) section = "Snoozed";
+  if (sleeping) section = "Snoozed";
   else if (settled) section = "Settled";
   else if (pinned) section = "Pinned";
   else if (status && separateWorking && !attention && !thread.group) section = "Working";
-  const label = sleeping || archivedAt ? "" : activity;
-  const time = archivedAt ?? snoozedUntil ?? (settled ? thread.settledAt : undefined) ?? updated;
+  const label = sleeping ? "" : activity;
+  const time = snoozedUntil ?? (settled ? thread.settledAt : undefined) ?? updated;
   return { thread, section, label, time } as const;
 }
 
@@ -119,7 +121,7 @@ export const jumpIndex = (
     ? Number(e.key) - 1
     : undefined;
 
-const folded = (text: string) => lower(text.normalize("NFC"));
+export const folded = (text: string) => lower(text.normalize("NFC"));
 
 /** Projects whose name contains `query`, or whose folder does when `paths` is set. */
 export function matchProjects<P extends Pick<Project, "name" | "root">>(
@@ -161,6 +163,7 @@ export function newThreadProject(input: {
 }
 
 export function projectRows(
+  /** Without the archived ones, which only Settings lists. */
   threads: Thread[],
   /** Project names by project id. */
   names: Record<string, string>,

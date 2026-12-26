@@ -619,16 +619,6 @@ try {
   await capture("mentions");
   await input.press("Tab");
   await title("Remove attachment · src/search.ts").waitFor();
-  // A new thread is listed while it holds text or an attachment.
-  const listed = page.locator(".threadbar [data-thread]").filter({ hasText: "New thread" });
-  await input.fill("");
-  await listed.waitFor();
-  await title("Remove attachment · src/search.ts").click();
-  await listed.waitFor({ state: "detached" });
-  await input.fill("@sea");
-  await page.getByRole("option", { name: /src\/search.ts/ }).waitFor();
-  await input.press("Tab");
-  await listed.waitFor();
   await input.fill("Check @src/search.ts");
   await input.press("Escape");
   await page.waitForTimeout(370);

@@ -115,8 +115,7 @@ try {
   await page.keyboard.press("Escape");
 
   // The thread stays, and brings its worktree back.
-  // The newest thread comes first, and this is the one before it.
-  await page.locator(".threadbar").getByText("New thread", { exact: true }).nth(1).click();
+  await page.locator(".threadbar").getByText("Work on w/empty-search", { exact: true }).click();
   await page.getByText("The worktree of this thread was removed.").waitFor();
   await screenshot("removed-thread");
   await button("Restore worktree").click();

@@ -141,6 +141,8 @@ try {
   await page.mouse.move(from.x + 6, from.y + 6, { steps: 5 });
   const target = await center(folder.locator(".tb-toggle"));
   await page.mouse.move(target.x, target.y, { steps: 8 });
+  // The first move onto an element only enters it.
+  await page.mouse.move(target.x + 1, target.y);
   await bar.locator('.tb-group[data-drop="into"]').waitFor();
   await shot("into-project");
   await page.mouse.up();

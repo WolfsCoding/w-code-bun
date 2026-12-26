@@ -155,13 +155,13 @@ await automation("automation", passed, async (app) => {
   // An archived thread gets no run. Deleting it deletes the task.
   await settle();
   await bar.locator(".tb-toggle").filter({ hasText: "Settled" }).click();
-  await row("Improve project search").hover();
+  await row("Improve project search").click({ button: "right" });
   const archived = page.waitForResponse(
     (response) =>
       response.url().endsWith("/api/persist") &&
       !!response.request().postData()?.includes('"archivedAt":'),
   );
-  await bar.locator(".tb-row:hover").getByLabel("Archive Thread").click();
+  await page.getByRole("menuitem", { name: "Archive Thread" }).click();
   await archived;
   await advance(210);
   await tasksPage();

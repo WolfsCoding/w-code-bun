@@ -224,8 +224,8 @@ try {
   assert.equal(await style(".current", "background-color"), "rgba(255, 255, 255, 0.11)");
   assert.equal(await style(".current .tb-title", "font-weight"), "500");
   assert.equal(await style(".current .tb-title", "font-size"), "14px");
-  assert.equal(await style(".current", "height"), "66px");
-  assert.equal(await style(".tb-heading", "line-height"), "18px");
+  assert.equal(await style(".current", "height"), "78px");
+  assert.equal(await style(".tb-heading", "line-height"), "20px");
   assert.equal(await style(".tb-search input", "font-size"), "13px");
   assert(await bar.locator(".tb-list").evaluate((node) => node.scrollWidth === node.clientWidth));
   assert.equal(await bar.getByLabel("Unsent draft").count(), 1);
@@ -254,11 +254,12 @@ try {
   await bar.getByText("Show 4 more").click();
   assert.equal(await bar.locator(".tb-open").count(), 14);
   await shot("long-list");
-  await row("Release checklist 1").hover();
-  await bar.locator(".tb-row:hover").getByLabel("Archive Thread").click();
-  assert.equal(await bar.locator('[data-section="Archived"]').count(), 1);
+  await row("Release checklist 1").click({ button: "right" });
+  await option("Archive Thread").click();
+  await row("Release checklist 1").waitFor({ state: "detached" });
+  assert.equal(await bar.locator(".tb-toggle", { hasText: "Archived" }).count(), 0);
   await bar.getByText("Undo").click();
-  assert.equal(await bar.locator('[data-section="Archived"]').count(), 0);
+  await row("Release checklist 1").waitFor();
   await search.fill("no results for this");
   await bar.getByText("No matching threads").waitFor();
   await search.fill("timeline filters");
@@ -507,7 +508,7 @@ try {
   hidden = original!.threads.slice(1).map(({ id }) => id);
   const active = bar.locator(".tb-row.current");
   const originalRow = await active.boundingBox();
-  assert.deepEqual(originalRow, { x: 14, y: 93, width: 305, height: 66 });
+  assert.deepEqual(originalRow, { x: 14, y: 96, width: 305, height: 78 });
   const questions = page.getByRole("group", { name: "Agent questions" });
   const approval = page.getByRole("group", { name: "Approval required" });
   const checkAttention = async (label: "Input" | "Approval") => {
