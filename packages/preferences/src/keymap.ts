@@ -108,6 +108,10 @@ export const commands = {
   effortUp: entry("Composer", "Raise effort", outsideTerminal, "Ctrl+Shift+."),
   permissions: entry("Composer", "Choose permissions", outsideTerminal, "Ctrl+Shift+A"),
   stash: entry("Composer", "Stash prompt, or restore it when empty", "composerFocus", "Ctrl+S"),
+  // T3 Code has these on Ctrl+Shift, where W Code opens Extensions, Source control and Worktrees.
+  chooseWorkspace: entry("Composer", "Choose workspace", outsideTerminal, "Ctrl+Alt+X"),
+  chooseBranch: entry("Composer", "Choose branch", outsideTerminal, "Ctrl+Alt+G"),
+  previousWorktree: entry("Composer", "Use previous worktree", outsideTerminal, "Ctrl+Alt+L"),
 
   cut: edit("Cut", "Ctrl+X"),
   copy: edit("Copy", "Ctrl+C"),

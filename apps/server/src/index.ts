@@ -930,10 +930,14 @@ export function startHost(options: HostOptions) {
   });
   const settingsAt = (at: Checkout) => resolvePreferences(preferences.read(homeOf(at.root)));
   /** What new worktrees of a checkout's project follow. */
-  const worktreeSettings = (at: Checkout) => ({
-    ...settingsAt(at),
-    sparsePatterns: configs.sparsePatterns(homeOf(at.root) ?? at.root),
-  });
+  function worktreeSettings(at: Checkout, fromRemote?: boolean) {
+    const settings = settingsAt(at);
+    return {
+      ...settings,
+      worktreeFromRemote: fromRemote ?? settings.worktreeFromRemote,
+      sparsePatterns: configs.sparsePatterns(homeOf(at.root) ?? at.root),
+    };
+  }
   // Worktrees live in the built-in workbench, so only its host may remove them.
   const created = worktreeSupport
     ? worktreeCleanup(db, {
@@ -1097,10 +1101,10 @@ export function startHost(options: HostOptions) {
       const repositories = await joinable(home, configs.read(home).ignored);
       return { ...start, ...(repositories.length && { repositories }) };
     },
-    async prepareWorktree(at, ref) {
+    async prepareWorktree(at, ref, fromRemote) {
       const home = homeOf(at.root);
       if (typeof ref !== "string") throw Error("Unknown branch");
-      if (home) await ahead?.prepare(home, ref, worktreeSettings(at));
+      if (home) await ahead?.prepare(home, ref, worktreeSettings(at, fromRemote));
       return null;
     },
     async openWorktree(at, request) {
@@ -1112,7 +1116,7 @@ export function startHost(options: HostOptions) {
       const reviewed = context && worktreeContext(context.thread);
       if (context !== undefined && (!reviewed || reviewed.text !== context.text))
         throw Error("The request changed or is unavailable. Refresh and review the context again.");
-      const options = request.kind === "create" ? worktreeSettings(at) : undefined;
+      const options = request.kind === "create" ? worktreeSettings(at, request.fromRemote) : undefined;
       const root = await resolveWorktree(
         at.root,
         request,

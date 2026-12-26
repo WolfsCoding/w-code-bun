@@ -121,7 +121,7 @@ try {
   // Writing the message makes the worktree, which nothing shows until it is sent.
   const ahead = page.waitForResponse((r) => r.url().endsWith("/api/prepareWorktree") && r.ok());
   await composer.fill("Make search");
-  assert.deepEqual((await ahead).request().postDataJSON(), [root, "release"]);
+  assert.deepEqual((await ahead).request().postDataJSON(), [root, "release", false]);
   assert.equal((await api("worktreeStart", root)).trees.length, 3);
 
   // The message stays in the box until the worktree is there.

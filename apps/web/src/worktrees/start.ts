@@ -16,8 +16,17 @@ export const startingBranch = ({ branch, checkout }: Repo) =>
 
 export const pickedBase = ({ start }: Thread) => (start?.kind === "worktree" ? start.base : undefined);
 
-export function baseOf({ bases, base }: WorktreeStart, picked = base) {
-  const found = bases.find(({ ref }) => ref === picked);
+export const startsFromRemote = (
+  { start }: Thread,
+  { worktreeFromRemote }: Pick<Preferences, "worktreeFromRemote">,
+) => (start?.kind === "worktree" ? start.fromRemote : undefined) ?? worktreeFromRemote;
+
+/** Whether a base is a branch of a remote that no local one hides. */
+export const isRemoteBase = ({ bases, remotes = [] }: WorktreeStart, base: string) =>
+  !bases.some(({ ref }) => ref === base) && remotes.some(({ ref }) => ref === base);
+
+export function baseOf({ bases, remotes = [], base }: WorktreeStart, picked = base) {
+  const found = [...bases, ...remotes].find(({ ref }) => ref === picked);
   if (!found) throw Error(`There is no branch ${picked} anymore. Choose another one to start from.`);
   return found;
 }

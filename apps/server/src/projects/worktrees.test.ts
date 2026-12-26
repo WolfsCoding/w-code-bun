@@ -313,16 +313,18 @@ async function request(branch: string, ref = "main") {
   const base = (await worktrees(project.root)).bases.find((b) => b.ref === ref)!;
   return { kind: "create", branch, ...base } as const;
 }
-test("a new thread starts from the checked out branch, and nowhere without commits", async () => {
+test("a new thread starts from the default branch, and nowhere without commits", async () => {
   const { git, profile } = project;
   const start = await worktreeStart(root);
   expect(start?.base).toBe("main");
   expect(start?.bases).toContainEqual({ ref: "release", commit: git("rev-parse", "release") });
   expect(start?.trees.map(({ branch }) => branch)).toContain("feature/activity-feed");
   const feed = await realpath(join(profile, "Activity feed"));
-  expect((await worktreeStart(feed))?.base).toBe("feature/activity-feed");
+  expect((await worktreeStart(feed))?.base).toBe("main");
   git("checkout", "--quiet", "--detach");
   expect((await worktreeStart(root))?.base).toBe("main");
+  git("branch", "--move", "main", "trunk");
+  expect((await worktreeStart(feed))?.base).toBe("feature/activity-feed");
   const empty = join(profile, "empty");
   await mkdir(empty);
   expect(await worktreeStart(await realpath(empty))).toBeNull();
@@ -365,6 +367,23 @@ test("starts from the remote branch when asked, and locally when the remote has 
   const offline = resolveWorktree(root, await request("w/offline"), remote);
   await expect(offline).rejects.toThrow("Could not fetch main from origin");
   expect(git("branch", "--list", "w/offline")).toBe("");
+});
+test("starts from a remote branch as last fetched, or as the remote has it now", async () => {
+  const { root, git, profile } = project;
+  const origin = join(profile, "origin.git");
+  git("clone", "--bare", "--quiet", root, origin);
+  git("remote", "add", "origin", origin);
+  git("push", "--quiet", "origin", "release:team/search");
+  git("fetch", "--quiet", "origin");
+  const known = git("rev-parse", "release");
+  const base = (await worktreeStart(root))?.remotes?.find(({ ref }) => ref === "origin/team/search");
+  expect(base).toEqual({ ref: "origin/team/search", commit: known });
+  git("--git-dir", origin, "update-ref", "refs/heads/team/search", git("rev-parse", "main"));
+  const wanted = (branch: string) => ({ kind: "create", branch, ...base! }) as const;
+  await resolveWorktree(root, wanted("w/known"), options);
+  await resolveWorktree(root, wanted("w/fetched"), { ...options, worktreeFromRemote: true });
+  expect(git("rev-parse", "w/known")).toBe(known);
+  expect(git("rev-parse", "w/fetched")).toBe(git("rev-parse", "main"));
 });
 test("fills submodules only when asked", async () => {
   const { root, git, profile } = project;

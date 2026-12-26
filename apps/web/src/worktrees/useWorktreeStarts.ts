@@ -10,6 +10,7 @@ import {
   moveTo,
   pickedBase,
   pickedRepositories,
+  startsFromRemote,
   startsInWorktree,
   takenBranches,
 } from "./start";
@@ -37,8 +38,9 @@ export function useWorktreeStarts(shell: Shell) {
     const start = await callIn(root, "worktreeStart");
     if (!start) return;
     const { ref, commit } = baseOf(start, pickedBase(thread));
+    const fromRemote = startsFromRemote(thread, latest.current.preferencesOf(thread.project));
     // Made while the branch gets its name, unless it was while the message was written.
-    await callIn(root, "prepareWorktree", ref).catch(() => {});
+    await callIn(root, "prepareWorktree", ref, fromRemote).catch(() => {});
     const taken = takenBranches(start);
     const { id, provider, account, draft } = thread;
     const named = await callIn(root, "generateBranchName", {
@@ -50,7 +52,7 @@ export function useWorktreeStarts(shell: Shell) {
     // The thread can be gone by now.
     if (!threadOf(id)) return;
     const repositories = pickedRepositories(thread, start);
-    const request = { kind: "create", branch, ref, commit, repositories } as const;
+    const request = { kind: "create", branch, ref, commit, fromRemote, repositories } as const;
     return (await callIn(root, "openWorktree", request)).root;
   }
   async function begin(thread: Thread, root: string) {

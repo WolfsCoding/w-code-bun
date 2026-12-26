@@ -7,6 +7,7 @@ import { basename, dirname, isAbsolute, join, normalize, relative } from "node:p
 import type { Worktree, WorktreeCatalog, WorktreeRequest } from "@w-code/contracts";
 import type { WorktreeStart } from "@w-code/contracts/worktree";
 import type { Preferences } from "@w-code/preferences";
+import { mainBranch } from "./branches";
 import { gitProgram } from "./gitProgram";
 
 const execute = promisify(execFile);
@@ -159,14 +160,28 @@ export async function catalog(root: string): Promise<WorktreeCatalog> {
 export async function worktreeStart(root: string): Promise<WorktreeStart | null> {
   if (!existsSync(join(root, ".git"))) return null;
   await repository(root);
-  const { trees, bases } = await catalog(root);
+  const [{ trees, bases }, { remotes, head }] = await Promise.all([catalog(root), remoteBases(root)]);
   if (!bases.length) return null;
   const known = (name?: string) => bases.find(({ ref }) => ref === name)?.ref;
   const current = trees.find((tree) => tree.current)?.branch;
   return {
     bases,
-    base: known(current) ?? known("main") ?? known("master") ?? bases[0].ref,
+    remotes,
+    base: known(head) ?? mainBranch(bases.map(({ ref }) => ref)) ?? known(current) ?? bases[0].ref,
     trees: trees.filter((tree) => !tree.unavailable).map(({ path, branch }) => ({ path, branch })),
+  };
+}
+
+/** The branches of the remotes as last fetched, and the default one of origin. */
+async function remoteBases(root: string) {
+  const fields = "%(refname:lstrip=2)%00%(objectname)%00%(symref:lstrip=3)";
+  const rows = (await git(root, "for-each-ref", "--format=" + fields, "refs/remotes/"))
+    .split(/\r?\n/)
+    .filter(Boolean)
+    .map((row) => row.split("\0"));
+  return {
+    remotes: rows.filter(([, , alias]) => !alias).map(([ref, commit]) => ({ ref, commit })),
+    head: rows.find(([ref, , alias]) => alias && ref === "origin/HEAD")?.[2],
   };
 }
 
@@ -190,14 +205,16 @@ export async function fetchRemote(root: string) {
 // The tracked branch, else the same name on origin. Undefined when the remote has neither.
 async function remoteCommit(root: string, branch: string) {
   const fields = "%(upstream:remotename)%00%(upstream:remoteref)";
-  const [tracked, trackedRef] = (
-    await git(root, "for-each-ref", "--format=" + fields, "refs/heads/" + branch)
-  )
-    .replace(/\r?\n$/, "")
-    .split("\0");
-  const remote = tracked || "origin";
-  const ref = trackedRef || "refs/heads/" + branch;
-  if (remote !== "." && !(await git(root, "remote")).split(/\r?\n/).includes(remote)) return;
+  const [local, known] = await Promise.all([
+    git(root, "for-each-ref", "--format=" + fields, "refs/heads/" + branch),
+    git(root, "remote").then((names) => names.split(/\r?\n/).filter(Boolean)),
+  ]);
+  const [tracked, trackedRef] = local.replace(/\r?\n$/, "").split("\0");
+  // Without a local branch of this name it is one of a remote, such as "origin/main".
+  const holder = local ? undefined : known.find((name) => branch.startsWith(name + "/"));
+  const remote = holder ?? (tracked || "origin");
+  const ref = trackedRef || "refs/heads/" + (holder ? branch.slice(holder.length + 1) : branch);
+  if (remote !== "." && !known.includes(remote)) return;
   try {
     // ls-remote names the commit without a shared FETCH_HEAD, which a second fetch can replace.
     const rows = await network(root, remotes + ":file", "ls-remote", remote, ref);
@@ -219,7 +236,7 @@ async function remoteCommit(root: string, branch: string) {
     return (await git(root, "rev-parse", "--verify", commit + "^{commit}")).trim();
   } catch {
     throw Error(
-      `Could not fetch ${branch} from ${remote}. Check your connection, or turn off Start from remote in Settings.`,
+      `Could not fetch ${branch} from ${remote}. Check your connection, or turn off Start from remote.`,
     );
   }
 }
@@ -265,7 +282,8 @@ export async function resolveWorktree(
   if (typeof branch !== "string" || !branch || /^(-|@\{)/.test(branch) || branch.includes("\0"))
     throw Error("Enter a valid branch name.");
   const { trees, bases } = await catalog(root);
-  if (!bases.some((base) => base.ref === ref && base.commit === commit))
+  const from = [...bases, ...(await remoteBases(root)).remotes].find((base) => base.ref === ref);
+  if (!from || from.commit !== commit)
     throw Error("Base branch changed or unavailable. Refresh worktrees and choose it again.");
   if (bases.some((base) => base.ref === branch)) throw Error("That branch already exists.");
   await git(root, "check-ref-format", "--branch", branch).catch(() => {
@@ -332,8 +350,12 @@ async function add(
       );
     }
 }
-export const branchCommit = async (root: string, branch: string) =>
-  (await git(root, "rev-parse", "--verify", `refs/heads/${branch}^{commit}`)).trim();
+/** Of a local branch, or of a remote one such as "origin/main". */
+export async function branchCommit(root: string, branch: string) {
+  const commit = (place: string) =>
+    git(root, "rev-parse", "--verify", `refs/${place}/${branch}^{commit}`);
+  return (await commit("heads").catch(() => commit("remotes"))).trim();
+}
 /** Makes a worktree without a branch while the message that will use it is written. */
 export async function makeAhead(
   root: string,

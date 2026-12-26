@@ -191,9 +191,14 @@ type ChatProps = {
   /** Opens the providers in Settings. */
   openProviders?: () => void;
   editorText?: string;
+  /** What the thread's folder has checked out. Empty without Git. */
   branch: string;
-  /** The branch the folder has checked out, for a blank thread too. Absent without worktrees. */
+  /** The same where a worktree can be made: empty when not known yet, absent without worktrees. */
   checkedOut?: string;
+  /** Absent where the branch cannot be changed. */
+  branchTools?: ComponentProps<typeof ThreadPlace>["tools"];
+  /** The thread's pull request and issue, for the row below the message box. */
+  links?: ReactNode;
   /** Whether the thread's worktree is being made. The message is sent after that. */
   preparing?: boolean;
   open: (path: string, line?: number) => void;
@@ -1308,17 +1313,21 @@ export function Chat(props: ChatProps) {
             className="row chat-context"
             hidden={pending || (!showContext && !context && t.messages.length > 0)}
           >
-            {showContext && (
+            {showContext ? (
               <ThreadPlace
                 {...{ thread: t, patch }}
                 threads={props.threads}
+                home={props.projects.list.find((project) => project.id === t.project)?.root}
                 branch={props.branch}
                 head={props.checkedOut}
                 several={several.length > 0}
                 busy={starting || !!props.preparing}
+                tools={props.branchTools}
+                links={props.links}
               />
+            ) : (
+              <span className="fill" />
             )}
-            <span className="fill" />
             {context && (
               <span
                 className="row chat-window"
@@ -1358,7 +1367,7 @@ export function Chat(props: ChatProps) {
                 onClick={() => pick("permissions")}
               >
                 <permission.icon aria-hidden="true" />
-                {permission.label}
+                <span>{permission.label}</span>
               </button>
             )}
           </div>

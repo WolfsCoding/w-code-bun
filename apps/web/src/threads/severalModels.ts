@@ -53,7 +53,8 @@ export async function sendToModels(input: {
         if (base) {
           const branch = branchFor(branchPrefix, draft, pick.model, taken);
           taken.push(branch);
-          const request = { kind: "create", branch, ...base, repositories } as const;
+          const { fromRemote } = source.start?.kind === "worktree" ? source.start : {};
+          const request = { kind: "create", branch, ...base, fromRemote, repositories } as const;
           worktree = (await call(root, "openWorktree", request)).root;
         }
         send({

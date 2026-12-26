@@ -102,11 +102,20 @@ test("a remote branch gets a local one that tracks it", async () => {
   expect(await current()).toBe("main");
 });
 
+test("the default branch is the one of origin, else main or master", async () => {
+  git("branch", "develop");
+  expect((await ws.branches()).default).toBe("main");
+  addOrigin();
+  git("push", "--quiet", "origin", "main", "develop");
+  git("remote", "set-head", "origin", "develop");
+  expect((await ws.branches()).default).toBe("develop");
+});
+
 test("names the worktree that has a branch open", async () => {
   const tree = join(folder, "tree");
   git("worktree", "add", "--quiet", "-b", "busy", tree);
   const busy = (await ws.branches()).local.find((branch) => branch.name === "busy");
-  expect(busy?.elsewhere).toBe(tree.replaceAll("\\", "/"));
+  expect(busy?.elsewhere).toBe(tree);
   await expect(checkout("heads/busy")).rejects.toThrow("This branch is open in the worktree");
 });
 

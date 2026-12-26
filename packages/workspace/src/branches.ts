@@ -1,13 +1,17 @@
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { join, normalize } from "node:path";
 import type { BranchAction, Branches } from "@w-code/contracts";
 import { git } from "./git";
 
 const heads = "refs/heads/";
 const remotes = "refs/remotes/";
 const tags = "refs/tags/";
+const originHead = "refs/remotes/origin/HEAD";
 const lines = (text: string) => text.split(/\r?\n/).filter(Boolean);
 const files = (text: string) => text.split("\0").filter(Boolean);
+
+/** The default branch of a repository whose origin names none. */
+export const mainBranch = (names: string[]) => ["main", "master"].find((name) => names.includes(name));
 
 /** The branches and tags of the repository, the ones with the latest commits first. */
 export async function branches(root: string): Promise<Branches> {
@@ -37,7 +41,7 @@ export async function branches(root: string): Promise<Branches> {
     if (ref.startsWith(heads))
       found.local.push({
         name: ref.slice(heads.length),
-        elsewhere: current !== "*" && folder ? folder : undefined,
+        elsewhere: current !== "*" && folder ? normalize(folder) : undefined,
         upstream: upstream && track !== "gone" ? upstream : undefined,
         ahead: Number(/ahead (\d+)/.exec(track)?.[1] ?? 0),
         behind: Number(/behind (\d+)/.exec(track)?.[1] ?? 0),
@@ -45,7 +49,9 @@ export async function branches(root: string): Promise<Branches> {
     else if (ref.startsWith(tags)) found.tags.push(ref.slice(tags.length));
     // origin/HEAD only points at another branch.
     else if (!alias) found.remote.push(ref.slice(remotes.length));
+    else if (ref === originHead) found.default = alias.slice((remotes + "origin/").length);
   }
+  found.default ??= mainBranch(found.local.map(({ name }) => name));
   const left = lines(moves).flatMap((move) => /^checkout: moving from (\S+) to /.exec(move)?.[1] ?? []);
   found.recent = [...new Set(left)]
     .filter((name) => found.local.some((branch) => branch.name === name))

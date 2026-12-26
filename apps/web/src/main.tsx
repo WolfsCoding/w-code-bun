@@ -147,6 +147,7 @@ import { PoppedOut, Popout } from "./threads/Popout";
 import { promptLink } from "./threads/promptLinks";
 import { usePopouts } from "./threads/usePopouts";
 import { usePromptLinks } from "./threads/usePromptLinks";
+import { LinkBadges } from "./threads/LinkBadges";
 import { sendToModels, type ModelPick } from "./threads/severalModels";
 import { SideChatHead, SideChatPane, SideChatsButton } from "./threads/SideChat";
 import { detailItems, type ThreadDetail } from "./threads/ThreadDetails";
@@ -2353,6 +2354,11 @@ export function Workbench({ info }: { info: Info }) {
     return ws ? [{ names, owner: id === at && s ? s : session(thread, ws) }] : [];
   });
   const unsaved = s && conflict?.thread === at ? conflict.conflict : undefined;
+  const branchTools = s && {
+    unsaved: Object.keys(s.files).some(s.dirty),
+    changed: s.checkpointChanged,
+    checkoutPull: s.checkoutPull,
+  };
   const { style, ...attributes } = appearance(preferences);
   const workbench = (
     <WorkspaceContext.Provider value={workspace ?? null}>
@@ -2364,18 +2370,16 @@ export function Workbench({ info }: { info: Info }) {
         style={{ ...style, ...paletteVars(settings.look) }}
       >
         <Titlebar windows={info.windows} menus={menus} projects={projectActions}>
-          {listed && s?.repo.branch && (
+          {listed && branchTools && s.repo.branch && (
             <BranchSwitcher
               key={s.ws.root}
               anchor={branchAnchor}
               open={pickBranch}
               repo={s.repo}
-              unsaved={Object.keys(s.files).some(s.dirty)}
+              {...branchTools}
               refresh={s.refresh}
-              changed={s.checkpointChanged}
               openChanges={() => view("Source Control")}
               newWorktree={hasWorktrees ? () => showWorktrees("new") : undefined}
-              checkoutPull={s.checkoutPull}
             />
           )}
         </Titlebar>
@@ -2598,7 +2602,9 @@ export function Workbench({ info }: { info: Info }) {
                   openDiff={(turn, step) => s?.reviewTurn(turn, step)}
                   openProviders={() => settings.openPage("Providers")}
                   editorText={s?.file?.text}
-                  branch={(listed && s?.repo.branch) || ""}
+                  branch={s?.repo.branch ?? ""}
+                  branchTools={branchTools}
+                  links={s && <LinkBadges thread={s.thread} {...{ showPulls, showIssue }} />}
                   menu={s && threadMenu}
                   menuOpen={menuOpen}
                   details={s && !state.detailsHidden ? threadDetails() : undefined}

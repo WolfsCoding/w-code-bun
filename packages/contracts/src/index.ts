@@ -421,6 +421,8 @@ export type Branches = {
   tags: string[];
   /** Local branches that were checked out before, the last one first. */
   recent: string[];
+  /** The branch the others start from, such as "main". Its name on the remote, where there is one. */
+  default?: string;
 };
 export type LocalBranch = {
   name: string;
@@ -502,6 +504,8 @@ export type WorktreeRequest =
       branch: string;
       ref: string;
       commit: string;
+      /** Whether to fetch `ref` first. A setting decides without it. */
+      fromRemote?: boolean;
       context?: WorktreeCatalog["context"];
       /** Repositories inside the project that get a worktree in it, on a branch of the same name. */
       repositories?: string[];
@@ -738,7 +742,7 @@ export type WorkspaceMethods = IssueMethods & {
   /** Null where no worktree can be made: without Git, or before the first commit. */
   worktreeStart: () => WorktreeStart | null;
   /** Makes a worktree from this branch for the message that is being written. It is kept for minutes. */
-  prepareWorktree: (ref: string) => null;
+  prepareWorktree: (ref: string, fromRemote?: boolean) => null;
   /** The branch each checkout of this repository has open, by its root. Reads no file states. */
   worktreeBranches: () => Record<string, string>;
   /** Returns the root of the checkout, for a thread to name as its `worktree`. */

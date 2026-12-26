@@ -3,13 +3,18 @@ export type ThreadStart =
   | { kind: "checkout" }
   | {
       kind: "worktree";
+      /** A local branch, or a remote one such as "origin/main". */
       base?: string;
+      /** Whether to fetch the base first. A setting decides without it. */
+      fromRemote?: boolean;
       /** The other repositories of the project that come along, by path. */
       repositories?: string[];
     };
 /** What a new worktree can start from. */
 export type WorktreeStart = {
   bases: { ref: string; commit: string }[];
+  /** With the remote's name, such as "origin/main". */
+  remotes?: { ref: string; commit: string }[];
   /** The branch it starts from unless another one is picked. */
   base: string;
   /** The checkouts there are already. */
