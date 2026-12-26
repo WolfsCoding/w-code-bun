@@ -806,7 +806,8 @@
   .pref-tall {
     flex-wrap: nowrap;
   }
-  .pref-heading {
+  .pref-heading,
+  .pref-modal .pref-about {
     padding: 0 12px;
   }
   .pref-choice .wc-select {

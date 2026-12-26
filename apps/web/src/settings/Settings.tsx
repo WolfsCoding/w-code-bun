@@ -13,6 +13,7 @@ import { t } from "../i18n";
 import type { Info, State } from "@w-code/contracts";
 import type { ProjectActions } from "../app/workspace";
 import { PolicyBanner } from "../policy/Managed";
+import { DialogActions, DialogButton } from "../ui/dialogs";
 import { Appearance } from "./Appearance";
 import type { ProjectGroup } from "../projects/order";
 import { Advanced, FieldControl, fieldKeys, Group } from "./Controls";
@@ -39,7 +40,6 @@ const kept = new Set<keyof Preferences>([
   "effort",
   "reuseModel",
   "reuseTabs",
-  "disabledSkills",
   "hiddenPaths",
   "fileGroups",
   "projectGroupingRules",
@@ -269,8 +269,12 @@ export function Settings({
                 );
               })}
               {page === "Hotkeys" && <Hotkeys controller={controller} scope={selected} />}
-              {page === "MCP servers" && <McpServers projects={projects} />}
-              {page === "Skills" && <Skills {...{ controller, projects }} scope={selected} />}
+              {page === "Tools" && (
+                <>
+                  <McpServers {...{ controller, projects }} scope={selected} />
+                  <Skills controller={controller} />
+                </>
+              )}
               {page === "Projects" && (
                 <ProjectsPage
                   {...{ controller, projects, members, choose }}
@@ -319,12 +323,12 @@ export function Settings({
                 )}
               </p>
             </div>
-            <div className="wc-confirm-actions">
-              <button autoFocus onClick={() => setConfirm(false)}>
+            <DialogActions>
+              <DialogButton autoFocus onClick={() => setConfirm(false)}>
                 {t("Cancel")}
-              </button>
-              <button
-                className="wc-primary"
+              </DialogButton>
+              <DialogButton
+                variant="primary"
                 onClick={() => {
                   controller.write(
                     "device",
@@ -336,8 +340,8 @@ export function Settings({
                 }}
               >
                 {t("Restore defaults")}
-              </button>
-            </div>
+              </DialogButton>
+            </DialogActions>
           </div>
         </div>
       )}

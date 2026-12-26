@@ -1,7 +1,9 @@
+import { isAbsolute, join, relative } from "node:path";
 import type { RunAccess } from "./access";
 import { clip, codexStep, LONGEST, tasksOf } from "./activity";
 import { connect, type Json } from "./appServer";
 import { codexModels } from "./catalog";
+import { givenName } from "./claudeSetup";
 import { codexCli } from "./clis";
 import { codexCommands, endOf, type CodexCommand, type CommandItem } from "./codexCommands";
 import { rewindsInPlace, rewindTo } from "./codexRewind";
@@ -98,7 +100,7 @@ type Config = {
 /** What the thread changes in the user's configuration. */
 export function threadConfig(
   config: Config,
-  { access, mcp }: Pick<RunInput, "access" | "mcp">,
+  { access, mcp, skills }: Pick<RunInput, "access" | "mcp" | "skills">,
   platform = process.platform,
 ) {
   // W Code's own server asks the user itself.
@@ -115,6 +117,10 @@ export function threadConfig(
       if (server.approvals_reviewer != null)
         changes[key + "approvals_reviewer"] = MODES[access].approvalsReviewer;
     }
+  if (skills)
+    for (const name of Object.keys(config.mcp_servers ?? {}))
+      if (!mcp?.servers.some((server) => server.name === name))
+        changes[`mcp_servers.${name}.enabled`] = false;
   // Without a sandbox that can write, Codex on Windows runs a workspace turn read-only.
   if (platform === "win32" && MODES[access].sandboxPolicy === workspace && !config.windows?.sandbox)
     changes["windows.sandbox"] = "unelevated";
@@ -650,6 +656,8 @@ async function run(input: RunInput, emitFirst: Emit, launch: Launch) {
       layers?: ConfigLayer[] | null;
     };
     await checkRules(layers ?? []);
+    await giveSkills(call, input.skills);
+    const hidden = input.skills ? (await listSkills(call, input)).off : [];
     // Codex goes on with an active goal as soon as it loads a thread, and trusts a project it is
     // started in with a sandbox that can write. So it loads read-only, and the turn sets the rest.
     const load = {
@@ -657,7 +665,12 @@ async function run(input: RunInput, emitFirst: Emit, launch: Launch) {
       sandbox: "read-only",
       approvalPolicy: permissions.approvalPolicy,
       approvalsReviewer: permissions.approvalsReviewer,
-      config: threadConfig(config ?? {}, input),
+      config: {
+        ...threadConfig(config ?? {}, input),
+        ...(hidden.length && {
+          "skills.config": hidden.map(({ path }) => ({ path, enabled: false })),
+        }),
+      },
       ...model,
     };
     const { sessionId, resumeSessionAt: kept } = input;
@@ -739,7 +752,8 @@ async function run(input: RunInput, emitFirst: Emit, launch: Launch) {
       notice(`Goal ${again ? "resumed" : "set"}: ${objective}`);
       return pursue(again ? "Continue working towards the goal." : objective);
     }
-    const skill = command && (await listSkills(call, input.cwd)).find((entry) => entry.name === command);
+    const skill =
+      command && (await listSkills(call, input)).on.find(({ name }) => givenName(name) === command);
     const text = skill ? `$${skill.name} ${rest}`.trim() : prompt;
     const extra: Json[] = skill ? [{ type: "skill", name: skill.name, path: skill.path }] : [];
     const missed = tell();
@@ -881,11 +895,26 @@ type Skill = {
   shortDescription?: string;
   path: string;
   enabled?: boolean;
+  scope?: string;
+  pluginId?: string | null;
 };
-async function listSkills(call: ReturnType<typeof connect>["call"], cwd: string) {
+/** Codex finds the skills of W Code once it was told of `own`, and takes both for the user's. */
+async function listSkills(
+  call: ReturnType<typeof connect>["call"],
+  { cwd, skills: own }: Pick<RunInput, "cwd" | "skills">,
+) {
   const { data } = (await call("skills/list", { cwds: [cwd] })) as { data?: { skills?: Skill[] }[] };
-  return (data ?? []).flatMap((entry) => entry.skills ?? []).filter((skill) => skill.enabled !== false);
+  const outside = (path: string) => {
+    const rest = relative(own!, path);
+    return rest.startsWith("..") || isAbsolute(rest);
+  };
+  const off = ({ enabled, scope, pluginId, path }: Skill) =>
+    enabled === false || (!!own && scope === "user" && !pluginId && outside(path));
+  const all = (data ?? []).flatMap((entry) => entry.skills ?? []);
+  return { on: all.filter((skill) => !off(skill)), off: all.filter(off) };
 }
+const giveSkills = async (call: ReturnType<typeof connect>["call"], own?: string) =>
+  own && void (await call("skills/extraRoots/set", { extraRoots: [join(own, "skills")] }));
 
 const BUILT_IN: AgentCommand[] = [
   {
@@ -909,12 +938,15 @@ async function commands(scope: CommandScope, launch: Launch) {
   try {
     const skills = await Promise.race([
       gone,
-      server.open().then(() => listSkills(server.call, scope.cwd)),
+      server
+        .open()
+        .then(() => giveSkills(server.call, scope.skills))
+        .then(() => listSkills(server.call, scope)),
     ]);
     return [
       ...BUILT_IN,
-      ...skills.map(({ name, shortDescription, description }): AgentCommand => ({
-        name,
+      ...skills.on.map(({ name, shortDescription, description }): AgentCommand => ({
+        name: givenName(name),
         description: shortDescription || description,
         skill: true,
       })),

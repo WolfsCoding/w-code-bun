@@ -4,15 +4,18 @@ import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import {
+  agentCommands,
   runAgentWith,
   type AgentEvent,
   type AgentRequest,
   type Provider,
   type RunAccess,
 } from "../../src";
+import { projectSetup } from "../../src/claudeSetup";
 import type { ToolCall } from "../../src/toolCalls";
 import { agentServer, agentTool } from "@w-code/server/agents/agentServer";
 import { mcpRelay, relayPath } from "@w-code/server/mcp/relay";
+import { skillStore } from "@w-code/server/agents/skills";
 import type { McpReport, ReadyServer } from "@w-code/mcp";
 import { repoPath } from "@w-code/testing/repo";
 
@@ -125,7 +128,41 @@ Object.assign(process.env, {
   ANTHROPIC_API_KEY: "sk-fake",
   CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
 });
-await Promise.all([mkdir(join(base, "codex")), mkdir(join(base, "claude"))]);
+// Servers of the agents' own settings. Each leaves a file in the folder of the turn it starts for.
+const ownServer = (name: string) => ({
+  command: process.execPath,
+  args: ["-e", `await Bun.write("started-${name}", ""); await import(${JSON.stringify(probe)})`],
+});
+const codexOwn = ["mine", "given"].map((name) => {
+  const { command, args } = ownServer(name);
+  return `[mcp_servers.${name}]\ncommand = ${JSON.stringify(command)}\nargs = ${JSON.stringify(args)}\n`;
+});
+// Each skill says in its text whose it is.
+const skill = (owner: string, name: string) =>
+  `---\nname: ${name}\ndescription: Probe\n---\nThis is ${name} of ${owner}.\n`;
+await Promise.all([
+  Bun.write(join(base, "codex/config.toml"), codexOwn.join("\n")),
+  Bun.write(
+    join(base, "claude/.claude.json"),
+    JSON.stringify({ mcpServers: { "My one": ownServer("mine"), given: ownServer("given") } }),
+  ),
+  ...["codex", "claude"].flatMap((agent) =>
+    ["mine-only", "in-both"].map((name) =>
+      Bun.write(join(base, agent, "skills", name, "SKILL.md"), skill("the user", name)),
+    ),
+  ),
+]);
+const store = skillStore(join(base, "library"), undefined);
+for (const name of ["given-one", "in-both", "by-hand"])
+  await store.save({
+    name,
+    description: "Probe",
+    automatic: name !== "by-hand",
+    body: `This is ${name} of W Code.`,
+    written: [{ path: "more.md", content: "the rest of it", encoding: "utf8" }],
+    removed: [],
+  });
+const library = await store.folder();
 
 const codexPath = Bun.which("codex");
 const claudePath = Bun.which("claude");
@@ -174,9 +211,8 @@ type Case = {
   own?: boolean;
   /** A server the host may start for the run. */
   relayed?: ReadyServer;
-  /** Skills in the project, by the folder and the name in the file. */
-  skills?: Record<string, string>;
-  disabledSkills?: string[];
+  /** Runs the CLI with the user's own setup, as it is outside W Code. */
+  bare?: boolean;
 };
 async function turn(
   { provider, access, call, servers = [], prompt = "Say hello", sessionId, ...options }: Case,
@@ -185,11 +221,8 @@ async function turn(
   const cwd = join(base, "work" + ++count);
   const log = join(base, `calls${count}.log`);
   await mkdir(cwd);
-  for (const [folder, name] of Object.entries(options.skills ?? {}))
-    await Bun.write(
-      join(cwd, ".agents/skills", folder, "SKILL.md"),
-      `---\nname: ${name}\ndescription: Probe\n---\n`,
-    );
+  for (const folder of [".agents", ".claude"])
+    await Bun.write(join(cwd, folder, "skills/house/SKILL.md"), skill("the project", "house"));
   const seen: AgentEvent[] = [];
   const reports: McpReport[] = [];
   const asked: string[] = [];
@@ -233,9 +266,9 @@ async function turn(
         report,
         servers: [server, ...servers],
         ...joined?.mcp,
-        disabledSkills: options.disabledSkills,
         called: (item) => calls.push(item),
       },
+      skills: options.bare ? undefined : library,
     },
     (event) => seen.push(event),
     executable ?? (provider === "codex" ? [codexPath!, ...codexModel] : [claudePath!]),
@@ -254,6 +287,7 @@ async function turn(
     context: seen.flatMap((event) => (event.type === "context" ? event.value : [])).at(-1),
     session: seen.flatMap((event) => (event.type === "session" ? event.value : []))[0],
     calls,
+    started: (await readdir(cwd)).filter((name) => name.startsWith("started-")).sort(),
     log: basename(log),
     output: steps.at(-1)?.output ?? "",
     ran: existsSync(log) ? (await Bun.file(log).text()).trim() : "",
@@ -288,6 +322,93 @@ const modes: RunAccess[] = [
   "auto",
   "full-access",
 ];
+
+const trusted = (await projectSetup(base)).sources !== "user";
+if (!trusted) console.log("Claude's project skills are checked in Full access only.");
+for (const [provider, path] of [
+  ["codex", codexPath],
+  ["claude", claudePath],
+] as const)
+  for (const access of path ? (["approval-required", "full-access"] as const) : []) {
+    // Settings in a folder above the temporary one can keep Claude from a project's skills.
+    const house = provider === "codex" || access === "full-access" || trusted;
+    /** What the model was sent in one turn, with the paths written as here. */
+    const sent = async (prompt: string, bare?: boolean) => {
+      const mark = crypto.randomUUID();
+      await turn({ provider, access, bare, prompt: `${prompt} ${mark}` });
+      const told = prompts.filter((text) => text.includes(mark)).join("\n");
+      return told.replaceAll("\\\\\\\\", "/").replaceAll("\\\\", "/");
+    };
+    checks.push(
+      [
+        `${provider} ${access} starts no server of the user's own setup`,
+        async () => {
+          const all = await turn({ provider, access, bare: true });
+          assert.deepEqual(all.started, ["started-given", "started-mine"]);
+          const servers = [server("given", process.execPath, [probe])];
+          const { started, reports } = await turn({ provider, access, servers });
+          assert.deepEqual(started, []);
+          assert.equal(reports.given.state, provider === "codex" ? "unreported" : "connected");
+        },
+      ],
+      [
+        `${provider} ${access} is told of W Code's and the project's skills only`,
+        async () => {
+          const all = await sent("Hello", true);
+          assert.match(all, /mine-only/);
+          assert.doesNotMatch(all, /given-one/);
+          const told = await sent("Hello");
+          for (const name of ["w-code:given-one", "w-code:in-both", ...(house ? ["house"] : [])])
+            assert.ok(told.includes(`- ${name}:`), name + " is missing");
+          for (const name of ["mine-only", "in-both"])
+            assert.ok(!told.includes(`- ${name}:`), name + " is the user's own");
+          assert.ok(!told.includes("by-hand"), "a skill for its command only is offered to the model");
+        },
+      ],
+      [
+        `${provider} ${access} offers these skills as commands`,
+        async () => {
+          const cwd = join(base, `menu-${provider}-${access}`);
+          for (const folder of [".agents", ".claude"])
+            await Bun.write(join(cwd, folder, "skills/house/SKILL.md"), skill("the project", "house"));
+          const signal = AbortSignal.timeout(50000);
+          const offered = await agentCommands(
+            provider,
+            { cwd, access, signal, skills: library },
+            { command: [path!] },
+          );
+          const names = offered.map(({ name }) => name);
+          const ours = names
+            .filter((name) => /given-one|in-both|by-hand|mine-only|house/.test(name))
+            .sort();
+          // Claude is asked for these before a turn, with the project trusted as below Full access.
+          const project = provider === "codex" || trusted ? ["house"] : [];
+          assert.deepEqual(ours, ["by-hand", "given-one", ...project, "in-both"]);
+        },
+      ],
+      [
+        `${provider} ${access} is given a skill by its command`,
+        async () => {
+          assert.match(await sent("/given-one now"), /This is given-one of W Code/);
+          assert.match(await sent("/by-hand now"), /This is by-hand of W Code/);
+          const both = await sent("/in-both now");
+          assert.match(both, /This is in-both of W Code/);
+          assert.doesNotMatch(both, /This is in-both of the user/);
+          if (house) assert.match(await sent("/house now"), /This is house of the project/);
+        },
+      ],
+    );
+  }
+if (claudePath)
+  for (const access of ["approval-required", "full-access"] as const)
+    checks.push([
+      `claude ${access} reads the other files of a skill`,
+      async () => {
+        const file_path = join(library, "skills/given-one/more.md");
+        const { output } = await turn({ provider: "claude", access, call: ["Read", { file_path }] });
+        assert.match(output, /the rest of it/);
+      },
+    ]);
 
 // The CLI asks nobody about W Code's own tools. The server does, where the mode wants it.
 for (const [provider, path, call] of [
@@ -382,20 +503,6 @@ if (codexPath) {
         assert.deepEqual(reports.probe, { state: "unreported" });
         assert.equal(reports.broken.state, "failed");
         assert.equal(reports.gone.state, "failed");
-      },
-    ],
-    [
-      "codex is not told about a hidden skill",
-      async () => {
-        await turn({
-          provider: "codex",
-          access: "full-access",
-          skills: { "folder-one": "shown-probe", "folder-two": "hidden-probe" },
-          disabledSkills: ["hidden-probe", "folder-two"],
-        });
-        const told = prompts.filter((prompt) => prompt.includes("shown-probe"));
-        assert.ok(told.length > 0);
-        assert.ok(!told.some((prompt) => prompt.includes("hidden-probe")));
       },
     ],
   );
@@ -505,7 +612,6 @@ if (claudePath) {
           provider: "claude",
           access: "full-access",
           servers: [broken, gone],
-          disabledSkills: ["review", "plugin:a b"],
         });
         assert.deepEqual(reports.broken, { state: "failed", error: "Connection closed" });
         assert.equal(reports.gone.state, "failed");
@@ -514,6 +620,8 @@ if (claudePath) {
   );
 } else console.log("Claude Code is not installed. Skipped.");
 
+// An argument runs only the checks with that text in their names.
+for (const item of checks.splice(0)) if (item[0].includes(process.argv[2] ?? "")) checks.push(item);
 const failures: string[] = [];
 try {
   const before = await temporary();

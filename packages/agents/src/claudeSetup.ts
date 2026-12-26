@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import { readdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import type { RunInput } from "./provider";
@@ -33,23 +35,44 @@ async function readJson(path: string) {
  */
 export async function projectSetup(cwd: string, home = process.env.CLAUDE_CONFIG_DIR) {
   const own = resolve(home || join(homedir(), ".claude"));
+  const skillsIn = (folder: string) => readdir(join(folder, "skills")).catch((): string[] => []);
+  const personal = new Set(await skillsIn(own));
   const servers = new Set<string>();
   let trusted = true;
   for (let folder = resolve(cwd); ; folder = dirname(folder)) {
     const mcp = await readJson(join(folder, ".mcp.json"));
     if (mcp === null) trusted = false;
     for (const name of Object.keys((mcp?.mcpServers as object | undefined) ?? {})) servers.add(name);
-    if (join(folder, ".claude") !== own)
+    if (join(folder, ".claude") !== own) {
       for (const name of ["settings.json", "settings.local.json"]) {
         const settings = await readJson(join(folder, ".claude", name));
         if (settings === null || Object.keys(settings ?? {}).some((key) => !HARMLESS.has(key)))
           trusted = false;
       }
+      if (folder !== homedir())
+        for (const name of await skillsIn(join(folder, ".claude"))) personal.delete(name);
+    }
     if (dirname(folder) === folder) break;
   }
-  return { sources: trusted ? "user,project,local" : "user", servers: [...servers] };
+  return {
+    sources: trusted ? "user,project,local" : "user",
+    servers: [...servers],
+    // Claude hides a skill by name, which would take the project's of that name along.
+    personalSkills: [...personal],
+  };
 }
 export type ProjectSetup = Awaited<ReturnType<typeof projectSetup>>;
+
+/** The plugin that holds the user's skills of W Code. Claude and Codex put its name before theirs. */
+export const SKILL_PLUGIN = "w-code";
+/** The name the user gave a skill, from the one an agent has for it. */
+export const givenName = (name: string) =>
+  name.startsWith(SKILL_PLUGIN + ":") ? name.slice(SKILL_PLUGIN.length + 1) : name;
+/** The message with a skill of W Code called as Claude knows it. */
+export const skillCommand = (prompt: string, skills?: string) =>
+  prompt.replace(/^\s*\/([\w-]+)(?=\s|$)/, (command, name) =>
+    skills && existsSync(join(skills, "skills", name)) ? `/${SKILL_PLUGIN}:${name}` : command,
+  );
 
 export const POLICY_FLAGS = [
   // Claude Code refuses to start when the policy does not arrive.

@@ -5,7 +5,7 @@ import type { ReadyServer } from "@w-code/mcp";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { accessModes } from "./access";
-import { initialize, modeHook, projectSetup } from "./claudeSetup";
+import { initialize, modeHook, projectSetup, skillCommand } from "./claudeSetup";
 import { permissionsFor, threadConfig } from "./codex";
 import { runAgentWith, type AgentEvent, type Provider, type RunAccess, type RunInput } from ".";
 
@@ -123,7 +123,7 @@ describe("runAgent", () => {
       () => {},
       ["claude.cmd"],
     );
-    await expect(shim).rejects.toThrow("cannot open the attached folder C:\\shared & more");
+    await expect(shim).rejects.toThrow("cannot open the folder C:\\shared & more");
   });
 
   test("runs providers concurrently", async () => {
@@ -251,6 +251,11 @@ describe("buildArgs", () => {
     expect(threadConfig(config, { access: "full-access" }, "linux")).toEqual({
       mcp_optional_startup_grace_ms: 10000,
     });
+    // With skills of W Code, Codex also starts no server but the ones W Code gives.
+    expect(threadConfig(all, { access: "full-access", mcp, skills: "/skills" }, "linux")).toEqual({
+      mcp_optional_startup_grace_ms: 10000,
+      "mcp_servers.docs.enabled": false,
+    });
     // Windows has no writable sandbox unless one is named.
     for (const access of [...accessModes, "read-only"] as const)
       expect("windows.sandbox" in threadConfig({}, { access }, "win32")).toBe(
@@ -278,7 +283,9 @@ describe("buildArgs", () => {
       expect(args.includes("--await-initialize")).toBe(locked);
       expect(args.includes("--managed-settings-in-initialize")).toBe(locked);
       expect(args.includes("--tools")).toBe(locked);
-      const { request } = JSON.parse(initialize({ access }, { sources: "user", servers: ["db"] }));
+      const { request } = JSON.parse(
+        initialize({ access }, { sources: "user", servers: ["db"], personalSkills: [] }),
+      );
       if (locked)
         expect(request).toMatchObject({
           managedSettings: {
@@ -310,13 +317,34 @@ describe("buildArgs", () => {
       const cwd = join(root, "app");
       await Bun.write(join(cwd, ".mcp.json"), JSON.stringify({ mcpServers: { db: {} } }));
       await settings({ permissions: { allow: ["Bash"] }, model: "opus" });
-      expect(await projectSetup(cwd)).toEqual({ sources: "user,project,local", servers: ["db"] });
+      // A skill the project has too is not counted as the user's.
+      const home = join(root, "home");
+      for (const folder of ["home/skills/ship", "home/skills/review", "app/.claude/skills/review"])
+        await Bun.write(join(root, folder, "SKILL.md"), "");
+      expect((await projectSetup(cwd, home)).personalSkills).toEqual(["ship"]);
+      expect(await projectSetup(cwd)).toMatchObject({
+        sources: "user,project,local",
+        servers: ["db"],
+      });
       for (const risky of [{ env: { NODE_OPTIONS: "x" } }, { apiKeyHelper: "x" }, { unknown: 1 }]) {
         await settings(risky);
         expect((await projectSetup(cwd)).sources).toBe("user");
       }
       await Bun.write(join(root, ".claude", "settings.json"), "{ not json");
       expect((await projectSetup(cwd)).sources).toBe("user");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("a skill of W Code is called by the name Claude gives it, and nothing else is", async () => {
+    const root = await mkdtemp(join(tmpdir(), "wcb-setup-"));
+    try {
+      await Bun.write(join(root, "skills/ship/SKILL.md"), "");
+      expect(skillCommand("/ship the fix", root)).toBe("/w-code:ship the fix");
+      for (const text of ["/shipping", "/review", "use /ship", "/ship.md"])
+        expect(skillCommand(text, root)).toBe(text);
+      expect(skillCommand("/ship")).toBe("/ship");
     } finally {
       await rm(root, { recursive: true, force: true });
     }

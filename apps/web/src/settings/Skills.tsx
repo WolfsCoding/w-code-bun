@@ -1,122 +1,180 @@
 import { useEffect, useState } from "react";
-import { X } from "@w-code/icons";
+import { Check, Pencil, Plus, Trash2 } from "@w-code/icons";
 import { providerNames } from "@w-code/agents/providers";
-import { resolvePreferences, type Scope } from "@w-code/preferences";
-import type { Skill } from "@w-code/contracts";
+import type { FoundSkill, Skill, SkillDetail } from "@w-code/contracts/skill";
 import { t } from "../i18n";
 import { call } from "../app/api";
-import type { ProjectActions } from "../app/workspace";
-import { Switch } from "../ui/Switch";
-import { Group, Row, TextInput } from "./Controls";
+import { Logo } from "../chat/Controls";
+import { ConfirmDialog } from "../ui/dialogs";
+import { Group, Row } from "./Controls";
 import type { SettingsController } from "./preferences";
+import { SkillDialog } from "./SkillDialog";
 
-export function Skills({
-  controller,
-  projects,
-  scope,
-}: {
-  controller: SettingsController;
-  projects: ProjectActions;
-  scope: Scope;
-}) {
+const about = (text: string) => text && <span className="skill-about">{text}</span>;
+
+export function Skills({ controller }: { controller: SettingsController }) {
   const [skills, setSkills] = useState<Skill[]>();
+  const [found, setFound] = useState<FoundSkill[]>([]);
   const [failure, setFailure] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [editing, edit] = useState<{ skill?: SkillDetail }>();
+  const [removing, remove] = useState<string>();
+  const fail = (error: Error) => setFailure(error.message);
   useEffect(() => {
     let active = true;
-    call("skills")
-      .then((found) => active && setSkills(found))
-      .catch((error: Error) => active && setFailure(error.message));
+    Promise.all([call("skills"), call("findSkills")]).then(
+      ([own, others]) => {
+        if (!active) return;
+        setSkills(own);
+        setFound(others);
+      },
+      (error: Error) => active && fail(error),
+    );
     return () => {
       active = false;
     };
   }, []);
-  const { disabledSkills: hidden } = resolvePreferences(controller.stored, scope);
-  const save = (names: string[]) => controller.write(scope, { disabledSkills: names });
-  const overridden = scope === "project" && controller.stored.project.disabledSkills !== undefined;
-  const shown = skills?.filter(
-    ({ project }) => project === undefined || scope === "device" || project === controller.edited,
-  );
-  const known = new Set(shown?.flatMap(({ names }) => names));
-  const others = skills ? hidden.filter((name) => !known.has(name)) : [];
-  // Hiding goes by name, so skills that share theirs share a row.
-  const rows = Object.values(Object.groupBy(shown ?? [], ({ names }) => names.join("\n")));
-  const place = ({ agent, project }: Skill) =>
-    providerNames[agent] +
-    " · " +
-    (project === undefined
-      ? t("Your skills")
-      : (projects.list.find((item) => item.id === project)?.name ?? project));
+  const names = skills?.map(({ name }) => name) ?? [];
+  const fresh = found.filter(({ name }) => !names.includes(name));
+  async function add(items: FoundSkill[]) {
+    setFailure("");
+    setAdding(true);
+    try {
+      setSkills(
+        await call(
+          "addSkills",
+          items.map(({ folder }) => folder),
+        ),
+      );
+    } catch (error) {
+      fail(error as Error);
+    } finally {
+      setAdding(false);
+    }
+  }
   return (
     <>
       {failure && <p role="alert">{failure}</p>}
-      <Group title={t("Skills")}>
-        <Row
-          id="disabledSkills"
-          title={t("Hide a skill")}
-          description={t(
-            "Agents don't see a hidden skill and can't start it by themselves. Its files stay as they are. For one that isn't listed here, such as a plugin's, enter its exact name.",
-          )}
-          reset={overridden ? () => controller.write("project", { disabledSkills: null }) : undefined}
-        >
-          <TextInput
-            key={hidden.length}
-            label={t("Name of a skill to hide")}
-            value=""
-            placeholder="plugin:skill"
-            check={(name) => (hidden.includes(name) ? t("This skill is already hidden.") : undefined)}
-            save={(name) => save([...hidden, name])}
-          />
-        </Row>
-        {others.map((name) => (
-          <Row key={name} id={"skill-" + name} title={name} description={t("Hidden.")}>
+      <Group
+        title={t("Skills")}
+        description={t(
+          "Instructions for certain kinds of tasks. Codex and Claude Code get every skill in this list, and the ones a project keeps in its own folder.",
+        )}
+        action={
+          <button
+            id="pref-skill-add"
+            className="pref-action"
+            disabled={!skills}
+            onClick={() => edit({})}
+          >
+            <Plus />
+            {t("New skill…")}
+          </button>
+        }
+      >
+        {skills?.map(({ name, description }) => (
+          <Row key={name} id={"skill-" + name} title={name} description={about(description)}>
             <button
               data-tip
-              aria-label={t("Show {name} again", { name })}
-              onClick={() => save(hidden.filter((item) => item !== name))}
+              aria-label={t("Edit {name}", { name })}
+              onClick={() => {
+                setFailure("");
+                call("readSkill", name).then((skill) => edit({ skill }), fail);
+              }}
             >
-              <X />
+              <Pencil />
+            </button>
+            <button data-tip aria-label={t("Remove {name}", { name })} onClick={() => remove(name)}>
+              <Trash2 />
             </button>
           </Row>
         ))}
-        {rows.map((group = []) => {
-          const [{ names, description }] = group;
-          const [name] = names;
-          return (
-            <Row
-              key={names.join("\n")}
-              id={"skill-" + name}
-              title={name}
-              description={
-                <>
-                  {group.map(place).join(", ")}
-                  {description && <span className="skill-about">{description}</span>}
-                </>
-              }
-            >
-              <Switch
-                label={t("Use {name}", { name })}
-                checked={!names.some((item) => hidden.includes(item))}
-                onChange={(on) =>
-                  save(
-                    on
-                      ? hidden.filter((item) => !names.includes(item))
-                      : [...new Set([...hidden, ...names])],
-                  )
-                }
-              />
-            </Row>
-          );
-        })}
-        {shown?.length === 0 && (
+        {!skills?.length && (
           <Row
             id="skills-empty"
-            title={t("No skills found")}
-            description={t(
-              "Skills are folders with a SKILL.md, in .agents/skills or .claude/skills of a project, or in your agents' own folders.",
-            )}
+            title={t("No skills")}
+            description={t("Write one, or add one of those your agents have.")}
           />
         )}
       </Group>
+      {found.length > 0 && (
+        <Group
+          title={t("Found in your agents")}
+          description={t(
+            "Skills in your agents' own folders. W Code's agents only get the ones you add. Adding makes a copy, and their files stay as they are.",
+          )}
+          action={
+            fresh.length > 1 && (
+              <button className="pref-action" disabled={adding} onClick={() => void add(fresh)}>
+                <Plus />
+                {t("Add all")}
+              </button>
+            )
+          }
+        >
+          {found.map((skill) => {
+            const { name, description, agents, folder } = skill;
+            return (
+              <Row
+                key={folder}
+                id={"found-skill-" + name}
+                title={name}
+                mark={
+                  <span
+                    className="skill-from"
+                    data-tip={agents.map((id) => providerNames[id]).join(", ")}
+                  >
+                    {agents.map((id) => (
+                      <Logo key={id} id={id} />
+                    ))}
+                  </span>
+                }
+                description={about(description)}
+              >
+                {names.includes(name) ? (
+                  <small className="mcp-added">
+                    <Check />
+                    {t("Added")}
+                  </small>
+                ) : (
+                  <button
+                    className="pref-action"
+                    aria-label={t("Add {name}", { name })}
+                    disabled={adding}
+                    onClick={() => void add([skill])}
+                  >
+                    <Plus />
+                    {t("Add")}
+                  </button>
+                )}
+              </Row>
+            );
+          })}
+        </Group>
+      )}
+      {editing && (
+        <SkillDialog
+          controller={controller}
+          skill={editing.skill}
+          taken={names.filter((name) => name !== editing.skill?.name)}
+          save={async (draft) => {
+            setSkills(await call("saveSkill", draft, editing.skill?.name));
+          }}
+          close={() => edit(undefined)}
+        />
+      )}
+      {removing && (
+        <ConfirmDialog
+          dialog={{
+            title: t("Remove {name}?", { name: removing }),
+            description: t("Agents stop getting it, and its files in W Code are deleted."),
+            confirmLabel: t("Remove skill"),
+            destructive: true,
+            onConfirm: async () => setSkills(await call("removeSkill", removing)),
+          }}
+          close={() => remove(undefined)}
+        />
+      )}
     </>
   );
 }

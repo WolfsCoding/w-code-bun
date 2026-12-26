@@ -76,7 +76,7 @@ try {
   await capture("account");
 
   // A header of an MCP server.
-  await button("MCP servers").click();
+  await button("Tools").click();
   await settings.getByRole("button", { name: "Add server…" }).click();
   const dialog = page.getByRole("dialog", { name: "Add MCP server" });
   await dialog.getByLabel("Name", { exact: true }).fill("tracker");

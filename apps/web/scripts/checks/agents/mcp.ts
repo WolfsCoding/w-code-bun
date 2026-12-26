@@ -77,7 +77,7 @@ try {
   };
   async function showPage() {
     await page.keyboard.press("Control+,");
-    await button("MCP servers").click();
+    await button("Tools").click();
     await settings().getByRole("button", { name: "Add server…" }).waitFor();
   }
   const closeSettings = async () => {
@@ -161,7 +161,8 @@ try {
   await capture("dialog-command-dark");
   await add.getByRole("button", { name: "Add server", exact: true }).click();
   await add.waitFor({ state: "detached" });
-  await row("notes").getByText("orbit", { exact: true }).waitFor();
+  await row("notes").getByText("Local", { exact: true }).waitFor();
+  assert.equal(await row("tracker").getByText("Local", { exact: true }).count(), 0);
 
   // One that does not start, for the second project.
   await button("Add server…").click();
@@ -172,7 +173,7 @@ try {
   await choose(add.getByRole("combobox", { name: "Available in" }), comet);
   await add.getByRole("button", { name: "Add server", exact: true }).click();
   await add.waitFor({ state: "detached" });
-  assert.equal(await row("broken").getByText("Starts with the next agent turn.").count(), 1);
+  await row("broken").waitFor();
 
   // Editing shows that a secret is saved, never the secret.
   await button("Edit tracker").click();
@@ -224,10 +225,17 @@ try {
   assert.match((await row("tracker").textContent())!, /Codex got it and reported no problem/);
   await capture("page-dark");
 
-  // Off, a server reaches no turn. The list survives a new page and a new host.
-  await row("tracker").getByRole("switch").click();
-  await row("tracker").getByText("Off. Agents don't get it.").waitFor();
+  // One that an earlier version turned off reaches no turn. The list survives a new page and host.
   await closeSettings();
+  await page.evaluate(async () => {
+    const post = async (method: string, body: unknown[]) => {
+      const headers = { authorization: "Bearer " + sessionStorage.getItem("session") };
+      const init = { method: "POST", headers, body: JSON.stringify(body) };
+      return (await fetch("/api/" + method, init)).json();
+    };
+    const list: { id: string; name: string }[] = await post("mcpServers", []);
+    await post("enableMcpServer", [list.find(({ name }) => name === "tracker")!.id, false]);
+  });
   assert.deepEqual(await send("Tracker is off"), ["notes"]);
   await page.close();
   await host.close();
@@ -235,8 +243,9 @@ try {
   page = await open("light");
   await tip(page, "Settings").waitFor();
   await showPage();
-  assert.equal(await row("tracker").getByRole("switch").getAttribute("aria-checked"), "false");
-  assert.equal(await row("notes").getByRole("switch").getAttribute("aria-checked"), "true");
+  await row("tracker").getByText("Off. Agents don't get it.").waitFor();
+  await button("Turn on tracker").click();
+  await button("Turn on tracker").waitFor({ state: "detached" });
   await threadIn(comet, "claude");
   await button("Refresh server status").click();
   await row("broken").getByText("Failed in Claude Code: Connection closed").waitFor();

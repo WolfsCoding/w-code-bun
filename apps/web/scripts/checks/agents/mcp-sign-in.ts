@@ -86,11 +86,11 @@ try {
   const settings = page.getByRole("dialog", { name: "Settings" });
   const button = (name: string) => settings.getByRole("button", { name, exact: true });
   const row = (name: string) => settings.locator("#pref-mcp-" + name);
-  await button("MCP servers").click();
+  await button("Tools").click();
 
   // Both agents have the tracker, so it is offered once. No value written in a file is shown.
   await settings.getByText("Found in your agents").waitFor();
-  await settings.getByText("Claude Code, Codex · All projects").waitFor();
+  await settings.getByText("Claude Code, Codex", { exact: true }).waitFor();
   await capture("found");
   await button("Add docs…").click();
   const add = page.getByRole("dialog", { name: "Add MCP server", exact: true });
@@ -155,7 +155,7 @@ try {
 
   // Signing out deletes it. A client of one's own can be entered instead.
   await page.keyboard.press("Control+,");
-  await button("MCP servers").click();
+  await button("Tools").click();
   await button("Sign out of tracker").click();
   await button("Sign in to tracker").waitFor();
   assert.equal(secrets.size, 0);

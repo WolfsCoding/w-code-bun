@@ -35,6 +35,7 @@ import type {
   WebhookDetails,
 } from "@w-code/tasks";
 import type { DeviceMethods } from "@w-code/devices";
+import type { SkillMethods } from "./skill";
 import type { Policy } from "@w-code/policy";
 import type { UpdateState } from "./update";
 import type {
@@ -866,15 +867,6 @@ export type WorkspaceMethods = IssueMethods & {
   /** Opens a custom frontend for this workspace's project. */
   openFrontend: () => boolean;
 };
-export type Skill = {
-  /** Every name an agent knows it by, the one to show first. */
-  names: string[];
-  description: string;
-  /** The agent that reads the folder it is in. */
-  agent: Provider;
-  /** Without one it is the user's own. */
-  project?: string;
-};
 /**
  * A tool of W Code that agents use unasked in a project: either its calls that reach other folders
  * or other people, or those that don't.
@@ -1139,8 +1131,12 @@ export type Methods = {
   revokeToolApproval: (approval?: ToolApproval) => ToolApproval[];
   /** The servers in the settings of the installed agents, without the values written there. */
   findMcpServers: () => FoundServer[];
-  /** The skills in the open projects and in the user's own agent folders. */
-  skills: () => Skill[];
+  skills: SkillMethods["skills"];
+  readSkill: SkillMethods["readSkill"];
+  saveSkill: SkillMethods["saveSkill"];
+  removeSkill: SkillMethods["removeSkill"];
+  findSkills: SkillMethods["findSkills"];
+  addSkills: SkillMethods["addSkills"];
   openApp: (id: string) => import("./frame").AppView;
   /** Calls a tool of an app's own server. `ask` names one the user has to allow first. */
   callAppTool: (

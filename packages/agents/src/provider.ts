@@ -140,6 +140,11 @@ export type RunInput = {
   steering?: (steer?: Steer) => void;
   access: RunAccess;
   mcp?: ServersForTurn;
+  /**
+   * The folder with the skills the user has in W Code. Claude and Codex then get neither servers
+   * nor skills from the user's own setup of them.
+   */
+  skills?: string;
   background?: Background;
   /**
    * The thread this turn belongs to. An agent that cannot open a session again then waits for its
@@ -157,7 +162,7 @@ export type AgentCommand = {
   /** Set for a skill, which the agent can also start by itself. */
   skill?: true;
 };
-export type CommandScope = Pick<RunInput, "cwd" | "access" | "signal">;
+export type CommandScope = Pick<RunInput, "cwd" | "access" | "signal" | "skills">;
 
 /**
  * What the host needs from an agent. The host knows no provider by name: it looks one up in

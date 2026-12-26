@@ -1,40 +1,202 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { readdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { SkillDraft } from "@w-code/contracts/skill";
 import { agentConfigs } from "./agentConfigs";
-import { findSkills } from "./skills";
+import { parseSkill, skillStore } from "./skills";
 
 let home: string;
+let store: ReturnType<typeof skillStore>;
 beforeEach(async () => {
   home = await mkdtemp(join(tmpdir(), "wcb-skills-"));
+  store = skillStore(join(home, "own"), agentConfigs({}, home));
 });
 afterEach(() => rm(home, { recursive: true, force: true }));
-const skill = (path: string, text: string) => Bun.write(join(home, path, "SKILL.md"), text);
+const write = (path: string, text: string) => Bun.write(join(home, path), text);
+const read = (path: string) => Bun.file(join(home, path)).text();
+const ship: SkillDraft = {
+  name: "ship",
+  description: "Use when: I say ship",
+  automatic: true,
+  body: "# Steps\n\n1. Push\n",
+  written: [],
+  removed: [],
+};
+const text = (path: string, content: string) => ({ path, content, encoding: "utf8" as const });
 
-test("finds the user's and the projects' skills with every name an agent knows them by", async () => {
-  await skill(".claude/skills/review", "---\nname: review\ndescription: Reads a diff\n---\nBody");
-  await skill(".codex/skills/ship", "---\r\nname: Ship it\r\n---\r\nBody");
-  await skill(".codex/skills/.system/creator", "---\nname: creator\n---\n");
-  await skill(".agents/skills/plain", "No header at all");
-  await skill("orbit/.claude/skills/damaged", "---\nname: [\n---\n");
-  await Bun.write(join(home, "orbit/.agents/skills/empty/README.md"), "Not a skill");
-  const orbit = join(home, "orbit");
-  expect(await findSkills(agentConfigs({}, home), [orbit])).toEqual([
-    { names: ["damaged"], description: "", agent: "claude", project: orbit },
-    { names: ["plain"], description: "", agent: "codex" },
-    { names: ["review"], description: "Reads a diff", agent: "claude" },
-    { names: ["Ship it", "ship"], description: "", agent: "codex" },
+test("saves, renames and removes a skill, and keeps what else it holds", async () => {
+  expect(await store.save(ship)).toEqual([
+    { name: "ship", description: ship.description, automatic: true },
   ]);
-  expect(await findSkills(undefined, [])).toEqual([]);
+  await write("own/skills/ship/scripts/run.sh", "echo");
+  await write(
+    "own/skills/ship/SKILL.md",
+    (await read("own/skills/ship/SKILL.md")).replace("---\n", "---\nallowed-tools: Read\n"),
+  );
+  await store.save({ ...ship, name: "send", body: "Changed" }, "ship");
+  expect(await store.read("send")).toEqual({
+    name: "send",
+    description: ship.description,
+    automatic: true,
+    body: "Changed\n",
+    files: [{ path: "scripts/run.sh", text: "echo" }],
+  });
+  expect(parseSkill(await read("own/skills/send/SKILL.md")).header).toEqual({
+    "allowed-tools": "Read",
+    name: "send",
+    description: ship.description,
+  });
+  expect(await store.remove("send")).toEqual([]);
+  expect(await readdir(join(home, "own/skills"))).toEqual([]);
+});
+
+test("writes and removes the files of a skill, and leaves the others", async () => {
+  const image = Buffer.from([0, 255, 1]);
+  const files = [
+    text("scripts/run.sh", "#!/bin/sh\n"),
+    { path: "logo.png", content: image.toString("base64"), encoding: "base64" as const },
+  ];
+  await store.save({ ...ship, written: files });
+  expect((await store.read("ship")).files).toEqual([
+    { path: "logo.png", text: undefined },
+    { path: "scripts/run.sh", text: "#!/bin/sh\n" },
+  ]);
+  expect(await Bun.file(join(home, "own/skills/ship/logo.png")).bytes()).toEqual(new Uint8Array(image));
+
+  // A name can go from a folder to a file. What came in from elsewhere since then stays.
+  await write("own/skills/ship/later.md", "New");
+  const change = { written: [text("scripts", "x")], removed: ["scripts/run.sh", "SKILL.md", "../ship"] };
+  await store.save({ ...ship, ...change }, "ship");
+  expect((await store.read("ship")).files.map(({ path }) => path)).toEqual([
+    "later.md",
+    "logo.png",
+    "scripts",
+  ]);
+  const bad = [
+    "../out.sh",
+    "/out.sh",
+    "C:/out.sh",
+    "a\\b",
+    "a//b",
+    "a/.",
+    "nul.txt",
+    "a.",
+    "",
+    "LATER.md",
+  ];
+  for (const path of [...bad, "later.md/a", "skill.md", "agents/openai.yaml"])
+    await expect(store.save({ ...ship, written: [text(path, "x")] }, "ship")).rejects.toThrow();
+  await expect(
+    store.save({ ...ship, written: [text("a", "x"), text("A", "x")] }, "ship"),
+  ).rejects.toThrow("already a file");
+  expect(await readdir(home)).toEqual(["own"]);
+});
+
+test("marks a skill for both agents as one that only its command starts", async () => {
+  const codex = "own/skills/ship/agents/openai.yaml";
+  const manual = { ...ship, automatic: false };
+  expect(await store.save(manual)).toMatchObject([{ automatic: false }]);
+  const { header } = parseSkill(await read("own/skills/ship/SKILL.md"));
+  expect(header["disable-model-invocation"]).toBe(true);
+  expect(Bun.YAML.parse(await read(codex))).toEqual({ policy: { allow_implicit_invocation: false } });
+  expect((await store.read("ship")).files).toEqual([]);
+
+  await store.save(ship, "ship");
+  expect((await store.read("ship")).automatic).toBe(true);
+  expect(await readdir(join(home, "own/skills/ship"))).toEqual(["SKILL.md"]);
+  expect(await read("own/skills/ship/SKILL.md")).not.toContain("disable-model-invocation");
+
+  // What else Codex is told stays.
+  await write(codex, "interface:\n  display_name: Ship\n");
+  await store.save(manual, "ship");
+  expect(Bun.YAML.parse(await read(codex))).toEqual({
+    interface: { display_name: "Ship" },
+    policy: { allow_implicit_invocation: false },
+  });
+  await store.save(ship, "ship");
+  expect(Bun.YAML.parse(await read(codex))).toEqual({ interface: { display_name: "Ship" } });
+});
+
+test("a copied skill waits for its command with both agents when one was told to", async () => {
+  await write(
+    ".claude/skills/one/SKILL.md",
+    "---\nname: one\ndescription: x\ndisable-model-invocation: true\n---\nBody",
+  );
+  await write(".codex/skills/two/SKILL.md", "---\nname: two\ndescription: x\n---\nBody");
+  await write(".codex/skills/two/agents/openai.yaml", "policy:\n  allow_implicit_invocation: false\n");
+  const found = await store.found();
+  expect(found.map(({ automatic }) => automatic)).toEqual([false, false]);
+  await store.add(found.map(({ folder }) => folder));
+  for (const name of ["one", "two"]) {
+    const { header } = parseSkill(await read(`own/skills/${name}/SKILL.md`));
+    expect(header["disable-model-invocation"]).toBe(true);
+    expect(await read(`own/skills/${name}/agents/openai.yaml`)).toContain("false");
+  }
+});
+
+test("refuses a name that is taken or leads out of the folder", async () => {
+  await store.save(ship);
+  await expect(store.save(ship)).rejects.toThrow("already a skill");
+  for (const name of ["../out", "a/b", "", "Ship", "compact"])
+    await expect(store.save({ ...ship, name })).rejects.toThrow();
+  for (const name of ["..", ".", "gone", undefined]) {
+    await expect(store.remove(name)).rejects.toThrow("gone");
+    await expect(store.read(name)).rejects.toThrow("gone");
+    await expect(store.save({ ...ship, name: "new" }, name ?? null)).rejects.toThrow("gone");
+  }
+  expect((await store.list()).map(({ name }) => name)).toEqual(["ship"]);
+});
+
+test("finds the agents' skills once each, and copies the ones asked for", async () => {
+  const review = "---\nname: review\ndescription: Reads a diff\n---\nBody";
+  await write(".claude/skills/review/SKILL.md", review);
+  await write(".claude/skills/review/notes/list.md", "More");
+  await write(".agents/skills/review/SKILL.md", review);
+  await write(".codex/skills/Ship it/SKILL.md", "---\r\nname: Ship: it\r\n---\r\nBody");
+  await write(".codex/skills/.system/creator/SKILL.md", "---\nname: creator\n---\n");
+  await write(".claude/skills/empty/README.md", "Not a skill");
+  const found = await store.found();
+  expect(found).toEqual([
+    {
+      name: "review",
+      description: "Reads a diff",
+      automatic: true,
+      agents: ["claude", "codex"],
+      folder: join(home, ".claude/skills/review"),
+    },
+    {
+      name: "ship-it",
+      description: "",
+      automatic: true,
+      agents: ["codex"],
+      folder: join(home, ".codex/skills/Ship it"),
+    },
+  ]);
+  expect(await store.add([join(home, "elsewhere")])).toEqual([]);
+  await store.add(found.map(({ folder }) => folder));
+  expect(await store.read("review")).toMatchObject({
+    body: "Body\n",
+    files: [{ path: "notes/list.md", text: "More" }],
+  });
+  expect(parseSkill(await read("own/skills/ship-it/SKILL.md")).name).toBe("ship-it");
+  expect(await read(".claude/skills/review/SKILL.md")).toBe(review);
+
+  // Adding again leaves what the user changed here.
+  await store.save({ ...ship, name: "review" }, "review");
+  await store.add(found.map(({ folder }) => folder));
+  expect((await store.read("review")).description).toBe(ship.description);
 });
 
 test("reads headers that Claude Code takes although they are no valid YAML", async () => {
-  await skill(".claude/skills/a", "---\nname: ask\ndescription: Use when: asked\r\n---\n");
-  await skill(".claude/skills/b", '---\nargument-hint: [file] [mode]\ndescription: "Reads it"\n---\n');
-  expect(await findSkills(agentConfigs({}, home), [])).toEqual([
-    { names: ["a"], description: "Use when: asked", agent: "claude" },
-    { names: ["b"], description: "Reads it", agent: "claude" },
+  await write(".claude/skills/a/SKILL.md", "---\nname: ask\ndescription: Use when: asked\r\n---\n");
+  await write(
+    ".claude/skills/b/SKILL.md",
+    '---\nargument-hint: [file] [mode]\ndescription: "Reads it"\n---\n',
+  );
+  expect((await store.found()).map(({ name, description }) => [name, description])).toEqual([
+    ["a", "Use when: asked"],
+    ["b", "Reads it"],
   ]);
 });
 

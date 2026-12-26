@@ -16,7 +16,6 @@ import {
   Plug,
   Server,
   Settings2,
-  Sparkles,
   Smartphone2,
   Workflow,
   Wrench,
@@ -40,9 +39,8 @@ export const sections = {
   SnapShots: Camera,
   Devices: Smartphone2,
   Providers: Bot,
+  Tools: Plug,
   Threads: MessagesSquare,
-  "MCP servers": Plug,
-  Skills: Sparkles,
   "Scheduled tasks": CalendarClock,
   Workflows: Workflow,
   Projects: PanelsTopLeft,
@@ -64,7 +62,7 @@ export const groups: { label: string; hidden?: true; pages: Page[] }[] = [
   },
   {
     label: "Agents",
-    pages: ["Providers", "Threads", "MCP servers", "Skills", "Scheduled tasks", "Workflows"],
+    pages: ["Providers", "Tools", "Threads", "Scheduled tasks", "Workflows"],
   },
   { label: "Code", pages: ["Projects", "Source control & issues", "Worktrees"] },
   { label: "Connections", pages: ["Environments"] },
@@ -72,12 +70,12 @@ export const groups: { label: string; hidden?: true; pages: Page[] }[] = [
 ];
 export const scoped = new Set<Page>([
   "Providers",
+  "Tools",
   "Threads",
   "Projects",
   "Source control & issues",
   "Worktrees",
   "Hotkeys",
-  "Skills",
 ]);
 
 /** What decides whether a row applies: the app it runs in and the settings being edited. */
@@ -1270,17 +1268,17 @@ export const searchItems: Result[] = [
     terms: "api key openai anthropic openrouter ollama lm studio custom model title commit message",
   },
   {
-    page: "MCP servers",
+    page: "Tools",
     id: "mcp-add",
     title: "MCP servers",
     terms:
       "add tools model context protocol stdio http command url header secret permissions approval always allow ask again sign in oauth import",
   },
   {
-    page: "Skills",
-    id: "disabledSkills",
-    title: "Hide a skill",
-    terms: "skills disable plugin codex claude SKILL.md",
+    page: "Tools",
+    id: "skill-add",
+    title: "Skills",
+    terms: "add new write edit instructions import global claude codex SKILL.md markdown",
   },
   ...commandIds.map((id) => ({
     page: "Hotkeys" as const,

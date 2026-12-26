@@ -91,8 +91,6 @@ export type Preferences = {
   fileLinks: "dialog" | "editor";
   resizeImages: boolean;
   skillsInSlashMenu: boolean;
-  /** Names of skills the agents do not get. Codex and Claude Code can know one by different names. */
-  disabledSkills: string[];
   /** The account `op` reads from. Empty for its own default. */
   onePasswordAccount: string;
   openAtLastMessage: boolean;
@@ -251,7 +249,6 @@ export const defaults: Preferences = {
   fileLinks: "dialog",
   resizeImages: true,
   skillsInSlashMenu: true,
-  disabledSkills: [],
   onePasswordAccount: "",
   openAtLastMessage: false,
   toolCalls: "showAll",
@@ -407,7 +404,6 @@ export const projectKeys = new Set<keyof Preferences>([
   "branchNaming",
   "branchInstructions",
   "branchPrefix",
-  "disabledSkills",
   "hiddenPaths",
   "bindings",
 ]);

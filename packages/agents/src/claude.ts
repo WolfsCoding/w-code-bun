@@ -5,7 +5,15 @@ import { savedTasks, TASK_TOOLS } from "./claudeTasks";
 import type { RunAccess } from "./access";
 import { claudeModels } from "./catalog";
 import { claudeCommands } from "./claudeCommands";
-import { initialize, modeHook, POLICY_FLAGS, projectSetup, type ProjectSetup } from "./claudeSetup";
+import {
+  givenName,
+  initialize,
+  modeHook,
+  POLICY_FLAGS,
+  projectSetup,
+  skillCommand,
+  type ProjectSetup,
+} from "./claudeSetup";
 import { claudeCli } from "./clis";
 import { claudeMessage } from "./media";
 import { prepareServers } from "./mcp";
@@ -98,6 +106,9 @@ export function buildArgs(input: RunInput, project?: ProjectSetup): string[] {
     "--include-partial-messages",
     ...(folders.length ? ["--add-dir", ...folders] : []),
     ...toolArgs(input, project),
+    ...(input.skills && input.access !== "read-only"
+      ? ["--strict-mcp-config", "--plugin-dir", input.skills]
+      : []),
     "--permission-mode",
     MODE[input.access],
     "--permission-prompt-tool",
@@ -115,8 +126,10 @@ export function buildArgs(input: RunInput, project?: ProjectSetup): string[] {
  * Turns on what has no argument of its own. `--settings` takes it as JSON, which cmd.exe would
  * tear apart on its way to a shim.
  */
-function sessionSettings({ speed, ultracode, access }: RunInput) {
+function sessionSettings({ speed, ultracode, access, skills }: RunInput, project: ProjectSetup) {
+  const hidden = skills ? project.personalSkills : [];
   const settings = {
+    ...(hidden.length && { skillOverrides: Object.fromEntries(hidden.map((name) => [name, "off"])) }),
     ...(speed === "fast" && { fastMode: true }),
     // Below Full access Claude has no Workflow tool.
     ...(ultracode && access === "full-access" && { ultracode: true }),
@@ -433,9 +446,11 @@ type Turn = {
 
 async function run(input: RunInput, emit: Emit, launch: Launch) {
   // cmd.exe would act on these characters in the arguments of a shim.
-  const unsafe = isShim(launch.command[0]) && input.folders?.find((path) => /[&|<>^%!"]/.test(path));
-  if (unsafe) throw Error(`This Claude Code installation cannot open the attached folder ${unsafe}`);
-  const prompt = claudeMessage(input.prompt, input.images);
+  const unsafe =
+    isShim(launch.command[0]) &&
+    [...(input.folders ?? []), input.skills ?? ""].find((path) => /[&|<>^%!"]/.test(path));
+  if (unsafe) throw Error(`This Claude Code installation cannot open the folder ${unsafe}`);
+  const prompt = claudeMessage(skillCommand(input.prompt, input.skills), input.images);
   const project = await projectSetup(input.cwd, envOf(launch).CLAUDE_CONFIG_DIR);
   const plain = buildArgs(input, project);
   const { background } = input;
@@ -601,7 +616,7 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
   /** Sends a message that Claude will echo. */
   const say = (now: Turn, text: string, images?: string[]) => {
     const uuid = crypto.randomUUID();
-    void cli.write(claudeMessage(text, images, uuid));
+    void cli.write(claudeMessage(skillCommand(text, input.skills), images, uuid));
     now.unechoed.push(uuid);
     clearTimeout(grace);
     unblock();
@@ -685,7 +700,7 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
     close: kill,
   });
   if (input.access !== "read-only") void cli.write(initialize(input, project));
-  const settings = sessionSettings(input);
+  const settings = sessionSettings(input, project);
   if (settings) void cli.write(settings);
   void cli.write(prompt);
   void (async () => {
@@ -745,6 +760,7 @@ async function commands(scope: CommandScope, launch: Launch) {
       ...POLICY_FLAGS,
       "--setting-sources",
       project.sources,
+      ...(scope.skills ? ["--plugin-dir", scope.skills] : []),
       ...(launch.args ?? []),
     ]),
     { ...scope, env: launch.env },
@@ -765,8 +781,9 @@ async function commands(scope: CommandScope, launch: Launch) {
         if (UNFIT_COMMANDS.has(name) || name.startsWith("__")) continue;
         // It is a hook, and those only run with Full access.
         if (name === "goal" && scope.access !== "full-access") continue;
+        if (scope.skills && project.personalSkills.includes(name)) continue;
         listed.push({
-          name,
+          name: givenName(name),
           description: menuDescription || description,
           ...(argumentHint ? { hint: argumentHint } : {}),
           ...(builtin ? {} : { skill: true }),

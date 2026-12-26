@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
-import { Pencil, Plus, RefreshCw, Trash2 } from "@w-code/icons";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Check, Globe, Pencil, Plus, RefreshCw, Terminal, Trash2 } from "@w-code/icons";
 import { providerNames } from "@w-code/agents/providers";
+import type { Scope } from "@w-code/preferences";
 import {
   canSignIn,
   covers,
@@ -11,11 +12,12 @@ import {
 } from "@w-code/mcp";
 import { counted, t } from "../i18n";
 import { call } from "../app/api";
+import { Logo } from "../chat/Controls";
 import { ConfirmDialog } from "../ui/dialogs";
 import type { ProjectActions } from "../app/workspace";
-import { Switch } from "../ui/Switch";
-import { Group, Row } from "./Controls";
+import { Choice, Group, Row } from "./Controls";
 import { McpServerDialog } from "./McpServerDialog";
+import type { SettingsController } from "./preferences";
 import { ToolApprovals } from "./ToolApprovals";
 import "./mcp.css";
 
@@ -47,16 +49,39 @@ function Status({ status }: { status: McpStatus }) {
   );
 }
 
+/** Rows under shared headings, as T3 Code lists servers. On a narrow page each row stacks instead. */
+function ServerTable({ place, children }: { place?: string; children: ReactNode }) {
+  return (
+    <div className="mcp-table">
+      <div className="mcp-heads" aria-hidden>
+        <span>{t("Server")}</span>
+        <span>{t("Address or command")}</span>
+        <span>{place}</span>
+      </div>
+      {children}
+    </div>
+  );
+}
+function ServerName({ name, type }: { name: string; type: "stdio" | "http" }) {
+  const Icon = type === "stdio" ? Terminal : Globe;
+  return (
+    <h3>
+      <Icon />
+      <span className="clip" data-tip={name}>
+        {name}
+      </span>
+    </h3>
+  );
+}
+
 function ServerRow({
   server,
-  scope,
   update,
   fail,
   edit,
   remove,
 }: {
   server: McpServerEntry;
-  scope: string;
   update: (servers: McpServerEntry[]) => void;
   fail: (failure: string) => void;
   edit: () => void;
@@ -85,20 +110,20 @@ function ServerRow({
       setSigningIn(undefined);
     }
   }
+  const address =
+    transport.type === "http" ? transport.url : [transport.command, ...transport.args].join(" ");
   return (
-    <div id={"pref-mcp-" + name} tabIndex={-1} className="pref-row">
-      <div className="mcp-server">
-        <h3>
-          {name}
-          <small>{scope}</small>
-        </h3>
-        <p>
-          <code>
-            {transport.type === "http"
-              ? transport.url
-              : [transport.command, ...transport.args].join(" ")}
-          </code>
+    <div id={"pref-mcp-" + name} tabIndex={-1} className="mcp-row">
+      <ServerName name={name} type={transport.type} />
+      <code className="clip" data-tip={address}>
+        {address}
+      </code>
+      {transport.type === "stdio" && (
+        <p className="mcp-local" data-tip={t("Runs on this machine.")}>
+          {t("Local")}
         </p>
+      )}
+      <div className="mcp-state">
         {signingIn ? (
           <p role="status">
             {signingIn.page ? (
@@ -117,10 +142,7 @@ function ServerRow({
         ) : statuses.length ? (
           statuses.map((status) => <Status key={status.provider} status={status} />)
         ) : (
-          <p>
-            {signedIn && t("Signed in.") + " "}
-            {t("Starts with the next agent turn.")}
-          </p>
+          signedIn && <p>{t("Signed in.")}</p>
         )}
       </div>
       <div className="pref-control pj-controls">
@@ -148,11 +170,16 @@ function ServerRow({
             </button>
           )
         )}
-        <Switch
-          label={t("Use {name}", { name })}
-          checked={enabled}
-          onChange={(enabled) => run(call("enableMcpServer", id, enabled))}
-        />
+        {/* Saved by a version that could turn a server off. */}
+        {!enabled && (
+          <button
+            className="pref-action"
+            aria-label={t("Turn on {name}", { name })}
+            onClick={() => run(call("enableMcpServer", id, true))}
+          >
+            {t("Turn on")}
+          </button>
+        )}
         <button data-tip aria-label={t("Edit {name}", { name })} onClick={edit}>
           <Pencil />
         </button>
@@ -164,7 +191,94 @@ function ServerRow({
   );
 }
 
-export function McpServers({ projects }: { projects: ProjectActions }) {
+/** The servers in the agents' own settings. W Code's agents get one once it is added. */
+function AgentServers({
+  found,
+  servers,
+  place,
+  add,
+}: {
+  found: FoundServer[];
+  servers: McpServerEntry[];
+  place: (server: McpServerInput) => string;
+  add: (found: FoundServer) => void;
+}) {
+  const [agent, setAgent] = useState("all");
+  const agents = [...new Set(found.flatMap((item) => item.agents))];
+  const from = agents.find((id) => id === agent);
+  const shown = from ? found.filter((item) => item.agents.includes(from)) : found;
+  return (
+    <Group
+      title={t("Found in your agents")}
+      description={t(
+        "Servers in your agents' own settings. W Code's agents only get the ones you add. Their files stay as they are.",
+      )}
+      action={
+        agents.length > 1 && (
+          <Choice
+            title={t("Show servers from")}
+            value={from ?? "all"}
+            options={{
+              all: t("All agents"),
+              ...Object.fromEntries(agents.map((id) => [id, providerNames[id]])),
+            }}
+            select={setAgent}
+          />
+        )
+      }
+    >
+      <ServerTable place={t("From")}>
+        {shown.map((item, index) => {
+          const { name, project, transport } = item.server;
+          return (
+            <div key={index} className="mcp-row">
+              <ServerName name={name} type={transport.type} />
+              <code className="clip">
+                {transport.type === "http" ? new URL(transport.url).host : transport.command}
+              </code>
+              <p className="mcp-from">
+                {item.agents.map((id) => (
+                  <Logo key={id} id={id} />
+                ))}
+                <span className="clip">
+                  {item.agents.map((id) => providerNames[id]).join(", ")}
+                  {project !== undefined && " · " + place(item.server)}
+                </span>
+              </p>
+              <div className="pref-control">
+                {servers.some((server) => covers(server, item.server)) ? (
+                  <small className="mcp-added">
+                    <Check />
+                    {t("Added")}
+                  </small>
+                ) : (
+                  <button
+                    className="pref-action"
+                    aria-label={t("Add {name}…", { name })}
+                    onClick={() => add(item)}
+                  >
+                    <Plus />
+                    {t("Add…")}
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </ServerTable>
+    </Group>
+  );
+}
+
+export function McpServers({
+  controller,
+  projects,
+  scope: selected,
+}: {
+  controller: SettingsController;
+  projects: ProjectActions;
+  scope: Scope;
+}) {
   const [servers, setServers] = useState<McpServerEntry[]>();
   const [found, setFound] = useState<FoundServer[]>([]);
   const [loading, setLoading] = useState(true);
@@ -192,107 +306,69 @@ export function McpServers({ projects }: { projects: ProjectActions }) {
       ? t("All projects")
       : (known.find((item) => item.id === project)?.name ??
         t("{project} (not in your list)", { project }));
-  const offered = found.filter((item) => !servers?.some((server) => covers(server, item.server)));
+  // With a project selected, only what its threads get.
+  const here = ({ project }: McpServerInput) =>
+    selected === "device" || project === undefined || project === controller.edited;
+  const listed = servers?.filter(here);
+  const others = found.filter(({ server }) => here(server));
   return (
     <>
       {failure && <p role="alert">{failure}</p>}
       <Group
-        title={t("Your servers")}
+        title={t("MCP servers")}
+        description={t(
+          "More tools for agents, such as your issue tracker or a database. Codex and Claude Code get every server in this list, and no others.",
+        )}
         action={
-          <button
-            data-tip
-            aria-label={t("Refresh server status")}
-            disabled={loading}
-            onClick={() => {
-              setFailure("");
-              setLoading(true);
-            }}
-          >
-            <RefreshCw className={loading ? "spin" : ""} />
-          </button>
+          <div className="mcp-actions">
+            <button
+              data-tip
+              aria-label={t("Refresh server status")}
+              disabled={loading}
+              onClick={() => {
+                setFailure("");
+                setLoading(true);
+              }}
+            >
+              <RefreshCw className={loading ? "spin" : ""} />
+            </button>
+            <button
+              id="pref-mcp-add"
+              className="pref-action"
+              disabled={!servers}
+              onClick={() => edit({})}
+            >
+              <Plus />
+              {t("Add server…")}
+            </button>
+          </div>
         }
       >
-        {servers?.map((server) => (
-          <ServerRow
-            key={server.id}
-            server={server}
-            scope={scope(server)}
-            update={setServers}
-            fail={setFailure}
-            edit={() => edit({ server })}
-            remove={() => remove(server)}
+        {listed?.length ? (
+          <ServerTable>
+            {listed.map((server) => (
+              <ServerRow
+                key={server.id}
+                server={server}
+                update={setServers}
+                fail={setFailure}
+                edit={() => edit({ server })}
+                remove={() => remove(server)}
+              />
+            ))}
+          </ServerTable>
+        ) : (
+          <Row
+            id="mcp-empty"
+            title={t("No MCP servers")}
+            description={t("Add one here, or one of those your agents have.")}
           />
-        ))}
-        <Row
-          id="mcp-add"
-          title={t("Add a server")}
-          description={t(
-            "An MCP server gives agents more tools, such as your issue tracker or a database. Only servers you add here are used, never ones a project folder names.",
-          )}
-        >
-          <button className="pref-action" disabled={!servers} onClick={() => edit({})}>
-            <Plus />
-            {t("Add server…")}
-          </button>
-        </Row>
+        )}
       </Group>
-      {servers && offered.length > 0 && (
-        <Group title={t("Found in your agents")}>
-          <p className="mcp-found">
-            {t(
-              "Servers from your agents' own settings. Adding one copies it here without changing their files.",
-            )}
-          </p>
-          {offered.map((item, index) => {
-            const { name, transport } = item.server;
-            return (
-              <div key={index} className="pref-row">
-                <div className="mcp-server">
-                  <h3>
-                    {name}
-                    <small>
-                      {item.agents.map((agent) => providerNames[agent]).join(", ")} ·{" "}
-                      {scope(item.server)}
-                    </small>
-                  </h3>
-                  <p>
-                    <code>
-                      {transport.type === "http" ? new URL(transport.url).host : transport.command}
-                    </code>
-                  </p>
-                </div>
-                <div className="pref-control">
-                  <button
-                    className="pref-action"
-                    aria-label={t("Add {name}…", { name })}
-                    onClick={() => edit({ found: item })}
-                  >
-                    <Plus />
-                    {t("Add…")}
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-        </Group>
+      {servers && others.length > 0 && (
+        <AgentServers servers={servers} found={others} place={scope} add={(found) => edit({ found })} />
       )}
       <ToolApprovals projects={projects} />
-      <Group title={t("What each permission mode allows")}>
-        <Row
-          id="mcp-claude"
-          title="Claude Code"
-          description={t(
-            "Supervised and Auto-accept edits ask before every MCP tool. In Auto, Claude's own safety check decides. Full access runs them without asking.",
-          )}
-        />
-        <Row
-          id="mcp-codex"
-          title="Codex"
-          description={t(
-            "Codex can't ask for approval here. Supervised and Auto-accept edits refuse every MCP tool. In Auto, Codex's own reviewer decides. Full access runs them without asking.",
-          )}
-        />
-      </Group>
       {editing && servers && (
         <McpServerDialog
           {...editing}

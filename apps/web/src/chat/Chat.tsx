@@ -411,7 +411,6 @@ export function Chat(props: ChatProps) {
   const commands = useSuggestions(token, t.tabs, agentCommands ?? [], {
     atStart: !t.draft.slice(0, cursor.current - token.length).trim(),
     skillsWithCommands: preferences.skillsInSlashMenu,
-    disabledSkills: preferences.disabledSkills,
   });
   const mentions = useMentions(token, t, props.threads, props.projects.list, info);
   const suggestions = [...commands, ...mentions.items];

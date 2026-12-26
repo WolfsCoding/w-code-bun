@@ -27,6 +27,9 @@ export function ToolApprovals({ projects }: { projects: ProjectActions }) {
   return (
     <Group
       title={t("Tools you always allow")}
+      description={t(
+        "When an agent asks for one of W Code's own tools, “Always allow in this project” adds it here.",
+      )}
       action={
         approvals.length > 1 && (
           <button className="pref-action" onClick={() => void revoke()}>
@@ -63,13 +66,7 @@ export function ToolApprovals({ projects }: { projects: ProjectActions }) {
           </div>
         );
       })}
-      {!approvals.length && (
-        <p className="mcp-found">
-          {t(
-            "None. When an agent asks for one of W Code's own tools, “Always allow in this project” adds it here.",
-          )}
-        </p>
-      )}
+      {!approvals.length && <p className="mcp-none">{t("None yet.")}</p>}
     </Group>
   );
 }

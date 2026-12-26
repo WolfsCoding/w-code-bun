@@ -144,14 +144,14 @@ try {
   const settings = page.getByRole("dialog", { name: "Settings" });
   async function openSettings() {
     await tip(page, "Settings").click();
-    await settings.getByRole("button", { name: "MCP servers", exact: true }).click();
+    await settings.getByRole("button", { name: "Tools", exact: true }).click();
   }
   await openSettings();
   const again = settings.getByRole("button", { name: /^Ask again for start_thread in / });
   await again.scrollIntoViewIfNeeded();
   await captureAll("settings");
   await again.click();
-  await settings.getByText("None. When an agent asks").waitFor();
+  await settings.getByText("None yet.").waitFor();
   await capture("settings-empty");
   await page.keyboard.press("Escape");
   await settings.waitFor({ state: "detached" });

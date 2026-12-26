@@ -14,8 +14,6 @@ export type ServersForTurn = {
   report: (reports: McpReport[]) => void;
   /** Other values to keep out of the conversation. The user can add one while the turn runs. */
   secrets?: () => string[];
-  /** Skills the user hid, by any name either agent knows them by. */
-  disabledSkills?: string[];
   /** Told of each finished call that can have an app to show. It can hold secrets. */
   called?: (call: ToolCall) => void;
 };
@@ -119,20 +117,6 @@ export const claudeConfig = ({ servers }: ServersForTurn) =>
     ),
   });
 
-/** Hides skills from the model, whatever the user's or the project's own settings say. */
-function withoutSkills(provider: RunInput["provider"], names: string[] = []) {
-  if (!names.length) return [];
-  if (provider === "codex")
-    return [
-      "-c",
-      `skills.config=[${names.map((name) => `{name=${toml(name)},enabled=false}`).join(",")}]`,
-    ];
-  // The same names in JSON, which escapes UTF-16 units. They stay away from cmd.exe here too.
-  const json = (name: string) =>
-    `"${name.replace(/[^\w.:-]/g, (char) => "\\u" + char.charCodeAt(0).toString(16).padStart(4, "0"))}"`;
-  return ["--settings", `{"skillOverrides":{${names.map((name) => json(name) + ':"off"').join(",")}}}`];
-}
-
 /** `args` with the servers added, and what the CLI needs in its environment for them. */
 export function withServers(
   args: string[],
@@ -143,15 +127,14 @@ export function withServers(
   inherited: Env = process.env,
 ) {
   const next = [...args];
-  const skills = withoutSkills(provider, mcp.disabledSkills);
   if (provider === "codex") {
     const { settings, env, refused } = codexServers(mcp, access, inherited);
-    const added = [...settings.flatMap((setting) => ["-c", setting]), ...skills];
+    const added = settings.flatMap((setting) => ["-c", setting]);
     next.splice(next.indexOf("app-server") + 1, 0, ...added);
     return { args: next, env, refused };
   }
   // Up front, because the option takes every plain word after it.
-  next.splice(next.indexOf("-p") + 1, 0, "--mcp-config", config, ...skills);
+  next.splice(next.indexOf("-p") + 1, 0, "--mcp-config", config);
   // Claude would otherwise begin before its servers are up, and without their tools.
   return { args: next, env: { MCP_CONNECTION_NONBLOCKING: "0" }, refused: [] as McpReport[] };
 }
@@ -258,8 +241,7 @@ function claudeReport({ name = "", status, error, tools = [] }: ClaudeServer): M
     return {
       name,
       state: "failed",
-      error:
-        "The server wants a sign-in. Sign in under Settings → MCP servers, or add a header with a token.",
+      error: "The server wants a sign-in. Sign in under Settings → Tools, or add a header with a token.",
     };
   if (status === "failed")
     return { name, state: "failed", error: error?.slice(0, 500) || "The server did not start." };
@@ -330,7 +312,7 @@ async function codexClashes(servers: ReadyServer[], { CODEX_HOME }: Env) {
 export async function prepareServers(
   input: Target & Pick<RunInput, "signal">,
   args: string[],
-  { servers, report, secrets, disabledSkills, called }: ServersForTurn,
+  { servers, report, secrets, called }: ServersForTurn,
   inherited?: Env,
 ) {
   const readCalls = callReader({ called });
@@ -345,7 +327,7 @@ export async function prepareServers(
   const clashes =
     input.provider === "codex" ? await codexClashes(servers, inherited ?? process.env) : [];
   const usable = servers.filter((server) => !clashes.includes(server));
-  const mcp = { servers: usable, report: tell, disabledSkills };
+  const mcp = { servers: usable, report: tell };
   const dir = input.provider === "claude" ? await privateFolder() : undefined;
   // An app that is closing stops its turns and may not live to see an awaited delete through.
   const drop = () => {

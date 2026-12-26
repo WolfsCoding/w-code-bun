@@ -334,6 +334,7 @@ export async function fakeCodex(mode: string, args: string[], lines: Lines) {
       });
       return {};
     },
+    "skills/extraRoots/set": () => ({}),
     "skills/list": ({ cwds }) => ({
       data: [
         {

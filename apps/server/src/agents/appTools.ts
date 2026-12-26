@@ -107,7 +107,7 @@ export function appTools({ edits, issues, servers, preferences }: Deps): AgentTo
     agentTool({
       name: "read_mcp_servers",
       description:
-        "List the MCP servers the user added in W Code for your project, with their state and tools. Values of variables and headers are left out. The user changes servers in Settings > MCP servers.",
+        "List the MCP servers the user added in W Code for your project, with their state and tools. Values of variables and headers are left out. The user changes servers in Settings > Tools.",
       effect: "read",
       fields: {},
       run: async (_, caller) => ({

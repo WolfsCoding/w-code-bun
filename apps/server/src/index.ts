@@ -126,7 +126,7 @@ import { mcpStore, noSecrets, type McpSecrets } from "./mcp/mcp";
 import { mcpRelay, relayPath } from "./mcp/relay";
 import type { AgentConfigs } from "./agents/agentConfigs";
 import { findServers } from "./mcp/mcpImport";
-import { findSkills } from "./agents/skills";
+import { skillStore } from "./agents/skills";
 import { forges as forgeStore, type ForgeOptions } from "@w-code/forges";
 import { parseRemote } from "@w-code/forges/remote";
 import { threadBusy } from "@w-code/tasks";
@@ -491,6 +491,10 @@ export function startHost(options: HostOptions) {
     options.frontend === undefined
       ? mcpStore(db, options.mcpSecrets ?? noSecrets, (id) => !!store.find(id), vault)
       : undefined;
+  // Their text tells every agent what to do, so they too belong to the built-in Settings.
+  const skills = builtin
+    ? skillStore(join(dirname(options.database), "skills"), options.agentConfigs)
+    : undefined;
   // A custom frontend picks between accounts. How they are started stays with the built-in Settings.
   const shownAccounts = () =>
     builtin
@@ -544,6 +548,10 @@ export function startHost(options: HostOptions) {
   const pullProvider = async (root: string) => (await forgeAccess?.pulls(root)) ?? githubPulls(root);
   const issueProvider = async (root: string, scope?: IssueScope) =>
     (await forgeAccess?.issues(root, scope)) ?? githubIssues(await github(root));
+  function skillFiles() {
+    if (!skills) throw Error("Skills require the built-in workbench.");
+    return skills;
+  }
   function mcpServers() {
     if (!mcp) throw Error("MCP servers require the built-in workbench.");
     return mcp;
@@ -1004,7 +1012,7 @@ export function startHost(options: HostOptions) {
     async agentCommands(at, provider, access, account) {
       if (!isProvider(provider) || !isRunAccess(access)) throw Error("Invalid agent");
       const signal = AbortSignal.any([limitsStop.signal, AbortSignal.timeout(20000)]);
-      const scope = { cwd: at.root, access, signal };
+      const scope = { cwd: at.root, access, signal, skills: await skills?.folder() };
       if (options.commands) return options.commands(provider, scope);
       if (options.run) return [];
       return agentCommands(provider, scope, await accounts.launch({ provider, account }));
@@ -1824,11 +1832,13 @@ export function startHost(options: HostOptions) {
         store.open().map((item) => item.root),
       );
     },
-    skills: async () =>
-      findSkills(
-        options.agentConfigs,
-        store.open().map((item) => item.root),
-      ),
+    skills: async () => skillFiles().list(),
+    readSkill: async (name) => skillFiles().read(name),
+    // A name that is left out arrives as null.
+    saveSkill: async (skill, before) => skillFiles().save(skill, before ?? undefined),
+    removeSkill: async (name) => skillFiles().remove(name),
+    findSkills: async () => skillFiles().found(),
+    addSkills: async (folders) => skillFiles().add(folders),
     openApp: apps.openApp,
     callAppTool: apps.callAppTool,
     readAppResource: apps.readAppResource,
@@ -2517,9 +2527,6 @@ export function startHost(options: HostOptions) {
               send = app.emit;
             }
             const servers = kept.app?.servers;
-            const { disabledSkills } = resolvePreferences(
-              preferences.read(store.find(project ?? "")?.root),
-            );
             const called = (call: ToolCall) =>
               void lookups.push(
                 apps
@@ -2572,7 +2579,8 @@ export function startHost(options: HostOptions) {
               await (options.run ?? runAgent)(
                 {
                   ...message,
-                  ...(servers ? { mcp: { ...servers, disabledSkills, called: others && called } } : {}),
+                  ...(servers ? { mcp: { ...servers, called: others && called } } : {}),
+                  skills: await skills?.folder(),
                   cwd: root,
                   folders:
                     provider === "claude" ? [...(folders ?? []), ...attachments.folder()] : folders,

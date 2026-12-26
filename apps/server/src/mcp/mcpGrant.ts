@@ -38,7 +38,7 @@ export function grantStore(secrets: McpSecrets, vault: OnePassword) {
     } catch (error) {
       if (error instanceof SignInEnded) {
         await replace();
-        throw Error("The sign-in has ended. Sign in again under Settings → MCP servers.");
+        throw Error("The sign-in has ended. Sign in again under Settings → Tools.");
       }
       // The provider may be away for a moment while the old token still works.
       if (grant && left > 0) return grant;

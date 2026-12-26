@@ -49,7 +49,7 @@ const untranslated = [
       .map(({ name }) => name)
       .join("|")}|Cursor Origin)$`,
   ),
-  /^(Antigravity|Kiro|fx|OpenCode|Grok Build|plugin:skill)$/,
+  /^(Antigravity|Kiro|fx|OpenCode|Grok Build)$/,
   // Themes to search for.
   /^(Dracula|Catppuccin|Nord|Tokyo Night)$/,
   /^(Ctrl|Shift|Alt|Tab|Enter|Escape|Space|Backspace|Delete|Home|End|Page ?(Up|Down)|F\d+|[A-Z])$/i,
@@ -63,7 +63,7 @@ const untranslated = [
   /orbit$/,
   /^(\d+ px|[\d.]+ [KMGT]?B|Inter|Consolas, .*|OT)$/,
   // What the fields of a dialog suggest, and an hour.
-  /^(\{ "version": 1|(codex|grok)$|~\/\.(codex|grok)$|\.composer \{|notes$|npx$|npm run |\*\.ts: |threadRunning && |\d\d Uhr$)/,
+  /^(\{ "version": 1|(codex|grok)$|~\/\.(codex|grok)$|\.composer \{|notes$|npx$|release-notes$|SKILL\.md$|npm run |\*\.ts: |threadRunning && |\d\d Uhr$)/,
   /^(Code - OSS|Icons - Maintained|LunIcons|xterm\.js( fit addon)?)$/,
 ];
 
@@ -120,11 +120,11 @@ try {
       const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
       for (let node = walker.nextNode(); node; node = walker.nextNode()) {
         const parent = node.parentElement!;
-        // Code, keys and the diagnostics report are the same everywhere.
-        if (!parent.closest("code, pre, kbd, script, style, [translate=no]"))
+        // Code, keys and the diagnostics report are the same everywhere, and so is the code editor.
+        if (!parent.closest("code, pre, kbd, script, style, [translate=no], .we-editor"))
           found.push(node.textContent!.trim());
       }
-      for (const el of root.querySelectorAll("*"))
+      for (const el of root.querySelectorAll(":not(.we-editor, .we-editor *)"))
         for (const name of ["aria-label", "data-tip", "placeholder", "title", "alt"]) {
           const value = el.getAttribute(name)?.trim();
           if (value && value !== "true") found.push(value);
@@ -140,11 +140,15 @@ try {
     ["Appearance", "Add theme"],
     ["Appearance", "Create theme"],
     ["Providers", "Add provider"],
-    ["MCP servers", "Add server…"],
+    ["Tools", "Add server…"],
+    ["Tools", "New skill…"],
     ["Scheduled tasks", "Add task"],
   ]) {
     await dialog.getByRole("button", { name: mark(page), exact: true }).click();
-    await dialog.getByRole("button", { name: mark(opener), exact: true }).click();
+    await dialog
+      .getByRole("button", { name: mark(opener), exact: true })
+      .first()
+      .click();
     const inner = first.locator("dialog[open]:not(.pref-modal), [role=dialog]:not(.pref-modal)").last();
     await inner.waitFor();
     await collect(opener, inner);
