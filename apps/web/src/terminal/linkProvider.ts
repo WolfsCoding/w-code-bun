@@ -45,7 +45,10 @@ function folderAt(term: Terminal, row: number, root: string) {
   for (let y = row; y >= 0 && y > row - 1000; y--) {
     const line = buffer.getLine(y);
     if (!line || line.isWrapped) continue;
-    const folder = promptFolder(lineAt(term, y).text, root);
+    let text = line.translateToString();
+    for (let next = y + 1; next <= y + reach && buffer.getLine(next)?.isWrapped; next++)
+      text += buffer.getLine(next)!.translateToString();
+    const folder = promptFolder(text, root);
     if (folder) return folder;
   }
 }
