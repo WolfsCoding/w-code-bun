@@ -136,6 +136,13 @@ try {
   await page.getByRole("combobox", { name: "Type a command" }).fill("Move to project");
   await page.keyboard.press("Enter");
   await dialog.getByRole("radio", { name: "No project" }).check();
+  const scratchSave = (matches: (threads: unknown[], removed: string[]) => boolean) =>
+    page.waitForResponse((r) => {
+      if (!r.url().endsWith("/api/persist")) return false;
+      const [state, [loaded], , removed] = r.request().postDataJSON();
+      return loaded?.endsWith("scratch") && matches(state.threads, removed);
+    });
+  const arrived = scratchSave((threads) => threads.length > 0);
   await dialog.getByRole("button", { name: "Move thread" }).click();
   await page.getByText("Moved to No project.").waitFor();
   await composer.fill("Last one");
@@ -149,13 +156,10 @@ try {
     return db.query<{ scope: string }, []>("SELECT DISTINCT scope FROM turns").all().length;
   };
   assert.equal(turns(), 3);
+  await arrived;
   await row.click({ button: "right" });
   await page.getByRole("menuitem", { name: "Delete Thread" }).click();
-  const gone = page.waitForResponse((r) => {
-    if (!r.url().endsWith("/api/persist")) return false;
-    const [state, [loaded]] = r.request().postDataJSON();
-    return loaded?.endsWith("scratch") && !state.threads.length;
-  });
+  const gone = scratchSave((_, removed) => removed.length > 0);
   await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
   await row.waitFor({ state: "detached" });
   await gone;
