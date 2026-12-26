@@ -4,22 +4,23 @@
 
 From a checkout, run `bun run build:web` once, then `bun run w-code <command>`. `bun link` in `apps/server` puts `w-code` on your PATH.
 
-| Task                                      | Command                                                       |
-| ----------------------------------------- | ------------------------------------------------------------- |
-| Start W Code in the background            | `w-code start`                                                |
-| Run it in this terminal until Ctrl+C      | `w-code serve`                                                |
-| See what runs, and who may reach it       | `w-code status`                                               |
-| Open it, and add a folder to its projects | `w-code open [folder]`                                        |
-| Stop it                                   | `w-code stop`                                                 |
-| Choose who may reach this computer        | `w-code network off\|tailscale\|lan [--port <number>]`        |
-| Come in through a relay                   | `w-code network relay <address>`, `w-code network relay off`  |
-| Share the browser and local ports         | `w-code network dev-servers on\|off`                          |
-| Run a relay for others to meet at         | `w-code relay [--host <address>] [--port <number>]`           |
-| Let one device in                         | `w-code pair`                                                 |
-| List devices, and end access              | `w-code devices`, `w-code revoke <id>`, `w-code revoke --all` |
-| Work with threads                         | `w-code thread start\|send\|show\|list\|configure`            |
-| Start at sign-in and keep running         | `w-code service install`                                      |
-| Check, restart or remove the service      | `w-code service status`, `restart`, `uninstall`               |
+| Task                                       | Command                                                       |
+| ------------------------------------------ | ------------------------------------------------------------- |
+| Start W Code in the background             | `w-code start`                                                |
+| Run it in this terminal until Ctrl+C       | `w-code serve`                                                |
+| See what runs, and who may reach it        | `w-code status`                                               |
+| Open it, and add a folder to its projects  | `w-code open [folder]`                                        |
+| Stop it                                    | `w-code stop`                                                 |
+| Choose who may reach this computer         | `w-code network off\|tailscale\|lan [--port <number>]`        |
+| Come in through a relay                    | `w-code network relay <address>`, `w-code network relay off`  |
+| Share the browser and local ports          | `w-code network dev-servers on\|off`                          |
+| Run a relay for others to meet at          | `w-code relay [--host <address>] [--port <number>]`           |
+| Let one device in                          | `w-code pair`                                                 |
+| List devices, and end access               | `w-code devices`, `w-code revoke <id>`, `w-code revoke --all` |
+| Work with threads                          | `w-code thread start\|send\|show\|list\|settle\|configure`    |
+| See usage and what your accounts have left | `w-code usage tokens`, `w-code usage limits`                  |
+| Start at sign-in and keep running          | `w-code service install`                                      |
+| Check, restart or remove the service       | `w-code service status`, `restart`, `uninstall`               |
 
 It uses the profile of the desktop app, `~/.w-code-bun`. `--profile <folder>` or `WCB_PROFILE` picks another one. The log is `host.log` in the profile. It never holds pairing codes or sessions.
 
@@ -37,6 +38,7 @@ id=$(w-code thread start . "Find why the tests are slow")
 w-code thread send "$id" "Now fix it" --wait
 w-code thread show "$id"
 w-code thread configure "$id" --provider claude --model claude-opus-5-6
+w-code thread settle "$id"
 w-code thread list
 ```
 
@@ -46,7 +48,8 @@ w-code thread list
 - `--wait` waits until the turn ends and prints the reply. It exits with 1 when the run fails or is stopped, and with 2 when the thread waits for you.
 - `show` prints the state and the latest 10 messages, or as many as `--messages` says. `list` shows the project of this folder, or of `--project`.
 - `configure` prints who works on a thread. With `--provider`, `--model` or `--effort` it saves that for the next turn. While a turn runs, its provider cannot change.
-- `--json` prints all of these as JSON.
+- `settle` puts a thread away as done, and `unsettle` brings it back. So does a new message. A thread that works cannot be settled.
+- `--json` prints all of these as JSON. In `show`, a message has `from` when an agent of another thread or a script sent it.
 
 At most eight turns that scripts and agents started run at once.
 

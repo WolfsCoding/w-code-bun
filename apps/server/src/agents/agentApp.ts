@@ -104,6 +104,7 @@ export function agentApp(db: Database, deps: Deps, tools: AgentTool[] = []) {
     recover: threads.recover,
     start: threads.start,
     steer: threads.steer,
+    senderOf: threads.senderOf,
     async events(seen: number) {
       const { version, turns } = await threads.events(seen);
       return {

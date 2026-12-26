@@ -195,6 +195,7 @@ export function agentThreads(db: Database, deps: Deps) {
     began(thread: string, turn: string) {
       if (tasks.resume(thread, turn)) working.set(turn, thread);
     },
+    senderOf: (turn?: string) => turns.find((item) => item.id === turn)?.from,
     isTask: (turn: string) => tasks.all().some((task) => task.turn === turn && !task.ending),
     /** Sends into the running turn. False when it takes no message now. */
     steer: (thread: string, text: string) => deps.steer(thread, { text, prompt: text }),

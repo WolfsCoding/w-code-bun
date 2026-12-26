@@ -21,6 +21,7 @@ import type {
   ThreadStatus,
   ThreadView,
 } from "@w-code/contracts/threadCommands";
+import { placement } from "@w-code/contracts/placement";
 import { titleSeed } from "@w-code/contracts/transcript";
 import type { agentThreads } from "../agents/agentThreads";
 import { endingOf } from "../agents/delegatedTasks";
@@ -39,6 +40,8 @@ type Deps = {
   /** The id of the running turn, and the events of any turn until it ends. */
   turnOf: (thread: Thread) => string | undefined;
   follow: (thread: Thread, turn: string) => ReadableStream<Uint8Array>;
+  /** Who started a turn, when that was not the user. */
+  senderOf: (turn?: string) => string | undefined;
   preferences: (project: Project) => Preferences;
   accounts: () => AccountEntry[];
   models: (account: AccountRef) => Promise<Model[]>;
@@ -188,8 +191,11 @@ export function threadCommands(deps: Deps, { name, most }: Sender) {
           throw Error("The question was answered already.");
         return { thread: id, turn: running, answered: true };
       }
-      if (deps.activity(id) === "idle")
-        return { thread: id, turn: await deps.start(thread, message, name), answered: false };
+      if (deps.activity(id) === "idle") {
+        const turn = await deps.start(thread, message, name);
+        if (thread.settled) deps.change(thread, placement("Active", Date.now()));
+        return { thread: id, turn, answered: false };
+      }
       if (!running || !(await deps.steer(id, message)))
         throw Error("This thread works and takes no message now. Try again when it is done.");
       return { thread: id, turn: running, answered: false };
@@ -240,7 +246,11 @@ export function threadCommands(deps: Deps, { name, most }: Sender) {
         messages: thread.messages
           .filter((message) => message.role !== "error" && message.text)
           .slice(count ? -count : Infinity)
-          .map(({ role, text }) => ({ role, text })),
+          .map(({ role, text, from, turnId }) => {
+            // A window writes the sender down with the message. Until one did, the turn knows it.
+            const sender = role === "user" ? (from ?? deps.senderOf(turnId)) : undefined;
+            return { role, text, ...(sender && { from: sender }) };
+          }),
       };
     },
     async threadStop(id: string) {
@@ -248,6 +258,14 @@ export function threadCommands(deps: Deps, { name, most }: Sender) {
       const works = deps.activity(id) !== "idle";
       if (works) deps.cancel(id);
       return { thread: id, stopped: works };
+    },
+    async threadSettle(id: string, settled: boolean) {
+      const thread = await usable(id);
+      if (settled && deps.activity(id) !== "idle")
+        throw Error("This thread works. Settle it once it is done.");
+      if (thread.settled !== settled)
+        deps.change(thread, placement(settled ? "Settled" : "Active", Date.now()));
+      return { thread: id, settled };
     },
     async threadConfigure(id: string, { provider, model, effort }: Partial<ThreadModel>) {
       const thread = await usable(id);

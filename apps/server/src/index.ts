@@ -1462,6 +1462,7 @@ export function startHost(options: HostOptions) {
         projects: store.list,
         start: agents.start,
         steer: agents.steer,
+        senderOf: agents.senderOf,
         asks: (id) => replies.get(id)?.pending() ?? [],
         respond: (id, request, reply) => replies.get(id)?.respond(request, reply) ?? false,
         turnOf: ({ id }) =>
@@ -2790,6 +2791,8 @@ export function startHost(options: HostOptions) {
         return { name, root };
       },
       gateway: remote.gatewayPort,
+      usageLimits: () => limits(),
+      usage: () => ledger.list(),
       stop() {
         setTimeout(options.remote!.stop ?? self.close, 50);
         return true;

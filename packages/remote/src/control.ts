@@ -1,5 +1,6 @@
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { ProviderLimits, UsageRecord } from "@w-code/contracts";
 import type { ThreadMethods } from "@w-code/contracts/threadCommands";
 import type { AccessAction, AccessReply } from "./types";
 
@@ -7,6 +8,9 @@ import type { AccessAction, AccessReply } from "./types";
 export type HostKind = "app" | "serve" | "service";
 /** What the `w-code` command may ask a running host. */
 export type ControlMethods = {
+  /** What the accounts have left. No model is called. */
+  usageLimits: () => ProviderLimits[];
+  usage: () => UsageRecord[];
   /** `running` counts the turns agents work on. */
   status: () => AccessReply & { pid: number; running: number; kind: HostKind };
   access: (action: AccessAction) => AccessReply;
