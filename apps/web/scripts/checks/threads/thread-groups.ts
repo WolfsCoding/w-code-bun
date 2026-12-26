@@ -12,12 +12,13 @@ const shots = resolve(process.argv[2] ?? "artifacts/thread-groups");
 await mkdir(shots, { recursive: true });
 const project = await fixture();
 const release = Promise.withResolvers<void>();
+const held = Promise.withResolvers<void>();
 const host = startHost({
   ...project,
   assets: repoPath("dist"),
-  run: async (_, emit) => {
+  run: async ({ prompt }, emit) => {
     emit({ type: "status", value: "running" });
-    await release.promise;
+    await (prompt.includes("light theme") ? held : release).promise;
     emit({ type: "text", value: "Done." });
   },
 });
@@ -171,10 +172,25 @@ try {
   await group(dark).waitFor({ state: "detached" });
   await page.setViewportSize({ width: 1100, height: 824 });
   await page.screenshot({ path: join(shots, "6-end.png") });
+
+  // A fork of a thread that works ends with its last whole reply.
+  await row("Improve project search").locator(".tb-open").click();
+  const sent = page.locator(".agent-chat .chat-bubble");
+  const answers = page.locator(".agent-chat .answer");
+  await answers.first().waitFor();
+  const before = [await sent.count(), await answers.count()];
+  await page.getByRole("textbox", { name: "Message agent" }).fill("Now the light theme");
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Stop agent" }).waitFor();
+  assert.equal(await sent.count(), before[0] + 1);
+  await page.getByRole("button", { name: "Fork thread with context" }).click();
+  await page.getByRole("button", { name: "Stop agent" }).waitFor({ state: "detached" });
+  assert.deepEqual([await sent.count(), await answers.count()], before);
   assert.deepEqual(errors, []);
   console.log("Thread groups work. Screenshots: " + shots);
 } finally {
   release.resolve();
+  held.resolve();
   await browser.close();
   await host.close();
   await rm(project.profile, { recursive: true, force: true });
