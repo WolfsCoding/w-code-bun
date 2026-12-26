@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { AgentCommand } from "@w-code/agents";
 import { call } from "../app/api";
 import { useWorkspace } from "../app/workspace";
+import { codeLanguages } from "./codeLanguages";
 import { fileSuggestions, foldersOf, suggestionsFor, type Suggestion } from "./commands";
 
 const noFiles = { paths: [] as string[], folders: new Set<string>() };
@@ -51,7 +52,7 @@ export function useSuggestions(
   token: string,
   tabs: string[],
   agent: AgentCommand[] | undefined,
-  options: Parameters<typeof suggestionsFor>[3],
+  { rich, ...options }: Parameters<typeof suggestionsFor>[3] & { rich: boolean },
 ): { items: Suggestion[]; loading: boolean } {
   const { skillsWithCommands } = options;
   const ws = useWorkspace();
@@ -95,6 +96,7 @@ export function useSuggestions(
   }, [ws, wanted, kind]);
   if (!token || kind === "#") return { items: [], loading: false };
   if (kind === "@") return files;
+  if (kind === "`") return { items: rich ? codeLanguages(token.slice(3)) : [], loading: false };
   return {
     items: suggestionsFor(token, wanted ? (skills ?? []) : [], agent ?? [], options),
     loading: (wanted && !skills) || (kind !== ":" && !agent),

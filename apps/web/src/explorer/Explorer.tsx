@@ -12,6 +12,7 @@ import { useExplorerTree } from "./useExplorerTree";
 import { mention } from "./tabs";
 import { pierreTreeStyle, titleClippedPierreTreeRow } from "./theme";
 import { useWorkspace } from "../app/workspace";
+import { mentionType } from "../chat/mentions";
 import { usePreferences } from "../settings/context";
 import "./explorer.css";
 
@@ -161,7 +162,7 @@ export function Explorer({
         return group === undefined ? path || [] : state.filesIn(p);
       });
       const text = dragged.map((p) => mention(bare(p))).join(" ");
-      e.dataTransfer.setData("application/x-t3code-composer-mention", text);
+      e.dataTransfer.setData(mentionType, text);
       e.dataTransfer.setData("text/plain", text);
     },
     onDragEnd() {

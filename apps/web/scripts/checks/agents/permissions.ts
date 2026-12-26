@@ -129,10 +129,15 @@ try {
   assert.equal(runs[0].input.access, "approval-required");
   assert.equal(runs[0].approvals, 1);
 
-  // With a message in the thread, the mode is in the model picker and no longer under the composer.
-  assert.equal(await trigger.count(), 0);
+  // With a message in the thread, the mode is in the model picker. The composer shows it only while
+  // it is not the default.
+  assert.equal(await chat.locator(".chat-context").locator(trigger).count(), 0);
+  await chat.locator(".compose-tools").getByText("Supervised", { exact: true }).waitFor();
   await title("Select agent and model").click();
-  await page.getByRole("button", { name: "Permissions: Supervised" }).waitFor();
+  await page
+    .getByRole("dialog", { name: "Choose model" })
+    .getByRole("button", { name: "Permissions: Supervised" })
+    .waitFor();
   await page.keyboard.press("Escape");
 
   // Codex, Full access: the same command runs and nothing is asked.
@@ -145,6 +150,7 @@ try {
   await title("Stop agent").waitFor({ state: "detached" });
   assert.equal(runs[1].input.access, "full-access");
   assert.equal(runs[1].approvals, 0);
+  assert.equal(await trigger.count(), 0);
   // Another mode goes on in the same session, which needs no copy of the conversation.
   assert.equal(runs[1].input.sessionId, "thread-1");
   assert.equal(runs[1].input.prompt, "Run the tests");

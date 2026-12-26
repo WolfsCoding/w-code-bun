@@ -5,6 +5,7 @@ import { EditorView, keymap, placeholder as hint } from "@codemirror/view";
 import { commandOf } from "@w-code/preferences/keys";
 import { continueBlock, indentBlock, liveMarkdown, takesEnter } from "./liveMarkdown";
 import { mentionChips } from "./mentionChips";
+import { mentionType } from "./mentions";
 
 export type PromptHandle = {
   focus: () => void;
@@ -117,8 +118,9 @@ export function PromptEditor(props: Props) {
                 return latest.current.onKeyDown(event);
               },
               paste: (event) => latest.current.onPaste(event),
-              // Files are the composer's to attach. Text drops into the prompt as usual.
-              drop: (event) => !!event.dataTransfer?.files.length,
+              // Files and mentions are the composer's. Text drops into the prompt as usual.
+              drop: ({ dataTransfer: data }) =>
+                !!data && (data.files.length > 0 || data.types.includes(mentionType)),
               copy: emptyCopy,
               cut: emptyCopy,
               blur: () => latest.current.onBlur(),

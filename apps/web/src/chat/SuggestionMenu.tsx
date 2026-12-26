@@ -42,6 +42,13 @@ function Row({ item, trigger }: { item: Suggestion; trigger: string }) {
       </>
     );
   }
+  if (trigger === "`")
+    return (
+      <>
+        <span className="clip name">{item.hint}</span>
+        <small className="clip">{item.name}</small>
+      </>
+    );
   const sign = item.mention ? "" : (item.sign ?? trigger);
   return (
     <>
@@ -68,8 +75,8 @@ export function SuggestionMenu({
   note?: string;
   pick: (item: Suggestion) => void;
 }) {
-  // ":" also starts a smiley.
-  if (trigger === ":" && !items.length) return null;
+  // ":" also starts a smiley, and a code block can name any language.
+  if ((trigger === ":" || trigger === "`") && !items.length) return null;
   const headed = items.some((item) => item.group);
   const groupOf = (item?: Suggestion) => item && (item.group ?? (headed ? "Files" : undefined));
   return (

@@ -286,13 +286,19 @@ export function indentBlock(view: Target, by: -1 | 1) {
   return true;
 }
 
-/** Typing a Markdown marker over a selection puts it around the text. */
+const closing = new Map(
+  ["**", "__", "``", "~~", "()", "[]", "{}", "<>", "''", '""', "“”", "„“", "«»"].map(
+    ([open, close]) => [open, close] as const,
+  ),
+);
+/** Typing a Markdown marker, a quote or a bracket over a selection puts it around the text. */
 const wrap = EditorView.inputHandler.of((view, from, to, text) => {
-  if (from === to || !/^[*_`~]$/.test(text) || blockAt(view.state, from)) return false;
+  const close = closing.get(text);
+  if (from === to || !close || blockAt(view.state, from)) return false;
   view.dispatch({
     changes: [
       { from, insert: text },
-      { from: to, insert: text },
+      { from: to, insert: close },
     ],
     selection: { anchor: from + 1, head: to + 1 },
     userEvent: "input",

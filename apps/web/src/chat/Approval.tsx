@@ -3,25 +3,39 @@ import type { AgentReply, AgentRequest } from "@w-code/agents";
 
 /** The approval of T3 Code's ComposerPendingApprovalActions, which also says what a lasting one covers. */
 export function Approval({
-  request: { name, detail, session, project },
+  request: { name, detail, session, project, feedback },
   reply,
+  redirect,
   cancel,
 }: {
   request: AgentRequest;
   reply: (answer: AgentReply) => Promise<void>;
+  /** Declines and then sends this message, for an agent that is not told why it was declined. */
+  redirect?: (text: string) => Promise<void>;
   /** Stops the agent, which declines the request too. */
   cancel: () => void;
 }) {
   const id = useId();
   const [pending, lock] = useState(false);
-  async function answer(value: AgentReply) {
+  const [text, type] = useState("");
+  const hint = feedback
+    ? "Send feedback to decline this request"
+    : "Send a message to decline and redirect the agent";
+  async function run(action: () => Promise<void>) {
     if (pending) return;
     lock(true);
     try {
-      await reply(value);
+      await action();
     } finally {
       lock(false);
     }
+  }
+  const answer = (value: AgentReply) => run(() => reply(value));
+  function decline() {
+    const said = text.trim();
+    if (!said) return;
+    if (feedback) void answer({ allow: false, feedback: said });
+    else void run(() => redirect!(said));
   }
   return (
     <div className="chat-approval scroll" role="group" aria-label="Approval required">
@@ -66,6 +80,23 @@ export function Approval({
         <button disabled={pending} data-tip="Decline and stop the agent" onClick={cancel}>
           Cancel
         </button>
+        {(feedback || redirect) && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              decline();
+            }}
+          >
+            <input
+              className="wc-field"
+              aria-label={hint}
+              placeholder={hint}
+              value={text}
+              readOnly={pending}
+              onChange={(e) => type(e.target.value)}
+            />
+          </form>
+        )}
       </div>
     </div>
   );

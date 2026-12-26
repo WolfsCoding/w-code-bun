@@ -72,6 +72,15 @@ test("a declined Claude command fails and the turn continues", async () => {
   expect(events.filter((e) => e.type === "tool").at(-1)?.value.status).toBe("failed");
   expect(events.at(-1)).toEqual({ type: "status", value: "done" });
 });
+test("Claude reads what the user said when they declined", async () => {
+  const ask = async () => ({ allow: false, feedback: " Use pnpm. " });
+  const request = { subtype: "can_use_tool", tool_name: "Bash", input: { command: "npm test" } };
+  const input = { ...base, access: "approval-required" as const, ask };
+  expect(await permission({ request_id: "a", request }, input)).toEqual({
+    behavior: "deny",
+    message: "The user declined this and said: Use pnpm.",
+  });
+});
 test("Claude input answers are scoped to the question, and requests outside the mode stay denied", async () => {
   const questions = [{ question: "Which files?" }];
   const input = {

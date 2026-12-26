@@ -1,6 +1,11 @@
-import { expandQuotes, findMentions, replaceMentions } from "@w-code/contracts/mentions";
+import { expandQuotes, findMentions, mentionLink, replaceMentions } from "@w-code/contracts/mentions";
 import type { Project, Provider, Thread } from "@w-code/contracts";
 import { names } from "./models";
+
+/** What a dragged file, thread or pull request puts into a message. */
+export const mentionType = "application/x-t3code-composer-mention";
+export const threadMention = ({ id, title }: Pick<Thread, "id" | "title">) =>
+  mentionLink(title, { kind: "thread", id });
 
 // Shared by all threads of one message, as much as a fork carries over.
 const transcriptLimit = 24000;
@@ -60,9 +65,15 @@ const price = /^\$[\d.][\d.,]*(?:[kmbt]n?)?(?![\p{L}\d])/iu;
 const opener =
   /(?:^|\s)(\/\S*)$|(?:^|[\s(（［「『【〈《、。，；：！？])([@$]\S*|:(?:[\p{L}\p{N}_-]\S*)?|#(?:[\p{L}\p{N}][\p{L}\p{M}\p{N}_-]*)?)$/u;
 
-/** The word before the cursor when it opens the menu, such as "@src" or "#12". */
+/** The word before the cursor when it opens the menu, such as "@src", "#12" or "```ts". */
 export function tokenBefore(text: string, cursor: number) {
-  const line = text.slice(text.lastIndexOf("\n", cursor - 1) + 1, cursor);
+  const start = text.lastIndexOf("\n", cursor - 1) + 1;
+  const line = text.slice(start, cursor);
+  const fence = /^\s*(```[^\s`]*)$/.exec(line)?.[1];
+  if (fence) {
+    const fences = text.slice(0, start).match(/^\s*```/gm) ?? [];
+    return fences.length % 2 ? "" : fence;
+  }
   const [, command, name] = opener.exec(line) ?? [];
   const token = command ?? name ?? "";
   const closed = token.split(")").length > token.split("(").length;

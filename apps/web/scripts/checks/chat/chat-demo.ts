@@ -614,8 +614,8 @@ try {
       "rgb(47, 102, 180)",
   );
   assert.equal(await send.evaluate((b) => getComputedStyle(b).backgroundColor), "rgb(47, 102, 180)");
-  await input.fill("@sea");
-  await page.getByRole("option", { name: /src\/search.ts/ }).waitFor();
+  await input.fill("@src/sea");
+  await page.getByRole("option", { name: "search.ts src", exact: true }).waitFor();
   await capture("mentions");
   await input.press("Tab");
   await title("Remove attachment · src/search.ts").waitFor();
@@ -625,8 +625,8 @@ try {
   await listed.waitFor();
   await title("Remove attachment · src/search.ts").click();
   await listed.waitFor({ state: "detached" });
-  await input.fill("@sea");
-  await page.getByRole("option", { name: /src\/search.ts/ }).waitFor();
+  await input.fill("@src/sea");
+  await page.getByRole("option", { name: "search.ts src", exact: true }).waitFor();
   await input.press("Tab");
   await listed.waitFor();
   await input.fill("Check @src/search.ts");
@@ -1679,7 +1679,7 @@ try {
   const declineBox = (await decline.boundingBox())!;
   assert.deepEqual(
     [card.x, Math.round(card.y), card.width, Math.round(card.height)],
-    [1001, 1254, 484, 138],
+    [1001, 1214, 484, 178],
   );
   assert.equal(acceptBox.x - card.x, 15);
   assert.equal(declineBox.x - acceptBox.x - acceptBox.width, 8);

@@ -41,6 +41,8 @@ export type AgentRequest = Grant & {
   secret?: { names: string[]; url?: string };
   /** One of W Code's own tools, which the user can allow in the whole project. */
   project?: { id: string; tool: string; outside: boolean };
+  /** The agent reads the `feedback` of a reply that declines this. */
+  feedback?: true;
 };
 /** A file in an answer. The agent reads `prompt`, which says where the copy is or what it holds. */
 export type AnswerFile = { name: string; file?: string; prompt: string };
@@ -52,6 +54,8 @@ export type AgentReply = {
   files?: Record<string, AnswerFile[]>;
   /** Also allows what the request's grant covers, for as long as this says. */
   remember?: "session" | "project";
+  /** Why the user declined, or what to do instead. */
+  feedback?: string;
 };
 export type ControlRequest = {
   request_id: string;
@@ -129,8 +133,10 @@ export async function permission(frame: ControlRequest, input: RunInput) {
         : "Change is too large to review. Send smaller edits.",
     };
   const shown = command ? "Command" : mcp ? `MCP tool ${mcp.tool} from ${mcp.server}` : name;
-  const grant = questions ? {} : grantFor(name, args, input);
-  const reply = await input.ask({ id: request_id, name: shown, detail, questions, ...grant });
+  const about = questions ? { questions } : { ...grantFor(name, args, input), feedback: true as const };
+  const reply = await input.ask({ id: request_id, name: shown, detail, ...about });
+  if (!questions && !reply.allow && typeof reply.feedback === "string" && reply.feedback.trim())
+    return { ...deny, message: "The user declined this and said: " + reply.feedback.trim() };
   if (!reply.allow || input.signal.aborted || (edit && !inWorkspace(input.cwd, target))) return deny;
   if (
     questions &&

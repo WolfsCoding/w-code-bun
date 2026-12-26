@@ -8,7 +8,7 @@ import { startHost } from "@w-code/server";
 import { runAgentWith } from "@w-code/agents";
 import { fixture } from "@w-code/testing/fixture";
 import { scriptedAgent } from "@w-code/testing/agentFixture";
-import { tip } from "@w-code/testing/ui";
+import { draftOf, tip } from "@w-code/testing/ui";
 import { repoPath } from "@w-code/testing/repo";
 
 const shots = resolve(process.argv[2] ?? "artifacts/approvals");
@@ -159,6 +159,47 @@ try {
   await button("Decline").click();
   await idle();
   assert.equal(agent.answers.at(-1)!.text, "The user declined this.");
+
+  // An agent that is not told why gets a message after it was declined. The draft stays.
+  await send(call("Send the notes"));
+  await card.waitFor();
+  const redirect = card.getByLabel("Send a message to decline and redirect the agent");
+  await redirect.fill("SAY Kept them here.");
+  await capture("redirect");
+  await redirect.press("Enter");
+  await chat.getByText("Kept them here.", { exact: true }).waitFor();
+  await idle();
+  assert.equal(agent.answers.at(-1)!.text, "The user declined this.");
+
+  // Claude reads it with the answer. The request waits until the user stops typing, and Enter
+  // brings it up instead of sending.
+  await page.route("**/api/init", async (route) => {
+    const response = await route.fetch();
+    const providers = { codex: true, claude: true };
+    await route.fulfill({ response, json: { ...(await response.json()), providers } });
+  });
+  await page.reload();
+  await input.click();
+  await page.keyboard.press("Control+Shift+M");
+  await page.getByRole("dialog", { name: "Choose model" }).waitFor();
+  await page.keyboard.press("Control+Shift+ArrowDown");
+  await page.keyboard.press("Control+1");
+  await page.keyboard.press("Escape");
+  await send("Run the tests");
+  await input.click();
+  await page.keyboard.type("Then");
+  await rows("Refine dark mode").getByText("Approval", { exact: true }).waitFor();
+  assert.equal(await card.count(), 0);
+  await page.keyboard.press("Enter");
+  await card.waitFor();
+  await capture("feedback");
+  const feedback = card.getByLabel("Send feedback to decline this request");
+  await feedback.fill("Use pnpm");
+  const answered = page.waitForRequest("**/api/respond");
+  await feedback.press("Enter");
+  assert.deepEqual((await answered).postDataJSON()[2], { allow: false, feedback: "Use pnpm" });
+  await idle();
+  assert.equal(await draftOf(input), "Then");
   assert.deepEqual(errors, []);
   console.log("Approvals verified. Screenshots in " + shots);
 } catch (error) {

@@ -1156,6 +1156,10 @@ a.chat-mention:hover {
   padding: 10px 0 14px;
   background: var(--chat-widget);
 }
+.chat-approval-actions form {
+  flex: 1 0 100%;
+  margin-top: 4px;
+}
 .chat-approval-actions button {
   padding: 6px 10px;
   border-radius: 8px;

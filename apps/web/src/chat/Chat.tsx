@@ -90,6 +90,7 @@ import { permissionModes } from "./permissions";
 import {
   beginEdit,
   endEdit,
+  enqueue,
   enterIntent,
   followUpAction,
   otherShortcut,
@@ -119,7 +120,9 @@ import {
   useCopying,
 } from "./files";
 import { PromptEditor, type PromptHandle } from "./PromptEditor";
-import { tokenBefore } from "./mentions";
+import { mentionType, threadMention, tokenBefore } from "./mentions";
+import { pastes, startsMessage } from "./typeToCompose";
+import { linkedThread } from "../threads/copies";
 import { useMentions } from "./useMentions";
 import { lastChange } from "./reply/changed";
 import { useWholeThread } from "./turnSteps";
@@ -255,6 +258,7 @@ export function Chat(props: ChatProps) {
   const held = useHeld(t.id);
   const [error, warn] = useState("");
   const [token, suggest] = useState("");
+  const [typing, type] = useState(false);
   const [index, focus] = useState(0);
   const [drag, dragging] = useState(false);
   const input = useRef<PromptHandle>(null);
@@ -421,12 +425,19 @@ export function Chat(props: ChatProps) {
     atStart: !t.draft.slice(0, cursor.current - token.length).trim(),
     skillsWithCommands: preferences.skillsInSlashMenu,
     sideChats: !!props.askAside,
+    rich: preferences.richComposer,
   });
   const mentions = useMentions(token, t, props.threads, props.projects.list, info);
   const suggestions = [...mentions.items, ...commands.items];
   const busy = status[t.id];
-  const request = requests[0];
+  // A request takes the place of the message box, so it waits for a pause in the typing.
+  const request = typing ? undefined : requests[0];
   const pending = !!request;
+  useEffect(() => {
+    if (!typing) return;
+    const pause = setTimeout(() => type(false), 1500);
+    return () => clearTimeout(pause);
+  }, [typing, t.draft]);
   const subagent = useOpenSubagent(t);
   const wasPending = useRef(false);
   useLayoutEffect(() => {
@@ -592,6 +603,8 @@ export function Chat(props: ChatProps) {
             ? { ...label, tip: `Summarize ${stale} tokens of history, then send` }
             : label;
   function submit(other = false) {
+    type(false);
+    if (typing && requests.length) return;
     if (empty && !pending) {
       if (other && t.queue?.length) return sendFirstQueued();
       if (canResume) return goOn();
@@ -638,6 +651,13 @@ export function Chat(props: ChatProps) {
     warn("");
     props.sendQueued(item);
   }
+  async function redirect(text: string) {
+    for (const { id, questions, secret } of requests)
+      if (!questions && !secret) await respond(id, { allow: false });
+    const item = { id: crypto.randomUUID(), text };
+    flushSync(() => patch((thread) => enqueue(thread, item, true)));
+    latest.current.sendQueued(item.id);
+  }
   function sendFirstQueued() {
     const [first] = t.queue ?? [];
     if (!first || t.editing || trouble) return;
@@ -648,6 +668,13 @@ export function Chat(props: ChatProps) {
   function editQueued(id: string) {
     patch(beginEdit(t, id, !!busy));
     input.current?.focus();
+  }
+  function addMention(text: string) {
+    if (starting || props.preparing || text === threadMention(t)) return;
+    const { text: before, replace } = input.current!;
+    const gap = !before || /\s$/.test(before) ? "" : " ";
+    replace(before.length, before.length, gap + text + " ");
+    input.current!.focus();
   }
   function add(files: Attachment[]) {
     const attachments = checkAttachments(addAttachments(latest.current.thread.attachments ?? [], files));
@@ -746,6 +773,11 @@ export function Chat(props: ChatProps) {
     const end = cursor.current;
     const start = end - token.length;
     if (token[0] === ":") return insertSkill(item, start, end);
+    if (token[0] === "`") {
+      const { text, replace } = input.current!;
+      replace(start, text[end] === "\n" ? end + 1 : end, "```" + item.name + "\n");
+      return close();
+    }
     // A project skill picked from the / list goes in the way $ would add it. The agent's own
     // skill runs as a command where it can.
     const leads = !t.draft.slice(0, start).trim();
@@ -839,6 +871,11 @@ export function Chat(props: ChatProps) {
         e.preventDefault();
         const next = stepEffort(model, effort, command === "effortUp" ? 1 : -1);
         if (next) patch({ effort: next });
+      }
+      // The key then types or pastes into the message box, which has the focus by that time.
+      if (!picker && startsMessage(e)) {
+        asText.current = pastes(e) && e.shiftKey;
+        input.current?.focus();
       }
     }
     window.addEventListener("keydown", keys);
@@ -1048,6 +1085,7 @@ export function Chat(props: ChatProps) {
               key={request.id}
               request={request}
               respond={respond}
+              redirect={redirect}
               cancel={cancel}
               actions={actions}
             />
@@ -1058,11 +1096,15 @@ export function Chat(props: ChatProps) {
             onDragOver={(e) => {
               e.preventDefault();
               dragging(true);
+              // Threads and files of the project can only be moved, not copied.
+              if (e.dataTransfer.effectAllowed === "move") e.dataTransfer.dropEffect = "move";
             }}
             onDragLeave={() => dragging(false)}
             onDrop={(e) => {
               e.preventDefault();
               dragging(false);
+              const mention = e.dataTransfer.getData(mentionType);
+              if (mention) return addMention(mention);
               const { files, folder } = droppedFiles(e.dataTransfer);
               void upload(files);
               // The page is not told where a dropped folder is.
@@ -1125,6 +1167,12 @@ export function Chat(props: ChatProps) {
                 const key = detectSecret(text);
                 if (key) askSecret({ ...key, text });
                 if (key) return true;
+                const linked = !asText.current && linkedThread(text.trim());
+                const other = linked && props.threads.find(({ id }) => id === linked);
+                if (other) {
+                  input.current!.insert(threadMention(other) + " ");
+                  return true;
+                }
                 const fits =
                   new Blob([text]).size < inlineText && t.draft.length + text.length <= messageLimit;
                 if (asText.current || fits) return false;
@@ -1135,6 +1183,7 @@ export function Chat(props: ChatProps) {
               onChange={(text, at) => {
                 dropSend(t.id);
                 patch({ draft: text });
+                type(true);
                 warn("");
                 openStash(undefined);
                 cursor.current = at;
@@ -1142,6 +1191,7 @@ export function Chat(props: ChatProps) {
                 suggest(tokenBefore(text, at));
               }}
               onBlur={() => {
+                type(false);
                 suggest("");
                 openStash(undefined);
               }}

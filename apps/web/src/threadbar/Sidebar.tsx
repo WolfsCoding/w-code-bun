@@ -57,6 +57,7 @@ import type { PullLink } from "@w-code/pulls/model";
 import { ConfirmDialog } from "../ui/dialogs";
 import { clock } from "../app/time";
 import type { ProjectActions } from "../app/workspace";
+import { mentionType, threadMention } from "../chat/mentions";
 import { firstMessage } from "../chat/titles";
 import type { Titles } from "../chat/useTitles";
 import { isListed } from "../app/state";
@@ -852,6 +853,8 @@ export function Sidebar({
           }
           e.dataTransfer.effectAllowed = "move";
           e.dataTransfer.setData("text/plain", t.title);
+          const dragged = threads.filter(({ id }) => ids.includes(id));
+          e.dataTransfer.setData(mentionType, dragged.map(threadMention).join(" "));
           drag(visible.filter((id) => ids.includes(id)));
         }}
         over={(e) => over(e, section, t.id)}

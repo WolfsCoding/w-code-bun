@@ -121,11 +121,14 @@ export function Permissions({ t, patch, close }: Control) {
 export function Request({
   request,
   respond,
+  redirect,
   cancel,
   actions,
 }: {
   request: AgentRequest;
   respond: (id: string, answer: RequestAnswer) => Promise<void>;
+  /** Declines what waits for approval and sends the agent this instead. */
+  redirect?: (text: string) => Promise<void>;
   /** Stops the agent that asks. */
   cancel: () => void;
   actions: ReplyActions;
@@ -134,7 +137,7 @@ export function Request({
   if (request.secret)
     return <SecretRequest detail={request.detail} secret={request.secret} reply={reply} />;
   if (request.questions?.length) return <Questions request={request} reply={reply} actions={actions} />;
-  return <Approval request={request} reply={reply} cancel={cancel} />;
+  return <Approval request={request} reply={reply} redirect={redirect} cancel={cancel} />;
 }
 
 const labelOf = ({ text, attachments }: FollowUp) => plainMentions(text) || attachedNames(attachments);
