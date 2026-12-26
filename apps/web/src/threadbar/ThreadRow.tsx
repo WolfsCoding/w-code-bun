@@ -120,7 +120,8 @@ export function ThreadRow(p: Props) {
   const { row, project, compact, current, selected, now, busy, timeFormat } = p;
   const { name } = project;
   const { thread: t, section } = row;
-  const [title, edit] = useState("");
+  /** What was typed for the title, which the agent can change meanwhile. */
+  const [title, edit] = useState<string>();
   const draft = !!t.draft.trim() && !current;
   const provider = accountLabel(useAccounts(), t);
   const origin =
@@ -181,14 +182,15 @@ export function ThreadRow(p: Props) {
           defaultValue={t.title}
           autoFocus
           onFocus={(e) => {
-            edit(t.title);
+            edit(undefined);
             e.target.select();
           }}
           onChange={(e) => edit(e.target.value)}
-          onBlur={() => p.rename()}
+          onBlur={() => p.rename(title?.trim())}
           onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return;
             if (e.key === "Escape") p.rename();
-            if (e.key === "Enter" && title.trim()) p.rename(title.trim());
+            if (e.key === "Enter" && title?.trim() !== "") p.rename(title?.trim());
           }}
         />
       ) : (

@@ -7,6 +7,7 @@ import { TextField } from "../ui/TextField";
 import { IconFields } from "../projects/IconPicker";
 import { draftIcon, iconDraft } from "../projects/model";
 import { ProjectIcon } from "../projects/ProjectIcon";
+import { lower } from "../palette/match";
 import { createGroup, nameLimit } from "../threadbar/groups";
 
 export function GroupIcon({ group }: { group: ThreadGroup }) {
@@ -58,7 +59,7 @@ export function AddToGroup({
           {groups.length > 0 && (
             <div className="th-group-list scroll">
               {groups
-                .filter((group) => group.name.toLowerCase().includes(term))
+                .filter((group) => lower(group.name).includes(lower(term)))
                 .map((group) => (
                   <button key={group.id} type="button" onClick={() => choose(group)}>
                     <GroupIcon group={group} />

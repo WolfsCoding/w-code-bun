@@ -1,6 +1,7 @@
 // Follows T3 Code's ThreadWorkspaceDialog.
 import { useId, useState } from "react";
 import type { Project, Thread } from "@w-code/contracts";
+import { lower } from "../palette/match";
 import { Radio } from "../ui/Checkbox";
 import { Modal } from "../ui/dialogs";
 import { SearchField } from "../ui/TextField";
@@ -27,15 +28,15 @@ export function MoveDialog({
   const descriptionId = useId();
   const [search, setSearch] = useState("");
   const [picked, pick] = useState(to);
-  const term = search.trim().toLowerCase();
+  const term = lower(search.trim());
   const label = (project: Project) => (project.id === scratch ? "No project" : project.name);
   // A thread in a worktree can also go to the folder of its own project.
   const choices = projects
     .filter((project) => project.id !== thread.project || (thread.worktree && project.id !== scratch))
     .filter(
       (project) =>
-        label(project).toLowerCase().includes(term) ||
-        (project.id !== scratch && project.root.toLowerCase().includes(term)),
+        lower(label(project)).includes(term) ||
+        (project.id !== scratch && lower(project.root).includes(term)),
     )
     .sort((a, b) => Number(a.id === scratch) - Number(b.id === scratch));
   const target = choices.find((project) => project.id === picked);

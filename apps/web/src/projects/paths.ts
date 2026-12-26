@@ -1,6 +1,7 @@
 // Paths and addresses in the Add project dialog, adapted from T3 Code's
 // packages/client-runtime/src/{state/projects,state/filesystem,operations/projects}.ts.
 import { projectFolderName } from "@w-code/contracts/project";
+import { lower } from "../palette/match";
 
 const isWindowsPath = (path: string) => /^[a-z]:([\\/]|$)/i.test(path) || path.startsWith("\\\\");
 const separatorOf = (path: string) => (isWindowsPath(path) ? "\\" : "/");
@@ -54,7 +55,7 @@ export function matchFolders(folders: readonly string[], query: string) {
   if (!query) return shown;
   return shown
     .flatMap((name) => {
-      const score = rank(name.toLowerCase(), query.toLowerCase());
+      const score = rank(lower(name), lower(query));
       return score === undefined ? [] : [{ name, score }];
     })
     .sort((a, b) => a.score - b.score)
@@ -72,7 +73,7 @@ export function exactFolder(folders: readonly string[], name: string, path: stri
 /** What Tab completes: the only folder that starts with `query`, or what the matches share. */
 export function completeFolder(folders: readonly string[], query: string) {
   const [first, ...rest] = matchFolders(folders, query).filter((name) =>
-    name.toLowerCase().startsWith(query.toLowerCase()),
+    lower(name).startsWith(lower(query)),
   );
   if (first === undefined) return;
   if (!rest.length) return { name: first, whole: true };

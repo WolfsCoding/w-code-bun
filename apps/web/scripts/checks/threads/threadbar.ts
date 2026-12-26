@@ -288,7 +288,13 @@ try {
   const rename = bar.getByLabel("Thread title");
   await rename.fill("Keyboard navigation");
   await rename.press("Enter");
-  const renamed = "Keyboard navigation";
+  await row("Keyboard navigation").waitFor();
+  await row("Keyboard navigation").click({ button: "right" });
+  await option("Rename Thread").click();
+  await rename.fill("Keyboard shortcuts");
+  // Clicking elsewhere keeps what was typed.
+  await bar.getByRole("searchbox").first().click();
+  const renamed = "Keyboard shortcuts";
   await row(renamed).waitFor();
   await bar.locator(".tb-list").click({ button: "right", position: { x: 100, y: 450 } });
   await option("Sort by Creation Date").click();
