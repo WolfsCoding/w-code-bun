@@ -61,6 +61,8 @@ const pages: Record<string, string> = {
     one.onchange=show
     function ask(shown){if(shown)return one.click();const field=document.createElement('input');
       Object.assign(field,{type:'file',multiple:true,onchange:show}).click()}</script>`,
+  "/unsaved": `<title>Unsaved</title><label>Draft <input></label>
+    <script>onbeforeunload=(e)=>e.preventDefault()</script>`,
   "/second": "<title>Second</title><h1>The second page</h1>",
   "/hang": "<title>Hang</title><button onclick='for(;;);'>Hang</button>",
 };
@@ -688,6 +690,17 @@ describe.skipIf(!findChromium())("the built-in browser", () => {
     expect((await use("browser_open", { url: "http://a", evil: 1 }, at)).text).toContain(
       "Unknown argument",
     );
+  });
+
+  test("an agent is told at once when a page asks whether to leave it", async () => {
+    await open("unsaved", "/unsaved");
+    const at = context("unsaved");
+    const url = site.url.origin + "/second";
+    await use("browser_type", { ref: await refOf("Draft", at), text: "Half a sentence" }, at);
+    expect((await use("browser_open", { url }, at)).text).toContain("Dialog open (beforeunload)");
+    expect((await use("browser_dialog", { accept: false }, at)).text).toContain("/unsaved");
+    await use("browser_open", { url }, at);
+    expect((await use("browser_dialog", { accept: true }, at)).text).toContain("Second · " + url);
   });
 
   test("the permission mode, the user's answer and Stop hold an agent back", async () => {
