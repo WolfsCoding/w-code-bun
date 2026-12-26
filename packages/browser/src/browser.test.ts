@@ -4,7 +4,7 @@ import { readdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { firefoxFixture } from "@w-code/testing/firefox";
 import { fixture } from "@w-code/testing/fixture";
-import { startHost } from "@w-code/host";
+import { startHost } from "@w-code/server";
 import type { AgentContext } from ".";
 import { findChromium } from "./chromium";
 import { jpegSize } from "./page";

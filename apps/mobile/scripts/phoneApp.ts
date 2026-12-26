@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { chromium, type Page } from "playwright";
 import { fakeProgram } from "@w-code/agents/fixtures/program";
-import { startHost, type HostOptions } from "@w-code/host";
+import { startHost, type HostOptions } from "@w-code/server";
 import type { PushSender } from "@w-code/remote/alerts";
 import { remoteStore } from "@w-code/remote/store";
 import type { AccessAction, AccessReply } from "@w-code/remote/types";

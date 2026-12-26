@@ -1,7 +1,7 @@
 import { memo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import type { Message as Data } from "@w-code/protocol";
-import { isUserStop, workDuration } from "@w-code/workbench/chat/work";
+import type { Message as Data } from "@w-code/contracts";
+import { isUserStop, workDuration } from "@w-code/web/chat/work";
 import { ownText, sentFiles } from "../core/files";
 import { piecesOf, stepText } from "../core/work";
 import { kit, Label, press } from "../ui/kit";

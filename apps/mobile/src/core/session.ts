@@ -15,19 +15,13 @@ import type {
   Thread,
   WireEvent,
   WorkspaceMethods,
-} from "@w-code/protocol";
-import { applyChanges, type SyncChanges } from "@w-code/protocol/sync";
-import type { TerminalState } from "@w-code/protocol/terminal";
-import { threadEffort, threadModel, type Live } from "@w-code/workbench/chat/models";
-import {
-  enqueue,
-  followUpAction,
-  nextQueued,
-  removeQueued,
-  steerBlock,
-} from "@w-code/workbench/chat/queue";
-import { createThread, isClosed, promptFor } from "@w-code/workbench/app/state";
-import type { Edit } from "@w-code/workbench/threadbar/model";
+} from "@w-code/contracts";
+import { applyChanges, type SyncChanges } from "@w-code/contracts/sync";
+import type { TerminalState } from "@w-code/contracts/terminal";
+import { threadEffort, threadModel, type Live } from "@w-code/web/chat/models";
+import { enqueue, followUpAction, nextQueued, removeQueued, steerBlock } from "@w-code/web/chat/queue";
+import { createThread, isClosed, promptFor } from "@w-code/web/app/state";
+import type { Edit } from "@w-code/web/threadbar/model";
 import { whoIs, within, type Computer } from "./computers";
 import { imagesOf, messageOf, promptOf, withMore, type Picked } from "./files";
 import type { Answer, Events, Net } from "./net";

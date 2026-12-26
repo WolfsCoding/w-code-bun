@@ -4,8 +4,8 @@ import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { memorySecrets, type SecretStore } from "@w-code/connect/secrets";
-import { startHost } from "@w-code/host";
-import type { Info, Methods } from "@w-code/protocol";
+import { startHost } from "@w-code/server";
+import type { Info, Methods } from "@w-code/contracts";
 import type { MachineAction } from "./types";
 
 // Both hosts run on this computer. What the other one has as its loopback is 127.0.0.2 here, so

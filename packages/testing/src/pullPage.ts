@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium } from "playwright";
-import { startHost, type HostOptions } from "@w-code/host";
+import { startHost, type HostOptions } from "@w-code/server";
 import { fakeGithub, repository, type FakePull } from "./fakeGithub";
 import { fixture } from "./fixture";
 import { tip } from "./ui";

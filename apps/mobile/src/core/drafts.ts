@@ -1,4 +1,4 @@
-import type { Attachment } from "@w-code/protocol";
+import type { Attachment } from "@w-code/contracts";
 import { attachFiles, type Picked } from "./files";
 import type { Session } from "./session";
 

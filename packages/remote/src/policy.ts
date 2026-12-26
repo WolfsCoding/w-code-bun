@@ -1,4 +1,4 @@
-import type { Methods } from "@w-code/protocol";
+import type { Methods } from "@w-code/contracts";
 
 /**
  * Calls only the app on this computer may make. Every other one is open to paired devices,

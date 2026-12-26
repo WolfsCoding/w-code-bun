@@ -11,7 +11,7 @@ beforeEach(async () => {
 });
 afterEach(() => rm(profile, { recursive: true, force: true }));
 
-const forwarder = resolve(import.meta.dir, "../../../apps/account/src/callback.js");
+const forwarder = resolve(import.meta.dir, "../../../apps/web/src/pages/account/callback.js");
 const forward = (...args: string[]) =>
   Bun.spawn([process.execPath, forwarder, join(profile, "connect-callback"), ...args]).exited;
 

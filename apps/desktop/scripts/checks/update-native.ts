@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { cp, mkdir, mkdtemp, realpath, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { UpdateState } from "@w-code/protocol/update";
+import type { UpdateState } from "@w-code/contracts/update";
 import { repoPath } from "@w-code/testing/repo";
 
 const folder = await realpath(await mkdtemp(join(tmpdir(), "wcb-update-native-")));

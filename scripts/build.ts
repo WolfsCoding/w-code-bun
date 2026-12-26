@@ -20,9 +20,9 @@ async function build() {
   // A window can be showing the folder, so a rebuild replaces files and a failed one leaves them.
   if (!watching) await rm(outdir, { recursive: true, force: true });
   await mkdir(outdir, { recursive: true });
-  await Promise.all(["account", "cli", "guest", "pair"].map(buildApp));
+  await buildApp("server");
   // It writes the index.html that windows watch, so everything else has to be there.
-  await buildApp("workbench");
+  await buildApp("web");
 }
 
 if (!watching)

@@ -14,8 +14,7 @@
     "@w-code/agents": "workspace:*",
     "@w-code/browser": "workspace:*",
     "@w-code/connect": "workspace:*",
-    "@w-code/host": "workspace:*",
-    "@w-code/protocol": "workspace:*",
+    "@w-code/contracts": "workspace:*",
     "@w-code/workspace": "workspace:*",
     "uqr": "catalog:"
   },
@@ -24,6 +23,7 @@
     "@w-code/mcp": "workspace:*",
     "@w-code/mobile": "workspace:*",
     "@w-code/policy": "workspace:*",
+    "@w-code/server": "workspace:*",
     "@w-code/testing": "workspace:*",
     "typescript": "catalog:"
   }

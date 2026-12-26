@@ -1,4 +1,4 @@
-import type { Thread } from "@w-code/protocol";
+import type { Thread } from "@w-code/contracts";
 import { changeDraft, draftOf } from "./drafts";
 import type { Phone } from "./phone";
 

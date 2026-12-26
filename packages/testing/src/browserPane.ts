@@ -3,7 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
 import { removeFolder } from "@w-code/browser/removeFolder";
-import { startHost } from "@w-code/host";
+import { startHost } from "@w-code/server";
 import type { PreferencePatch } from "@w-code/preferences";
 import { fixture } from "./fixture";
 import { repoPath } from "./repo";

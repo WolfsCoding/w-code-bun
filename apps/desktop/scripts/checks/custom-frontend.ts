@@ -70,7 +70,7 @@ const app = Bun.spawn([join(bin, "launcher.exe")], {
 });
 /** Starts this checkout's dev server and resolves with its address. */
 async function startServer() {
-  const server = Bun.spawn([process.execPath, "apps/workbench/scripts/dev.ts"], {
+  const server = Bun.spawn([process.execPath, "apps/web/scripts/dev.ts"], {
     cwd: repoPath("."),
     env: { ...process.env, WCB_PROFILE: profile },
     stdout: "pipe",

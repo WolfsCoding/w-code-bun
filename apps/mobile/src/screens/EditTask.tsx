@@ -4,7 +4,7 @@ import { accountId, refOf } from "@w-code/agents/accounts";
 import { heldAccess } from "@w-code/agents/providers";
 import { maxTaskName, maxTaskPrompt, type TaskList, type TaskSettings } from "@w-code/tasks";
 import { onOpened } from "@w-code/tasks/schedule";
-import { modelsOf } from "@w-code/workbench/chat/models";
+import { modelsOf } from "@w-code/web/chat/models";
 import {
   draftOf,
   newDraft,
@@ -12,7 +12,7 @@ import {
   taskDefaults,
   weekdays,
   type Draft,
-} from "@w-code/workbench/tasks/model";
+} from "@w-code/web/tasks/model";
 import { accessChoices, agentChoices } from "../core/modes";
 import { dayText, readDay, readTime, settingsIn, timeText } from "../core/tasks";
 import { Button, Field, Header, kit, Label, Pick, Problem, useWork, type Choice } from "../ui/kit";

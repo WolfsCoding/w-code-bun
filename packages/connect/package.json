@@ -10,9 +10,6 @@
     "check": "bun --bun tsc --noEmit",
     "test": "bun test"
   },
-  "dependencies": {
-    "@w-code/host": "workspace:*"
-  },
   "devDependencies": {
     "@types/bun": "catalog:",
     "typescript": "catalog:"

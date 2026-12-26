@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync, realpathSync, statSync, type Stats } from "node:fs";
 import { join, relative, isAbsolute, sep } from "node:path";
-import type { SourceFolder, SourceReply, SourceRequest } from "@w-code/protocol/sourceFiles";
+import type { SourceFolder, SourceReply, SourceRequest } from "@w-code/contracts/sourceFiles";
 
 // Declaration files of large packages pass the editor's 1 MiB limit.
 const MAX_FILE = 8 * 1024 * 1024;

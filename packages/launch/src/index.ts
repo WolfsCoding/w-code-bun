@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
-import type { OpenTarget, Place } from "@w-code/protocol/open";
+import type { OpenTarget, Place } from "@w-code/contracts/open";
 import { isShim } from "@w-code/agents/process";
 
 // Adapted from T3 Code: packages/contracts/src/editor.ts, packages/shared/src/editor.ts and

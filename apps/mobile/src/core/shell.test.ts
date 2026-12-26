@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test
 import { realpath, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fixture } from "@w-code/testing/fixture";
-import { startHost } from "@w-code/host";
+import { startHost } from "@w-code/server";
 import { startRelay } from "@w-code/remote/relay";
 import type { AccessAction, AccessReply } from "@w-code/remote/types";
 import { pair } from "./computers";

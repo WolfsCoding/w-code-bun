@@ -1,5 +1,5 @@
-import type { GitEntry } from "@w-code/protocol";
-import type { PublishState } from "@w-code/protocol/publish";
+import type { GitEntry } from "@w-code/contracts";
+import type { PublishState } from "@w-code/contracts/publish";
 import { describeEntries, git, patchArgs } from "./git";
 
 const remoteHead = "refs/remotes/origin/";

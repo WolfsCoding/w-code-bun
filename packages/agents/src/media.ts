@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { basename, isAbsolute } from "node:path";
-import { attachLimits, fitClaude } from "@w-code/protocol/attachments";
+import { attachLimits, fitClaude } from "@w-code/contracts/attachments";
 
 export const isUrl = (image: string) => image.startsWith("data:");
 /** An image is a data URL or the full path of a file. */

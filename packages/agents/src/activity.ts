@@ -1,4 +1,4 @@
-import type { AppLink } from "@w-code/protocol/frame";
+import type { AppLink } from "@w-code/contracts/frame";
 import { codexCounts } from "./lineCounts";
 
 export type Change = {

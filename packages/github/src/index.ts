@@ -1,5 +1,5 @@
 import { parseRemote } from "@w-code/forges/remote";
-import type { RepositoryInfo, SourceControlStatus } from "@w-code/protocol";
+import type { RepositoryInfo, SourceControlStatus } from "@w-code/contracts";
 import { accountEnv, chosenAccount, dotCom, onGitHub, withheld } from "./accounts";
 
 // Host-only transport. Repository paths and GraphQL documents come from server code,

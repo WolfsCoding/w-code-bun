@@ -1,5 +1,5 @@
 import { statSync } from "node:fs";
-import { assetPath } from "@w-code/host";
+import { assetPath } from "@w-code/server";
 
 // T3's DesktopCustomFrontend treats index.html as the build completion marker.
 // Sampling its version also follows atomic directory replacements on Windows.

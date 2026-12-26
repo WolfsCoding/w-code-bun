@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { ScrollView, StyleSheet, View as Box } from "react-native";
 import type { ScheduledTask, StepRun, TaskList, TaskRun } from "@w-code/tasks";
 import { onOpened } from "@w-code/tasks/schedule";
-import { runLabel, scheduleLabel, whenLabel } from "@w-code/workbench/tasks/model";
+import { runLabel, scheduleLabel, whenLabel } from "@w-code/web/tasks/model";
 import { accessTitle } from "../core/modes";
 import type { Phone } from "../core/phone";
 import type { Session } from "../core/session";

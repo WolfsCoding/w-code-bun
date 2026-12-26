@@ -4,8 +4,8 @@ import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { memorySecrets, type SecretStore } from "@w-code/connect/secrets";
-import { startHost, type HostOptions } from "@w-code/host";
-import type { Info, Methods, State, Thread } from "@w-code/protocol";
+import { startHost, type HostOptions } from "@w-code/server";
+import type { Info, Methods, State, Thread } from "@w-code/contracts";
 import type { AccessReply, MachineReply, MovePlace, MoveThread } from "./types";
 
 // Dozens of Git processes each, which Windows starts slowly next to other tests.

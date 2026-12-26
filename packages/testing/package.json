@@ -13,11 +13,11 @@
     "@w-code/browser": "workspace:*",
     "@w-code/connect": "workspace:*",
     "@w-code/forges": "workspace:*",
-    "@w-code/host": "workspace:*",
+    "@w-code/server": "workspace:*",
     "@w-code/mcp": "workspace:*",
     "@w-code/preferences": "workspace:*",
-    "@w-code/protocol": "workspace:*",
-    "@w-code/workbench": "workspace:*",
+    "@w-code/contracts": "workspace:*",
+    "@w-code/web": "workspace:*",
     "playwright": "catalog:"
   },
   "devDependencies": {

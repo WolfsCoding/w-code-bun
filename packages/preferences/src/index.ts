@@ -3,8 +3,8 @@ import { heldAccess } from "@w-code/agents/providers";
 import type { BranchNaming } from "@w-code/agents/textPrompts";
 import type { Scheme, SearchEngine } from "@w-code/browser/types";
 import type { DeviceMachine } from "@w-code/devices";
-import type { ProjectAction, Thread } from "@w-code/protocol";
-import type { ThreadStart } from "@w-code/protocol/worktree";
+import type { ProjectAction, Thread } from "@w-code/contracts";
+import type { ThreadStart } from "@w-code/contracts/worktree";
 import { managedValues, withinLimits, type Policy } from "@w-code/policy";
 import {
   defaultTheme,

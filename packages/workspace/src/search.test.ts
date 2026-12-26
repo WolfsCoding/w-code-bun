@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { Workspace } from ".";
 import { withBufferMatches } from "./searchText";
-import { previewMatches, replaceMatches } from "@w-code/workbench/search/replace";
+import { previewMatches, replaceMatches } from "@w-code/web/search/replace";
 type Request = Parameters<typeof replaceMatches>[1];
 
 let root: string, ws: Workspace;

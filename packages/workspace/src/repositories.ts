@@ -1,7 +1,7 @@
 import { existsSync, lstatSync, readdirSync, readFileSync, statSync, type Dirent } from "node:fs";
 import { basename, join, resolve } from "node:path";
-import type { ProjectFolder, ProjectFolders } from "@w-code/protocol/project";
-import type { Repository } from "@w-code/protocol/repository";
+import type { ProjectFolder, ProjectFolders } from "@w-code/contracts/project";
+import type { Repository } from "@w-code/contracts/repository";
 import { gitStatus } from "./git";
 import { git, same } from "./worktrees";
 

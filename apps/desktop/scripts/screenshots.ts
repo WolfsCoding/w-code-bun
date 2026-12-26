@@ -3,7 +3,7 @@ import { join, resolve } from "node:path";
 import { rm } from "node:fs/promises";
 import { fixture } from "@w-code/testing/fixture";
 import { tip } from "@w-code/testing/ui";
-import { startHost } from "@w-code/host";
+import { startHost } from "@w-code/server";
 import { createServer } from "node:net";
 import { repoPath } from "@w-code/testing/repo";
 

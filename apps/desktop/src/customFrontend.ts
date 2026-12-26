@@ -1,7 +1,7 @@
 import { readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
-import { assetPath, type CustomFrontend } from "@w-code/host";
+import { assetPath, type CustomFrontend } from "@w-code/server";
 import { openDevServer, type DevServer } from "./devServer";
 import { watchFrontend } from "./frontendReload";
 

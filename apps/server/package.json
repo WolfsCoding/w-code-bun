@@ -1,0 +1,51 @@
+{
+  "name": "@w-code/server",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*.ts"
+  },
+  "bin": {
+    "w-code": "src/cli/main.ts"
+  },
+  "scripts": {
+    "build": "bun scripts/build.ts",
+    "check": "bun --bun tsc --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@w-code/agents": "workspace:*",
+    "@w-code/browser": "workspace:*",
+    "@w-code/connect": "workspace:*",
+    "@w-code/contracts": "workspace:*",
+    "@w-code/devices": "workspace:*",
+    "@w-code/diagnostics": "workspace:*",
+    "@w-code/forges": "workspace:*",
+    "@w-code/github": "workspace:*",
+    "@w-code/issues": "workspace:*",
+    "@w-code/launch": "workspace:*",
+    "@w-code/mcp": "workspace:*",
+    "@w-code/policy": "workspace:*",
+    "@w-code/preferences": "workspace:*",
+    "@w-code/pulls": "workspace:*",
+    "@w-code/remote": "workspace:*",
+    "@w-code/snapshots": "workspace:*",
+    "@w-code/tasks": "workspace:*",
+    "@w-code/themes": "workspace:*",
+    "@w-code/update": "workspace:*",
+    "@w-code/workspace": "workspace:*",
+    "@xterm/addon-serialize": "0.14.0",
+    "@xterm/headless": "catalog:",
+    "uqr": "catalog:"
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:",
+    "@w-code/desktop": "workspace:*",
+    "@w-code/extensions": "workspace:*",
+    "@w-code/testing": "workspace:*",
+    "@w-code/web": "workspace:*",
+    "playwright": "catalog:",
+    "typescript": "catalog:"
+  }
+}

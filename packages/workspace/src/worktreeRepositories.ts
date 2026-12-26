@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import type { WorktreeStart } from "@w-code/protocol/worktree";
+import type { WorktreeStart } from "@w-code/contracts/worktree";
 import { findRepositories, requireRepository } from "./repositories";
 import { addNested, dropWorktree, git, openNested, type WorktreeOptions } from "./worktrees";
 

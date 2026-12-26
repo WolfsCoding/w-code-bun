@@ -1,6 +1,6 @@
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fileName } from "@w-code/host/threads/attachments";
+import { fileName } from "@w-code/contracts/attachments";
 import { guestFileLimits as limits } from "./guestLimits";
 import { Refused } from "./store";
 import type { GuestFile } from "./types";

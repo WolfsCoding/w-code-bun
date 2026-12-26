@@ -1,4 +1,4 @@
-import type { Message, Project, State, Thread } from "@w-code/protocol";
+import type { Message, Project, State, Thread } from "@w-code/contracts";
 import { branchOf, commitsOf, newestKnown, packCheckout, unpackCheckout } from "@w-code/workspace/pack";
 import type { WorktreeOptions } from "@w-code/workspace/worktrees";
 import type { MoveOffer, MovePlace, MoveReceipt, MoveThread } from "./types";

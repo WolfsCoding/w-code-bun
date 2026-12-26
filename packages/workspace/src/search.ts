@@ -1,6 +1,6 @@
 import ignore from "ignore";
 import type { Workspace } from ".";
-import type { SearchOptions, SearchResults } from "@w-code/protocol/search";
+import type { SearchOptions, SearchResults } from "@w-code/contracts/search";
 import { createTextSearch } from "./searchText";
 import { ignoredPaths } from "./git";
 

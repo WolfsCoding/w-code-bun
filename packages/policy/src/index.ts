@@ -1,7 +1,7 @@
 // Browser-safe: the workbench imports this file directly. The behavior follows T3 Code's managed policy.
 import { accessModes, type Access } from "@w-code/agents/access";
 import type { Preferences } from "@w-code/preferences";
-import type { Provider } from "@w-code/protocol";
+import type { Provider } from "@w-code/contracts";
 
 /** Saved themes and shortcuts are the user's own work, merged from several places. */
 export type ManagedKey = Exclude<keyof Preferences, "customThemes" | "bindings">;

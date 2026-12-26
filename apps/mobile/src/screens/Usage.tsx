@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { ScrollView, StyleSheet, View as Box } from "react-native";
-import type { UsageWindow } from "@w-code/protocol";
+import type { UsageWindow } from "@w-code/contracts";
 import {
   allowance,
   formatTokens,
@@ -11,7 +11,7 @@ import {
   summarize,
   type Range,
   type Row as Counted,
-} from "@w-code/workbench/usage/model";
+} from "@w-code/web/usage/model";
 import type { Phone } from "../core/phone";
 import { creditsOf, outcomes, readUsage, reportsOf, type Credit } from "../core/usage";
 import { Button, kit, Label, Pick, Problem, Row } from "../ui/kit";

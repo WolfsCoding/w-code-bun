@@ -8,8 +8,8 @@ import type {
   ResetOutcome,
   SourceLimits,
   UsageWindow,
-} from "@w-code/protocol";
-import { entries, plural, wait } from "@w-code/workbench/usage/model";
+} from "@w-code/contracts";
+import { entries, plural, wait } from "@w-code/web/usage/model";
 import type { Session } from "./session";
 
 /** An account's windows, from its CLI or from a source the user added. Only a CLI's has resets. */

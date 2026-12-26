@@ -7,11 +7,11 @@ import {
   TextInput,
   View as Box,
 } from "react-native";
-import { isClosed } from "@w-code/workbench/app/state";
+import { isClosed } from "@w-code/web/app/state";
 import { issueName, issueRef } from "@w-code/issues/types";
 import { pullRef } from "@w-code/pulls/model";
-import { modelName } from "@w-code/workbench/chat/models";
-import { queueNotice } from "@w-code/workbench/chat/queue";
+import { modelName } from "@w-code/web/chat/models";
+import { queueNotice } from "@w-code/web/chat/queue";
 import { changeDraft, draftOf, dropDraft } from "../core/drafts";
 import { ownText } from "../core/files";
 import { accessTitle } from "../core/modes";

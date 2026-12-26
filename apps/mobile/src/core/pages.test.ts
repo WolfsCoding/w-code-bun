@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { IssueDetail } from "@w-code/issues/types";
 import type { PullDetail, PullThread } from "@w-code/pulls/model";
-import { createThread } from "@w-code/workbench/app/state";
+import { createThread } from "@w-code/web/app/state";
 import { writesOf } from "./issues";
 import type { Open } from "./phone";
 import { placesOf } from "./places";

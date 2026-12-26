@@ -11,7 +11,7 @@ import {
   type RunAccess,
 } from "../../src";
 import type { ToolCall } from "../../src/toolCalls";
-import { agentServer, agentTool } from "@w-code/host/agents/agentServer";
+import { agentServer, agentTool } from "@w-code/server/agents/agentServer";
 import type { McpReport, ReadyServer } from "@w-code/mcp";
 import { repoPath } from "@w-code/testing/repo";
 

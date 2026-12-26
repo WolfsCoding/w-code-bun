@@ -3,8 +3,8 @@ import { mkdirSync, mkdtempSync, readdirSync, realpathSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { startHost } from "@w-code/host";
-import type { Info, Thread } from "@w-code/protocol";
+import { startHost } from "@w-code/server";
+import type { Info, Thread } from "@w-code/contracts";
 import type { AccessReply, GuestAction, GuestReply, GuestThread, PairReply } from "./types";
 
 let folder = "";
