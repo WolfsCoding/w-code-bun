@@ -46,6 +46,15 @@ try {
     await tip(page, "Close").and(page.locator("[data-window-action]")).click();
     let box = await eventually("the question", window.box);
     assert.deepEqual(box.buttons, ["Cancel", "Close"]);
+    const answered = await page.evaluate(() =>
+      fetch("/", { signal: AbortSignal.timeout(3000) }).then(
+        (response) => response.ok,
+        () => false,
+      ),
+    );
+    assert(answered, "The host stood still while the question was open");
+    // Another click on Close leaves it at one question.
+    window.close();
     const shots = process.env.WCB_CLOSE_SHOTS;
     if (shots) {
       await mkdir(shots, { recursive: true });

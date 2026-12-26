@@ -110,8 +110,19 @@ export function setBadge(win: BrowserWindow, count: number, png?: Uint8Array) {
   }
 }
 
-/** Calls `missing` when a loaded page has drawn no window controls after ten seconds. */
-export function installWindowControls(win: BrowserWindow, origin: string, missing?: () => void) {
+const PING = 5000;
+/** A page that is only busy answers in time, also in a hidden window. */
+const LONGEST_SILENCE = 30_000;
+/**
+ * Calls `lost` when a page that was there stops answering, as after a crash, and `missing` when a
+ * loaded page has drawn no window controls after ten seconds.
+ */
+export function installWindowControls(
+  win: BrowserWindow,
+  origin: string,
+  lost: (seconds: number) => void,
+  missing?: () => void,
+) {
   // Sandboxed views have an event-only bridge. Bind a capability to the main
   // workbench document, never to extension frames or arbitrary navigations.
   const channel = "host-message-" + win.webview.id;
@@ -122,6 +133,19 @@ export function installWindowControls(win: BrowserWindow, origin: string, missin
     clearTimeout(deadline);
     if (missing) deadline = setTimeout(missing, 10_000);
   }
+  // Counted in questions, not in time, so a computer that slept does not count as silence.
+  let unanswered = 0;
+  const pings = setInterval(() => {
+    if (!key) return;
+    if (unanswered * PING >= LONGEST_SILENCE) {
+      clearInterval(pings);
+      return lost(LONGEST_SILENCE / 1000);
+    }
+    unanswered++;
+    win.webview.executeJavascript(
+      `location.origin === ${JSON.stringify(origin)} && window.__electrobunSendToHost?.({ key: ${JSON.stringify(key)}, action: "alive" })`,
+    );
+  }, PING);
   function reflectState() {
     const next = win.isMaximized();
     if (maximized === next) return;
@@ -130,6 +154,7 @@ export function installWindowControls(win: BrowserWindow, origin: string, missin
   }
   function onAction({ data }: { data: { detail: { key?: string; action?: string } } }) {
     if (!key || data.detail?.key !== key) return;
+    unanswered = 0;
     switch (data.detail.action) {
       case "ready":
         clearTimeout(deadline);
@@ -154,6 +179,7 @@ export function installWindowControls(win: BrowserWindow, origin: string, missin
   win.webview.on("dom-ready", () => {
     expectControls();
     key = crypto.randomUUID();
+    unanswered = 0;
     maximized = undefined;
     reflectState();
     win.webview.executeJavascript(`(() => {
@@ -172,6 +198,7 @@ export function installWindowControls(win: BrowserWindow, origin: string, missin
   });
   win.on("close", () => {
     clearTimeout(deadline);
+    clearInterval(pings);
     electrobunEventEmitter.off(channel, onAction);
   });
 }
