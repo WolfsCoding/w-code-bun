@@ -68,7 +68,11 @@ function Pre({ node, children }: Tag<"pre">) {
 
 function Code({ node, className, children }: Tag<"code">) {
   const source = useSource(node);
-  if (!className?.includes("math-inline")) return <code>{children}</code>;
+  // A double-click would stop at the first dot or dash of a name or a path.
+  if (!className?.includes("math-inline"))
+    return (
+      <code onDoubleClick={(e) => getSelection()?.selectAllChildren(e.currentTarget)}>{children}</code>
+    );
   return <Formula tex={String(children)} display={/^(?:\$\$|\\\[)/.test(source)} />;
 }
 
