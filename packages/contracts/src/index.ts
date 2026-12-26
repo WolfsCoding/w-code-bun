@@ -717,6 +717,8 @@ export type WorkspaceMethods = IssueMethods & {
   worktrees: (thread?: string) => WorktreeCatalog;
   /** Null where no worktree can be made: without Git, or before the first commit. */
   worktreeStart: () => WorktreeStart | null;
+  /** Makes a worktree from this branch for the message that is being written. It is kept for minutes. */
+  prepareWorktree: (ref: string) => null;
   /** The branch each checkout of this repository has open, by its root. Reads no file states. */
   worktreeBranches: () => Record<string, string>;
   /** Returns the root of the checkout, for a thread to name as its `worktree`. */

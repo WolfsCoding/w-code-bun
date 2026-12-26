@@ -37,6 +37,8 @@ export function useWorktreeStarts(shell: Shell) {
     const start = await callIn(root, "worktreeStart");
     if (!start) return;
     const { ref, commit } = baseOf(start, pickedBase(thread));
+    // Made while the branch gets its name, unless it was while the message was written.
+    await callIn(root, "prepareWorktree", ref).catch(() => {});
     const taken = takenBranches(start);
     const { id, provider, account, draft } = thread;
     const named = await callIn(root, "generateBranchName", {

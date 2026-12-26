@@ -143,6 +143,7 @@ import { outsideServer } from "./agents/outsideTools";
 import { htmlRender } from "./pages/htmlRender";
 import { isPutAway, leftCommands, waitTool, type Kept } from "./agents/background";
 import type { Outcome } from "./agents/delegatedTasks";
+import { worktreesAhead } from "./projects/worktreeAhead";
 import { within, worktreeCleanup } from "./projects/worktreeCleanup";
 import { isRunAccess } from "@w-code/agents/access";
 import { isAgentOptions } from "@w-code/agents/agentOptions";
@@ -910,6 +911,7 @@ export function startHost(options: HostOptions) {
         },
       })
     : undefined;
+  const ahead = worktreeSupport ? worktreesAhead(db, options.clock) : undefined;
   function createdWorktrees() {
     if (!created) throw Error("Worktrees require the built-in workbench.");
     return created;
@@ -1031,6 +1033,12 @@ export function startHost(options: HostOptions) {
       const repositories = await joinable(home, configs.read(home).ignored);
       return { ...start, ...(repositories.length && { repositories }) };
     },
+    async prepareWorktree(at, ref) {
+      const home = homeOf(at.root);
+      if (typeof ref !== "string") throw Error("Unknown branch");
+      if (home) await ahead?.prepare(home, ref, worktreeSettings(at));
+      return null;
+    },
     async openWorktree(at, request) {
       const project = owner(at.root);
       const home = homeOf(at.root);
@@ -1041,10 +1049,19 @@ export function startHost(options: HostOptions) {
       if (context !== undefined && (!reviewed || reviewed.text !== context.text))
         throw Error("The request changed or is unavailable. Refresh and review the context again.");
       const options = request.kind === "create" ? worktreeSettings(at) : undefined;
-      const root = await resolveWorktree(at.root, request, options, (root, commit) => {
-        requireOpen();
-        if (request.kind === "create") created?.record(root, project, request.branch, commit);
-      });
+      const root = await resolveWorktree(
+        at.root,
+        request,
+        options,
+        (root, commit) => {
+          requireOpen();
+          if (request.kind === "create") created?.record(root, project, request.branch, commit);
+        },
+        async (commit) =>
+          request.kind === "create" && options
+            ? ahead?.take(home, request, options, request.branch, commit)
+            : undefined,
+      );
       if (request.kind === "create" && request.repositories?.length)
         try {
           const { branch, ref } = request;
@@ -2829,6 +2846,7 @@ export function startHost(options: HostOptions) {
       texts.close();
       tasks.close();
       created?.close();
+      ahead?.close();
       agents.close();
       options.snapShots?.close();
       void devices.close();

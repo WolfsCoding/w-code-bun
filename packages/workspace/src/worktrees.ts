@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { existsSync } from "node:fs";
-import { mkdir, realpath } from "node:fs/promises";
+import { mkdir, realpath, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, normalize, relative } from "node:path";
 import type { Worktree, WorktreeCatalog, WorktreeRequest } from "@w-code/contracts";
@@ -76,14 +76,20 @@ export async function repository(root: string) {
   return realpath(common.replace(/\r?\n$/, ""));
 }
 
+/** Locks a worktree that was made before its thread is sent. Nothing lists it while it says this. */
+const AHEAD = "W Code made this for a thread that is not sent yet";
+
 // As in W Code's project.ts, use NUL records to preserve whitespace and non-ASCII paths.
-export async function checkouts(root: string) {
-  const records = await git(root, "worktree", "list", "--porcelain", "-z");
-  return records
+const records = async (root: string) =>
+  (await git(root, "worktree", "list", "--porcelain", "-z"))
     .split("\0\0")
     .filter(Boolean)
-    .map((record): Worktree => {
-      const fields = record.split("\0");
+    .map((record) => record.split("\0"));
+
+export async function checkouts(root: string) {
+  return (await records(root))
+    .filter((fields) => !fields.includes("locked " + AHEAD))
+    .map((fields): Worktree => {
       const field = (name: string) =>
         fields.find((item) => item.startsWith(name + " "))?.slice(name.length + 1);
       const path = normalize(field("worktree") ?? "");
@@ -249,6 +255,8 @@ export async function resolveWorktree(
   options?: WorktreeOptions,
   /** Told about a new worktree as soon as it exists, even if its submodules fail later. */
   created?: (root: string, commit: string) => void,
+  /** Puts the branch in a worktree that was made ahead at this commit, if there is one. */
+  ahead?: (commit: string) => Promise<string | undefined>,
 ) {
   const common = await repository(root);
   if (request?.kind === "open") return verified(root, request.path, common);
@@ -267,6 +275,11 @@ export async function resolveWorktree(
   // the request or branch.
   const main = await verified(root, trees[0].path, common);
   const start = (options?.worktreeFromRemote && (await remoteCommit(root, ref))) || commit;
+  const early = await ahead?.(start);
+  if (early) {
+    created?.(early, start);
+    return verified(root, early, common);
+  }
   // Pin to a commit. Never reset a branch or remove partial work on failure.
   const folder = await freshFolder(main, options);
   return place(root, folder, common, ["-b", branch], start, options, (folder) =>
@@ -279,6 +292,17 @@ async function place(
   root: string,
   folder: string,
   common: string,
+  flags: string[],
+  start: string,
+  options?: WorktreeOptions,
+  created?: (root: string) => void,
+) {
+  await add(root, folder, flags, start, options, created);
+  return verified(root, folder, common);
+}
+async function add(
+  root: string,
+  folder: string,
   flags: string[],
   start: string,
   options?: WorktreeOptions,
@@ -307,7 +331,42 @@ async function place(
         "The worktree was created, but its submodules could not be downloaded. Refresh to open it.",
       );
     }
-  return verified(root, folder, common);
+}
+export const branchCommit = async (root: string, branch: string) =>
+  (await git(root, "rev-parse", "--verify", `refs/heads/${branch}^{commit}`)).trim();
+/** Makes a worktree without a branch while the message that will use it is written. */
+export async function makeAhead(
+  root: string,
+  base: { ref: string; commit: string },
+  options: WorktreeOptions,
+  /** Told about the folder before it is there, so that it can be removed after a crash. */
+  planned: (folder: string) => void,
+) {
+  const common = await repository(root);
+  const main = await verified(root, (await checkouts(root))[0].path, common);
+  const start = (options.worktreeFromRemote && (await remoteCommit(root, base.ref))) || base.commit;
+  const folder = await freshFolder(main, options);
+  planned(folder);
+  await add(root, folder, ["--detach", "--lock", "--reason", AHEAD], start, options);
+  return { folder, commit: start };
+}
+/** Turns a worktree made ahead into an ordinary one on a new branch. */
+export async function claimAhead(root: string, folder: string, branch: string, commit: string) {
+  await git(folder, "symbolic-ref", "HEAD", "refs/heads/" + branch);
+  await git(root, "branch", "--no-track", "--", branch, commit);
+  await git(root, "worktree", "unlock", "--", folder);
+}
+/** Deletes a worktree made ahead. One that a thread got since stays. */
+export async function dropAhead(root: string, folder: string) {
+  const listed = (await records(root)).some(
+    (fields) =>
+      fields.includes("locked " + AHEAD) &&
+      fields.some((field) => field.startsWith("worktree ") && same(field.slice(9), folder)),
+  );
+  if (!listed) return;
+  // Git forgets a worktree even when it could not delete all of its files.
+  await rm(folder, { recursive: true, force: true, maxRetries: 3 });
+  await git(root, "worktree", "remove", "--force", "--force", "--", folder);
 }
 /** A worktree on a branch that is there already and open nowhere. */
 export async function openBranch(
