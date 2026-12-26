@@ -82,7 +82,7 @@ try {
   await row("Search by tag").locator('[data-status="Working"]').waitFor();
   agent.release("colors");
   await chat.getByText("Heard it.", { exact: true }).waitFor();
-  assert.match(agent.answers.at(-1)!.text, /"answer": "The contrast is fine\./);
+  assert.match(agent.answers.at(-1)!.text, /"answer":"The contrast is fine\./);
   assert.equal(agent.inputs.find((run) => run.prompt.includes("HOLD colors"))!.model, "opus-x");
   await row("Refine dark mode").locator(".tb-open").click();
   await input.fill("HOLD forever");
@@ -90,7 +90,7 @@ try {
   await row("Refine dark mode").locator('[data-status="Working"]').waitFor();
   await row("Search by tag").locator(".tb-open").click();
   await send("Stopped it.", call("stop_thread", { thread: ids["Refine dark mode"] }));
-  assert.match(agent.answers.at(-1)!.text, /"turn": "stopped"/);
+  assert.match(agent.answers.at(-1)!.text, /"turn":"stopped"/);
   await row("Refine dark mode").locator('[data-status="Working"]').waitFor({ state: "detached" });
 
   // Others are put away at once, and this one when its turn is over.
