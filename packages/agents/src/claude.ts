@@ -427,6 +427,8 @@ function reader(send: Emit, printsTo: string, home?: string) {
 const GRACE = 5000;
 // A command that runs this long while a message waits goes to the background. As in T3 Code.
 const STEER_GRACE = 3000;
+// Claude leaves about 0.1 seconds after its input ended. It is stopped after this long.
+const LEAVE = 3000;
 
 /** A turn of the host. Claude can work through several of its own in one. */
 type Turn = {
@@ -490,6 +492,7 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
   let refused = false;
   let grace: ReturnType<typeof setTimeout> | undefined;
   let mover: ReturnType<typeof setTimeout> | undefined;
+  let leaving: ReturnType<typeof setTimeout> | undefined;
 
   const send = (frame: object) => cli.write(JSON.stringify(frame) + "\n");
   const request = (request: object) =>
@@ -518,6 +521,14 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
     gone = true;
     clearTimeout(grace);
     background?.ended();
+  };
+  /** Lets the process end by itself, and ends it when it does not. */
+  const dismiss = () => {
+    void cli.end();
+    leaving = setTimeout(() => {
+      killed = true;
+      kill();
+    }, LEAVE);
   };
   /** Settles the promise of a turn. */
   const conclude = ({ input, emit, claude, completed, over }: Turn, failure?: Error) => {
@@ -549,7 +560,7 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
         killed = true;
         // Bun loses the end of the output when the process is stopped right where it is read.
         setTimeout(kill);
-      } else void cli.end();
+      } else dismiss();
     }
     if (!now.claude.error) {
       now.completed = true;
@@ -580,7 +591,7 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
     if (turn || early.length || gone || commands.running().length) return;
     const end = () => {
       leave();
-      void cli.end();
+      dismiss();
     };
     if (commands.news() === undefined) end();
     else grace = setTimeout(end, GRACE);
@@ -714,6 +725,7 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
     }
     clearTimeout(grace);
     clearTimeout(mover);
+    clearTimeout(leaving);
     if (turn) turn.reading = false;
     cli.close();
     await mcp?.clean().catch(() => {});

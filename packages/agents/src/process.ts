@@ -45,6 +45,30 @@ export function stopProcess(child: { pid: number; exitCode: number | null; kill:
   child.kill();
 }
 
+/** How long after its end a process is still read. */
+const LAST_WORDS = 1000;
+/**
+ * What a process writes, until it ends. A command it left behind can hold the pipe open for as long
+ * as it runs, so the pipe alone does not tell.
+ */
+async function* outputOf(
+  { exited }: { exited: Promise<number> },
+  stream: ReadableStream<Uint8Array<ArrayBuffer>>,
+) {
+  const reader = stream.getReader();
+  let timer: Timer | undefined;
+  let done = false;
+  void exited.then(() => {
+    if (!done) timer = setTimeout(() => void reader.cancel().catch(() => {}), LAST_WORDS);
+  });
+  try {
+    for (let next = await reader.read(); !next.done; next = await reader.read()) yield next.value;
+  } finally {
+    done = true;
+    clearTimeout(timer);
+  }
+}
+
 /** Starts a CLI that speaks JSON lines, and stops it with the signal. */
 export function startCli(
   command: string[],
@@ -74,7 +98,7 @@ export function startCli(
   async function listen() {
     const decoder = new TextDecoder();
     let all = "";
-    for await (const chunk of child.stderr) {
+    for await (const chunk of outputOf(child, child.stderr)) {
       const text = decoder.decode(chunk, { stream: true });
       all += text;
       heard(text);
@@ -96,7 +120,7 @@ export function startCli(
       }
     },
     end: () => child.stdin.end(),
-    /** Hands over every line that is a JSON object, until the process closes its output. */
+    /** Hands over every line that is a JSON object, until the process ends or closes its output. */
     async read(handle: (frame: object) => void) {
       const line = (text: string) => {
         if (!text.trim()) return;
@@ -110,7 +134,7 @@ export function startCli(
       };
       const decoder = new TextDecoder();
       let buffer = "";
-      for await (const chunk of child.stdout) {
+      for await (const chunk of outputOf(child, child.stdout)) {
         buffer += decoder.decode(chunk, { stream: true });
         let newline: number;
         while ((newline = buffer.indexOf("\n")) >= 0) {
