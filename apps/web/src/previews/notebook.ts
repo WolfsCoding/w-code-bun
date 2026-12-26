@@ -1,5 +1,7 @@
+import { readAnsi } from "../chat/ansi";
+
 export type NotebookOutput =
-  { kind: "text" | "error" | "note"; text: string } | { kind: "image"; url: string };
+  { kind: "text" | "error" | "note" | "markdown"; text: string } | { kind: "image"; url: string };
 export type NotebookCell = {
   kind: "code" | "markdown" | "raw";
   source: string;
@@ -23,8 +25,14 @@ const textOf = (value: unknown) =>
         .filter((line) => typeof line === "string")
         .join("");
 const cut = (text: string, limit: number) => (text.length > limit ? text.slice(0, limit) + "\n…" : text);
-/** The text of an output without terminal colors. */
-const plain = (value: unknown) => cut(textOf(value).replace(/\x1b\[[\d;]*[A-Za-z]/g, ""), maxOutput);
+/** The text of an output without terminal colors and the steps of a progress bar. */
+const plain = (value: unknown) =>
+  cut(
+    readAnsi(textOf(value))
+      .map((run) => run.text)
+      .join(""),
+    maxOutput,
+  );
 
 /** The first form of a result this viewer can show without running or loading anything. */
 function resultOf(data: Json): NotebookOutput {
@@ -36,7 +44,9 @@ function resultOf(data: Json): NotebookOutput {
       kind: "image",
       url: "data:image/svg+xml," + encodeURIComponent(textOf(data["image/svg+xml"])),
     };
-  for (const type of ["text/plain", "text/markdown", "text/latex", "application/json"])
+  if (data["text/markdown"])
+    return { kind: "markdown", text: cut(textOf(data["text/markdown"]), maxOutput) };
+  for (const type of ["text/plain", "text/latex", "application/json"])
     if (data[type])
       return {
         kind: "text",

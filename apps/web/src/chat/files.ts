@@ -3,7 +3,7 @@ import { providerNames } from "@w-code/agents/providers";
 import type { Attachment, Provider } from "@w-code/contracts";
 import { attachLimits, fitClaude } from "@w-code/contracts/attachments";
 import { copyToHost } from "../app/api";
-import { convertedName, openPicture, sentType } from "./pictureFormats";
+import { convertedName, openPicture, pictureType, sentType } from "./pictureFormats";
 
 /** Shorter text goes into the message itself, up to a total. The rest is a file the agent reads. */
 export const inlineText = 32 * 1024;
@@ -47,7 +47,7 @@ async function readImage(file: File, resize: boolean) {
   const image = type && (await openPicture(file));
   if (!image) return;
   try {
-    const converted = type !== file.type;
+    const converted = type !== pictureType(file);
     // A canvas would drop the animation of a GIF.
     const large = resize && type !== "image/gif" && Math.max(image.width, image.height) > 2000;
     const name = converted ? convertedName(file.name, type) : file.name;

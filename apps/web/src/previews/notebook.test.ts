@@ -49,6 +49,21 @@ test("takes the colors out of errors and cuts very long output", () => {
   expect(long.kind === "text" && long.text.length).toBe(20_002);
 });
 
+test("shows where a progress bar ended, and Markdown in place of the name of its object", () => {
+  expect(
+    outputs(
+      { output_type: "stream", name: "stderr", text: ["\r 10%|#  |", "\r100%|###|\u001b[A\n", "done"] },
+      {
+        output_type: "display_data",
+        data: { "text/plain": "<IPython.core.display.Markdown object>", "text/markdown": "**Best**" },
+      },
+    ),
+  ).toEqual([
+    { kind: "text", text: "100%|###|\ndone" },
+    { kind: "markdown", text: "**Best**" },
+  ]);
+});
+
 test("refuses files that are not notebooks and survives broken cells", () => {
   expect(() => parseNotebook("{")).toThrow("not valid JSON");
   expect(() => parseNotebook('{"worksheets": []}')).toThrow("format 4");

@@ -6,6 +6,7 @@ const step = 50;
 
 function Output({ output }: { output: NotebookOutput }) {
   if (output.kind === "image") return <img src={output.url} alt="Output" />;
+  if (output.kind === "markdown") return <MarkdownText text={output.text} />;
   return <pre data-kind={output.kind}>{output.text}</pre>;
 }
 

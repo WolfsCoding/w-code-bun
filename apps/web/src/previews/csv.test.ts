@@ -34,4 +34,10 @@ test("the separator comes from the name or the first line", () => {
   expect(separatorOf('"a,b,c";d;e\n1,2,3,4,5', "x.csv")).toBe(";");
   expect(separatorOf("a\tb", "x.csv")).toBe("\t");
   expect(separatorOf("one", "x.csv")).toBe(",");
+  expect(separatorOf("\n\na;b", "x.csv")).toBe(";");
+  for (const first of ["sep=;", "\ufeffSEP=;\r", '"sep=;"']) {
+    const text = first + "\na,b;c\n";
+    expect(separatorOf(text, "x.csv")).toBe(";");
+    expect(rows(text, ";")).toEqual([["a,b", "c"]]);
+  }
 });
