@@ -126,7 +126,15 @@ try {
     }
     await route.fulfill({ response, json: { ...data, providers: { codex: true, claude: true } } });
   });
-  const bar = page.locator(".threadbar");
+  // The host keeps threads this page was not shown. Its next save deletes the ones named here.
+  let hidden: string[] = [];
+  await page.route("**/api/persist", (route) => {
+    const [state, projects, partial, removed = []] = route.request().postDataJSON();
+    const postData = JSON.stringify([state, projects, partial, [...removed, ...hidden]]);
+    hidden = [];
+    return route.continue({ postData });
+  });
+  const bar= page.locator(".threadbar");
   const repository = "example/orbit";
   const shared = { repository, author: "maya", updatedAt: new Date().toISOString(), labels: [] };
   const pullTitle = "Improve keyboard navigation in search";
@@ -490,6 +498,7 @@ try {
   await page.setViewportSize({ width: 1550, height: 824 });
   await restart();
   scenario = "saved";
+  hidden = original!.threads.slice(1).map(({ id }) => id);
   const active = bar.locator(".tb-row.current");
   const originalRow = await active.boundingBox();
   assert.deepEqual(originalRow, { x: 14, y: 93, width: 305, height: 66 });
