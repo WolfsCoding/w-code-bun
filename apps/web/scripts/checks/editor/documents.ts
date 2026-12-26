@@ -173,7 +173,7 @@ try {
   await note(/^1 row · 2 columns · Cell values only\. Charts, images, and formatting are not shown\.$/);
   await open("talk.odp");
   await text.getByRole("heading", { name: "Welcome aboard" }).waitFor();
-  assert.equal(await text.getByText("Speaker notes").count(), 0);
+  assert.equal(await text.getByText(/Speaker notes|Slide comment/).count(), 0);
 
   await open("letter.rtf");
   await text.locator("strong", { hasText: "reader" }).waitFor();

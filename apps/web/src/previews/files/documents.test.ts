@@ -53,6 +53,11 @@ test("Rich Text keeps its text, marks and tables, and hides the rest", () => {
   expect(blocks[1]).toMatchObject({ runs: [{}, { text: "bold", marks: ["strong"] }, {}] });
   expect(blocks[3]).toMatchObject({ rows: [[{}, {}]] });
   expect(blocks[4]).toMatchObject({ align: "center" });
+  // OpenOffice stars the character style of a run. Hidden text stays hidden.
+  const styled = readRtf(
+    String.raw`{\rtf1{\stylesheet{\*\cs7\b Strong;}}Due {\b0\*\cs7 within 14 days}{\*\other no}.{\v {\b secret} too} End{\v a\v0 b}\par}`,
+  );
+  expect(styled.map(textOf)).toEqual(["Due within 14 days. Endb"]);
   expect(() => readRtf("hello")).toThrow("not a Rich Text file");
   // Wrong braces and code pages end in text too.
   expect(readRtf(String.raw`{\rtf1\ansicpg99999 a}}}}b`).map(textOf)).toEqual(["a", "b"]);
