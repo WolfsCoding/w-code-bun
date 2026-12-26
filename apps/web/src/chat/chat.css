@@ -375,12 +375,15 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   .chat-thinking {
+    /* About the muted color. Fading needs no repaint, unlike a change of color. */
+    color: var(--fg);
     animation: chat-thinking 2s ease-in-out infinite;
   }
 }
 @keyframes chat-thinking {
-  50% {
-    color: var(--fg);
+  0%,
+  100% {
+    opacity: 0.72;
   }
 }
 .chat-log .chat-step pre {
