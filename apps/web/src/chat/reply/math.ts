@@ -1,6 +1,6 @@
 import type {} from "remark-parse";
 import type { Processor } from "unified";
-import type { Code, Construct, State } from "micromark-util-types";
+import type { Code, Construct, State, TokenizeContext } from "micromark-util-types";
 import { math } from "micromark-extension-llm-math";
 import { mathFromMarkdown } from "mdast-util-math";
 
@@ -58,11 +58,40 @@ const inlineDollars: Construct = {
   },
 };
 
+const extension = math({ singleDollarTextMath: false });
+const tex = extension.text![backslash] as Construct;
+const unclosed = new WeakMap<TokenizeContext, Set<Code>>();
+/**
+ * `\(x\)` and `\[x\]`. When one runs to the end of its text without the other half, every later one
+ * would too, so those are not tried. Each would read the rest of the text again.
+ */
+const inlineTex: Construct = {
+  ...tex,
+  tokenize(effects, ok, nok) {
+    const open = unclosed.get(this) ?? new Set();
+    unclosed.set(this, open);
+    let bracket: Code = null;
+    const start = tex.tokenize.call(this, effects, ok, (code) => {
+      if (code === null && bracket !== null) open.add(bracket);
+      return nok(code);
+    });
+    return (code) => {
+      const next = start(code)!;
+      return (code) => {
+        if (open.has(code)) return nok(code);
+        bracket = code;
+        return next(code);
+      };
+    };
+  },
+};
+
 /** Reads `$x$`, `$$x$$`, `\(x\)` and `\[x\]` as math. */
 export function remarkMath(this: Processor) {
   const data = this.data();
-  (data.micromarkExtensions ??= []).push(math({ singleDollarTextMath: false }), {
-    text: { [dollar]: inlineDollars },
-  });
+  (data.micromarkExtensions ??= []).push(
+    { ...extension, text: { ...extension.text, [backslash]: inlineTex } },
+    { text: { [dollar]: inlineDollars } },
+  );
   (data.fromMarkdownExtensions ??= []).push(mathFromMarkdown());
 }

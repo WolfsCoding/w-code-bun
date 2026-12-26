@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { Message, Thread } from "@w-code/contracts";
 import { createThread } from "../app/state";
-import { activity } from "./activity";
+import { activity, sameActivity } from "./activity";
 
 // A Wednesday.
 const now = new Date(2026, 11, 23, 15).getTime();
@@ -52,4 +52,18 @@ test("shades a day by how it compares to the other busy days", () => {
   expect(span).toBe(2);
   const levels = weeks[1].map(({ level }) => level);
   expect(levels).toEqual([1, 2, 3, 4, 0, 0, 0]);
+});
+
+test("stays the same while a reply streams in, and changes with a new message", () => {
+  const asked = thread([sent("asked", 11, 22), { role: "assistant", text: "One" }]);
+  const other = thread([sent("other", 11, 21)]);
+  const streamed = {
+    ...asked,
+    messages: [asked.messages[0], { ...asked.messages[1], text: "One two" }],
+  };
+  expect(sameActivity([asked, other], [streamed, other])).toBe(true);
+  const next = { ...asked, messages: [...asked.messages, sent("next", 11, 23)] };
+  expect(sameActivity([asked, other], [next, other])).toBe(false);
+  expect(sameActivity([asked, other], [asked])).toBe(false);
+  expect(sameActivity([asked], [other])).toBe(false);
 });

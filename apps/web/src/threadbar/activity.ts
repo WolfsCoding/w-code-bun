@@ -8,6 +8,13 @@ export type Day = {
   level: number;
 };
 
+/** Whether both lists give the same graph. A reply that streams in changes no message count. */
+export const sameActivity = (before: readonly Thread[], after: readonly Thread[]) =>
+  before.length === after.length &&
+  before.every(
+    ({ id, messages }, i) => id === after[i].id && messages.length === after[i].messages.length,
+  );
+
 /** The messages sent on each day of the past year, in weeks from Sunday. The newest week is first. */
 export function activity(threads: readonly Thread[], now: number) {
   const counts = new Map<string, number>();

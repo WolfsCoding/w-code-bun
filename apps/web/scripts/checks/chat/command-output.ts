@@ -109,6 +109,15 @@ try {
   await has("More while reading");
   assert.ok((await output.innerText()).startsWith("bun test v1.4.3"));
 
+  // The page of a command that prints a lot stops growing.
+  for (let round = 1; round <= 6; round++) {
+    print(Array.from({ length: 1000 }, (_, i) => pass(round * 10000 + i)).join(""));
+    await has(`search ignores case ${round * 10000 + 999} `);
+  }
+  await chat.getByText("Earlier output is not shown").waitFor();
+  assert.ok((await output.innerText()).length < 2 * 64 * 1024);
+  assert.ok(await atEnd(output));
+
   // The command ends with far more than its step holds. The open row keeps all of it.
   const many = Array.from({ length: 1500 }, (_, i) => pass(i + 100)).join("");
   print(many);

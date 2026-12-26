@@ -275,25 +275,36 @@ function ToolGroup({
 }) {
   const id = steps[0].id;
   const current = steps.findLast((step) => liveIds.has(step.id));
+  // A long thread has thousands of steps, and nearly all of their groups stay closed.
+  const [opened, setOpened] = useState(expanded.has(id));
   return (
     <details
       className="chat-tool-group"
       open={expanded.has(id)}
       onToggle={(event) => {
         if (event.target !== event.currentTarget) return;
-        if (event.currentTarget.open) expanded.add(id);
-        else expanded.delete(id);
+        if (event.currentTarget.open) {
+          expanded.add(id);
+          setOpened(true);
+        } else expanded.delete(id);
       }}
     >
-      <summary className="chat-activity" data-live={!!current && current.status !== "failed"}>
+      <summary
+        className="chat-activity"
+        data-live={!!current && current.status !== "failed"}
+        // The click comes before the group opens, so its steps are there in the same frame.
+        onClick={() => setOpened(true)}
+      >
         <GroupLabel steps={steps} current={current} />
         <ChevronRight />
       </summary>
-      <div className="chat-operations">
-        {steps.map((step) => (
-          <Step key={step.id} step={step} grouped />
-        ))}
-      </div>
+      {opened && (
+        <div className="chat-operations">
+          {steps.map((step) => (
+            <Step key={step.id} step={step} grouped />
+          ))}
+        </div>
+      )}
     </details>
   );
 }
