@@ -30,6 +30,8 @@ export type PullProvider = {
   scope: Omit<PullRef, "number">;
   list(filters: PullFilters, after: string | null): Promise<PullPage>;
   detail(ref: PullRef): Promise<PullDetail>;
+  /** Only what a thread keeps of them. Those this repository does not have are left out. */
+  links(refs: PullRef[]): Promise<PullLink[]>;
   /** Pages count from 1. A page with fewer than 30 files is the last one. */
   files(ref: PullRef, page: number, commit?: string): Promise<PullFile[]>;
   /** The oldest first. Left out where the files of a single commit cannot be read. */

@@ -1169,6 +1169,7 @@ export function startHost(options: HostOptions) {
     cancelPullText: (_, thread) => texts.cancel("pull", thread),
     pulls: async (at, filters, after) => (await pullProvider(at.root)).list(filters, after),
     pull: async (at, ref) => (await pullProvider(at.root)).detail(ref),
+    pullLinks: async (at, refs) => (await pullProvider(at.root)).links(refs),
     pullFiles: async (at, ref, page, commit) => (await pullProvider(at.root)).files(ref, page, commit),
     pullCommits: async (at, ref) => (await (await pullProvider(at.root)).commits?.(ref)) ?? [],
     pullViewed: async (at, ref) => (await pullProvider(at.root)).viewed(ref),

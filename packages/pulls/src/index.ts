@@ -7,6 +7,7 @@ import {
   pullCommits,
   pullDraft,
   pullFiles,
+  pullLinks,
   pullOptions,
   pulls,
   viewedFiles,
@@ -31,6 +32,7 @@ export async function githubPulls(root: string): Promise<PullProvider> {
       return { ...page, ...at, rows: page.rows.map(placed) };
     },
     detail: async (ref) => placed(await pull(client, ref)),
+    links: async (refs) => (await pullLinks(client, refs)).map(placed),
     files: (ref, page, commit) => pullFiles(client, ref, page, commit),
     commits: (ref) => pullCommits(client, ref),
     viewed: (ref) => viewedFiles(client, ref),

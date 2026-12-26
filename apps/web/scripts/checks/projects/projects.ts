@@ -675,9 +675,9 @@ try {
   await at.footer("comet").waitFor();
 
   // The pull request of a thread in a project added in this session is followed like any other.
-  await second.route("**/api/pull", (route) =>
+  await second.route("**/api/pullLinks", (route) =>
     route.request().postDataJSON()[0] === inComet
-      ? route.fulfill({ json: { ...pull, state: "merged" } })
+      ? route.fulfill({ json: [{ ...pull, state: "merged" }] })
       : route.abort(),
   );
   const merged = second.waitForResponse(

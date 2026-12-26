@@ -60,6 +60,7 @@ function setup(item = pull(), refuse?: PullAction["kind"]) {
       if (number !== item.number) throw Error("Pull request unavailable.");
       return item;
     },
+    links: async (refs) => refs.flatMap(({ number }) => (number === item.number ? link(item) : [])),
     async act(_, action) {
       if (action.kind === refuse) throw Error("Refused by GitHub.");
       sent.push(action);

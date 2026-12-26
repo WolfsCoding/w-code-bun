@@ -785,6 +785,7 @@ export type WorkspaceMethods = IssueMethods & {
   cancelPullText: (thread: string) => boolean;
   pulls: (filters: PullFilters, after: string | null) => PullPage;
   pull: (ref: PullRef) => PullDetail;
+  pullLinks: (refs: PullRef[]) => PullLink[];
   /** The files of the whole pull request, or of one of its commits. */
   pullFiles: (ref: PullRef, page: number, commit?: string) => PullFile[];
   /** Empty where the service cannot show single commits. */

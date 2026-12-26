@@ -400,14 +400,12 @@ export function pullTools(deps: Deps): AgentTool[] {
       required: ["pulls"],
       async run({ pulls }, caller) {
         const { service, refs } = await resolve(pulls, caller);
-        const read = await Promise.all(
-          refs.map(async ({ text, ref }) => {
-            if (!ref) return { pull: text, reason: "This is no address of a pull request." };
-            return service.detail(ref).then(linkOf, (error) => ({ pull: text, reason: reason(error) }));
-          }),
-        );
-        const found = read.flatMap((item) => ("url" in item ? item : []));
-        const failed = read.flatMap((item) => ("url" in item ? [] : item));
+        const found = await service.links(refs.flatMap(({ ref }) => ref ?? []));
+        const failed = refs.flatMap(({ text, ref }) => {
+          if (!ref) return { pull: text, reason: "This is no address of a pull request." };
+          if (found.some((link) => samePull(link, ref))) return [];
+          return { pull: text, reason: `${service.scope.repository} has no pull request like this.` };
+        });
         if (found.length) await edits.edit(caller.thread, (thread) => linked(thread, found));
         return { linked: found.map((link) => link.url), ...(failed.length ? { failed } : {}) };
       },
