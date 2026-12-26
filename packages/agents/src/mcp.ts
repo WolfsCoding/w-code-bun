@@ -1,6 +1,6 @@
 import { readdirSync, rmSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { valuesOf, type McpReport, type ReadyServer } from "@w-code/mcp";
 import type { Env } from "./process";
@@ -310,6 +310,22 @@ export function removeNow(dir: string) {
   }
 }
 
+/**
+ * The servers whose name Codex's own file gives to one with the other transport. Codex merges the
+ * two and then drops its whole configuration, as no server can have both a command and a URL.
+ */
+async function codexClashes(servers: ReadyServer[], { CODEX_HOME }: Env) {
+  const own = await Bun.file(join(CODEX_HOME || join(homedir(), ".codex"), "config.toml"))
+    .text()
+    .then((text) => Bun.TOML.parse(text) as { mcp_servers?: Record<string, object> })
+    .then(({ mcp_servers }) => new Map(Object.entries(mcp_servers ?? {})))
+    .catch(() => new Map<string, object>());
+  return servers.filter(({ name, transport }) => {
+    const entry = own.get(name);
+    return entry && "command" in entry !== (transport.type === "stdio");
+  });
+}
+
 /** Gives a turn's servers to the CLI and passes on what it says about them. */
 export async function prepareServers(
   input: Target & Pick<RunInput, "signal">,
@@ -326,7 +342,10 @@ export async function prepareServers(
         .filter((item) => servers.some((server) => server.name === item.name))
         .map((item) => (item.state === "failed" ? { ...item, error: redact(item.error) } : item)),
     );
-  const mcp = { servers, report: tell, disabledSkills };
+  const clashes =
+    input.provider === "codex" ? await codexClashes(servers, inherited ?? process.env) : [];
+  const usable = servers.filter((server) => !clashes.includes(server));
+  const mcp = { servers: usable, report: tell, disabledSkills };
   const dir = input.provider === "claude" ? await privateFolder() : undefined;
   // An app that is closing stops its turns and may not live to see an awaited delete through.
   const drop = () => {
@@ -342,10 +361,16 @@ export async function prepareServers(
     const config = dir ? join(dir, "servers.json") : "";
     if (dir) await writeFile(config, claudeConfig(mcp), { mode: 0o600 });
     const { refused, ...handed } = withServers(args, input, mcp, config, inherited);
-    tell(refused);
+    tell([
+      ...clashes.map(({ name }): McpReport => ({
+        ...{ name, state: "failed" },
+        error: `Codex has another server named ${name} in its own config.toml and uses that one.`,
+      })),
+      ...refused,
+    ]);
     if (input.provider === "codex")
       tell(
-        servers
+        usable
           .filter(({ name }) => !refused.some((item) => item.name === name))
           .map(({ name }) => ({ name, state: "unreported" })),
       );
