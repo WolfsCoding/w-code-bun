@@ -219,7 +219,7 @@ try {
   await rows("Plan the launch").waitFor();
   assert.equal(await notes.count(), 1);
   await notes.locator(".tb-open").click();
-  assert.equal(await chat.getByText("Shortened.", { exact: true }).count(), 1);
+  await chat.getByText("Shortened.", { exact: true }).waitFor();
   assert.equal(await chat.getByRole("button", { name: "Improve project search" }).count(), 2);
   assert.deepEqual(errors, []);
   console.log("Agent tools verified. Screenshots in " + shots);

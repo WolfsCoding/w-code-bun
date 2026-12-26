@@ -221,8 +221,9 @@ notes.md,"Say ""hello""",3`,
   assert.match(html, /<table/);
   assert.doesNotMatch(html, /button|chat-|class=/);
 
-  // The file in a cell still opens in the editor.
+  // The file in a cell still opens, and goes on to the editor.
   await answer.getByRole("button", { name: "project.ts" }).click();
+  await page.locator(".chat-viewer").getByRole("button", { name: "Open in editor" }).click();
   await page.locator(".tab.active", { hasText: "project.ts" }).waitFor();
 
   await ask("Show the screenshots");

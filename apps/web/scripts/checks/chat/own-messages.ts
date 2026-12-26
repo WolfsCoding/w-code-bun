@@ -111,7 +111,8 @@ try {
 
   // A link to a file opens it, and find counts each match once.
   await last.getByRole("button", { name: "the source" }).click();
-  await page.locator(".tabs").getByText("search.ts").first().waitFor();
+  await page.locator(".chat-viewer header").getByText("search.ts").waitFor();
+  await page.keyboard.press("Escape");
   await box.click();
   await page.keyboard.press("Control+f");
   await page.getByRole("textbox", { name: "Find in thread" }).fill("it misses <Button>");

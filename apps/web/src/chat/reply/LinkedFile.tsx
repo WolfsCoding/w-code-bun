@@ -74,8 +74,15 @@ export function LinkedFile({
     const stop = new AbortController();
     async function read() {
       const file = await ws.call("replyFile", named);
-      const text = media || kind === "image" ? undefined : await textOf(file, stop.signal);
-      if (!stop.signal.aborted) show({ ...file, text });
+      if (media || kind === "image") return stop.signal.aborted || show(file);
+      try {
+        const text = await textOf(file, stop.signal);
+        if (!stop.signal.aborted) show({ ...file, text });
+      } catch (error) {
+        // The editor also reads longer files and other encodings.
+        if (!edit) throw error;
+        if (!stop.signal.aborted) edit();
+      }
     }
     read().catch((error) => stop.signal.aborted || fail(error.message));
     return () => stop.abort();

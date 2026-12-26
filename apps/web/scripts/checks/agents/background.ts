@@ -8,6 +8,7 @@ import { Database } from "bun:sqlite";
 import assert from "node:assert/strict";
 import { fixture } from "@w-code/testing/fixture";
 import { draftOf, tip } from "@w-code/testing/ui";
+import type { Thread } from "@w-code/contracts";
 import { startHost } from "@w-code/server";
 import { runAgentWith } from "@w-code/agents";
 import { repoPath } from "@w-code/testing/repo";
@@ -189,7 +190,14 @@ try {
   await idle();
   const last = await pid("Serve the docs");
   await row("Build the activity feed").hover();
-  const saved = page.waitForResponse((response) => response.url().endsWith("/api/persist"));
+  const saved = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/persist") &&
+      response
+        .request()
+        .postDataJSON()[0]
+        .threads.some((thread: Thread) => thread.settled),
+  );
   await row("Build the activity feed").getByRole("button", { name: "Settle" }).click();
   await saved;
   assert.equal(alive(settled), false);

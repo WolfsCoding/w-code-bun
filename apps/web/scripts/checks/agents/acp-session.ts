@@ -145,9 +145,9 @@ try {
   await pick("Forgetful", "Large");
   await page.keyboard.press("Escape");
   await send("Please list projects");
-  await log.getByText('"name": "orbit"').waitFor();
+  await log.getByText('"name":"orbit"').waitFor();
   await send("And list projects again");
-  await log.getByText('"name": "orbit"').nth(1).waitFor();
+  await log.getByText('"name":"orbit"').nth(1).waitFor();
   await send("So how many?");
   const pid = Number(
     /Turn 3 of process (\d+)/.exec((await log.getByText("Turn 3 of process").textContent())!)?.[1],
