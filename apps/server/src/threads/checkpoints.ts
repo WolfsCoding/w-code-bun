@@ -1,4 +1,5 @@
 import type { Workspace } from "@w-code/workspace";
+import { gitProgram } from "@w-code/workspace/gitProgram";
 import type { TurnChange } from "@w-code/contracts";
 
 export type Snapshot = {
@@ -22,7 +23,7 @@ export async function snapshot(
   for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"]) delete env[key];
   const proc = Bun.spawn(
     [
-      "git",
+      gitProgram(),
       "--no-optional-locks",
       "-c",
       "core.fsmonitor=false",
@@ -51,23 +52,23 @@ export async function snapshot(
   let bytes = 0;
   let incomplete = false;
   const end = performance.now() + 3000;
-  for (const path of paths) {
+  const readable = [...paths].filter((path) => !holdsCredentials(path));
+  if (readable.length < paths.size) incomplete = true;
+  // Read one after another, a large repository takes seconds before every turn.
+  for (let i = 0; i < readable.length; i += 16) {
+    const batch = readable.slice(i, i + 16);
+    const read = await Promise.allSettled(batch.map((path) => workspace.readCheckpoint(path)));
     if (signal.aborted) return null;
-    if (files.size >= 3000 || bytes >= 16 * 1024 * 1024 || performance.now() > end) {
-      incomplete = true;
-      break;
-    }
-    if (holdsCredentials(path)) {
-      incomplete = true;
-      continue;
-    }
-    try {
-      const file = await workspace.readCheckpoint(path);
-      bytes += Buffer.byteLength(file.text);
-      files.set(path, file);
-    } catch (error) {
+    for (const [index, path] of batch.entries()) {
+      if (files.size >= 3000 || bytes >= 16 * 1024 * 1024 || performance.now() > end)
+        return { files, paths, incomplete: true };
+      const result = read[index];
+      if (result.status === "fulfilled") {
+        bytes += Buffer.byteLength(result.value.text);
+        files.set(path, result.value);
+      }
       // A tracked deletion still appears in ls-files. Never treat an unreadable file as deleted.
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") paths.delete(path);
+      else if ((result.reason as NodeJS.ErrnoException).code === "ENOENT") paths.delete(path);
       else incomplete = true;
     }
   }
