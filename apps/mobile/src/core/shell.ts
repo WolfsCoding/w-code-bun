@@ -76,9 +76,14 @@ export function typed(before: string, after: string) {
   const { removed, added } = changeOf(plain(before), plain(after));
   return "\x7f".repeat(removed) + added;
 }
-/** The control code of a letter. Other characters have none and stay as they are. */
-export const control = (text: string) =>
-  text.replace(/^[@-_a-z]/, (letter) => String.fromCharCode(letter.charCodeAt(0) & 31));
+// What terminals send with Ctrl for keys that are no letters.
+const otherControls = { keys: " 2345678/?", codes: "\0\0\x1b\x1c\x1d\x1e\x1f\x7f\x1f\x7f" };
+/** What Ctrl makes of a key. One without a control code stays as it is. */
+export function control(text: string) {
+  const at = text.length === 1 ? otherControls.keys.indexOf(text) : -1;
+  if (at >= 0) return otherControls.codes[at];
+  return text.replace(/^[@-_a-z]/, (letter) => String.fromCharCode(letter.charCodeAt(0) & 31));
+}
 
 const cursorKeys = { Up: "A", Down: "B", Right: "C", Left: "D", End: "F", Home: "H" };
 const otherKeys = { Esc: "\x1b", Tab: "\t", "Page up": "\x1b[5~", "Page down": "\x1b[6~" };
