@@ -76,6 +76,12 @@ test("reads the math agents write", () => {
   expect(formulas("Inline $x^2$, \\(y\\) and $a\\$b$.")).toEqual(["x^2", "y", "a\\$b"]);
   expect(formulas("$$\nE=mc^2\n$$\n\n\\[\na+b\n\\]")).toEqual(["E=mc^2", "a+b"]);
 });
+test("still reads math after brackets that never close", () => {
+  expect(formulas("Escape \\[ first, then \\(x\\) and \\(y\\).")).toEqual(["x", "y"]);
+  expect(formulas("Escape \\( first, then \\[x\\], \\( and \\(.")).toEqual(["x"]);
+  expect(formulas("First \\(x\\), then \\( and \\(.\n\nNext \\(y\\)")).toEqual(["x", "y"]);
+  expect(render("A \\(b and \\(c")).toBe("<p>A (b and (c</p>");
+});
 test("leaves prices, variables and code alone", () => {
   for (const text of [
     "It costs $5 and $10 today.",
