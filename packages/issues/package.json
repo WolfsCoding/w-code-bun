@@ -11,7 +11,8 @@
     "test": "bun test"
   },
   "dependencies": {
-    "@w-code/github": "workspace:*"
+    "@w-code/github": "workspace:*",
+    "effect": "catalog:"
   },
   "devDependencies": {
     "@types/bun": "catalog:",

@@ -1,5 +1,6 @@
+import { Effect } from "effect";
 import type { MergeMethod } from "@w-code/pulls/model";
-import { edited, newer, outdated, sendReview, type ServiceAction } from "./actions";
+import { actionError, edited, newer, outdated, reviewEffect, type ServiceAction } from "./actions";
 import { pullsAt, strategyFields, type Pull } from "./bitbucket";
 import { path } from "./http";
 import type { ServiceContext } from ".";
@@ -18,68 +19,75 @@ type Branch = Pull["destination"]["branch"];
 
 export function bitbucketActions({ api, repository }: ServiceContext) {
   const pulls = pullsAt(repository);
-  return async (number: number, action: ServiceAction) => {
+  const run = Effect.fn("bitbucket.action")(function* (number: number, action: ServiceAction) {
+    const { get, write } = api.effects;
     const pull = pulls + path`/${number}`;
-    const read = () => api.get<Pull>(pull, { fields: strategyFields });
+    const read = () => get<Pull>(pull, { fields: strategyFields });
     const comment = (raw: string, more = {}) =>
-      api.write("POST", pull + "/comments", { content: { raw }, ...more });
+      write("POST", pull + "/comments", { content: { raw }, ...more });
 
     switch (action.kind) {
       case "merge": {
         // The merge itself takes no commit, so this is as close as Bitbucket gets.
-        const { source, destination } = await read();
-        if (source.commit?.hash !== action.sha) throw newer();
-        return api.write("POST", pull + "/merge", {
+        const { source, destination } = yield* read();
+        if (source.commit?.hash !== action.sha) return yield* Effect.fail(actionError(newer()));
+        return yield* write("POST", pull + "/merge", {
           merge_strategy: strategyOf(action.method, destination.branch),
         });
       }
       case "close":
-        return api.write("POST", pull + "/decline", undefined);
+        return yield* write("POST", pull + "/decline", undefined);
       case "comment":
-        return comment(action.body);
+        return yield* comment(action.body);
       case "reply":
-        return comment(action.body, { parent: { id: Number(action.thread) } });
+        return yield* comment(action.body, { parent: { id: Number(action.thread) } });
       case "resolve":
-        return api.write(
+        return yield* write(
           action.resolved ? "POST" : "DELETE",
           pull + path`/comments/${action.thread}` + "/resolve",
           undefined,
         );
       case "review": {
-        const { source } = await read();
+        const { source } = yield* read();
         if (source.commit?.hash !== action.sha) {
-          if (action.verdict === "approve") throw outdated();
+          if (action.verdict === "approve") return yield* Effect.fail(actionError(outdated()));
           if (action.comments.length)
-            throw Error(
-              "There are newer commits, and Bitbucket takes line comments on the newest one only. Refresh, remove your pending comments and write them again.",
+            return yield* Effect.fail(
+              actionError(
+                "There are newer commits, and Bitbucket takes line comments on the newest one only. Refresh, remove your pending comments and write them again.",
+              ),
             );
         }
-        return sendReview("Bitbucket", action, {
+        return yield* reviewEffect("Bitbucket", action, {
           line: ({ path, line, side, body }) =>
             comment(body, { inline: { path, [side === "left" ? "from" : "to"]: line } }),
           summary: comment,
           verdict: (verdict) =>
-            api.write(
-              "POST",
-              pull + (verdict === "approve" ? "/approve" : "/request-changes"),
-              undefined,
-            ),
+            write("POST", pull + (verdict === "approve" ? "/approve" : "/request-changes"), undefined),
         });
       }
       case "edit": {
-        const current = await read();
-        const { title, body } = edited("Bitbucket", action, {
-          title: current.title,
-          body: current.description ?? "",
+        const current = yield* read();
+        const { title, body } = yield* Effect.try({
+          try: () =>
+            edited("Bitbucket", action, {
+              title: current.title,
+              body: current.description ?? "",
+            }),
+          catch: actionError,
         });
         if (title === undefined && body === undefined) return;
-        return api.write("PUT", pull, {
+        return yield* write("PUT", pull, {
           ...(title && { title }),
           ...(body !== undefined && { description: body }),
         });
       }
       default:
-        throw Error("Bitbucket cannot do this here. Open the pull request there.");
+        return yield* Effect.fail(
+          actionError("Bitbucket cannot do this here. Open the pull request there."),
+        );
     }
-  };
+  });
+  return (number: number, action: ServiceAction, signal?: AbortSignal) =>
+    api.run(run(number, action), { signal });
 }

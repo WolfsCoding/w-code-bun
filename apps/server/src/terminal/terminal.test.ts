@@ -27,7 +27,7 @@ beforeEach(async () => {
   expect((await api("init")).ok).toBeTrue();
 });
 afterEach(async () => {
-  host.close();
+  await host.close();
   // Windows frees the folder of a stopped shell a moment later, and `maxRetries` often gives up first.
   for (let tries = 0; ; tries++)
     try {

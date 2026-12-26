@@ -7,6 +7,7 @@ import { chromium, type Page } from "playwright";
 import { fixture } from "@w-code/testing/fixture";
 import { tip } from "@w-code/testing/ui";
 import { startHost } from "@w-code/server";
+import { withCleanup } from "../cleanup";
 import { repoPath } from "@w-code/testing/repo";
 
 // Shared with the live W Code reference capture, so ranking is compared on identical paths.
@@ -579,35 +580,38 @@ async function verifyProjects(page: Page, added: string) {
 }
 
 if (import.meta.main) {
-  const project = await fixture();
-  await seedProjects(project.profile, project.database);
-  await seedCheckout(project);
-  const web = startHost({ ...project, assets: repoPath("dist") });
-  const added = join(project.profile, "comet");
-  await cp(join(project.root, "src"), join(added, "src"), { recursive: true });
-  const host = startHost({
-    ...project,
-    assets: repoPath("dist"),
-    chooseFolder: async () => added,
-  });
-  const browser = await chromium.launch();
-  try {
+  await withCleanup(async (defer) => {
+    const project = await fixture();
+    defer(() => rm(project.profile, { recursive: true, force: true }));
+    await seedProjects(project.profile, project.database);
+    await seedCheckout(project);
+    const web = startHost({ ...project, assets: repoPath("dist") });
+    defer(() => web.close());
+    const added = join(project.profile, "comet");
+    await cp(join(project.root, "src"), join(added, "src"), { recursive: true });
+    const host = startHost({
+      ...project,
+      assets: repoPath("dist"),
+      chooseFolder: async () => added,
+    });
+    defer(() => host.close());
+    const browser = await chromium.launch();
+    defer(() => browser.close());
     const page = await browser.newPage({
       viewport: { width: 1550, height: 824 },
       reducedMotion: "reduce",
     });
-    const files = await fixture();
-    await seedQuickOpen(files);
-    const quick = startHost({ ...files, assets: repoPath("dist") });
-    try {
+    await withCleanup(async (deferQuick) => {
+      const files = await fixture();
+      deferQuick(() =>
+        rm(files.profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }),
+      );
+      await seedQuickOpen(files);
+      const quick = startHost({ ...files, assets: repoPath("dist") });
+      deferQuick(() => quick.close());
       await page.goto(quick.url);
       await verifyQuickOpen(page, files.root);
-    } finally {
-      quick.close();
-      await rm(files.profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }).catch(
-        () => console.log("Go to File fixture cleanup pending: " + files.profile),
-      );
-    }
+    });
     await page.goto(web.url);
     await page.locator(".we-input").first().waitFor();
     await verifyNavigation(page);
@@ -624,10 +628,5 @@ if (import.meta.main) {
     console.log(
       "Navigation passed in Chromium with three projects and a linked worktree in one window, and a fourth added",
     );
-  } finally {
-    await browser.close();
-    host.close();
-    web.close();
-    await rm(project.profile, { recursive: true, force: true });
-  }
+  });
 }

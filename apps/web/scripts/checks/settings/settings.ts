@@ -5,6 +5,7 @@ import { chromium } from "playwright";
 import { fakeProgram } from "@w-code/agents/fixtures/program";
 import { withoutClis } from "@w-code/agents/fixtures/source";
 import { startHost } from "@w-code/server";
+import { withCleanup } from "../cleanup";
 import { defaults } from "@w-code/preferences";
 import { fixture } from "@w-code/testing/fixture";
 import { everyPage } from "./settings-pages";
@@ -14,28 +15,31 @@ import { repoPath } from "@w-code/testing/repo";
 // Run after build:web. No personal workspace, provider invocations or native dialogs.
 const project = await fixture();
 const opened: string[] = [];
-const host = startHost({
-  ...project,
-  assets: repoPath("dist"),
-  // A desktop shell has a folder dialog. Only then is the custom frontend offered.
-  chooseFolder: async () => undefined,
-  openFrontend: async (root) => {
-    opened.push(basename(root));
-    return true;
-  },
-  customFrontend: {
-    saved: "C:/fork/dist",
-    choose: async () => opened.push("use") > 0,
-    restore: () => void opened.push("restore"),
-  },
-});
-const browser = await chromium.launch();
-// Settings asks each CLI for its sign-in. The ones of this computer stay out of it.
-withoutClis(project.profile);
-const tools = join(project.profile, "tools");
-for (const name of ["claude", "codex"]) await fakeProgram(tools, name, name, "account");
-process.env.PATH = tools + delimiter + process.env.PATH;
-try {
+await withCleanup(async (defer) => {
+  defer(() => rm(project.profile, { recursive: true, force: true }));
+  const host = startHost({
+    ...project,
+    assets: repoPath("dist"),
+    // A desktop shell has a folder dialog. Only then is the custom frontend offered.
+    chooseFolder: async () => undefined,
+    openFrontend: async (root) => {
+      opened.push(basename(root));
+      return true;
+    },
+    customFrontend: {
+      saved: "C:/fork/dist",
+      choose: async () => opened.push("use") > 0,
+      restore: () => void opened.push("restore"),
+    },
+  });
+  defer(() => host.close());
+  const browser = await chromium.launch();
+  defer(() => browser.close());
+  // Settings asks each CLI for its sign-in. The ones of this computer stay out of it.
+  withoutClis(project.profile);
+  const tools = join(project.profile, "tools");
+  for (const name of ["claude", "codex"]) await fakeProgram(tools, name, name, "account");
+  process.env.PATH = tools + delimiter + process.env.PATH;
   const page = await browser.newPage({ viewport: { width: 1550, height: 824 }, colorScheme: "dark" });
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -234,8 +238,4 @@ try {
   console.log(
     "Every page, settings, search, custom frontend callback, appearance, scopes, hotkeys, new threads, persistence, restore and compact layout passed.",
   );
-} finally {
-  await browser.close();
-  host.close();
-  await rm(project.profile, { recursive: true, force: true });
-}
+});

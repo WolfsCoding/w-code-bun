@@ -1,6 +1,9 @@
 // Follows the order and rules of runStackedAction in T3 Code's apps/server/src/git/GitManager.ts.
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import { callInEffect, type HostTransport } from "../app/transport";
 import { useSyncExternalStore } from "react";
-import type { CommitOptions, Repo, Thread } from "@w-code/contracts";
+import type { CommitOptions, Repo, Thread, WorkspaceMethods } from "@w-code/contracts";
 import type { PullLink } from "@w-code/pulls/model";
 import type { Workspace } from "../app/workspace";
 import { featureBranch, heldBack, type Plan } from "./next";
@@ -41,6 +44,8 @@ export type Work = {
 
 /** How long a finished run stays on screen, as in T3 Code. */
 const SHOWN = 10_000;
+// A lost cancellation acknowledgment must not hold the checkout indefinitely.
+const CANCEL_WAIT = 2_000;
 // By checkout and outside React, so a run goes on and stays visible while other threads are open.
 const runs = new Map<string, Run>();
 const listeners = new Set<() => void>();
@@ -53,179 +58,240 @@ function subscribe(listener: () => void) {
   listeners.add(listener);
   return () => void listeners.delete(listener);
 }
-export const useRun = (root: string) => useSyncExternalStore(subscribe, () => runs.get(root));
+export const currentRun = (root: string) => runs.get(root);
+export const useRun = (root: string) => useSyncExternalStore(subscribe, () => currentRun(root));
 export function dismissRun(root: string) {
   if (!runs.get(root)?.active) show(root);
 }
 
-/** Runs the steps of a plan one by one. The first one that fails ends it, and nothing is undone. */
-export async function publish(
+class PublishError extends Error {
+  readonly _tag = "PublishError";
+}
+const fail = (message: string) => Effect.fail(new PublishError(message));
+const failed = (error: unknown) => (error instanceof Error ? error : new PublishError(String(error)));
+type GitCall<R> = <M extends keyof WorkspaceMethods>(
+  name: M,
+  ...args: Parameters<WorkspaceMethods[M]>
+) => Effect.Effect<ReturnType<WorkspaceMethods[M]>, Error, R>;
+
+/** Promise adapter for embedded workspaces that supply their own caller. */
+export function publish(
   { root, call }: Pick<Workspace, "root" | "call">,
   plan: Plan,
   work: Work,
 ): Promise<Run | undefined> {
-  if (runs.get(root)?.active) return;
-  const { thread, options } = work;
-  const ids: StepId[] = [
-    ...(plan.commit && !work.message.trim() ? (["message"] as const) : []),
-    ...(plan.commit && work.newBranch ? (["branch"] as const) : []),
-    ...(plan.commit ? (["commit"] as const) : []),
-    ...(plan.push ? (["push"] as const) : []),
-    ...(plan.pull ? (["pull"] as const) : []),
-  ];
-  let run: Run = {
-    steps: ids.map((id) => ({ id, state: "waiting", text: titles[id] })),
-    active: true,
-    notes: [],
-  };
-  let stopped = false;
-  const update = (patch: Partial<Run>) => show(root, (run = { ...run, ...patch }));
-  const mark = (id: StepId | undefined, patch: Partial<Step>) =>
-    update({ steps: run.steps.map((step) => (step.id === id ? { ...step, ...patch } : step)) });
-  /** Lets the user stop `task`. Without `cancel` a step cannot be stopped halfway. */
-  async function stoppable<T>(task: Promise<T>, cancel: () => Promise<unknown>) {
-    update({
-      cancel() {
-        stopped = true;
-        update({ cancel: undefined });
-        void cancel().catch(() => {});
-      },
-    });
-    try {
-      return await task;
-    } finally {
-      update({ cancel: undefined });
-    }
-  }
-  /** `task` returns what the step says once it is done. */
-  async function step(id: StepId, text: string, task: () => Promise<string>) {
-    if (!ids.includes(id)) return;
-    if (stopped) throw Error("Stopped");
-    mark(id, { state: "running", text });
-    mark(id, { text: await task(), state: "done" });
-  }
+  const request: GitCall<never> = (name, ...args) =>
+    Effect.tryPromise({ try: () => call(name, ...args), catch: failed });
+  return Effect.runPromise(publishEffect(root, plan, work, request));
+}
 
-  let branch = work.branch;
-  let message = work.message.trim();
-  async function read() {
-    const { branch: current, checkout } = await call("git");
-    if (!checkout) throw Error("This folder is not a Git repository.");
-    if (current !== branch) throw Error(`${branch} is no longer checked out.`);
-    if (checkout.readOnly) throw Error(checkout.readOnly);
-    return checkout;
-  }
-  /** The files to commit must be the ones that were on screen, and that the message describes. */
-  async function unchanged() {
-    const now = await read();
-    const { checkout: before } = work;
-    if (before.staged.length ? now.index !== before.index : now.revision !== before.revision)
-      throw Error(
-        work.message.trim()
-          ? "Git status changed. Review the files and try again."
-          : "The files changed while the message was written. Review both and commit again.",
-      );
-  }
-  async function stageAll() {
-    const checkout = await read();
-    if (checkout.staged.length) return checkout;
-    const held = heldBack(checkout);
-    const paths = checkout.unstaged
-      .filter((file) => !file.unavailable && !held.includes(file.path))
-      .map((file) => file.path);
-    if (!paths.length)
-      throw Error(
-        held.length
-          ? "The names of the new files suggest secrets. Check the ones to commit."
-          : "There is nothing to commit.",
-      );
-    if (paths.some(work.dirty)) throw Error("Save your unsaved files first.");
-    await call("gitAction", { kind: "stage", paths, revision: checkout.revision });
-    if (held.length)
-      update({
-        notes: ["Not committed, because the name suggests secrets: " + held.join(", "), ...run.notes],
+export function publishToHost(root: string, plan: Plan, work: Work) {
+  const request: GitCall<HostTransport> = (name, ...args) => callInEffect(root, name, ...args);
+  return publishEffect(root, plan, work, request);
+}
+
+/** The first failed step ends the plan. No completed Git operation is undone. */
+function publishEffect<R>(root: string, plan: Plan, work: Work, call: GitCall<R>) {
+  return Effect.gen(function* () {
+    if (runs.get(root)?.active) return;
+    const { thread, options } = work;
+    const ids: StepId[] = [
+      ...(plan.commit && !work.message.trim() ? (["message"] as const) : []),
+      ...(plan.commit && work.newBranch ? (["branch"] as const) : []),
+      ...(plan.commit ? (["commit"] as const) : []),
+      ...(plan.push ? (["push"] as const) : []),
+      ...(plan.pull ? (["pull"] as const) : []),
+    ];
+    let run: Run = {
+      steps: ids.map((id) => ({ id, state: "waiting", text: titles[id] })),
+      active: true,
+      notes: [],
+    };
+    const update = (patch: Partial<Run>) => show(root, (run = { ...run, ...patch }));
+    const mark = (id: StepId | undefined, patch: Partial<Step>) =>
+      update({ steps: run.steps.map((step) => (step.id === id ? { ...step, ...patch } : step)) });
+
+    const refresh = Effect.tryPromise({ try: () => work.refresh(), catch: failed });
+    /** Only operations with an explicit host cancellation command can be interrupted. */
+    function stoppable<A>(task: Effect.Effect<A, Error, R>, cancel: Effect.Effect<unknown, Error, R>) {
+      return Effect.gen(function* () {
+        const stop = yield* Deferred.make<void>();
+        const cancelStep = () => {
+          if (run.cancel !== cancelStep) return;
+          update({ cancel: undefined });
+          Deferred.doneUnsafe(stop, Effect.void);
+        };
+        update({ cancel: cancelStep });
+        return yield* Effect.raceFirst(
+          task.pipe(Effect.onInterrupt(() => cancel.pipe(Effect.timeout(CANCEL_WAIT), Effect.ignore))),
+          Deferred.await(stop).pipe(Effect.andThen(fail("Stopped."))),
+        ).pipe(Effect.ensuring(Effect.sync(() => update({ cancel: undefined }))));
       });
-    return read();
-  }
+    }
+    function step(id: StepId, text: string, task: Effect.Effect<string, Error, R>) {
+      return Effect.gen(function* () {
+        if (!ids.includes(id)) return;
+        mark(id, { state: "running", text });
+        const result = yield* task;
+        mark(id, { text: result, state: "done" });
+      });
+    }
 
-  update({});
-  try {
-    await step("message", "Writing the message…", async () => {
-      if (!work.checkout.staged.length && work.checkout.unstaged.some((file) => work.dirty(file.path)))
-        throw Error("Save your unsaved files first.");
-      const written = await stoppable(
-        call("generateCommitMessage", thread.id, thread.provider, thread.account),
-        () => call("cancelCommitMessage", thread.id),
-      );
-      message = written.message;
-      work.keep(branch, message);
-      const held = work.checkout.staged.length ? [] : heldBack(work.checkout);
-      const unsent = written.skipped.filter((path) => !held.includes(path));
-      if (unsent.length)
-        update({ notes: ["Not sent, because the name suggests secrets: " + unsent.join(", ")] });
-      return "Wrote the message";
+    let branch = work.branch;
+    let message = work.message.trim();
+    const read = Effect.fn("Publish.read")(function* () {
+      const { branch: current, checkout } = yield* call("git");
+      if (!checkout) return yield* fail("This folder is not a Git repository.");
+      if (current !== branch) return yield* fail(`${branch} is no longer checked out.`);
+      if (checkout.readOnly) return yield* fail(checkout.readOnly);
+      return checkout;
     });
-    if (plan.commit) await unchanged();
-    await step("branch", "Creating a branch…", async () => {
-      const { local, remote } = await call("branches");
-      const taken = [
-        ...local.map((item) => item.name),
-        ...remote.map((name) => name.slice(name.indexOf("/") + 1)),
-      ];
-      const name = featureBranch(message.split("\n", 1)[0], taken);
-      await call("branchAction", { kind: "create", name });
-      branch = name;
-      work.keep(branch, message);
-      return "Created " + name;
+    /** The files to commit must be the ones that were on screen, and that the message describes. */
+    const unchanged = Effect.fn("Publish.unchanged")(function* () {
+      const now = yield* read();
+      const { checkout: before } = work;
+      if (before.staged.length ? now.index !== before.index : now.revision !== before.revision)
+        return yield* fail(
+          work.message.trim()
+            ? "Git status changed. Review the files and try again."
+            : "The files changed while the message was written. Review both and commit again.",
+        );
     });
-    await step("commit", "Committing…", async () => {
-      const { revision } = await stageAll();
-      await call("gitAction", { kind: "commit", revision, message, options });
-      work.committed(work.branch);
-      work.committed(branch);
-      void work.refresh();
-      return `Committed “${message.split("\n", 1)[0]}”`;
-    });
-    await step("push", "Pushing…", async () => {
-      const { head } = await read();
-      await stoppable(call("push", head), () => call("cancelPush"));
-      return "Pushed " + branch;
-    });
-    await step("pull", "Preparing the pull request…", async () => {
-      const { existing, base, head, commits, ...found } = await call("pullDraft");
-      if (existing) {
-        work.link(existing);
-        return `#${existing.number} is open for this branch`;
-      }
-      if (found.branch !== branch) throw Error(`${branch} is no longer checked out.`);
-      if (branch === base) throw Error(`Pull requests go into ${base}. Switch to another branch first.`);
-      if (!commits) throw Error(`There are no commits that ${base} does not have.`);
-      mark("pull", { text: "Writing the pull request…" });
-      const { title, body, skipped } = await stoppable(
-        call("generatePullText", thread.id, thread.provider, base, thread.account),
-        () => call("cancelPullText", thread.id),
-      );
-      if (skipped.length)
+    const stageAll = Effect.fn("Publish.stageAll")(function* () {
+      const checkout = yield* read();
+      if (checkout.staged.length) return checkout;
+      const held = heldBack(checkout);
+      const paths = checkout.unstaged
+        .filter((file) => !file.unavailable && !held.includes(file.path))
+        .map((file) => file.path);
+      if (!paths.length)
+        return yield* fail(
+          held.length
+            ? "The names of the new files suggest secrets. Check the ones to commit."
+            : "There is nothing to commit.",
+        );
+      if (paths.some(work.dirty)) return yield* fail("Save your unsaved files first.");
+      yield* call("gitAction", { kind: "stage", paths, revision: checkout.revision });
+      if (held.length)
         update({
-          notes: [...run.notes, "Not sent, because the name suggests secrets: " + skipped.join(", ")],
+          notes: ["Not committed, because the name suggests secrets: " + held.join(", "), ...run.notes],
         });
-      if (stopped) throw Error("Stopped");
-      mark("pull", { text: "Opening the pull request…" });
-      const pull = await call("createPull", { head, branch, base, title, body, draft: false });
-      work.link(pull);
-      return `Opened #${pull.number} ${pull.title}`;
+      return yield* read();
     });
-  } catch (error) {
-    const at = run.steps.find((step) => step.state !== "done")?.id;
-    mark(at, { state: "failed", text: at && titles[at] });
-    update({
-      problem: stopped ? "Stopped." : error instanceof Error ? error.message : String(error),
+
+    update({});
+    const execute = Effect.gen(function* () {
+      yield* step(
+        "message",
+        "Writing the message…",
+        Effect.gen(function* () {
+          if (
+            !work.checkout.staged.length &&
+            work.checkout.unstaged.some((file) => work.dirty(file.path))
+          )
+            return yield* fail("Save your unsaved files first.");
+          const written = yield* stoppable(
+            call("generateCommitMessage", thread.id, thread.provider, thread.account),
+            call("cancelCommitMessage", thread.id),
+          );
+          message = written.message;
+          work.keep(branch, message);
+          const held = work.checkout.staged.length ? [] : heldBack(work.checkout);
+          const unsent = written.skipped.filter((path) => !held.includes(path));
+          if (unsent.length)
+            update({ notes: ["Not sent, because the name suggests secrets: " + unsent.join(", ")] });
+          return "Wrote the message";
+        }),
+      );
+      if (plan.commit) yield* unchanged();
+      yield* step(
+        "branch",
+        "Creating a branch…",
+        Effect.gen(function* () {
+          const { local, remote } = yield* call("branches");
+          const taken = [
+            ...local.map((item) => item.name),
+            ...remote.map((name) => name.slice(name.indexOf("/") + 1)),
+          ];
+          const name = featureBranch(message.split("\n", 1)[0], taken);
+          yield* call("branchAction", { kind: "create", name });
+          branch = name;
+          work.keep(branch, message);
+          return "Created " + name;
+        }),
+      );
+      yield* step(
+        "commit",
+        "Committing…",
+        Effect.gen(function* () {
+          const { revision } = yield* stageAll();
+          yield* call("gitAction", { kind: "commit", revision, message, options });
+          work.committed(work.branch);
+          work.committed(branch);
+          yield* Effect.forkChild(Effect.ignore(refresh));
+          return `Committed “${message.split("\n", 1)[0]}”`;
+        }),
+      );
+      yield* step(
+        "push",
+        "Pushing…",
+        Effect.gen(function* () {
+          const { head } = yield* read();
+          yield* stoppable(call("push", head), call("cancelPush"));
+          return "Pushed " + branch;
+        }),
+      );
+      yield* step(
+        "pull",
+        "Preparing the pull request…",
+        Effect.gen(function* () {
+          const { existing, base, head, commits, ...found } = yield* call("pullDraft");
+          if (existing) {
+            work.link(existing);
+            return `#${existing.number} is open for this branch`;
+          }
+          if (found.branch !== branch) return yield* fail(`${branch} is no longer checked out.`);
+          if (branch === base)
+            return yield* fail(`Pull requests go into ${base}. Switch to another branch first.`);
+          if (!commits) return yield* fail(`There are no commits that ${base} does not have.`);
+          mark("pull", { text: "Writing the pull request…" });
+          const { title, body, skipped } = yield* stoppable(
+            call("generatePullText", thread.id, thread.provider, base, thread.account),
+            call("cancelPullText", thread.id),
+          );
+          if (skipped.length)
+            update({
+              notes: [
+                ...run.notes,
+                "Not sent, because the name suggests secrets: " + skipped.join(", "),
+              ],
+            });
+          mark("pull", { text: "Opening the pull request…" });
+          const pull = yield* call("createPull", { head, branch, base, title, body, draft: false });
+          work.link(pull);
+          return `Opened #${pull.number} ${pull.title}`;
+        }),
+      );
     });
-  }
-  await work.refresh();
-  update({ active: false, cancel: undefined });
-  if (!run.problem && !run.notes.length)
-    setTimeout(() => {
-      if (runs.get(root) === run) show(root);
-    }, SHOWN);
-  return run;
+    const report = (error: Error) =>
+      Effect.sync(() => {
+        const at = run.steps.find((step) => step.state !== "done")?.id;
+        mark(at, { state: "failed", text: at && titles[at] });
+        update({ problem: error.message });
+      });
+    yield* execute.pipe(
+      Effect.catch(report),
+      Effect.andThen(refresh.pipe(Effect.catch((error) => (run.problem ? Effect.void : report(error))))),
+      Effect.ensuring(Effect.sync(() => update({ active: false, cancel: undefined }))),
+    );
+    if (!run.problem && !run.notes.length)
+      yield* Effect.forkDetach(
+        Effect.sleep(SHOWN).pipe(
+          Effect.map(() => {
+            if (runs.get(root) === run) show(root);
+          }),
+        ),
+      );
+    return run;
+  });
 }

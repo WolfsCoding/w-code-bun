@@ -1,29 +1,40 @@
-import type { GitHub } from "@w-code/github";
-import type { PullRef } from "./model";
+import { githubMethod, type GitHubEffects } from "@w-code/github";
+import { Effect } from "effect";
+import { refuse } from "./effects";
 
 // Adapted from T3 Code's GitHubPullRequestApi.ts and pullRequestMutations.graphql.
 type Named = { owner: string; name: string; number: number };
 
 type Run = { id: number; head_sha: string; pull_requests?: { number: number }[] };
 /** The workflow runs on this commit that wait until someone lets them start. */
-export async function waitingRuns(client: GitHub, number: number, sha: string) {
-  const { workflow_runs: runs } = await client.get<{ workflow_runs: Run[] }>("actions/runs", {
+export const waitingRunsEffect = Effect.fn("pulls.waitingRuns")(function* (
+  client: GitHubEffects,
+  number: number,
+  sha: string,
+) {
+  const { workflow_runs: runs } = yield* client.get<{ workflow_runs: Run[] }>("actions/runs", {
     head_sha: sha,
     event: "pull_request",
     status: "action_required",
     per_page: "100",
   });
+  if (!Array.isArray(runs)) return yield* refuse("GitHub returned unreadable workflow runs.");
   // GitHub names no pull request for a run of a fork. The commit still is the one that was asked for.
   return runs.filter(
     ({ head_sha, pull_requests: pulls }) =>
       head_sha === sha && (!pulls?.length || pulls.some((pull) => pull.number === number)),
   );
-}
-export async function approveRuns(client: GitHub, number: number, sha: string) {
-  const runs = await waitingRuns(client, number, sha);
-  if (!runs.length) throw Error("No workflow is waiting any more. Refresh to see where it stands.");
-  for (const { id } of runs) await client.write("POST", ["actions", "runs", id, "approve"], {});
-}
+});
+export const approveRunsEffect = Effect.fn("pulls.approveRuns")(function* (
+  client: GitHubEffects,
+  number: number,
+  sha: string,
+) {
+  const runs = yield* waitingRunsEffect(client, number, sha);
+  if (!runs.length)
+    return yield* refuse("No workflow is waiting any more. Refresh to see where it stands.");
+  for (const { id } of runs) yield* client.write("POST", ["actions", "runs", id, "approve"], {});
+});
 
 const branchQuery = `query WorkspacePullBranch($owner: String!, $name: String!, $number: Int!, $head: String!) {
   repository(owner: $owner, name: $name) {
@@ -56,41 +67,51 @@ type BranchRead = {
   } | null;
 };
 /** Deletes the branch only while it is still at the commit that was merged or closed. */
-export async function deleteBranch(
-  client: GitHub,
+export const deleteBranchEffect = Effect.fn("pulls.deleteBranch")(function* (
+  client: GitHubEffects,
   variables: Named,
   { branch, sha }: { branch: string; sha: string },
 ) {
-  if (typeof branch !== "string" || !branch) throw Error("Invalid branch.");
-  const { repository } = await client.query<BranchRead>(branchQuery, { ...variables, head: branch });
+  if (typeof branch !== "string" || !branch) return yield* refuse("Invalid branch.");
+  const { repository } = yield* client.query<BranchRead>(branchQuery, { ...variables, head: branch });
   const pull = repository?.pullRequest;
   if (!pull || pull.headRefName !== branch || pull.headRefOid !== sha)
-    throw Error("The pull request changed. Refresh it and try again.");
-  if (pull.state === "OPEN") throw Error("The pull request is open again, so its branch stays.");
+    return yield* refuse("The pull request changed. Refresh it and try again.");
+  if (pull.state === "OPEN")
+    return yield* refuse("The pull request is open again, so its branch stays.");
   const source = pull.headRepository;
-  if (!source || !pull.headRef) throw Error("The branch is already gone.");
+  if (!source || !pull.headRef) return yield* refuse("The branch is already gone.");
   if (branch === pull.baseRefName || branch === source.defaultBranchRef?.name)
-    throw Error(`${branch} is a main branch, so it stays.`);
+    return yield* refuse(`${branch} is a main branch, so it stays.`);
   if (pull.headRef.target?.oid !== sha)
-    throw Error("The branch has newer commits, so it stays. Look at them on GitHub first.");
+    return yield* refuse("The branch has newer commits, so it stays. Look at them on GitHub first.");
   const [above] = repository.pullRequests.nodes;
   if (above && source.nameWithOwner.toLowerCase() === client.repository.toLowerCase())
-    throw Error(`#${above.number} is based on this branch. Merge it or change its base first.`);
+    return yield* refuse(`#${above.number} is based on this branch. Merge it or change its base first.`);
   const update = { name: "refs/heads/" + branch, beforeOid: sha, afterOid: "0".repeat(40) };
-  await client.mutate(deleteBranchMutation, {
+  yield* client.mutate(deleteBranchMutation, {
     input: { repositoryId: source.id, refUpdates: [update] },
   });
-}
+});
 
 const revertMutation = `mutation WorkspacerevertPullRequest($input: RevertPullRequestInput!) {
   revertPullRequest(input: $input) { revertPullRequest { number } }
 }`;
 /** Opens a pull request that takes the merged changes back. */
-export async function revert(client: GitHub, pullRequestId: string): Promise<PullRef> {
-  const { revertPullRequest } = await client.mutate<{
+export const revertEffect = Effect.fn("pulls.revert")(function* (
+  client: GitHubEffects,
+  pullRequestId: string,
+) {
+  const { revertPullRequest } = yield* client.mutate<{
     revertPullRequest: { revertPullRequest: { number: number } | null } | null;
   }>(revertMutation, { input: { pullRequestId } });
   const number = revertPullRequest?.revertPullRequest?.number;
-  if (!number) throw Error("GitHub gave no pull request number. Check GitHub before you retry.");
+  if (!number)
+    return yield* refuse("GitHub gave no pull request number. Check GitHub before you retry.");
   return { repository: client.repository, number };
-}
+});
+
+export const waitingRuns = githubMethod(waitingRunsEffect);
+export const approveRuns = githubMethod(approveRunsEffect);
+export const deleteBranch = githubMethod(deleteBranchEffect);
+export const revert = githubMethod(revertEffect);

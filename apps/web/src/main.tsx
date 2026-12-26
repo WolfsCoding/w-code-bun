@@ -83,7 +83,7 @@ import type {
   Repo,
 } from "@w-code/contracts";
 import { heldAccess } from "@w-code/agents/providers";
-import { checkAccounts, showAccounts, useAccounts } from "./agents/accounts";
+import { checkAccountsEffect, showAccounts, useAccounts } from "./agents/accounts";
 import { AddProject } from "./projects/AddProject";
 import { isFixedShortcut } from "./projects/model";
 import { groupingRule, groupKeys, groupProjects, sortProjects } from "./projects/order";
@@ -161,10 +161,10 @@ import type { GoToDiff } from "./changes/keys";
 import type { DiffPosition } from "./changes/layout";
 import { explorerActions } from "./explorer/explorerActions";
 import { reconcileThread } from "./explorer/tabs";
-import { call, callIn } from "./app/api";
-import { applyChanges } from "@w-code/contracts/sync";
+import * as Effect from "effect/Effect";
+import { call, callIn, runtime } from "./app/api";
+import { callInEffect } from "./app/transport";
 import { Disconnected } from "./app/connection";
-import { stateSaves } from "./app/saves";
 import { useSync } from "./app/useSync";
 import { moveTo as inFolder, startingBranch } from "./worktrees/start";
 import { useWorktreeStarts } from "./worktrees/useWorktreeStarts";
@@ -926,41 +926,53 @@ export function Workbench({ info }: { info: Info }) {
   const { providerCheckSeconds, gitFetchSeconds } = preferences;
   useEffect(() => {
     if (!providerCheckSeconds) return;
-    const check = () => void checkAccounts().catch(() => {});
-    const timer = setInterval(check, providerCheckSeconds * 1000);
-    return () => clearInterval(timer);
+    return runtime.runCallback(
+      Effect.scoped(
+        Effect.forever(
+          Effect.sleep(providerCheckSeconds * 1000).pipe(
+            Effect.andThen(Effect.forkScoped(Effect.ignore(checkAccountsEffect))),
+          ),
+        ),
+      ),
+    );
   }, [providerCheckSeconds]);
   const fetchRoot = workspace && repos[workspace.root]?.branch ? workspace.root : undefined;
   useEffect(() => {
     if (!gitFetchSeconds || !fetchRoot) return;
     const root = fetchRoot;
-    let active = true;
-    let fetching = false;
-    async function fetchRemote() {
-      if (fetching) return;
-      fetching = true;
+    // Skip ticks during a slow fetch. Cancelling the scope also cancels the in-flight call.
+    const fetchRemote = Effect.gen(function* () {
       const request = gitRequest.current[root];
-      // Being offline is not worth a notice. The next round tries again.
-      const next = await callIn(root, "fetchRemote").catch(() => undefined);
-      fetching = false;
-      if (next && active && request === gitRequest.current[root])
+      const next = yield* callInEffect(root, "fetchRemote");
+      if (next && request === gitRequest.current[root])
         setRepos((old) =>
           JSON.stringify(old[root]) === JSON.stringify(next) ? old : { ...old, [root]: next },
         );
-    }
-    void fetchRemote();
-    const timer = setInterval(fetchRemote, gitFetchSeconds * 1000);
-    return () => {
-      active = false;
-      clearInterval(timer);
-    };
+    }).pipe(Effect.ignore);
+    return runtime.runCallback(
+      Effect.scoped(
+        Effect.gen(function* () {
+          let fetching = false;
+          while (true) {
+            if (!fetching) {
+              fetching = true;
+              yield* Effect.forkScoped(
+                fetchRemote.pipe(
+                  Effect.ensuring(
+                    Effect.sync(() => {
+                      fetching = false;
+                    }),
+                  ),
+                ),
+              );
+            }
+            yield* Effect.sleep(gitFetchSeconds * 1000);
+          }
+        }),
+      ),
+    );
   }, [gitFetchSeconds, fetchRoot]);
-  const writes = useRef(Promise.resolve());
-  const [saves] = useState(() => {
-    const unsaved = new Set(info.unsaved);
-    return stateSaves(info.state.threads.filter((thread) => !unsaved.has(thread.id)));
-  });
-  function save() {
+  function snapshot() {
     const recovery = Object.fromEntries(
       Object.entries(latestBuffers.current)
         .map(([root, files]) => [
@@ -969,37 +981,33 @@ export function Workbench({ info }: { info: Info }) {
         ])
         .filter(([, files]) => Object.keys(files).length),
     );
-    const next = { ...latestState.current, recovery };
-    // A project's threads go in requests of their own, so the host's size limit applies to each.
-    const changed = saves.take(next, projects, scratch);
-    writes.current = writes.current.then(async () => {
-      try {
-        for (const { project, threads, removed } of changed)
-          await call("persist", { ...next, threads }, project ? [project] : [], true, removed);
-      } catch (error) {
-        saves.failed(changed);
-        throw error;
-      }
-    });
-    const done = writes.current;
-    // The page saves again once the host is back.
-    writes.current = done.catch((error) => {
-      if (!(error instanceof Disconnected)) report(error);
-    });
-    return done;
+    return { ...latestState.current, recovery };
+  }
+  function save() {
+    return runtime.runPromise(
+      saves.save(snapshot, projects, scratch).pipe(
+        Effect.tapError((error) =>
+          Effect.sync(() => {
+            if (!(error instanceof Disconnected)) report(error);
+          }),
+        ),
+      ),
+    );
   }
   // Saves at the first pause, or after two seconds of typing or streaming without one.
   const unsavedSince = useRef<number>(undefined);
   useEffect(() => {
     unsavedSince.current ??= performance.now();
-    const timer = setTimeout(
-      () => {
-        unsavedSince.current = undefined;
-        void save().catch(() => {});
-      },
-      Math.min(120, unsavedSince.current + 2000 - performance.now()),
+    const delay = Math.min(120, unsavedSince.current + 2000 - performance.now());
+    // Only the debounce belongs to this render. Once started, a save must drain in order.
+    return Effect.runCallback(
+      Effect.sleep(Math.max(0, delay)).pipe(
+        Effect.map(() => {
+          unsavedSince.current = undefined;
+          void save().catch(() => {});
+        }),
+      ),
     );
-    return () => clearTimeout(timer);
   }, [state, buffers, projects]);
   const titles = useTitles(patch, rootOf, notify, report);
   const nextPrompt = useNextPrompt(rootOf);
@@ -1141,10 +1149,13 @@ export function Workbench({ info }: { info: Info }) {
     if (on) view("Threads");
   };
   // Another window or device works on the same host.
-  useSync((changes) => {
-    if (changes.projects) setProjects(changes.projects);
-    const next = applyChanges(latestState.current, changes);
-    set((s) => applyChanges(s, changes));
+  const saves = useSync(info, (update, changes) => {
+    // Publish the new baseline before a waiting save reads latestState.
+    flushSync(() => {
+      if (changes.projects) setProjects(changes.projects);
+      set(update);
+    });
+    const next = latestState.current;
     if (changes.removed.length) terminal.keep(new Set(next.threads.map((x) => x.id)));
     follow(changes.activeTurns, next.threads);
   });

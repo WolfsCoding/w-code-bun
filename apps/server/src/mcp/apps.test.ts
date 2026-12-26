@@ -46,7 +46,7 @@ const failure = (work: Promise<unknown>) =>
 const open = async () => (await apps.find(call(), setup(stdio()), place, never))!.id;
 
 afterAll(async () => {
-  apps.close();
+  await apps.close();
   await rm(folder, { recursive: true, force: true });
 });
 
@@ -163,4 +163,65 @@ test("talks to a server over HTTP, with its session and either kind of answer", 
     await failure(apps.find(call("chart", "web"), setup(web("Bearer other")), place, never)),
   ).toContain("The server answered with 401.");
   await server.stop(true);
+});
+
+test("app lookups share a session, a cancelled read releases only its own reference", async () => {
+  const reading = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const deleted = Promise.withResolvers<void>();
+  let opens = 0;
+  let reads = 0;
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      if (request.method === "DELETE") {
+        deleted.resolve();
+        return new Response(null, { status: 204 });
+      }
+      const { id, method } = (await request.json()) as { id?: number; method: string };
+      if (id === undefined) return new Response(null, { status: 202 });
+      if (method === "initialize") {
+        opens++;
+        return Response.json(
+          { id, result: { protocolVersion: "2025-06-18" } },
+          {
+            headers: { "Mcp-Session-Id": "shared" },
+          },
+        );
+      }
+      if (method === "tools/list")
+        return Response.json({
+          id,
+          result: { tools: [{ name: "chart", _meta: { "ui/resourceUri": "ui://a" } }] },
+        });
+      if (++reads === 2) reading.resolve();
+      await release.promise;
+      return Response.json({
+        id,
+        result: {
+          contents: [{ uri: "ui://a", mimeType: "text/html;profile=mcp-app", text: "<p>Chart" }],
+        },
+      });
+    },
+  });
+  const mcp = setup({ name: "probe", transport: { type: "http", url: server.url.href, headers: [] } });
+  const pool = mcpApps(frames, async () => mcp);
+  const stop = new AbortController();
+  try {
+    const first = failure(pool.find(call(), mcp, place, stop.signal));
+    const other = pool.find(call(), mcp, place, never);
+    await reading.promise;
+    stop.abort();
+    expect(await first).toContain("aborted");
+    release.resolve();
+    expect(await other).toMatchObject({ title: "chart" });
+    expect(opens).toBe(1);
+    await pool.close();
+    await deleted.promise;
+  } finally {
+    release.resolve();
+    await pool.close();
+    await server.stop(true);
+  }
 });

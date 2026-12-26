@@ -10,7 +10,10 @@ import {
 } from "@w-code/preferences";
 import { isLocked, type Policy } from "@w-code/policy";
 import { resolveLook, themeFor, type Look } from "@w-code/themes";
-import { call, hostChanges } from "../app/api";
+import * as Effect from "effect/Effect";
+import { hostChanges, runtime } from "../app/api";
+import { onChanges } from "../app/subscriptions";
+import { callEffect } from "../app/transport";
 import { reloadModels } from "../chat/useModels";
 import { t } from "../i18n";
 import type { Page } from "./catalog";
@@ -106,26 +109,26 @@ export function useSettings(
   const theme = look.base;
   useEffect(() => {
     // Another window, or an agent, can change preferences too.
-    let active = true;
-    async function refresh() {
-      const before = saved.current;
-      if (pending.current.length) return;
-      try {
-        const latest = await call("preferences");
-        if (!active || before !== saved.current || pending.current.length) return;
-        take(latest);
-        setSnapshot(saved.current);
-      } catch (error) {
-        if (active) report(error);
-      }
-    }
-    window.addEventListener("focus", refresh);
-    hostChanges.addEventListener("change", refresh);
-    return () => {
-      active = false;
-      window.removeEventListener("focus", refresh);
-      hostChanges.removeEventListener("change", refresh);
-    };
+    return runtime.runCallback(
+      onChanges(
+        (refresh) => {
+          window.addEventListener("focus", refresh);
+          hostChanges.addEventListener("change", refresh);
+          return () => {
+            window.removeEventListener("focus", refresh);
+            hostChanges.removeEventListener("change", refresh);
+          };
+        },
+        Effect.gen(function* () {
+          const before = saved.current;
+          if (pending.current.length) return;
+          const latest = yield* callEffect("preferences");
+          if (before !== saved.current || pending.current.length) return;
+          take(latest);
+          setSnapshot(saved.current);
+        }).pipe(Effect.catch((error) => Effect.sync(() => report(error)))),
+      ),
+    );
   }, []);
   useEffect(() => {
     const media = matchMedia("(prefers-color-scheme: light)");
@@ -158,26 +161,28 @@ export function useSettings(
     setSnapshot((current) => items.reduce(applyWrite, current));
     const queue = pending.current;
     queue.push(...items);
-    if (queue.length === items.length) void flush();
+    if (queue.length === items.length) runtime.runFork(flush());
   }
-  async function flush() {
+  // An undefined argument would arrive as null and name a project.
+  const flush = Effect.fn("Settings.flush")(function* () {
     const queue = pending.current;
     while (queue.length) {
       const { scope, patch, project } = queue[0];
-      try {
-        // An undefined argument would arrive as null and name a project.
-        const result = await (project === undefined
-          ? call("preferences", scope, patch)
-          : call("preferences", scope, patch, project));
-        take(result);
-      } catch (error) {
-        setFailure("Could not save settings. " + String(error));
-        report(error);
-      }
+      const write =
+        project === undefined
+          ? callEffect("preferences", scope, patch)
+          : callEffect("preferences", scope, patch, project);
+      yield* Effect.match(write, {
+        onSuccess: take,
+        onFailure(error) {
+          setFailure("Could not save settings. " + String(error));
+          report(error);
+        },
+      });
       queue.shift();
       setSnapshot(queue.reduce(applyWrite, saved.current));
     }
-  }
+  });
   return {
     /** What the settings dialog shows: the device values and the edited project's overrides. */
     stored,

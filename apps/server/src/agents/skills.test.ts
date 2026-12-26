@@ -2,9 +2,10 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { readdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import * as Effect from "effect/Effect";
 import type { SkillDraft } from "@w-code/contracts/skill";
 import { agentConfigs } from "./agentConfigs";
-import { parseSkill, skillStore } from "./skills";
+import { parseSkill, skillPublicError, skillStore } from "./skills";
 
 let home: string;
 let store: ReturnType<typeof skillStore>;
@@ -24,6 +25,22 @@ const ship: SkillDraft = {
   removed: [],
 };
 const text = (path: string, content: string) => ({ path, content, encoding: "utf8" as const });
+
+test("skill effects are lazy and report validation failures before renaming", async () => {
+  const create = store.save.effect(ship);
+  expect(await store.list()).toEqual([]);
+  const result = await Effect.runPromise(
+    Effect.gen(function* () {
+      yield* create;
+      const invalid = { ...ship, name: "changed", written: [text("../bad", "x")] };
+      return yield* store.save
+        .effect(invalid, "ship")
+        .pipe(Effect.catchTags({ SkillProblem: (error) => Effect.succeed(error.field) }));
+    }),
+  );
+  expect(result).toBe("path");
+  expect(await readdir(join(home, "own/skills"))).toEqual(["ship"]);
+});
 
 test("saves, renames and removes a skill, and keeps what else it holds", async () => {
   expect(await store.save(ship)).toEqual([
@@ -198,6 +215,21 @@ test("reads headers that Claude Code takes although they are no valid YAML", asy
     ["a", "Use when: asked"],
     ["b", "Reads it"],
   ]);
+});
+
+test("a failed import removes its draft and leaves the original skill intact", async () => {
+  const source = ".claude/skills/manual";
+  await write(`${source}/SKILL.md`, "---\ndisable-model-invocation: true\n---\nBody");
+  // The policy needs agents/openai.yaml, but the imported skill has a file called agents.
+  await write(`${source}/agents`, "keep me");
+  const [skill] = await store.found();
+  const failure = await Effect.runPromise(Effect.flip(store.add.effect([skill.folder])));
+  expect(failure).toMatchObject({ _tag: "SkillFileError", operation: "write" });
+  if (failure._tag === "SkillFileError") expect(skillPublicError(failure)).toBe(failure.cause);
+  expect(await readdir(join(home, "own/skills"))).toEqual([]);
+  expect(await read(`${source}/agents`)).toBe("keep me");
+  await rm(join(home, source, "agents"));
+  expect(await store.add([skill.folder])).toMatchObject([{ name: "manual", automatic: false }]);
 });
 
 test("follows the folders the agents were given", () => {

@@ -1,3 +1,5 @@
+import { Context, Effect, Layer } from "effect";
+import { asyncMethod, persist, PersistenceError, syncMethod, syncResult } from "./persistence";
 import {
   appendReplyText,
   appendSteer,
@@ -8,7 +10,7 @@ import {
 import { savedAccess } from "@w-code/agents/access";
 import { canResumeAt } from "@w-code/agents/providers";
 import type { StepPatches } from "@w-code/agents";
-import { changes, holdsCredentials, snapshot, type Snapshot } from "./checkpoints";
+import { changes, holdsCredentials, snapshotEffect, type Snapshot } from "./checkpoints";
 import type { CutTurn } from "./continuations";
 import type { Database } from "bun:sqlite";
 import type {
@@ -23,6 +25,16 @@ import type {
   OutputFrame,
 } from "@w-code/contracts";
 import type { Workspace } from "@w-code/workspace";
+
+export const stoppedByUser = {
+  type: "error",
+  value: "Stopped",
+  stoppedByUser: true,
+} satisfies WireEvent;
+const recordingFailed = {
+  type: "error",
+  value: "Could not save the end of this turn.",
+} satisfies WireEvent;
 
 type Row = Omit<TurnSummary, "account"> & {
   account: string | null;
@@ -111,7 +123,7 @@ export function forgetTurns(db: Database, scope: string, thread: string) {
 }
 
 // One journal per checkout. Its scope names the checkout and the frontend that owns the turns.
-export function history(db: Database, scope: string, workspace: Workspace) {
+function prepareHistory(db: Database, scope: string, workspace: Workspace) {
   createTables(db);
   const recordStage = db.query("INSERT INTO checkpointStages VALUES(?,?,?,?,?,?,?,?)");
   const clearStage = db.query("DELETE FROM checkpointStages WHERE scope=? AND name=?");
@@ -219,6 +231,9 @@ export function history(db: Database, scope: string, workspace: Workspace) {
       .all(scope, thread, id)
       .map(({ step, files }) => ({ step, files: JSON.parse(files) }));
   }
+  function notifyFollowers(thread: string, id: string) {
+    for (const notify of listeners) notify(thread, id);
+  }
   function append(thread: string, id: string, event: WireEvent) {
     // Keep only the last assistant message of a turn. It is no part of the replayed activity.
     if (event.type === "cursor") {
@@ -238,22 +253,25 @@ export function history(db: Database, scope: string, workspace: Workspace) {
     const payload = JSON.stringify(event);
     insert.run(scope, thread, id, time ?? Date.now(), payload);
     if (event.type === "session") recordSession.run(event.value, scope, thread, id);
-    for (const notify of listeners) notify(thread, id);
     return payload;
   }
   const clearBaseline = db.query("DELETE FROM turnBaselines WHERE scope=? AND thread=? AND id=?");
   let closed = false;
-  async function recoverCheckpoints(root: string) {
-    const interrupted = db
-      .query<{ thread: string; id: string; baseline: string }, [string]>(
-        "SELECT b.thread,b.id,b.baseline FROM turnBaselines b JOIN turns t USING(scope,thread,id) WHERE b.scope=? AND t.status='interrupted'",
-      )
-      .all(scope);
+  const recoverCheckpoints = Effect.fn("TurnJournal.recoverCheckpoints")(function* (root: string) {
+    const interrupted = yield* persist("journal.baselines", () =>
+      db
+        .query<{ thread: string; id: string; baseline: string }, [string]>(
+          "SELECT b.thread,b.id,b.baseline FROM turnBaselines b JOIN turns t USING(scope,thread,id) WHERE b.scope=? AND t.status='interrupted'",
+        )
+        .all(scope),
+    );
     if (!interrupted.length) return;
-    const after = await snapshot(root, workspace, AbortSignal.timeout(4500)).catch(() => null);
+    const after = yield* snapshotEffect(root, workspace, AbortSignal.timeout(4500)).pipe(
+      Effect.catch(() => Effect.succeed(null)),
+    );
     if (closed || !after) return;
     for (const row of interrupted) {
-      const baseline = JSON.parse(row.baseline);
+      const baseline = yield* persist("journal.decodeBaseline", () => JSON.parse(row.baseline));
       const review = changes(
         {
           files: new Map(baseline.files),
@@ -262,19 +280,21 @@ export function history(db: Database, scope: string, workspace: Workspace) {
         },
         after,
       );
-      db.transaction(() => {
-        if (!clearBaseline.run(scope, row.thread, row.id).changes) return;
-        for (const f of review.files) recordChange(row.thread, row.id, f);
-        finish.run(
-          "interrupted",
-          "Compared at next workspace open. " + review.coverage,
-          scope,
-          row.thread,
-          row.id,
-        );
-      })();
+      yield* persist("journal.recoverCheckpoint", () =>
+        db.transaction(() => {
+          if (!clearBaseline.run(scope, row.thread, row.id).changes) return;
+          for (const f of review.files) recordChange(row.thread, row.id, f);
+          finish.run(
+            "interrupted",
+            "Compared at next workspace open. " + review.coverage,
+            scope,
+            row.thread,
+            row.id,
+          );
+        })(),
+      );
     }
-  }
+  });
   const end = db.transaction(
     (
       thread: string,
@@ -293,16 +313,36 @@ export function history(db: Database, scope: string, workspace: Workspace) {
     type: "error",
     value: "Interrupted when the workspace closed. Send another message to continue.",
   } satisfies WireEvent;
-  const userStop = { type: "error", value: "Stopped", stoppedByUser: true } satisfies WireEvent;
   const payloads = db.query<{ payload: string }, [string, string, string]>(
     "SELECT payload FROM turnEvents WHERE scope=? AND thread=? AND id=? ORDER BY sequence",
   );
+  const active = new Map<string, string>();
+  // A failed terminal transaction rolls back its event as well. If SQLite still refuses
+  // writes, keep followers and recovery consistent until close retries or startup repairs it.
+  type Interruption = WireEvent & { type: "error" };
+  const unsaved = new Map<string, { thread: string; id: string; event: Interruption }>();
+  const key = (thread: string, id: string) => JSON.stringify([thread, id]);
+  const stillRunning = db.query(
+    "SELECT 1 FROM turns WHERE scope=? AND thread=? AND id=? AND status='running'",
+  );
+  function interrupt(thread: string, id: string, event: Interruption = recordingFailed) {
+    try {
+      // The thread may have been forgotten or rewound before the retry.
+      if (stillRunning.get(scope, thread, id))
+        end(thread, id, event, "interrupted", "No final checkpoint.", []);
+      unsaved.delete(key(thread, id));
+    } catch {
+      unsaved.set(key(thread, id), { thread, id, event });
+    } finally {
+      if (active.get(thread) === id) active.delete(thread);
+      notifyFollowers(thread, id);
+    }
+  }
   for (const row of db
     .query<Row, [string]>("SELECT * FROM turns WHERE scope=? AND status='running'")
     .all(scope)) {
-    end(row.thread, row.id, interrupted, "interrupted", "No final checkpoint.", []);
+    interrupt(row.thread, row.id, interrupted);
   }
-  const active = new Map<string, string>();
   // Rebuild from committed pages, then wait for appends. No provider is launched here.
   const hasTurn = (thread: string, id: string) =>
     !!db.query("SELECT 1 FROM turns WHERE scope=? AND thread=? AND id=?").get(scope, thread, id);
@@ -334,6 +374,8 @@ export function history(db: Database, scope: string, workspace: Workspace) {
         controller.enqueue(encoder.encode(rows.map((row) => row.payload).join("\n") + "\n"));
       }
       if (type === "error" || type === "end" || (!last && active.get(thread) !== id)) {
+        const failed = unsaved.get(key(thread, id));
+        if (failed) controller.enqueue(encoder.encode(JSON.stringify(failed.event) + "\n"));
         detach();
         controller.close();
       }
@@ -349,93 +391,149 @@ export function history(db: Database, scope: string, workspace: Workspace) {
         controller = output;
         drains.add(drain);
       },
-      async pull() {
-        while (!cancelled) {
-          if (page() || cancelled) return;
-          // No await between reading the last page and subscribing.
-          await new Promise<void>((resolve) => {
-            wake = resolve;
+      pull() {
+        // Reading the final page and registering the listener are one synchronous step.
+        // Resume after append's SQLite transaction has committed.
+        const pull = Effect.callback<void, PersistenceError>((resume) => {
+          try {
+            const read = !cancelled && page();
+            if (read || cancelled) {
+              resume(Effect.void);
+              return;
+            }
+            wake = () => queueMicrotask(() => resume(Effect.void));
             listeners.add(notify);
-          });
-          listeners.delete(notify);
-          wake = undefined;
-        }
+          } catch (cause) {
+            detach();
+            resume(Effect.fail(new PersistenceError({ operation: "journal.follow", cause })));
+          }
+        }).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              listeners.delete(notify);
+              wake = undefined;
+            }),
+          ),
+        );
+        return Effect.runPromise(
+          Effect.gen(function* () {
+            while (!cancelled) {
+              const before = cursor;
+              yield* pull;
+              if (cursor !== before) return;
+            }
+          }).pipe(Effect.mapError((failure) => failure.cause)),
+        );
       },
       cancel: detach,
     });
   }
-  function start(job: Job) {
-    const id = job.turnId ?? crypto.randomUUID();
-    if (
-      typeof id !== "string" ||
-      !id ||
-      id.length > 128 ||
-      typeof job.id !== "string" ||
-      (job.userText !== undefined && typeof job.userText !== "string")
-    )
-      throw Error("Invalid turn");
-    // Never log promptFor context, editor attachments, images or the provider's raw input.
-    const startedAt = Date.now();
-    db.run("INSERT INTO turns VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", [
-      scope,
-      job.id,
-      id,
-      job.provider,
-      job.access,
-      job.userText ?? "",
-      startedAt,
-      "running",
-      job.sessionId ?? null,
-      job.access === "read-only" ? "Read-only turn." : "Recording changes…",
-      Number(job.userText !== undefined),
-      job.account ?? null,
-    ]);
-    active.set(job.id, id);
-    return {
-      id,
-      startedAt,
-      baseline(before: Snapshot) {
-        if (active.get(job.id) !== id) return;
-        db.run("INSERT INTO turnBaselines VALUES(?,?,?,?)", [
-          scope,
-          job.id,
-          id,
-          JSON.stringify({
-            files: [...before.files],
-            paths: [...before.paths],
-            incomplete: before.incomplete,
+  const start = (job: Job) =>
+    persist("journal.start", () => {
+      const id = job.turnId ?? crypto.randomUUID();
+      if (
+        typeof id !== "string" ||
+        !id ||
+        id.length > 128 ||
+        typeof job.id !== "string" ||
+        (job.userText !== undefined && typeof job.userText !== "string")
+      )
+        throw Error("Invalid turn");
+      // Never log promptFor context, editor attachments, images or the provider's raw input.
+      const startedAt = Date.now();
+      db.run("INSERT INTO turns VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", [
+        scope,
+        job.id,
+        id,
+        job.provider,
+        job.access,
+        job.userText ?? "",
+        startedAt,
+        "running",
+        job.sessionId ?? null,
+        job.access === "read-only" ? "Read-only turn." : "Recording changes…",
+        Number(job.userText !== undefined),
+        job.account ?? null,
+      ]);
+      active.set(job.id, id);
+      return {
+        id,
+        startedAt,
+        baseline: (before: Snapshot) =>
+          persist("journal.baseline", () => {
+            if (active.get(job.id) !== id) return;
+            db.run("INSERT INTO turnBaselines VALUES(?,?,?,?)", [
+              scope,
+              job.id,
+              id,
+              JSON.stringify({
+                files: [...before.files],
+                paths: [...before.paths],
+                incomplete: before.incomplete,
+              }),
+            ]);
           }),
-        ]);
-      },
-      append(event: WireEvent) {
-        if (active.get(job.id) === id) return append(job.id, id, event);
-      },
-      /** Keeps the output of a command that is too long for its step. */
-      keepOutput(step: string, output: OutputFrame) {
-        if (active.get(job.id) === id)
-          db.run("INSERT OR REPLACE INTO commandOutputs VALUES(?,?,?,?,?)", [
-            ...[scope, job.id, id, step, JSON.stringify(output)],
-          ]);
-      },
-      finish(event: WireEvent, status: TurnSummary["status"], coverage: string, files: TurnChange[]) {
-        if (active.get(job.id) !== id) return;
-        db.transaction(() => {
-          end(job.id, id, event, status, coverage, files);
-          clearBaseline.run(scope, job.id, id);
-        })();
-        active.delete(job.id);
-      },
-    };
-  }
+        append: (event: WireEvent) =>
+          persist("journal.append", () => {
+            if (active.get(job.id) !== id) return;
+            const payload = append(job.id, id, event);
+            if (payload) notifyFollowers(job.id, id);
+            return payload;
+          }),
+        /** Keeps the output of a command that is too long for its step. */
+        keepOutput: (step: string, output: OutputFrame) =>
+          persist("journal.output", () => {
+            if (active.get(job.id) === id)
+              db.run("INSERT OR REPLACE INTO commandOutputs VALUES(?,?,?,?,?)", [
+                ...[scope, job.id, id, step, JSON.stringify(output)],
+              ]);
+          }),
+        fail: () =>
+          Effect.sync(() => {
+            if (active.get(job.id) === id) interrupt(job.id, id);
+          }),
+        finish: (
+          event: WireEvent,
+          status: TurnSummary["status"],
+          coverage: string,
+          files: TurnChange[],
+        ) =>
+          persist("journal.finish", () => {
+            if (active.get(job.id) !== id) return;
+            try {
+              db.transaction(() => {
+                end(job.id, id, event, status, coverage, files);
+                clearBaseline.run(scope, job.id, id);
+              })();
+            } catch (cause) {
+              interrupt(job.id, id);
+              throw cause;
+            }
+            active.delete(job.id);
+            notifyFollowers(job.id, id);
+          }),
+      };
+    });
   // Brings the saved threads of this checkout up to date with its journal. A turn whose
   // thread was never saved gets a thread that belongs to `owner`. It changes the list, where a
   // thread that is behind gives way to a newer copy, and never the saved threads in it.
-  function recover(threads: Thread[], owner: Pick<Thread, "project" | "worktree">) {
+  const readEvents = (thread: string, id: string, after = 0) =>
+    persist("journal.events", () => turnEvents(thread, id, after));
+  const pendingTurns = () =>
+    persist("journal.pending", () => {
+      const rows = pending.all(scope);
+      for (const row of rows) if (unsaved.has(key(row.thread, row.id))) row.status = "interrupted";
+      return rows;
+    });
+  const recover = Effect.fn("TurnJournal.recover")(function* (
+    threads: Thread[],
+    owner: Pick<Thread, "project" | "worktree">,
+  ) {
     for (const [at, thread] of threads.entries()) {
       const access = savedAccess(thread.access, thread.provider);
       if (access !== thread.access) threads[at] = { ...thread, access };
     }
-    for (const turn of pending.all(scope)) {
+    for (const turn of yield* pendingTurns()) {
       const at = threads.findIndex((t) => t.id === turn.thread);
       let thread: Thread;
       if (at >= 0) thread = threads[at] = { ...threads[at], messages: threads[at].messages.slice() };
@@ -474,11 +572,12 @@ export function history(db: Database, scope: string, workspace: Workspace) {
         workMessages: undefined,
         answerWorkIndex: undefined,
       };
-      let error = "",
-        stoppedByUser = false,
+      const fallback = unsaved.get(key(turn.thread, turn.id))?.event;
+      let error = fallback?.value ?? "",
+        stoppedByUser = fallback?.stoppedByUser ?? false,
         cursor = 0;
       for (;;) {
-        const page = turnEvents(turn.thread, turn.id, cursor);
+        const page = yield* readEvents(turn.thread, turn.id, cursor);
         for (const { event, sequence, time } of page) {
           finishedAt = time;
           // A subagent's steps stay in the journal and out of the thread's own work.
@@ -583,19 +682,24 @@ export function history(db: Database, scope: string, workspace: Workspace) {
         // point once this later turn recorded a message of its own. Until then the saved
         // cursor must be sent again, or a plain resume could load the removed turns.
         // A later turn in another session has left the cursor's session behind.
-        const kept = thread.resumeSessionAt
-          ? cursorTurn.get(scope, thread.id, thread.resumeSessionAt)
-          : null;
+        const cursor = thread.resumeSessionAt;
         if (
-          kept &&
-          kept.started < turn.started &&
-          (kept.session !== turn.session || ownCursor.get(scope, turn.thread, turn.id))
+          cursor &&
+          (yield* persist("journal.cursor", () => {
+            const kept = cursorTurn.get(scope, thread.id, cursor);
+            return (
+              kept &&
+              kept.started < turn.started &&
+              (kept.session !== turn.session || ownCursor.get(scope, turn.thread, turn.id))
+            );
+          }))
         )
           thread.resumeSessionAt = undefined;
       }
     }
     // A rewind can finish before the client saves its shorter transcript.
-    const gone = new Set(rolledBack.all(scope).map((row) => row.thread + "\n" + row.id));
+    const removed = yield* persist("journal.rolledBack", () => rolledBack.all(scope));
+    const gone = new Set(removed.map((row) => row.thread + "\n" + row.id));
     for (const [at, thread] of gone.size ? threads.entries() : []) {
       const messages = thread.messages.filter((m) => !gone.has(thread.id + "\n" + m.turnId));
       if (messages.length === thread.messages.length) continue;
@@ -603,7 +707,7 @@ export function history(db: Database, scope: string, workspace: Workspace) {
       threads[at] = { ...thread, messages, sessionId: undefined, resumeSessionAt: undefined };
     }
     return threads;
-  }
+  });
   const ownCursor = db.query("SELECT 1 FROM turnCursors WHERE scope=? AND thread=? AND id=?");
   const cursorTurn = db.query<{ started: number; session: string | null }, [string, string, string]>(
     `SELECT t.started,t.session FROM turnCursors c JOIN turns t USING(scope,thread,id)
@@ -629,9 +733,9 @@ export function history(db: Database, scope: string, workspace: Workspace) {
       WHERE t.scope=? AND t.thread=? AND t.status!='rolled_back'
       ORDER BY t.started DESC,t.rowid DESC LIMIT 1`,
   );
-  function acknowledge(threads: Thread[]) {
-    for (const turn of pending.all(scope)) {
-      if (turn.status === "running") continue;
+  const acknowledge = Effect.fn("TurnJournal.acknowledge")(function* (threads: Thread[]) {
+    for (const turn of yield* pendingTurns()) {
+      if (turn.status === "running" || unsaved.has(key(turn.thread, turn.id))) continue;
       const messages = threads.find((t) => t.id === turn.thread)?.messages;
       if (
         messages?.some(
@@ -642,84 +746,100 @@ export function history(db: Database, scope: string, workspace: Workspace) {
               : m.role === "error"),
         )
       )
-        saved.run(scope, turn.thread, turn.id);
+        yield* persist("journal.acknowledge", () => saved.run(scope, turn.thread, turn.id));
     }
-  }
-  const journal = {
-    start,
-    activeTurns() {
-      return pending
-        .all(scope)
-        .filter((t) => t.status === "running")
-        .map((turn) => ({
-          id: turn.id,
-          thread: turn.thread,
-          provider: turn.provider,
-          ...accountOf(turn),
-          access: turn.access,
-          userText: turn.userText,
-          started: turn.started,
-        }));
-    },
-    recover,
-    recoverCheckpoints,
-    acknowledge,
-    turnEvents,
-    hasTurn,
-    follow,
-    keptOutput(thread: string, id: string, step: string): OutputFrame | undefined {
-      const kept = db
-        .query<{ output: string }, [string, string, string, string]>(
-          "SELECT output FROM commandOutputs WHERE scope=? AND thread=? AND id=? AND step=?",
-        )
-        .get(scope, thread, id, step);
-      return kept ? JSON.parse(kept.output) : undefined;
-    },
-    /** The turns that ended with the app, until a saved state holds them. */
-    cutShort(): CutTurn[] {
-      return pending.all(scope).flatMap((turn) => {
-        if (turn.status !== "interrupted") return [];
-        const events = payloads
-          .all(scope, turn.thread, turn.id)
-          .map(({ payload }): WireEvent => JSON.parse(payload));
-        const last = events.at(-1);
-        if (last?.type !== "error" || last.value !== interrupted.value) return [];
-        const { account, ...cut } = turn;
-        return [{ ...cut, ...accountOf({ account }), events, turns: journal.turns(turn.thread) }];
-      });
-    },
-    /** `stopped` names the threads whose turn the user had stopped by then. */
-    close(stopped: ReadonlySet<string> = new Set()) {
-      closed = true;
-      for (const [thread, id] of active) {
-        const event = stopped.has(thread) ? userStop : interrupted;
-        end(thread, id, event, "interrupted", "No final checkpoint.", []);
-      }
-      active.clear();
-      for (const drain of drains) drain();
-      return interrupted;
-    },
-    turns(thread: string): TurnSummary[] {
+  });
+  const turns = (thread: string) =>
+    persist("journal.turns", (): TurnSummary[] => {
       return db
         .query<Omit<Row, "thread" | "session">, [string, string]>(
           "SELECT id,provider,account,access,userText,started,status,coverage FROM turns WHERE scope=? AND thread=? ORDER BY started DESC,rowid DESC",
         )
         .all(scope, thread)
-        .map(({ account, ...turn }) => ({ ...turn, ...accountOf({ account }) }));
-    },
-    turnChanges,
-    turnPatches,
-    previewCheckpoint(thread: string, id: string, path: string | null, target: "before" | "after") {
-      return plan(thread, id, path, target).writes;
-    },
-    forgetPendingRestore(thread: string, id: string, path: string) {
-      if (active.size) throw Error("Wait for active turns to finish before changing restore history.");
-      // Only clear the unfinished attempt. Never touch the file or a completed Undo record.
-      if (typeof path !== "string" || !clearIntent.run(scope, thread, id, path).changes)
-        throw Error("No matching interrupted restore");
-      return true;
-    },
-    restoreCheckpoint(
+        .map(({ account, ...turn }) => ({
+          ...turn,
+          ...accountOf({ account }),
+          ...(unsaved.has(key(thread, turn.id)) && {
+            status: "interrupted" as const,
+            coverage: "No final checkpoint.",
+          }),
+        }));
+    });
+  const journal = {
+    start,
+    activeTurns: () =>
+      persist("journal.activeTurns", () => {
+        return pending
+          .all(scope)
+          .filter((t) => t.status === "running" && active.get(t.thread) === t.id)
+          .map((turn) => ({
+            id: turn.id,
+            thread: turn.thread,
+            provider: turn.provider,
+            ...accountOf(turn),
+            access: turn.access,
+            userText: turn.userText,
+            started: turn.started,
+          }));
+      }),
+    recover,
+    recoverCheckpoints,
+    acknowledge,
+    turnEvents: readEvents,
+    hasTurn: (thread: string, id: string) => persist("journal.hasTurn", () => hasTurn(thread, id)),
+    follow: (thread: string, id: string) => persist("journal.follow", () => follow(thread, id)),
+    keptOutput: (thread: string, id: string, step: string) =>
+      persist("journal.keptOutput", (): OutputFrame | undefined => {
+        const kept = db
+          .query<{ output: string }, [string, string, string, string]>(
+            "SELECT output FROM commandOutputs WHERE scope=? AND thread=? AND id=? AND step=?",
+          )
+          .get(scope, thread, id, step);
+        return kept ? JSON.parse(kept.output) : undefined;
+      }),
+    /** The turns that ended with the app, until a saved state holds them. */
+    cutShort: Effect.fn("TurnJournal.cutShort")(function* () {
+      const result: CutTurn[] = [];
+      for (const turn of yield* pendingTurns()) {
+        if (turn.status !== "interrupted") continue;
+        const events = yield* persist("journal.payloads", () =>
+          payloads.all(scope, turn.thread, turn.id).map(({ payload }): WireEvent => JSON.parse(payload)),
+        );
+        const last = events.at(-1);
+        if (last?.type !== "error" || last.value !== interrupted.value) continue;
+        const { account, ...cut } = turn;
+        result.push({ ...cut, ...accountOf({ account }), events, turns: yield* turns(turn.thread) });
+      }
+      return result;
+    }),
+    /** `stopped` names the threads whose turn the user had stopped by then. */
+    close: (stopped: ReadonlySet<string> = new Set()) =>
+      persist("journal.close", () => {
+        closed = true;
+        for (const { thread, id, event } of [...unsaved.values()]) interrupt(thread, id, event);
+        for (const [thread, id] of active)
+          interrupt(thread, id, stopped.has(thread) ? stoppedByUser : interrupted);
+        for (const drain of drains) drain();
+        return interrupted;
+      }),
+    turns,
+    turnChanges: (thread: string, id: string) =>
+      persist("journal.changes", () => turnChanges(thread, id)),
+    turnPatches: (thread: string, id: string) =>
+      persist("journal.patches", () => turnPatches(thread, id)),
+    previewCheckpoint: (thread: string, id: string, path: string | null, target: "before" | "after") =>
+      persist("journal.previewCheckpoint", () => {
+        return plan(thread, id, path, target).writes;
+      }),
+    forgetPendingRestore: (thread: string, id: string, path: string) =>
+      persist("journal.forgetPendingRestore", () => {
+        if (active.size) throw Error("Wait for active turns to finish before changing restore history.");
+        // Only clear the unfinished attempt. Never touch the file or a completed Undo record.
+        if (typeof path !== "string" || !clearIntent.run(scope, thread, id, path).changes)
+          throw Error("No matching interrupted restore");
+        return true;
+      }),
+    restoreCheckpoint: Effect.fn("TurnJournal.restoreCheckpoint")(function* (
       thread: string,
       id: string,
       path: string | null,
@@ -727,121 +847,218 @@ export function history(db: Database, scope: string, workspace: Workspace) {
       expected?: string[],
       expectedPending?: string[],
     ) {
-      const { rows, writes, remaining, apply } = plan(thread, id, path, target);
+      const { rows, writes, remaining, apply } = yield* persist("journal.plan", () =>
+        plan(thread, id, path, target),
+      );
       if (
         expectedPending !== undefined &&
         JSON.stringify(expectedPending) !==
           JSON.stringify(rows.filter((r) => r.pendingRestore).map((r) => r.path))
       )
-        throw Error("The restore history changed. Cancel and review the restore again.");
+        return yield* Effect.fail(
+          new PersistenceError({
+            operation: "journal.restore",
+            cause: Error("The restore history changed. Cancel and review the restore again."),
+          }),
+        );
       if (expected !== undefined && JSON.stringify(expected) !== JSON.stringify(writes))
-        throw Error("The files to update changed. Cancel and review the restore again.");
+        return yield* Effect.fail(
+          new PersistenceError({
+            operation: "journal.restore",
+            cause: Error("The files to update changed. Cancel and review the restore again."),
+          }),
+        );
       // Commit intent before publishing. Retrying after a crash can reclaim our
       // completed writes without adopting unrelated files already at the target.
       if (target === "before")
-        db.transaction(() => {
-          for (const name of writes) intent.run(scope, thread, id, name);
-        })();
+        yield* persist("journal.intent", () =>
+          db.transaction(() => {
+            for (const name of writes) intent.run(scope, thread, id, name);
+          })(),
+        );
       const stages: string[] = [];
-      try {
+      yield* persist("journal.apply", () => {
         apply((file, name, identity, side) => {
           recordStage.run(scope, thread, id, file, name, identity, side, process.pid);
           stages.push(name);
         });
-      } catch (error) {
+      }).pipe(
+        Effect.catch((failure) =>
+          Effect.gen(function* () {
+            yield* persist("journal.cancelRestore", () =>
+              db.transaction(() => {
+                for (const name of stages) clearStage.run(scope, name);
+                if (target === "before")
+                  for (const name of writes)
+                    if (!remaining.has(name)) clearIntent.run(scope, thread, id, name);
+              })(),
+            );
+            return yield* Effect.fail(failure);
+          }),
+        ),
+      );
+      yield* persist("journal.commitRestore", () =>
         db.transaction(() => {
           for (const name of stages) clearStage.run(scope, name);
-          if (target === "before")
-            for (const name of writes)
-              if (!remaining.has(name)) clearIntent.run(scope, thread, id, name);
-        })();
-        throw error;
-      }
-      db.transaction(() => {
-        for (const name of stages) clearStage.run(scope, name);
-        const owned = new Set(intents.all(scope, thread, id).map((row) => row.path));
-        for (const row of rows) {
-          if (target === "after") unmark.run(scope, thread, id, row.path);
-          else if (owned.has(row.path)) markRestored.run(scope, thread, id, row.path);
-          clearIntent.run(scope, thread, id, row.path);
-        }
-      })();
+          const owned = new Set(intents.all(scope, thread, id).map((row) => row.path));
+          for (const row of rows) {
+            if (target === "after") unmark.run(scope, thread, id, row.path);
+            else if (owned.has(row.path)) markRestored.run(scope, thread, id, row.path);
+            clearIntent.run(scope, thread, id, row.path);
+          }
+        })(),
+      );
       return true;
-    },
-    rewindThread(
+    }),
+  };
+  const rewindWith = (
+    restoreOne: (thread: string, id: string) => Effect.Effect<boolean, PersistenceError>,
+  ) =>
+    Effect.fn("TurnJournal.rewind")(function* (
       thread: string,
       turn: string,
       restoreFiles: boolean,
       expected?: { turns: string[]; sessionId?: string },
-    ): { removed: string[]; resumeSessionAt?: string } {
-      if (
-        typeof thread !== "string" ||
-        typeof turn !== "string" ||
-        typeof restoreFiles !== "boolean" ||
-        (expected !== undefined &&
-          (!Array.isArray(expected?.turns) ||
-            (expected.sessionId !== undefined && typeof expected.sessionId !== "string")))
-      )
-        throw Error("Invalid rewind request");
-      if (active.has(thread)) throw Error("Finish or stop pending turns before rewinding.");
-      if (restoreFiles && active.size)
-        throw Error("Wait for active turns to finish before restoring files.");
-      const live = liveTurns.all(scope, thread).map((row) => row.id);
-      const index = live.indexOf(turn);
-      if (index < 0) throw Error("Unknown turn");
-      const discard = live.slice(index);
-      if (expected && JSON.stringify(expected.turns) !== JSON.stringify(discard))
-        throw Error("The conversation changed. Select the message again.");
-      // Rolling back first would leave the baseline behind and lose the turn's review.
-      if (discard.some((id) => comparing.get(scope, thread, id)))
-        throw Error("A stopped turn is still being compared. Reopen the project, then rewind.");
-      // Plan every turn before the first write, newest first. A file changed by several
-      // turns is checked against what the later turns will have put back by then.
-      const result = new Map<string, string | null>();
-      const restore: string[] = [];
-      for (const id of restoreFiles ? discard.slice().reverse() : []) {
-        const rows = turnChanges(thread, id).filter((row) => !row.restored);
-        if (!rows.length) continue;
-        if (rows.some((row) => row.pendingRestore))
-          throw Error("Resume or forget the interrupted restore in Turn history before rewinding.");
-        for (const row of rows) {
-          const text = result.get(row.path);
-          if (result.has(row.path) && text !== row.before && text !== row.after)
-            throw Error("Conflict: " + row.path + " changed between turns");
+    ) {
+      const { result, restore, discard } = yield* persist("journal.planRewind", () => {
+        if (
+          typeof thread !== "string" ||
+          typeof turn !== "string" ||
+          typeof restoreFiles !== "boolean" ||
+          (expected !== undefined &&
+            (!Array.isArray(expected?.turns) ||
+              (expected.sessionId !== undefined && typeof expected.sessionId !== "string")))
+        )
+          throw Error("Invalid rewind request");
+        if (active.has(thread)) throw Error("Finish or stop pending turns before rewinding.");
+        if (restoreFiles && active.size)
+          throw Error("Wait for active turns to finish before restoring files.");
+        const live = liveTurns.all(scope, thread).map((row) => row.id);
+        const index = live.indexOf(turn);
+        if (index < 0) throw Error("Unknown turn");
+        const discard = live.slice(index);
+        if (expected && JSON.stringify(expected.turns) !== JSON.stringify(discard))
+          throw Error("The conversation changed. Select the message again.");
+        // Rolling back first would leave the baseline behind and lose the turn's review.
+        if (discard.some((id) => comparing.get(scope, thread, id)))
+          throw Error("A stopped turn is still being compared. Reopen the project, then rewind.");
+        // Plan every turn before the first write, newest first. A file changed by several
+        // turns is checked against what the later turns will have put back by then.
+        const result = new Map<string, string | null>();
+        const restore: string[] = [];
+        for (const id of restoreFiles ? discard.slice().reverse() : []) {
+          const rows = turnChanges(thread, id).filter((row) => !row.restored);
+          if (!rows.length) continue;
+          if (rows.some((row) => row.pendingRestore))
+            throw Error("Resume or forget the interrupted restore in Turn history before rewinding.");
+          for (const row of rows) {
+            const text = result.get(row.path);
+            if (result.has(row.path) && text !== row.before && text !== row.after)
+              throw Error("Conflict: " + row.path + " changed between turns");
+          }
+          workspace.planCheckpoint(
+            rows.filter((row) => !result.has(row.path)),
+            "before",
+          );
+          for (const row of rows) result.set(row.path, row.before);
+          restore.push(id);
         }
-        workspace.planCheckpoint(
-          rows.filter((row) => !result.has(row.path)),
-          "before",
-        );
-        for (const row of rows) result.set(row.path, row.before);
-        restore.push(id);
-      }
-      let restored = 0;
-      try {
-        for (const id of restore) {
-          journal.restoreCheckpoint(thread, id, null, "before");
-          restored++;
-        }
-      } catch (error) {
-        if (!restored) throw error;
-        throw Error(
-          (error instanceof Error ? error.message : String(error)) +
-            ". The conversation was not rewound. Undo the files already restored in Turn history.",
+        return { result, restore, discard };
+      });
+      for (const [index, id] of restore.entries()) {
+        yield* restoreOne(thread, id).pipe(
+          Effect.mapError((failure) =>
+            !index
+              ? failure
+              : new PersistenceError({
+                  operation: "journal.rewind",
+                  cause: Error(
+                    failure.message +
+                      ". The conversation was not rewound. Undo the files already restored in Turn history.",
+                  ),
+                }),
+          ),
         );
       }
-      db.transaction(() => {
-        for (const id of discard) rollBack.run(scope, thread, id);
-      })();
-      const head = expected?.sessionId === undefined ? null : sessionHead.get(scope, thread);
+      return yield* persist("journal.commitRewind", () => {
+        db.transaction(() => {
+          for (const id of discard) rollBack.run(scope, thread, id);
+        })();
+        const head = expected?.sessionId === undefined ? null : sessionHead.get(scope, thread);
+        return {
+          removed: [...result].filter(([, text]) => text === null).map(([path]) => path),
+          ...(head?.cursor &&
+          head.session === expected?.sessionId &&
+          canResumeAt(head.provider, head.status)
+            ? { resumeSessionAt: head.cursor }
+            : {}),
+        };
+      });
+    });
+  return {
+    ...journal,
+    rewindWith,
+    rewindThread: rewindWith((thread, id) => journal.restoreCheckpoint(thread, id, null, "before")),
+  };
+}
+
+export const makeTurnJournal = (...args: Parameters<typeof prepareHistory>) =>
+  persist("journal.prepare", () => prepareHistory(...args));
+
+export class TurnJournal extends Context.Service<TurnJournal, ReturnType<typeof prepareHistory>>()(
+  "w-code/TurnJournal",
+) {
+  static layer = (...args: Parameters<typeof prepareHistory>) =>
+    Layer.effect(
+      TurnJournal,
+      Effect.gen(function* () {
+        const journal = yield* makeTurnJournal(...args);
+        yield* Effect.addFinalizer(() => Effect.orDie(journal.close()));
+        return journal;
+      }),
+    );
+}
+
+export function history(...args: Parameters<typeof prepareHistory>) {
+  return historyAdapter(syncResult(makeTurnJournal(...args)));
+}
+
+export function historyAdapter(journal: TurnJournal["Service"]) {
+  const api = {
+    start(job: Job) {
+      const turn = syncResult(journal.start(job));
       return {
-        removed: [...result].filter(([, text]) => text === null).map(([path]) => path),
-        ...(head?.cursor &&
-        head.session === expected?.sessionId &&
-        canResumeAt(head.provider, head.status)
-          ? { resumeSessionAt: head.cursor }
-          : {}),
+        id: turn.id,
+        startedAt: turn.startedAt,
+        baseline: syncMethod(turn.baseline),
+        append: syncMethod(turn.append),
+        keepOutput: syncMethod(turn.keepOutput),
+        fail: syncMethod(turn.fail),
+        finish: syncMethod(turn.finish),
       };
     },
+    recoverCheckpoints: asyncMethod(journal.recoverCheckpoints),
+    activeTurns: syncMethod(journal.activeTurns),
+    recover: syncMethod(journal.recover),
+    acknowledge: syncMethod(journal.acknowledge),
+    turnEvents: syncMethod(journal.turnEvents),
+    hasTurn: syncMethod(journal.hasTurn),
+    follow: syncMethod(journal.follow),
+    keptOutput: syncMethod(journal.keptOutput),
+    cutShort: syncMethod(journal.cutShort),
+    close: syncMethod(journal.close),
+    turns: syncMethod(journal.turns),
+    turnChanges: syncMethod(journal.turnChanges),
+    turnPatches: syncMethod(journal.turnPatches),
+    previewCheckpoint: syncMethod(journal.previewCheckpoint),
+    forgetPendingRestore: syncMethod(journal.forgetPendingRestore),
+    restoreCheckpoint: syncMethod(journal.restoreCheckpoint),
   };
-  return journal;
+  const restore = api.restoreCheckpoint;
+  const rewindThread = journal.rewindWith((thread, id) =>
+    api.restoreCheckpoint === restore
+      ? journal.restoreCheckpoint(thread, id, null, "before")
+      : persist("journal.restore", () => api.restoreCheckpoint(thread, id, null, "before")),
+  );
+  return Object.assign(api, { rewindThread: syncMethod(rewindThread) });
 }

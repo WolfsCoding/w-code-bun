@@ -6,6 +6,7 @@ import { chromium } from "playwright";
 import { fixture } from "@w-code/testing/fixture";
 import { choose, draftOf, tip } from "@w-code/testing/ui";
 import { startHost } from "@w-code/server";
+import { withCleanup } from "../cleanup";
 import type { PullDetail, PullFilters, PullRow } from "@w-code/pulls/model";
 import { repoPath } from "@w-code/testing/repo";
 
@@ -145,15 +146,18 @@ function detail(row: PullRow): PullDetail {
 }
 
 const project = await fixture();
-const host = startHost({
-  ...project,
-  assets: repoPath("dist"),
-  run: async () => {
-    throw Error("Unexpected agent run");
-  },
-});
-const browser = await chromium.launch();
-try {
+await withCleanup(async (defer) => {
+  defer(() => rm(project.profile, { recursive: true, force: true }));
+  const host = startHost({
+    ...project,
+    assets: repoPath("dist"),
+    run: async () => {
+      throw Error("Unexpected agent run");
+    },
+  });
+  defer(() => host.close());
+  const browser = await chromium.launch();
+  defer(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1550, height: 824 } });
   page.setDefaultTimeout(4500);
   const errors: string[] = [];
@@ -336,8 +340,4 @@ try {
   console.log(
     "Verified sidebar and palette launch, linked PR and number targeting, pagination retry, stale responses, tabs, responsive layout, persistence, empty/auth states and review draft.",
   );
-} finally {
-  await browser.close();
-  host.close();
-  await rm(project.profile, { recursive: true, force: true });
-}
+});

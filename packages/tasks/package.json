@@ -12,7 +12,8 @@
   },
   "dependencies": {
     "@w-code/agents": "workspace:*",
-    "@w-code/preferences": "workspace:*"
+    "@w-code/preferences": "workspace:*",
+    "effect": "catalog:"
   },
   "devDependencies": {
     "@types/bun": "catalog:",

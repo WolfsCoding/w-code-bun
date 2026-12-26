@@ -1,3 +1,6 @@
+import { Effect } from "effect";
+import { providerCall } from "@w-code/forges/operation";
+import { taskError } from "./runtime";
 import type { Database } from "bun:sqlite";
 import type { IssueProvider } from "@w-code/issues/provider";
 import { defaultFilters, issueName } from "@w-code/issues/types";
@@ -9,9 +12,9 @@ import { failedFilter, type WebhookRequest } from "@w-code/tasks/template";
 /** The issues or pull requests of a project. */
 export type Source = {
   /** The numbers on a page, what was opened last first. */
-  list(after: string | null): Promise<{ numbers: number[]; next: string | null }>;
+  list(after: string | null, signal?: AbortSignal): Promise<{ numbers: number[]; next: string | null }>;
   /** One of them, as if a webhook had sent it. */
-  read(number: number): Promise<WebhookRequest>;
+  read(number: number, signal?: AbortSignal): Promise<WebhookRequest>;
 };
 type Task = { id: string; cursor: number; project: string; schedule: OpenedSchedule };
 type Deps = {
@@ -31,6 +34,9 @@ const MINUTE = 60000;
 const AFTER_FAILURE = 5 * MINUTE;
 const PAGES = 5;
 const REMEMBERED = 200;
+
+const providerIO = <A>(operation: string, work: (signal: AbortSignal) => Promise<A>) =>
+  providerCall(work, (cause) => taskError(operation, cause));
 
 const request = (about: WebhookRequest["about"], fields: object): WebhookRequest => ({
   ...{ headers: {}, query: "", about },
@@ -89,22 +95,22 @@ export function openedItems(db: Database, deps: Deps) {
   const problems = new Map<string, string>();
 
   /** What was opened since, the oldest first. */
-  async function fresh(source: Source, known: Set<number>) {
+  const fresh = Effect.fn("tasks.fresh")(function* (source: Source, known: Set<number>) {
     const oldest = Math.min(...known);
     const found: number[] = [];
     let after: string | null = null;
     for (let page = 0; page < PAGES; page++) {
-      const { numbers, next } = await source.list(after);
+      const { numbers, next } = yield* providerIO("list", (signal) => source.list(after, signal));
       const unknown = numbers.filter((number) => number > oldest && !known.has(number));
       found.push(...unknown);
       if (!next || unknown.length < numbers.length) break;
       after = next;
     }
     return [...new Set(found)].sort((a, b) => a - b);
-  }
-  async function start({ id, cursor, project, schedule: { kind } }: Task) {
-    const source = await deps.source(project, kind);
-    for (const number of await fresh(source, new Set(of.all(id).map((item) => item.number)))) {
+  });
+  const start = Effect.fn("tasks.opened")(function* ({ id, cursor, project, schedule: { kind } }: Task) {
+    const source = yield* providerIO("source", () => deps.source(project, kind));
+    for (const number of yield* fresh(source, new Set(of.all(id).map((item) => item.number)))) {
       // The task can be saved anew, switched off or removed at any time here.
       const current = () => {
         const task = closed ? undefined : deps.task(id);
@@ -113,28 +119,27 @@ export function openedItems(db: Database, deps: Deps) {
       const before = current();
       // What there is no room for is found again.
       if (!before || !deps.room(before)) return;
-      const item = await source.read(number);
+      const item = yield* providerIO("read", (signal) => source.read(number, signal));
       const task = current();
       if (!task) return;
       if (failedFilter(task.schedule.filters ?? [], item)) add.run(id, number, null);
       else deps.start(id, item, (run) => add.run(id, number, run));
       trim.run(id);
     }
-  }
+  });
   return {
     /** When a task looks again. Null while it does. */
     next: (id: string) => (looking.has(id) ? null : (nextLook.get(id) ?? deps.now())),
     /** Why the last look failed. */
     problem: (id: string) => problems.get(id),
-    async look(task: Task) {
+    look: Effect.fn("tasks.poll")(function* (task: Task) {
       const { id } = task;
       if (looking.has(id) || (nextLook.get(id) ?? 0) > deps.now()) return;
       looking.add(id);
-      const problem = await start(task).then(
-        () => undefined,
-        (error: unknown) => (error instanceof Error ? error.message : String(error)),
+      const problem = yield* start(task).pipe(
+        Effect.match({ onSuccess: () => undefined, onFailure: (error) => error.message }),
+        Effect.ensuring(Effect.sync(() => looking.delete(id))),
       );
-      looking.delete(id);
       if (closed) return;
       nextLook.set(id, deps.now() + (problem ? AFTER_FAILURE : MINUTE));
       const same = problems.get(id) === problem;
@@ -142,18 +147,18 @@ export function openedItems(db: Database, deps: Deps) {
       else problems.delete(id);
       if (same) deps.arm();
       else deps.changed();
-    },
+    }),
     /** The number that everything new is above. Throws when the service does not answer. */
-    async newest(project: string, kind: OpenedSchedule["kind"]) {
-      const source = await deps.source(project, kind);
+    newest: Effect.fn("tasks.newest")(function* (project: string, kind: OpenedSchedule["kind"]) {
+      const source = yield* providerIO("source", () => deps.source(project, kind));
       let after: string | null = null;
       do {
-        const { numbers, next } = await source.list(after);
+        const { numbers, next } = yield* providerIO("list", (signal) => source.list(after, signal));
         if (numbers.length) return Math.max(...numbers);
         after = next;
       } while (after);
       return 0;
-    },
+    }),
     /** Lets a task count from this number on. */
     mark(id: string, number: number) {
       drop.run(id);

@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState, type ComponentProps } from "react";
 import { ArrowLeft } from "@w-code/icons";
 import type { ToolStep } from "@w-code/agents";
 import type { Thread } from "@w-code/contracts";
-import { followTurn } from "../app/api";
+import * as Effect from "effect/Effect";
+import { runtime } from "../app/api";
+import { followTurnEffect } from "../app/turns";
 import { useWorkspace } from "../app/workspace";
 import { sentHere } from "./rewind";
 import { SubagentHeading } from "./Subagents";
@@ -16,26 +18,21 @@ function useSubagentEvents(id: string, turnId?: string) {
   const [failure, fail] = useState("");
   useEffect(() => {
     if (!turnId) return;
-    const stop = new AbortController();
     let frame = 0;
     const all: SubagentEvent[] = [];
     const show = () => {
       frame = 0;
       setEvents(all.slice());
     };
-    followTurn(
-      { workspace: root, id, turnId },
-      (event) => {
+    const stop = runtime.runCallback(
+      followTurnEffect({ workspace: root, id, turnId }, (event) => {
         if (!isSubagentEvent(event)) return;
         all.push(event);
         frame ||= requestAnimationFrame(show);
-      },
-      stop.signal,
-    ).catch((error) => {
-      if (!stop.signal.aborted) fail(error instanceof Error ? error.message : String(error));
-    });
+      }).pipe(Effect.catch((error) => Effect.sync(() => fail(error.message)))),
+    );
     return () => {
-      stop.abort();
+      stop();
       cancelAnimationFrame(frame);
     };
   }, [root, id, turnId]);

@@ -4,16 +4,17 @@ import type { NetworkMode, TailscaleStatus } from "./types";
 export type Exec = (
   command: string,
   args: string[],
-  options?: { stdin?: Uint8Array<ArrayBuffer>; timeout?: number },
+  options?: { stdin?: Uint8Array<ArrayBuffer>; timeout?: number; signal?: AbortSignal },
 ) => Promise<{ code: number; stdout: string; stderr: string }>;
 
-export const exec: Exec = async (command, args, { stdin, timeout = 20_000 } = {}) => {
+export const exec: Exec = async (command, args, { stdin, timeout = 20_000, signal } = {}) => {
   const child = Bun.spawn([command, ...args], {
     stdin: stdin ?? "ignore",
     stdout: "pipe",
     stderr: "pipe",
     windowsHide: true,
     timeout,
+    signal,
   });
   const [stdout, stderr, code] = await Promise.all([
     new Response(child.stdout).text(),
@@ -84,9 +85,9 @@ export function addresses(interfaces = networkInterfaces()) {
 }
 
 /** Asks the Tailscale command. It changes nothing. */
-export async function tailscaleStatus(run: Exec): Promise<TailscaleStatus> {
+export async function tailscaleStatus(run: Exec, signal?: AbortSignal): Promise<TailscaleStatus> {
   try {
-    const { code, stdout } = await run("tailscale", ["status", "--json"], { timeout: 5000 });
+    const { code, stdout } = await run("tailscale", ["status", "--json"], { timeout: 5000, signal });
     if (code) return { state: "stopped" };
     const { BackendState, Self } = JSON.parse(stdout) as {
       BackendState?: string;
@@ -104,13 +105,13 @@ export async function tailscaleStatus(run: Exec): Promise<TailscaleStatus> {
   }
 }
 /** Has Tailscale answer HTTPS on this computer's tailnet name and pass it to the gateway, or stop doing so. */
-export async function tailscaleServe(run: Exec, port: number, on: boolean) {
+export async function tailscaleServe(run: Exec, port: number, on: boolean, signal?: AbortSignal) {
   const { code, stderr, stdout } = await run(
     "tailscale",
     on
       ? ["serve", "--bg", "--yes", "--https=443", "http://127.0.0.1:" + port]
       : ["serve", "--https=443", "off"],
-    { timeout: 15_000 },
+    { timeout: 15_000, signal },
   );
   if (!code || (!on && /does not exist/i.test(stderr))) return;
   const text = stderr + stdout;

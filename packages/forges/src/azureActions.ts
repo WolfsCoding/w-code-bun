@@ -1,5 +1,6 @@
+import { Effect } from "effect";
 import type { LineComment, MergeMethod } from "@w-code/pulls/model";
-import { edited, newer, outdated, sendReview, type ServiceAction } from "./actions";
+import { actionError, edited, newer, outdated, reviewEffect, type ServiceAction } from "./actions";
 import { azureReads, version, type Pull } from "./azure";
 import type { ServiceContext } from ".";
 import { path } from "./http";
@@ -17,66 +18,78 @@ export const completer = ({ autoCompleteSetBy }: Pull) =>
 
 export function azureActions(context: ServiceContext) {
   const { api, user = "" } = context;
-  const { pulls, lastIteration, changes, rulesOf } = azureReads(context);
-  return async (number: number, action: ServiceAction) => {
+  const {
+    pulls,
+    effects: { latest, diff, policies },
+  } = azureReads(context);
+  const run = Effect.fn("azure.action")(function* (number: number, action: ServiceAction) {
+    const { get, write } = api.effects;
     const pull = pulls + path`/${number}`;
     const query = version;
-    const read = () => api.get<Pull>(pull, query);
-    const change = (body: object) => api.write("PATCH", pull, body, { query });
+    const read = () => get<Pull>(pull, query);
+    const change = (body: object) => write("PATCH", pull, body, { query });
     const comment = (content: string, more = {}) =>
-      api.write(
+      write(
         "POST",
         pull + "/threads",
         { comments: [{ parentCommentId: 0, content, commentType: 1 }], status: "active", ...more },
         { query },
       );
     /** Azure completes a pull request in the background, and says there why it did not. */
-    async function completed() {
+    function* completed() {
       for (let tries = 0; tries < 30; tries++) {
-        const now = await read();
+        const now = yield* read();
         if (now.status === "completed") return;
         if (/^(conflicts|failure|rejectedByPolicy)$/.test(now.mergeStatus ?? ""))
-          throw Error(
-            now.mergeStatus === "conflicts"
-              ? "It has conflicts with the base branch."
-              : now.mergeFailureMessage ||
-                  "Azure DevOps did not complete it. Open it there to see what is in the way.",
+          return yield* Effect.fail(
+            actionError(
+              now.mergeStatus === "conflicts"
+                ? "It has conflicts with the base branch."
+                : now.mergeFailureMessage ||
+                    "Azure DevOps did not complete it. Open it there to see what is in the way.",
+            ),
           );
-        await Bun.sleep(1000);
+        yield* Effect.sleep(1000);
       }
-      throw Error("Azure DevOps is still merging it. Refresh in a moment.");
+      return yield* Effect.fail(actionError("Azure DevOps is still merging it. Refresh in a moment."));
     }
     /** Where a comment goes, in the iteration that was reviewed. */
-    async function places(sha: string, comments: LineComment[]) {
-      const iteration = await lastIteration(number);
+    function* places(sha: string, comments: LineComment[]) {
+      const iteration = yield* latest(number);
       if (iteration?.sourceRefCommit?.commitId !== sha)
-        throw Error(
-          "There are newer commits, and Azure DevOps takes line comments on the newest one only here. Refresh, remove your pending comments and write them again.",
+        return yield* Effect.fail(
+          actionError(
+            "There are newer commits, and Azure DevOps takes line comments on the newest one only here. Refresh, remove your pending comments and write them again.",
+          ),
         );
-      const { changeEntries = [] } = await changes(number, iteration.id, 2000, 0);
-      return comments.map(({ path: name, line, side }) => {
-        const file = changeEntries.find(
-          ({ item, originalPath, sourceServerItem }) =>
-            (item?.path ?? sourceServerItem ?? originalPath) === "/" + name,
-        );
-        if (!file) throw Error(`${name} is not part of this pull request any more.`);
-        const at = { line, offset: 1 };
-        return {
-          threadContext: {
-            filePath: "/" + name,
-            ...(side === "left"
-              ? { leftFileStart: at, leftFileEnd: at }
-              : { rightFileStart: at, rightFileEnd: at }),
-          },
-          pullRequestThreadContext: {
-            changeTrackingId: file.changeTrackingId ?? 0,
-            // The same one twice stands for all of its changes to the base.
-            iterationContext: {
-              firstComparingIteration: iteration.id,
-              secondComparingIteration: iteration.id,
-            },
-          },
-        };
+      const { changeEntries = [] } = yield* diff(number, iteration.id, 2000, 0);
+      return yield* Effect.try({
+        try: () =>
+          comments.map(({ path: name, line, side }) => {
+            const file = changeEntries.find(
+              ({ item, originalPath, sourceServerItem }) =>
+                (item?.path ?? sourceServerItem ?? originalPath) === "/" + name,
+            );
+            if (!file) throw Error(`${name} is not part of this pull request any more.`);
+            const at = { line, offset: 1 };
+            return {
+              threadContext: {
+                filePath: "/" + name,
+                ...(side === "left"
+                  ? { leftFileStart: at, leftFileEnd: at }
+                  : { rightFileStart: at, rightFileEnd: at }),
+              },
+              pullRequestThreadContext: {
+                changeTrackingId: file.changeTrackingId ?? 0,
+                // The same one twice stands for all of its changes to the base.
+                iterationContext: {
+                  firstComparingIteration: iteration.id,
+                  secondComparingIteration: iteration.id,
+                },
+              },
+            };
+          }),
+        catch: actionError,
       });
     }
 
@@ -84,43 +97,46 @@ export function azureActions(context: ServiceContext) {
       case "merge":
       case "autoMerge": {
         const { kind, method, sha } = action;
-        const [current, iteration] = await Promise.all([read(), lastIteration(number)]);
+        const [current, iteration] = yield* Effect.all([read(), latest(number)], {
+          concurrency: "unbounded",
+        });
         if ((iteration?.sourceRefCommit ?? current.lastMergeSourceCommit)?.commitId !== sha)
-          throw newer();
-        const { allowed } = await rulesOf(current);
+          return yield* Effect.fail(actionError(newer()));
+        const { allowed } = yield* policies(current);
         // What its author chose, such as deleting the branch, is kept.
         const completionOptions = {
           ...current.completionOptions,
           bypassPolicy: false,
           mergeStrategy: strategies[method].find(allowed) ?? strategies[method][0],
         };
-        if (kind === "autoMerge") return change({ autoCompleteSetBy: { id: user }, completionOptions });
-        await change({
+        if (kind === "autoMerge")
+          return yield* change({ autoCompleteSetBy: { id: user }, completionOptions });
+        yield* change({
           status: "completed",
           lastMergeSourceCommit: { commitId: sha },
           completionOptions,
         });
-        return completed();
+        return yield* completed();
       }
       case "cancelAutoMerge":
-        return change({ autoCompleteSetBy: { id: nobody } });
+        return yield* change({ autoCompleteSetBy: { id: nobody } });
       case "close":
       case "reopen":
-        return change({ status: action.kind === "close" ? "abandoned" : "active" });
+        return yield* change({ status: action.kind === "close" ? "abandoned" : "active" });
       case "ready":
       case "draft":
-        return change({ isDraft: action.kind === "draft" });
+        return yield* change({ isDraft: action.kind === "draft" });
       case "comment":
-        return comment(action.body);
+        return yield* comment(action.body);
       case "reply":
-        return api.write(
+        return yield* write(
           "POST",
           pull + path`/threads/${action.thread}` + "/comments",
           { parentCommentId: 1, content: action.body, commentType: 1 },
           { query },
         );
       case "resolve":
-        return api.write(
+        return yield* write(
           "PATCH",
           pull + path`/threads/${action.thread}`,
           { status: action.resolved ? "fixed" : "active" },
@@ -128,15 +144,15 @@ export function azureActions(context: ServiceContext) {
         );
       case "review": {
         const { sha, verdict, comments } = action;
-        if (verdict === "approve" && (await lastIteration(number))?.sourceRefCommit?.commitId !== sha)
-          throw outdated();
-        const placed = comments.length ? await places(sha, comments) : [];
-        return sendReview("Azure DevOps", action, {
+        if (verdict === "approve" && (yield* latest(number))?.sourceRefCommit?.commitId !== sha)
+          return yield* Effect.fail(actionError(outdated()));
+        const placed = comments.length ? yield* places(sha, comments) : [];
+        return yield* reviewEffect("Azure DevOps", action, {
           line: ({ body }, at) => comment(body, placed[at]),
           summary: comment,
           verdict: (verdict) =>
             // Approved, or waiting for the author.
-            api.write(
+            write(
               "PUT",
               pull + path`/reviewers/${user}`,
               { id: user, vote: verdict === "approve" ? 10 : -5 },
@@ -145,16 +161,27 @@ export function azureActions(context: ServiceContext) {
         });
       }
       case "edit": {
-        const current = await read();
-        const { title, body } = edited("Azure DevOps", action, {
-          title: current.title,
-          body: current.description ?? "",
+        const current = yield* read();
+        const { title, body } = yield* Effect.try({
+          try: () =>
+            edited("Azure DevOps", action, {
+              title: current.title,
+              body: current.description ?? "",
+            }),
+          catch: actionError,
         });
         if (title === undefined && body === undefined) return;
-        return change({ ...(title && { title }), ...(body !== undefined && { description: body }) });
+        return yield* change({
+          ...(title && { title }),
+          ...(body !== undefined && { description: body }),
+        });
       }
       default:
-        throw Error("Azure DevOps cannot do this here. Open the pull request there.");
+        return yield* Effect.fail(
+          actionError("Azure DevOps cannot do this here. Open the pull request there."),
+        );
     }
-  };
+  });
+  return (number: number, action: ServiceAction, signal?: AbortSignal) =>
+    api.run(run(number, action), { signal });
 }

@@ -1,3 +1,4 @@
+import { Effect, Layer, Result } from "effect";
 import { expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
@@ -6,8 +7,8 @@ import { join } from "node:path";
 import { createThread } from "@w-code/web/app/state";
 import type { ActiveTurn, Message, State, Thread } from "@w-code/contracts";
 import { applyChanges, UnknownPage } from "@w-code/contracts/sync";
-import { projectStore } from "../projects/projects";
-import { stateSync } from "./sync";
+import { projectStore, ProjectStore } from "../projects/projects";
+import { stateSync, StateSync } from "./sync";
 
 /** A page as the workbench is one: it holds a state, saves all of it and applies what it is told. */
 function setup(running: ActiveTurn[] = []) {
@@ -304,6 +305,31 @@ test("the only page hears of a thread the host changed itself", async () => {
   close();
 });
 
+test("rejoining the same page keeps its live listener and its original unsubscribe", async () => {
+  const { sync, close } = setup();
+  try {
+    sync.join("desk");
+    const heard = Promise.withResolvers<void>();
+    let calls = 0;
+    const stop = sync.listen("desk", () => {
+      calls++;
+      heard.resolve();
+    });
+    sync.join("desk");
+    sync.changed();
+    await heard.promise;
+    stop();
+    const drained = Promise.withResolvers<void>();
+    sync.join("other");
+    sync.listen("other", drained.resolve);
+    sync.changed();
+    await drained.promise;
+    expect(calls).toBe(1);
+  } finally {
+    close();
+  }
+});
+
 test("a page the host does not know has to load again", () => {
   const { sync, page, close } = setup();
   const desk = page("desk");
@@ -339,4 +365,29 @@ test("a page that sends only what it changed leaves every other thread alone", (
     UnknownPage,
   );
   close();
+});
+
+test("closing the state sync layer clears pages and cancels pending wakeups", async () => {
+  const db = new Database(":memory:");
+  let calls = 0;
+  try {
+    const layer = StateSync.layer(() => []).pipe(Layer.provide(ProjectStore.layer(db)));
+    const sync = await Effect.runPromise(
+      Effect.gen(function* () {
+        const sync = yield* StateSync;
+        yield* sync.join("desk");
+        yield* sync.listen("desk", () => {
+          calls++;
+        });
+        yield* sync.changed();
+        return sync;
+      }).pipe(Effect.provide(layer)),
+    );
+    const result = Effect.runSync(Effect.result(sync.changes("desk")));
+    expect(Result.isFailure(result) && result.failure.cause instanceof UnknownPage).toBeTrue();
+    await Bun.sleep(200);
+    expect(calls).toBe(0);
+  } finally {
+    db.close();
+  }
 });

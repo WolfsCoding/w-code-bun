@@ -1,3 +1,4 @@
+import { Context, Data, Deferred, Effect as Fx, Exit, Layer } from "effect";
 import type { AgentReply, AgentRequest, Provider, RunAccess } from "@w-code/agents";
 import { everyUse } from "@w-code/agents/grants";
 import { appServer, type ReadyServer } from "@w-code/mcp";
@@ -19,7 +20,7 @@ export type Caller = {
   /** Aborted when the user stops the run. A tool sees it aborted at the run's end too. */
   signal: AbortSignal;
   /** Puts a card in the thread and waits for the user. A run that ends answers it with no. */
-  ask: (request: AgentRequest) => Promise<AgentReply>;
+  ask: (request: AgentRequest, signal?: AbortSignal) => Promise<AgentReply>;
 };
 type Field = { description?: string } & (
   | { type: "string"; enum?: readonly string[]; maxLength?: number }
@@ -56,7 +57,10 @@ export type ToolContent = { content: Record<string, unknown>[] };
  * call reaches other folders or other people, and runs unasked with Full access only.
  */
 export type Effect = "read" | "app" | "outside";
-type EffectOf<A> = Effect | ((args: A, caller: Caller) => Effect | Promise<Effect>);
+export type ToolHandler<P extends unknown[], A> = ((...args: P) => A) & {
+  effect?: (...args: P) => Fx.Effect<Awaited<A>, unknown>;
+};
+type EffectOf<A> = Effect | ToolHandler<[args: A, caller: Caller], Effect | Promise<Effect>>;
 export type AgentTool = {
   name: string;
   description: string;
@@ -71,13 +75,11 @@ export type AgentTool = {
    * Runs before the user is asked, so a call that cannot work is refused without a card. It runs
    * again after the answer, since things may have changed by then. `run` gets what it gave last.
    */
-  check?: (args: Record<string, unknown>, caller: Caller) => unknown;
-  run: (
-    args: Record<string, unknown>,
-    caller: Caller,
-    signal: AbortSignal,
-    checked?: unknown,
-  ) => Promise<unknown>;
+  check?: ToolHandler<[args: Record<string, unknown>, caller: Caller], unknown>;
+  run: ToolHandler<
+    [args: Record<string, unknown>, caller: Caller, signal: AbortSignal, checked?: unknown],
+    Promise<unknown>
+  >;
 };
 /** Declares a tool. Its handlers get arguments that match `fields`. */
 export function agentTool<const F extends Fields, const R extends keyof F & string = never, C = void>(
@@ -85,13 +87,11 @@ export function agentTool<const F extends Fields, const R extends keyof F & stri
     fields: F;
     effect: EffectOf<Args<F, R>>;
     required?: readonly R[];
-    check?: (args: Args<F, R>, caller: Caller) => C;
-    run: (
-      args: Args<F, R>,
-      caller: Caller,
-      signal: AbortSignal,
-      checked: Awaited<C>,
-    ) => Promise<unknown>;
+    check?: ToolHandler<[args: Args<F, R>, caller: Caller], C>;
+    run: ToolHandler<
+      [args: Args<F, R>, caller: Caller, signal: AbortSignal, checked: Awaited<C>],
+      Promise<unknown>
+    >;
   },
 ): AgentTool {
   return { ...tool, required: tool.required ?? [] } as unknown as AgentTool;
@@ -168,7 +168,6 @@ export function streamAnswer(
   ) => Promise<{ result: unknown } | { error: { code: number; message: string } }>,
 ) {
   const gone = new AbortController();
-  let beat: Timer | undefined;
   const encoder = new TextEncoder();
   const body = new ReadableStream<Uint8Array>({
     async start(controller) {
@@ -181,14 +180,21 @@ export function streamAnswer(
       };
       const message = (value: object) => send(`event: message\ndata: ${JSON.stringify(value)}\n\n`);
       send(": working\n\n");
-      beat = setInterval(() => send(": working\n\n"), 10000);
-      const answer = await work(gone.signal, message);
-      clearInterval(beat);
-      message({ jsonrpc: "2.0", id, ...answer });
-      if (!gone.signal.aborted) controller.close();
+      const response = Fx.gen(function* () {
+        yield* Fx.sleep(10000).pipe(
+          Fx.andThen(Fx.sync(() => send(": working\n\n"))),
+          Fx.forever,
+          Fx.forkChild,
+        );
+        const answer = yield* attempt(() => work(gone.signal, message));
+        message({ jsonrpc: "2.0", id, ...answer });
+        if (!gone.signal.aborted) controller.close();
+      });
+      await Fx.runPromise(response, { signal: gone.signal }).catch((error) => {
+        if (!gone.signal.aborted) controller.error(error);
+      });
     },
     cancel() {
-      clearInterval(beat);
       gone.abort();
     },
   });
@@ -197,55 +203,102 @@ export function streamAnswer(
   });
 }
 
+export class ToolError extends Data.TaggedError("ToolError")<{ message: string }> {}
+const toolError = (error: unknown) =>
+  new ToolError({ message: error instanceof Error ? error.message : String(error) });
+const attempt = <A>(work: () => A | Promise<A>) =>
+  Fx.tryPromise({ try: async () => work(), catch: toolError });
+
+function invoke<P extends unknown[], A>(handler: ToolHandler<P, A>, ...args: P) {
+  return handler.effect
+    ? Fx.mapError(handler.effect(...args), toolError)
+    : Fx.tryPromise({ try: () => Promise.resolve(handler(...args)), catch: toolError });
+}
+
+const dispatch = Fx.fn("AgentTools.call")(function* (
+  tools: ReadonlyMap<string, AgentTool>,
+  owner: Caller,
+  params: unknown,
+  signal: AbortSignal,
+) {
+  // The tool and any prompts it opens share the call's lifetime. Cancelling one
+  // response must neither leave a card behind nor stop the caller's turn.
+  const caller: Caller = {
+    ...owner,
+    signal,
+    ask: (request, more) => owner.ask(request, more ? AbortSignal.any([signal, more]) : signal),
+  };
+  const { name, arguments: given = {} } = (params ?? {}) as {
+    name?: string;
+    arguments?: Record<string, unknown>;
+  };
+  const tool = typeof name === "string" ? tools.get(name) : undefined;
+  if (!tool || (tool.offered && !tool.offered(caller)))
+    return text(`This thread has no tool named ${name}.`, true);
+  const args = Object.fromEntries(Object.entries(given ?? {}).filter(([, value]) => value != null));
+  const wrong = problem(tool, args);
+  if (wrong) return text(wrong, true);
+  const check = () => (tool.check ? invoke(tool.check, args, caller) : Fx.void);
+  let checked = yield* check();
+  const { effect } = tool;
+  const reach = typeof effect === "string" ? effect : yield* invoke(effect, args, caller);
+  if (asksFirst(reach, caller.access)) {
+    const outside = reach === "outside";
+    const calls = outside
+      ? " that reaches other folders or other people"
+      : " that stays in W Code and this folder";
+    const covered = tool.name + (typeof effect === "string" ? "" : calls);
+    const { allow } = yield* attempt(() =>
+      caller.ask({
+        id: crypto.randomUUID(),
+        name: `W Code tool ${tool.name}`,
+        detail: JSON.stringify(args, null, 2),
+        ...everyUse(covered, `${appServer} ${reach} ${tool.name}`),
+        ...(caller.project && { project: { id: caller.project, tool: tool.name, outside } }),
+      }),
+    );
+    if (!allow) return text("The user declined this.", true);
+    checked = yield* check();
+  }
+  if (signal.aborted) return yield* Fx.fail(toolError(signal.reason));
+  const result = yield* invoke(tool.run, args, caller, signal, checked);
+  if (typeof result === "string") return text(result);
+  if (result && typeof result === "object" && "content" in result) return result;
+  return yield* Fx.try({ try: () => text(JSON.stringify(result)), catch: toolError });
+});
+
+export class AgentTools extends Context.Service<
+  AgentTools,
+  {
+    call: (caller: Caller, params: unknown, signal: AbortSignal) => ReturnType<typeof dispatch>;
+  }
+>()("w-code/AgentTools") {}
+export const agentToolsLayer = (tools: ReadonlyMap<string, AgentTool>) =>
+  Layer.succeed(AgentTools, {
+    call: (caller, params, signal) => dispatch(tools, caller, params, signal),
+  });
+
 /**
  * The MCP server W Code gives to each run. A run gets a token of its own, which ends with the
  * run, so what a tool may do always follows from the thread that calls it.
  */
 export function agentServer(version = "0.1.0", about = instructions) {
   const tools = new Map<string, AgentTool>();
-  const runs = new Map<string, Caller | Promise<Caller | undefined>>();
+  const runs = new Map<string, Fx.Effect<Caller | undefined>>();
   const offered = (caller: Caller) =>
     [...tools.values()].filter((tool) => tool.offered?.(caller) ?? true);
 
+  const layer = agentToolsLayer(tools);
   async function call(caller: Caller, params: unknown, gone: AbortSignal) {
-    const { name, arguments: given = {} } = (params ?? {}) as {
-      name?: string;
-      arguments?: Record<string, unknown>;
-    };
-    const tool = typeof name === "string" ? tools.get(name) : undefined;
-    if (!tool || (tool.offered && !tool.offered(caller)))
-      return text(`This thread has no tool named ${name}.`, true);
-    const args = Object.fromEntries(Object.entries(given ?? {}).filter(([, value]) => value != null));
-    const wrong = problem(tool, args);
-    if (wrong) return text(wrong, true);
     const signal = AbortSignal.any([caller.signal, gone]);
+    const work = Fx.flatMap(AgentTools, (tools) => tools.call(caller, params, signal)).pipe(
+      Fx.provide(layer),
+    );
     try {
-      let checked = await tool.check?.(args, caller);
-      const { effect } = tool;
-      const reach = typeof effect === "string" ? effect : await effect(args, caller);
-      if (asksFirst(reach, caller.access)) {
-        const outside = reach === "outside";
-        const calls = outside
-          ? " that reaches other folders or other people"
-          : " that stays in W Code and this folder";
-        const covered = tool.name + (typeof effect === "string" ? "" : calls);
-        const { allow } = await caller.ask({
-          id: crypto.randomUUID(),
-          name: `W Code tool ${tool.name}`,
-          detail: JSON.stringify(args, null, 2),
-          ...everyUse(covered, `${appServer} ${reach} ${tool.name}`),
-          ...(caller.project && { project: { id: caller.project, tool: tool.name, outside } }),
-        });
-        if (!allow) return text("The user declined this.", true);
-        checked = await tool.check?.(args, caller);
-      }
       signal.throwIfAborted();
-      const result = await tool.run(args, caller, signal, checked);
-      if (typeof result === "string") return text(result);
-      if (result && typeof result === "object" && "content" in result) return result;
-      return text(JSON.stringify(result));
-    } catch (error) {
-      return text(error instanceof Error ? error.message : String(error), true);
+      return await Fx.runPromise(work, { signal });
+    } catch (failure) {
+      return text(toolError(signal.aborted ? signal.reason : failure).message, true);
     }
   }
   function answer(caller: Caller, { method, params }: Message) {
@@ -292,12 +345,12 @@ export function agentServer(version = "0.1.0", about = instructions) {
     admit(caller: Caller, origin: string) {
       const token = crypto.randomUUID() + crypto.randomUUID().replaceAll("-", "");
       let over: AbortController;
-      let next: PromiseWithResolvers<Caller | undefined> | undefined;
+      let next: Deferred.Deferred<Caller | undefined> | undefined;
       const enter = (caller: Caller) => {
         over = new AbortController();
         const bound = { ...caller, signal: AbortSignal.any([caller.signal, over.signal]) };
-        runs.set(token, bound);
-        next?.resolve(bound);
+        runs.set(token, Fx.succeed(bound));
+        if (next) Deferred.doneUnsafe(next, Exit.succeed(bound));
         next = undefined;
       };
       enter(caller);
@@ -315,14 +368,14 @@ export function agentServer(version = "0.1.0", about = instructions) {
         /** Between two turns of one process. A call then waits for the next `enter`. */
         rest() {
           over.abort();
-          next ??= Promise.withResolvers();
-          runs.set(token, next.promise);
+          next ??= Deferred.makeUnsafe();
+          runs.set(token, Deferred.await(next));
         },
         enter,
         end() {
           runs.delete(token);
           over.abort();
-          next?.resolve(undefined);
+          if (next) Deferred.doneUnsafe(next, Exit.succeed(undefined));
         },
       };
     },
@@ -331,7 +384,10 @@ export function agentServer(version = "0.1.0", about = instructions) {
       // The CLIs send no Origin. A page in a browser always does.
       if (request.headers.get("origin") !== null) return new Response(null, { status: 403 });
       const token = /^Bearer (\S+)$/.exec(request.headers.get("authorization") ?? "")?.[1];
-      const caller = known ?? (token === undefined ? undefined : await runs.get(token));
+      const admitted = token === undefined ? undefined : runs.get(token);
+      const caller =
+        known ??
+        (admitted && (await Fx.runPromise(admitted, { signal: request.signal }).catch(() => undefined)));
       if (!caller) return new Response(null, { status: 401 });
       if (request.method !== "POST") return new Response(null, { status: 405 });
       const message = (await request.json().catch(() => undefined)) as Message | undefined;
@@ -342,7 +398,9 @@ export function agentServer(version = "0.1.0", about = instructions) {
       // A notification asks for no answer.
       if (id === undefined) return new Response(null, { status: 202 });
       if (method === "tools/call")
-        return streamAnswer(id, async (gone) => ({ result: await call(caller, params, gone) }));
+        return streamAnswer(id, async (gone) => ({
+          result: await call(caller, params, AbortSignal.any([request.signal, gone])),
+        }));
       const result = answer(caller, message!);
       return result
         ? Response.json({ jsonrpc: "2.0", id, result })

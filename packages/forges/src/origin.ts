@@ -1,3 +1,6 @@
+import { Effect } from "effect";
+import { ForgeCommand, commandLayer } from "./command";
+import { runProvider } from "./operation";
 import { runState, together, webUrl } from "./checks";
 import { createApi, path, ServiceError, utc, type Api, type Fetch } from "./http";
 import type { PullService } from "./pulls";
@@ -13,29 +16,21 @@ const signedOut = "The Origin CLI is not signed in. Run origin auth login in a t
 export type OriginCli = (
   args: string[],
   input?: string,
+  signal?: AbortSignal,
 ) => Promise<{ code: number | null; out: string; error: string } | undefined>;
 
-export const originCli: OriginCli = async (args, input) => {
-  const exe = Bun.which("origin", { PATH: process.env.PATH });
-  if (!exe) return;
+export const runOrigin = Effect.fn("origin.run")(function* (args: string[], input?: string) {
+  const command = yield* ForgeCommand;
+  const executable = command.which("origin");
+  if (!executable) return;
   const env: Record<string, string | undefined> = { ...process.env, NO_COLOR: "1" };
   for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"]) delete env[key];
-  const proc = Bun.spawn([exe, ...args], {
-    env,
-    stdin: input === undefined ? "ignore" : new TextEncoder().encode(input),
-    stdout: "pipe",
-    stderr: "pipe",
-    timeout: 30_000,
-    maxBuffer: 16 * 1024 * 1024,
-    windowsHide: true,
-  });
-  const [out, error, code] = await Promise.all([
-    new Response(proc.stdout).text(),
-    new Response(proc.stderr).text(),
-    proc.exited,
-  ]);
+  const { code, out, error } = yield* command.run({ executable, args, env, input, timeout: 30_000 });
   return { code, out, error };
-};
+});
+
+export const originCli: OriginCli = (args, input, signal) =>
+  runProvider(Effect.provide(runOrigin(args, input), commandLayer), signal);
 
 export type OriginStatus = { account?: string };
 /** Undefined when the CLI is not installed. Only the email leaves this function. */
@@ -53,11 +48,12 @@ export async function originStatus(cli: OriginCli = originCli): Promise<OriginSt
 /** Sends what `createApi` built through the CLI, and reads the status its failure names. */
 const throughCli =
   (cli: OriginCli): Fetch =>
-  async (url, { method = "GET", body }) => {
+  async (url, { method = "GET", body, signal }) => {
     const input = typeof body === "string" ? body : undefined;
     const said = await cli(
       ["api", "-X", method, ...(input === undefined ? [] : ["--input", "-"]), url.slice(base.length)],
       input,
+      signal ?? undefined,
     );
     if (said?.code === 0) return new Response(said.out);
     const text = `${said?.error}\n${said?.out}`;
@@ -146,15 +142,17 @@ const verdicts: Record<string, string> = {
 };
 
 /** What a list of the API holds, up to 500. Each page starts the CLI again. */
-async function all<K extends string, T>(api: Api, at: string, key: K) {
-  const items: T[] = [];
-  let pageToken: string | undefined;
-  for (let read = 1; ; read++) {
-    const page = await api.get<Paged<K, T>>(at, { pageSize: 100, pageToken });
-    items.push(...((page[key] as T[] | undefined) ?? []));
-    pageToken = page.nextPageToken || undefined;
-    if (!pageToken || read === 5) return { items, more: !!pageToken };
-  }
+function all<K extends string, T>(api: Api, at: string, key: K) {
+  return Effect.gen(function* () {
+    const items: T[] = [];
+    let pageToken: string | undefined;
+    for (let read = 1; ; read++) {
+      const page: Paged<K, T> = yield* api.effects.get<Paged<K, T>>(at, { pageSize: 100, pageToken });
+      items.push(...((page[key] as T[] | undefined) ?? []));
+      pageToken = page.nextPageToken || undefined;
+      if (!pageToken || read === 5) return { items, more: !!pageToken };
+    }
+  });
 }
 
 export function originPulls(api: Api, repository: string, email: string): PullService {
@@ -237,35 +235,45 @@ export function originPulls(api: Api, repository: string, email: string): PullSe
             sortBy: sort === "updated" ? "updated" : "created",
             direction: sort === "oldest" ? "asc" : "desc",
           };
-      let pageToken = after ?? undefined;
-      for (let read = 1; ; read++) {
-        const page = await api.get<Paged<"pullRequests", Row> & { totalCount?: number }>(
-          searched ? "/search/pulls" : root + "/pulls",
-          { ...query, pageSize: 50, pageToken },
-        );
-        const next = page.nextPageToken || null;
-        const rows = (page.pullRequests ?? []).filter(wanted).map(row);
-        // "closed" holds merged ones too, so a page may have no match at all.
-        if (rows.length || !next || read === 5) return { rows, total: page.totalCount ?? null, next };
-        pageToken = next;
-      }
+      return api.run(
+        Effect.gen(function* () {
+          let pageToken = after ?? undefined;
+          for (let read = 1; ; read++) {
+            const page = yield* api.effects.get<Paged<"pullRequests", Row> & { totalCount?: number }>(
+              searched ? "/search/pulls" : root + "/pulls",
+              { ...query, pageSize: 50, pageToken },
+            );
+            const next = page.nextPageToken || null;
+            const rows = (page.pullRequests ?? []).filter(wanted).map(row);
+            // "closed" holds merged ones too, so a page may have no match at all.
+            if (rows.length || !next || read === 5)
+              return { rows, total: page.totalCount ?? null, next };
+            pageToken = next;
+          }
+        }),
+      );
     },
     async detail(number) {
       const pull = root + path`/pulls/${number}`;
-      const [item, comments, reviews, asked] = await Promise.all([
-        api.get<Row>(pull),
-        all<"comments", Comment>(api, pull + "/comments", "comments"),
-        all<"reviews", Review>(api, pull + "/reviews", "reviews"),
-        api.get<{ reviewers?: Reviewer[] }>(pull + "/requested_reviewers"),
-      ]).catch((error) => {
-        throw error instanceof ServiceError && error.status === 404
-          ? Error("Pull request unavailable. Check the number and repository access.")
-          : error;
-      });
-      const checks = await all<"checkRuns", Run>(
-        api,
-        root + path`/commits/${item.head.sha}/check-runs`,
-        "checkRuns",
+      const [item, comments, reviews, asked] = await api
+        .run(
+          Effect.all(
+            [
+              api.effects.get<Row>(pull),
+              all<"comments", Comment>(api, pull + "/comments", "comments"),
+              all<"reviews", Review>(api, pull + "/reviews", "reviews"),
+              api.effects.get<{ reviewers?: Reviewer[] }>(pull + "/requested_reviewers"),
+            ],
+            { concurrency: "unbounded" },
+          ),
+        )
+        .catch((error) => {
+          throw error instanceof ServiceError && error.status === 404
+            ? Error("Pull request unavailable. Check the number and repository access.")
+            : error;
+        });
+      const checks = await api.run(
+        all<"checkRuns", Run>(api, root + path`/commits/${item.head.sha}/check-runs`, "checkRuns"),
       );
       const runs = checks.items.map((run) => ({
         name: run.name,
@@ -326,24 +334,31 @@ export function originPulls(api: Api, repository: string, email: string): PullSe
       };
     },
     async files(number, at) {
-      let pageToken: string | undefined;
-      for (let read = 1; ; read++) {
-        // The pages before this one are only passed for their token.
-        const page = await api.get<Paged<"files", File>>(root + path`/pulls/${number}` + "/files", {
-          pageSize: 30,
-          pageToken,
-          excludePatch: read < at || undefined,
-        });
-        if (read === at)
-          return (page.files ?? []).map(({ filename, additions, deletions, patch }) => ({
-            filename,
-            additions,
-            deletions,
-            patch: patch?.replace(/\n$/, "") || undefined,
-          }));
-        pageToken = page.nextPageToken || undefined;
-        if (!pageToken) return [];
-      }
+      return api.run(
+        Effect.gen(function* () {
+          let pageToken: string | undefined;
+          for (let read = 1; ; read++) {
+            // The pages before this one are only passed for their token.
+            const page = yield* api.effects.get<Paged<"files", File>>(
+              root + path`/pulls/${number}` + "/files",
+              {
+                pageSize: 30,
+                pageToken,
+                excludePatch: read < at || undefined,
+              },
+            );
+            if (read === at)
+              return (page.files ?? []).map(({ filename, additions, deletions, patch }) => ({
+                filename,
+                additions,
+                deletions,
+                patch: patch?.replace(/\n$/, "") || undefined,
+              }));
+            pageToken = page.nextPageToken || undefined;
+            if (!pageToken) return [];
+          }
+        }),
+      );
     },
     defaultBranch: async () => (await api.get<{ defaultBranch: string }>(root)).defaultBranch,
     async openFor(branch) {

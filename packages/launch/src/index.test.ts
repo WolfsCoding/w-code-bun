@@ -2,11 +2,42 @@ import { afterAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { editorArgs, launcher } from ".";
+import * as Effect from "effect/Effect";
+import { EditorLauncher, LaunchError, editorArgs, launcher } from ".";
 import { runsWhenOpened } from "@w-code/contracts/open";
 
 const folder = mkdtempSync(join(tmpdir(), "wcb-launch-"));
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
+
+test("a spawn failure invalidates discovery and the next open detaches the new editor", async () => {
+  let probes = 0;
+  const calls: string[] = [];
+  const layer = EditorLauncher.layer(
+    () => true,
+    {},
+    {
+      find: ({ id }) => (id === "vscode" ? "editor-" + ++probes : undefined),
+      isDirectory: () => false,
+      spawn: (program) => {
+        calls.push(program);
+        if (probes === 1) throw Error("moved");
+        return { unref: () => calls.push("unref"), exited: Promise.resolve(0) };
+      },
+    },
+  );
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const service = yield* EditorLauncher;
+      expect(yield* service.editors).toEqual([{ id: "vscode", label: "VS Code" }]);
+      const open = service.open("vscode", "/project/file", "/project");
+      expect(yield* Effect.flip(open)).toBeInstanceOf(LaunchError);
+      yield* open;
+      yield* service.editors;
+    }).pipe(Effect.provide(layer)),
+  );
+  expect(calls).toEqual(["editor-1", "editor-2", "unref"]);
+  expect(probes).toBe(2);
+});
 
 test("each editor gets the file, the line and the folder its own way", () => {
   const at = { root: "/p", folder: false, place: { line: 3, column: 5 } };

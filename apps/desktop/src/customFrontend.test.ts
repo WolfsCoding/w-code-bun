@@ -27,6 +27,53 @@ test("only a folder with index.html counts as a build", () => {
 });
 
 const refuse = async () => false;
+test("stopping the trusted frontend cancels reconnect and discards late startup", async () => {
+  const root = join(profile, "late-start");
+  await mkdir(root);
+  const server = "http://127.0.0.1:1234";
+  const publicKey = "checkout";
+  const lost = Promise.withResolvers<void>();
+  const reconnect = Promise.withResolvers<AbortSignal>();
+  const closed = Promise.withResolvers<void>();
+  const connection = { server, publicKey, closed: lost.promise, close: () => closed.resolve() };
+  let attempts = 0;
+  const reloads: string[] = [];
+  const frontend = customFrontend(
+    root,
+    () => reloads.push("reload"),
+    async (_, key, signal) => {
+      if (++attempts === 1) return connection;
+      expect(key).toBe(publicKey);
+      reconnect.resolve(signal!);
+      return new Promise(() => {});
+    },
+  );
+  expect(await frontend.use(server, refuse)).toBeTrue();
+  lost.resolve();
+  const pending = await reconnect.promise;
+  frontend.stop();
+  await closed.promise;
+  expect(pending.aborted).toBeTrue();
+  const late = Promise.withResolvers<typeof connection>();
+  let discarded = false;
+  const restarted = customFrontend(
+    root,
+    () => reloads.push("reload"),
+    () => late.promise,
+  );
+  const starting = restarted.start();
+  restarted.stop();
+  late.resolve({
+    ...connection,
+    close: () => {
+      discarded = true;
+    },
+  });
+  await starting;
+  expect(discarded).toBeTrue();
+  expect(restarted.current).toBeUndefined();
+  expect(reloads).toEqual([]);
+});
 /** What a new start of the app shows. */
 async function restart(reload = () => {}) {
   const frontend = customFrontend(profile, reload);

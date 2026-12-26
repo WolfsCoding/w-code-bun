@@ -20,7 +20,8 @@ import { allIncluded, changeGroups, included, type ChangedFile, type Included } 
 import { CommitComposer, draftOf, saveDraft } from "./Commit";
 import { nextAction, type Plan } from "./next";
 import { PublishDialog } from "./PublishDialog";
-import { dismissRun, publish, useRun } from "./publishRun";
+import { runtime } from "../app/api";
+import { dismissRun, publishToHost, useRun } from "./publishRun";
 import { PullDialog } from "./Pull";
 import { RunSteps } from "./RunSteps";
 import { Checkbox } from "../ui/Checkbox";
@@ -179,12 +180,14 @@ export function Changes({
     if (blocked || !checkout) return;
     if (plan.push && !newBranch && !sure && branch === target?.main) return ask(plan);
     const { message, options } = draftOf(ws.root, branch);
-    void publish(ws, plan, {
-      ...{ thread, branch, checkout, message, options, newBranch, dirty, refresh },
-      keep: (at, message) => saveDraft(ws.root, at, { message }),
-      committed: (at) => saveDraft(ws.root, at, { message: "", options: { ...options, author: "" } }),
-      link: linkPull,
-    });
+    runtime.runFork(
+      publishToHost(ws.root, plan, {
+        ...{ thread, branch, checkout, message, options, newBranch, dirty, refresh },
+        keep: (at, message) => saveDraft(ws.root, at, { message }),
+        committed: (at) => saveDraft(ws.root, at, { message: "", options: { ...options, author: "" } }),
+        link: linkPull,
+      }),
+    );
   }
   function update() {
     if (Object.keys(buffers).some(dirty)) return error("Save your unsaved files first.");

@@ -3,7 +3,12 @@
 // and nothing can reach GitHub.
 import assert from "node:assert/strict";
 import { dirname, delimiter, join, resolve } from "node:path";
+import * as Schema from "effect/Schema";
 import { fakeIssues, type FakeIssue } from "./fakeIssues";
+
+const decodeInvocation = Schema.decodeUnknownSync(
+  Schema.Struct({ args: Schema.Array(Schema.String), input: Schema.String }),
+);
 
 export const repository = "northstar/orbit";
 export const viewer = "maya";
@@ -593,7 +598,7 @@ export async function fakeGithub(profile: string, pulls: FakePull[], given: Fake
     async fetch(request) {
       // The host looks at every local port for dev servers.
       if (request.method !== "POST") return new Response(null, { status: 404 });
-      const { args, input } = (await request.json()) as { args: string[]; input: string };
+      const { args, input } = decodeInvocation(await request.json());
       if (args[0] !== "api")
         return Response.json({ stdout: "github.com account " + viewer, stderr: "", code: 0 });
       // api --hostname github.com graphql …, or api --hostname github.com --method GET path …

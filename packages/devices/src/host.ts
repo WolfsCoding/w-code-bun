@@ -1,7 +1,8 @@
+import { Effect, Exit, Scope } from "effect";
+import { makeDeviceStreams } from "./streams";
 import {
   actionProblem,
   validMachineTarget,
-  videoChunks,
   type Device,
   type DeviceAction,
   type DeviceMachine,
@@ -12,6 +13,7 @@ import {
 import { localMachine } from "./local";
 import { createPlace, describeMachine, type Place } from "./place";
 import type { Found, Machine } from "./run";
+import { deviceIO, inDeviceScope } from "./session";
 import { sshMachine } from "./ssh";
 
 export type Devices = ReturnType<typeof createDevices>;
@@ -43,10 +45,13 @@ export function createDevices(options: {
   let version = 1;
   let wake = Promise.withResolvers<void>();
   let closed = false;
+  let closing: Promise<void> | undefined;
   const open = new Map<string, OpenDevices>();
   const starting = new Map<string, Promise<void>>();
   const stopping = new Set<string>();
-  const queues = new Map<string, Promise<unknown>>();
+  const owner = Scope.makeUnsafe("parallel");
+  const ending = new Set<Promise<unknown>>();
+  const streams = makeDeviceStreams(owner, (id) => running(id).driver);
   const frames = new Map<string, Promise<Buffer>>();
 
   function changed() {
@@ -91,9 +96,8 @@ export function createDevices(options: {
     const next = place.work.then(async () => {
       if (!counts()) return;
       let before = "";
-      await place.look(() => {
+      await place.look(counts, () => {
         before = JSON.stringify(state());
-        return counts();
       });
       if (!counts()) return;
       for (const [thread, { tabs }] of open)
@@ -111,13 +115,17 @@ export function createDevices(options: {
   const lookFor = (id: string) => lookAt(placeOf(id) ?? here);
   /** Ends what W Code started there, once a look that still runs is over. */
   function end(place: Place) {
-    place.work = place.work
+    const done = place.work
       .then(() => place.close())
       .then(() => {
         if (preferences.devices && places().includes(place)) return;
         place.forget();
         changed();
-      });
+      })
+      .finally(() => ending.delete(done));
+    // A removed machine is no longer in places(), but shutdown still owns its cleanup.
+    ending.add(done);
+    place.work = done;
   }
   function setMachines(names: DeviceMachine[]) {
     const before = others;
@@ -143,33 +151,39 @@ export function createDevices(options: {
     try {
       return await call;
     } catch (error) {
-      void lookFor(id);
+      if (!closed) void lookFor(id);
       throw error;
     }
   }
-  async function start(device: Found) {
+  const start = Effect.fn("Devices.start")(function* (device: Found) {
     let failure: string | undefined;
     const place = placeOf(device.id)!;
-    if (device.state === "stopped") await place.boot(device, (reason) => (failure = reason));
+    // A boot command cannot be cancelled. The place must finish stopping a late boot.
+    if (device.state === "stopped")
+      yield* deviceIO(() => place.boot(device, (reason) => (failure = reason))).pipe(
+        Effect.uninterruptible,
+      );
     const end = Date.now() + 180000;
     while (true) {
-      await lookAt(place);
+      yield* deviceIO(() => lookAt(place));
       requireEnabled();
       const now = find(device.id);
       if (now?.state === "running") return;
-      if (!now) throw Error(device.name + " was disconnected.");
+      if (!now) return yield* Effect.fail(Error(device.name + " was disconnected."));
       if (failure) {
         place.ours.delete(device.id);
-        throw Error(failure);
+        return yield* Effect.fail(Error(failure));
       }
-      if (Date.now() > end) throw Error(device.name + " did not start within three minutes.");
-      await Bun.sleep(interval);
+      if (Date.now() > end)
+        return yield* Effect.fail(Error(device.name + " did not start within three minutes."));
+      yield* Effect.sleep(interval);
     }
-  }
+  }, inDeviceScope(owner));
   async function openDevice(thread: string, id: string, agent = false) {
     requireEnabled();
     if (typeof thread !== "string" || !thread) throw Error("Unknown thread");
     if (!find(id)) await look();
+    requireEnabled();
     const device = find(id);
     if (!device) throw Error("Unknown device. Refresh the list.");
     if (device.state === "unavailable") throw Error(device.note);
@@ -180,7 +194,7 @@ export function createDevices(options: {
     if (device.state !== "running" && !starting.has(id))
       starting.set(
         id,
-        start(device).finally(() => {
+        Effect.runPromise(start(device)).finally(() => {
           starting.delete(id);
           changed();
         }),
@@ -216,16 +230,10 @@ export function createDevices(options: {
     }
   }
   function act(id: string, action: DeviceAction) {
-    const { driver } = running(id);
+    running(id);
     const problem = actionProblem(action);
     if (problem) throw Error(problem);
-    // Two fingers on one screen would mix their gestures up.
-    const next = (queues.get(id) ?? Promise.resolve()).then(() => driver.act(action));
-    queues.set(
-      id,
-      next.catch(() => {}),
-    );
-    return guarded(id, next);
+    return guarded(id, Effect.runPromise(streams.act(id, action)));
   }
 
   const methods: {
@@ -298,57 +306,20 @@ export function createDevices(options: {
     forAgents: () => preferences.devices && preferences.agentDevices && !closed,
     /** The screen as a PNG. Views that ask at the same time share one picture. */
     frame(id: string) {
-      const { driver } = running(id);
+      running(id);
       let frame = frames.get(id);
       if (!frame) {
-        frame = guarded(id, driver.screenshot()).finally(() => frames.delete(id));
+        frame = guarded(id, Effect.runPromise(streams.screenshot(id))).finally(() => frames.delete(id));
         frames.set(id, frame);
       }
       return frame;
     },
     /** The screen as it changes. Each part is its length in four bytes, its kind and the video. */
-    async video(id: string) {
-      const { driver } = running(id);
-      if (!driver.watch) throw Error("This device has no live video.");
-      let stream!: ReadableStreamDefaultController<Uint8Array>;
-      let leave = () => {};
-      let over = false;
-      const body = new ReadableStream<Uint8Array>(
-        {
-          start: (controller) => void (stream = controller),
-          cancel() {
-            over = true;
-            leave();
-          },
-        },
-        new ByteLengthQueuingStrategy({ highWaterMark: 8 * 1024 * 1024 }),
-      );
-      function end() {
-        if (over) return;
-        over = true;
-        leave();
-        stream.close();
-      }
-      const watching = driver.watch({
-        chunk(kind, data) {
-          if (over) return;
-          // A page that falls this far behind starts again with a new picture.
-          if (stream.desiredSize! < 0) return end();
-          const part = new Uint8Array(5 + data.length);
-          new DataView(part.buffer).setUint32(0, data.length);
-          part[4] = videoChunks[kind];
-          part.set(data, 5);
-          stream.enqueue(part);
-        },
-        ended: end,
-      });
-      leave = await guarded(id, watching);
-      if (over) leave();
-      return body;
-    },
-    screenshot: (id: string) => guarded(id, running(id).driver.screenshot()),
+    video: (id: string) => guarded(id, Effect.runPromise(streams.video(id))),
+    screenshot: (id: string) => guarded(id, Effect.runPromise(streams.screenshot(id))),
     tree: (id: string) => running(id).driver.tree(),
     configure({ devices, agentDevices, deviceMachines = [] }: Preferences) {
+      if (closed) return;
       const was = preferences;
       preferences = { devices, agentDevices, deviceMachines };
       const moved = JSON.stringify(was.deviceMachines) !== JSON.stringify(deviceMachines);
@@ -362,11 +333,21 @@ export function createDevices(options: {
       if (moved && devices && here.listed)
         for (const place of others) if (!place.listed) void lookAt(place);
     },
-    async close() {
-      if (closed) return;
+    close() {
+      if (closing) return closing;
       closed = true;
       wake.resolve();
-      await Promise.all(places().map((place) => place.close()));
+      // Start every stop command synchronously before the host may exit.
+      const released = Effect.runPromise(Scope.close(owner, Exit.void));
+      closing = Promise.allSettled([
+        released,
+        ...ending,
+        ...places().flatMap((place) => [place.close(), place.work]),
+      ]).then((results) => {
+        const failed = results.find((result) => result.status === "rejected");
+        if (failed) throw failed.reason;
+      });
+      return closing;
     },
   };
 }

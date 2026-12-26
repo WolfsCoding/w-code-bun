@@ -6,13 +6,17 @@ import assert from "node:assert/strict";
 import { fixture } from "@w-code/testing/fixture";
 import { tip } from "@w-code/testing/ui";
 import { startHost } from "@w-code/server";
+import { withCleanup } from "../cleanup";
 import { repoPath } from "@w-code/testing/repo";
 
 const project = await fixture();
-const host = startHost({ ...project, assets: repoPath("dist") });
-const browser = await chromium.launch();
-const shots = process.env.WCB_SEARCH_SHOTS;
-try {
+await withCleanup(async (defer) => {
+  defer(() => rm(project.profile, { recursive: true, force: true }));
+  const host = startHost({ ...project, assets: repoPath("dist") });
+  defer(() => host.close());
+  const browser = await chromium.launch();
+  defer(() => browser.close());
+  const shots = process.env.WCB_SEARCH_SHOTS;
   const page = await browser.newPage({ viewport: { width: 1550, height: 824 } });
   const errors: string[] = [];
   page.on("pageerror", (error) => {
@@ -430,8 +434,4 @@ try {
   console.log(
     "Search integration passed: grouped results, wrap, filters, keyboard and clicked match selection, regex errors, replace preview, cancel, cross-thread unsaved search, local live edits, stable match dismissal, dirty replace, Undo, recovery, mixed disk conflict, all, single, refresh, focus and responsive layout.",
   );
-} finally {
-  await browser.close();
-  host.close();
-  await rm(project.profile, { recursive: true, force: true });
-}
+});

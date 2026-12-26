@@ -1,3 +1,6 @@
+import { Effect, Fiber, Result } from "effect";
+import { alarm, clockLayer, systemClock, type TaskClock } from "@w-code/tasks/clock";
+import { taskError, taskIO, taskScope } from "./runtime";
 import { providerNames, type Found } from "@w-code/agents/providers";
 import type { Database } from "bun:sqlite";
 import { statSync } from "node:fs";
@@ -32,27 +35,13 @@ import {
 import type { McpSecrets } from "../mcp/mcp";
 import { openedItems, type Source } from "./opened";
 import type { RunPlace } from "./runPlace";
-import { runScript } from "./scripts";
+import { script } from "./scripts";
 import { taskSteps } from "./taskSteps";
 import { webhookLog } from "./webhookLog";
 import { stepOf, workflowRuns, type StepEnd } from "./workflows";
 import { webhooks, type Answer } from "./webhooks";
 
-export type TaskClock = {
-  now: () => number;
-  /** The time zone daily and weekly runs are counted in. */
-  zone: () => string;
-  /** Calls `run` once after `ms`. Returns what cancels it. */
-  after: (ms: number, run: () => void) => () => void;
-};
-export const systemClock: TaskClock = {
-  now: Date.now,
-  zone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
-  after(ms, run) {
-    const timer = setTimeout(run, ms);
-    return () => clearTimeout(timer);
-  },
-};
+export { systemClock, type TaskClock } from "@w-code/tasks/clock";
 type Ending = Extract<WireEvent, { type: "error" | "end" }> & { result?: string };
 type Deps = {
   /** Names a custom frontend. Only the built-in workbench schedules tasks. */
@@ -151,6 +140,7 @@ export async function lastEvent(response: Response): Promise<Ending> {
 const refuse = async (): Promise<never> => {
   throw Error(tasksUnavailable);
 };
+const alreadyClosed = Promise.resolve();
 const unavailable = {
   methods: {
     tasks: refuse,
@@ -176,7 +166,7 @@ const unavailable = {
   delivered() {},
   resume() {},
   forget() {},
-  close() {},
+  close: () => alreadyClosed,
 };
 
 /**
@@ -187,6 +177,8 @@ const unavailable = {
 export function scheduledTasks(db: Database, deps: Deps) {
   if (deps.frontend !== undefined) return unavailable;
   const clock = deps.clock ?? systemClock;
+  const time = clockLayer(clock);
+  const jobs = taskScope();
   db.exec(`
     CREATE TABLE IF NOT EXISTS scheduledTasks(
       id TEXT PRIMARY KEY, data TEXT NOT NULL, cursor INTEGER NOT NULL);
@@ -207,19 +199,22 @@ export function scheduledTasks(db: Database, deps: Deps) {
       db.exec(`ALTER TABLE scheduledRuns ADD COLUMN ${name} ${type}`);
   const steps = taskSteps(db);
   const flows = workflowRuns(db, {
+    jobs,
     now: clock.now,
     steps,
-    async start(flow, step, prompt, claim) {
-      const target = await destination(flow.task, step, flow.worktree);
-      if (typeof target === "string") throw Error(target);
-      return launch(flow.task, step, prompt, target, ({ id }) => claim(id), flow.request);
-    },
-    async goOn({ task }, step, id) {
-      const found = await deps.thread(id);
-      const project = deps.projects().find((item) => item.id === found?.thread.project);
-      if (!found || !project || !deps.goesOn(found.thread)) return;
-      return launch(task, step, CONTINUE_PROMPT, { project, ...found }, () => {});
-    },
+    start: (flow, step, prompt, claim) =>
+      Effect.gen(function* () {
+        const target = yield* destination(flow.task, step, flow.worktree);
+        if (typeof target === "string") return yield* Effect.fail(taskError("destination", target));
+        return yield* launch(flow.task, step, prompt, target, ({ id }) => claim(id), flow.request);
+      }),
+    goOn: ({ task }, step, id) =>
+      Effect.gen(function* () {
+        const found = yield* taskIO("thread", () => deps.thread(id));
+        const project = deps.projects().find((item) => item.id === found?.thread.project);
+        if (!found || !project || !deps.goesOn(found.thread)) return;
+        return yield* launch(task, step, CONTINUE_PROMPT, { project, ...found }, () => {});
+      }),
     stop: deps.stop,
     settle: finish,
     changed,
@@ -385,11 +380,16 @@ export function scheduledTasks(db: Database, deps: Deps) {
       return task && signatureOf(task);
     },
     deliver,
+    jobs,
   );
   const syncHooks = () =>
     hooks.sync(all().flatMap((task) => (task.schedule.kind === "webhook" ? [task.id] : [])));
 
   let closed = false;
+  let shutdown: Promise<void> | undefined;
+  function requireOpen() {
+    if (closed) throw Error("The scheduler is closed.");
+  }
   let version = 0;
   let cancel: (() => void) | undefined;
   const waiters = new Set<() => void>();
@@ -417,8 +417,13 @@ export function scheduledTasks(db: Database, deps: Deps) {
         : nextRun(task.schedule, task.cursor, zone);
       if (next !== null) times.push(next);
     }
-    if (times.length)
-      cancel = clock.after(Math.min(Math.max(Math.min(...times) - clock.now(), 0), HEARTBEAT), tick);
+    if (times.length) wakeAt(Math.min(...times));
+  }
+  function wakeAt(deadline: number) {
+    const timer = jobs.fork(
+      alarm(deadline, HEARTBEAT).pipe(Effect.provide(time), Effect.andThen(Effect.sync(tick))),
+    );
+    cancel = () => void Effect.runFork(Fiber.interrupt(timer));
   }
   function changed() {
     version++;
@@ -427,8 +432,12 @@ export function scheduledTasks(db: Database, deps: Deps) {
     arm();
   }
   /** Why a task, or a step of one, cannot run now, or where it runs. Its run can have a worktree. */
-  async function destination(task: TaskSettings, step = 1, worktree?: string) {
-    const found = task.thread ? await deps.thread(task.thread) : undefined;
+  const destination = Effect.fn("tasks.destination")(function* (
+    task: TaskSettings,
+    step = 1,
+    worktree?: string,
+  ) {
+    const found = task.thread ? yield* taskIO("thread", () => deps.thread(task.thread!)) : undefined;
     // A thread can be in another project by now. Its run follows it there.
     const id = found?.thread.project ?? task.project;
     const project = deps.projects().find((item) => item.id === id);
@@ -448,20 +457,23 @@ export function scheduledTasks(db: Database, deps: Deps) {
     }
     const { provider, account } = found?.thread ?? stepOf(task, step);
     // A turn of an added account looks for its CLI itself.
-    if (!account && !(await deps.providers())[provider])
+    if (!account && !(yield* taskIO("providers", deps.providers))[provider])
       return providerNames[provider] + " is not installed.";
     return { project, workspace, thread: found?.thread, worktree };
-  }
+  });
   /** Why the gate script of a task keeps a run from starting, if it does. */
-  async function refusedByGate(gate: string, cwd: string) {
-    try {
-      const code = await runScript(gate, { cwd, timeout: GATE_LIMIT, signal: closing.signal });
-      if (code === "late") return "The gate script took longer than a minute.";
-      return code === 0 ? undefined : gateClosed;
-    } catch {
-      return "The gate script could not run.";
-    }
-  }
+  const refusedByGate = (gate: string, cwd: string) =>
+    script(gate, { cwd, timeout: GATE_LIMIT, signal: closing.signal }).pipe(
+      Effect.match({
+        onFailure: () => "The gate script could not run.",
+        onSuccess: (code) =>
+          code === "late"
+            ? "The gate script took longer than a minute."
+            : code === 0
+              ? undefined
+              : gateClosed,
+      }),
+    );
   /** What a run sends into a new thread, or into the one its task continues. */
   function turn(
     task: TaskSettings,
@@ -525,14 +537,15 @@ export function scheduledTasks(db: Database, deps: Deps) {
   }
   function finish(run: number, outcome: TaskRun["outcome"], reason: string | null) {
     stopped.delete(run);
-    places.get(run)?.release();
+    const place = places.get(run);
+    if (place) jobs.fork(Effect.uninterruptible(Effect.promise(async () => place.release())));
     places.delete(run);
     endRun.run(outcome, reason, run);
     changed();
     pump();
   }
   /** Starts a turn of a task or step. `claim` records its run in the transaction of the turn. */
-  async function launch(
+  const launch = Effect.fn("tasks.launch")(function* (
     task: TaskSettings,
     step: number,
     prompt: string,
@@ -540,32 +553,38 @@ export function scheduledTasks(db: Database, deps: Deps) {
     claim: (thread: Thread) => void,
     request?: WebhookRequest,
   ) {
+    if (closed) return yield* Effect.fail(taskError("start", "W Code closed during this run."));
     if (prompt.length > maxFilledPrompt)
-      throw Error("Its prompt is longer than 100,000 characters with the results before it.");
+      return yield* Effect.fail(
+        taskError("prompt", "Its prompt is longer than 100,000 characters with the results before it."),
+      );
     const bound = target.thread;
     const { thread, job, active } = turn(task, step, prompt, target, request?.about);
-    const { done } = await deps.start(job, () => {
-      claim(thread);
-      if (!bound) saveSeed.run(thread.id, thread.project, JSON.stringify(thread));
-    });
+    const { done } = yield* taskIO("start", () =>
+      deps.start(job, () => {
+        if (closed) throw Error("W Code closed during this run.");
+        claim(thread);
+        if (!bound) saveSeed.run(thread.id, thread.project, JSON.stringify(thread));
+      }),
+    );
     if (bound) continued.set(active.id, active);
     const failed = (error: unknown): StepEnd => stepEnd({ type: "error", value: String(error) });
-    return { thread: thread.id, done: done.then(stepEnd, failed) };
-  }
+    return { thread: thread.id, done: Effect.promise(() => done.then(stepEnd, failed)) };
+  });
   /** Why a new run of a task has to wait for another one. `waited` is a run that has waited. */
   function held(task: string, waited?: number) {
     if (working(task)) return "The previous run was still working.";
     if (waited === undefined && open.get(task)) return "The previous run was still waiting.";
   }
-  async function fire(task: Task, cause?: Cause, waited?: number) {
-    const at = slotOf(cause);
-    firing.add(task.id);
+  function fire(task: Task, cause?: Cause, waited?: number) {
     let waits = false;
     let place: RunPlace | undefined;
-    try {
-      let target = held(task.id, waited) ?? (await destination(task));
+    return Effect.gen(function* () {
+      const at = slotOf(cause);
+      firing.add(task.id);
+      let target = held(task.id, waited) ?? (yield* destination(task));
       if (at && waited === undefined && task.gate && typeof target !== "string")
-        target = (await refusedByGate(task.gate, target.workspace)) ?? target;
+        target = (yield* refusedByGate(task.gate, target.workspace)) ?? target;
       if (closed) return;
       const current = read(task.id);
       // The task can be removed, switched off, paused or saved again while the checks ran.
@@ -599,25 +618,34 @@ export function scheduledTasks(db: Database, deps: Deps) {
         const stop = new AbortController();
         preparing.set(run, stop);
         changed();
-        try {
-          const { year, month, day } = wallClock(clock.now(), clock.zone());
-          const date = [year, month, day].map((part) => String(part).padStart(2, "0")).join("-");
-          const { base } = task.start;
-          const { project } = target;
-          place = await deps.place(project, { base, task: task.name, day: date }, stop.signal);
-        } catch (error) {
+        const { year, month, day } = wallClock(clock.now(), clock.zone());
+        const date = [year, month, day].map((part) => String(part).padStart(2, "0")).join("-");
+        const { base } = task.start;
+        const { project } = target;
+        // The host may finish creating a worktree after shutdown was requested. Wait for
+        // ownership before interrupting so the finalizer can still discard it.
+        const prepared = yield* taskIO("worktree", () =>
+          deps.place(project, { base, task: task.name, day: date }, stop.signal),
+        ).pipe(
+          Effect.tap((made) =>
+            Effect.sync(() => {
+              place = made;
+            }),
+          ),
+          Effect.ensuring(Effect.sync(() => preparing.delete(run))),
+          Effect.result,
+          Effect.uninterruptible,
+        );
+        if (Result.isFailure(prepared)) {
           if (closed) return;
-          const reason = error instanceof Error ? error.message : String(error);
-          return skip(task, cause, stop.signal.aborted ? unstarted : reason, run);
-        } finally {
-          preparing.delete(run);
+          return skip(task, cause, stop.signal.aborted ? unstarted : prepared.failure.message, run);
         }
         if (closed) return;
         const latest = read(task.id);
         if (!latest) return;
         if (stop.signal.aborted) return skip(task, cause, unstarted, run);
         if (cause && (!latest.enabled || paused())) return skip(task, cause, lapsed, run);
-        target = { ...target, workspace: place.root, worktree: place.root };
+        target = { ...target, workspace: prepared.success.root, worktree: prepared.success.root };
       }
       const request = cause && "request" in cause ? cause.request : undefined;
       if (task.steps) {
@@ -628,40 +656,46 @@ export function scheduledTasks(db: Database, deps: Deps) {
         })();
         if (place) places.set(run, place);
         place = undefined;
-        return await flows.advance(run);
+        return yield* flows.advance(run);
       }
       let run = 0;
-      try {
-        const prompt = fillPrompt(task.prompt, { request });
-        const started = (thread: Thread) => {
-          run = record(task.id, cause, waited, "running", null, thread.id);
-          if (place) places.set(run, place);
-          place = undefined;
-          if (current.thread === null) {
-            const { id, cursor, ...settings } = read(task.id)!;
-            saveRow.run(id, JSON.stringify({ ...settings, thread: thread.id }), cursor);
-          }
-        };
-        const { thread, done } = await launch(task, 1, prompt, target, started, request);
-        if (stopped.has(run)) deps.stop(thread);
-        void done.then(({ outcome, reason }) => {
-          // A closing host interrupts the turn. The next start records that.
-          if (!closed) finish(run, outcome, reason);
-        });
-      } catch (error) {
+      const prompt = fillPrompt(task.prompt, { request });
+      const started = (thread: Thread) => {
+        run = record(task.id, cause, waited, "running", null, thread.id);
+        if (place) places.set(run, place);
+        place = undefined;
+        if (current.thread === null) {
+          const { id, cursor, ...settings } = read(task.id)!;
+          saveRow.run(id, JSON.stringify({ ...settings, thread: thread.id }), cursor);
+        }
+      };
+      const launched = yield* Effect.result(launch(task, 1, prompt, target, started, request));
+      if (Result.isFailure(launched)) {
         if (closed) return;
         // The user can send a message while the run was being checked.
         if (bound && deps.busy(bound.id)) return wait();
-        skip(task, cause, error instanceof Error ? error.message : String(error), waited);
+        return skip(task, cause, launched.failure.message, waited);
       }
-    } finally {
-      firing.delete(task.id);
-      await place?.discard();
-      if (!closed) {
-        changed();
-        if (!waits) pump();
-      }
-    }
+      const { thread, done } = launched.success;
+      if (stopped.has(run)) deps.stop(thread);
+      jobs.fork(
+        Effect.map(done, ({ outcome, reason }) => {
+          // A closing host interrupts the turn. The next start records that.
+          if (!closed) finish(run, outcome, reason);
+        }),
+      );
+    }).pipe(
+      Effect.ensuring(
+        Effect.gen(function* () {
+          firing.delete(task.id);
+          if (place) yield* Effect.promise(() => place!.discard());
+          if (!closed) {
+            changed();
+            if (!waits) pump();
+          }
+        }),
+      ),
+    );
   }
   /** Starts the runs that waited and can start now. `free` limits it to these threads. */
   function pump(free?: Set<string>) {
@@ -674,7 +708,7 @@ export function scheduledTasks(db: Database, deps: Deps) {
       else if (task.thread && (deps.busy(task.thread) || (free && !free.has(task.thread)))) continue;
       else {
         waiting.delete(run);
-        void fire(task, cause, run);
+        jobs.fork(fire(task, cause, run));
       }
     }
   }
@@ -745,7 +779,7 @@ export function scheduledTasks(db: Database, deps: Deps) {
     } catch (error) {
       // Such as a full disk. Thrown from a timer, it would end the app with every agent.
       console.error("Could not look for scheduled tasks.", error);
-      cancel ??= clock.after(HEARTBEAT, tick);
+      if (!cancel) wakeAt(clock.now() + HEARTBEAT);
     }
   }
   function lookForWork() {
@@ -757,14 +791,14 @@ export function scheduledTasks(db: Database, deps: Deps) {
       for (const task of all()) {
         if (!task.enabled || firing.has(task.id)) continue;
         const looks = lookingFor(task);
-        if (looks) void opened.look(looks);
+        if (looks) jobs.fork(opened.look(looks));
         // The clock was ahead when this was settled. Runs that are repeated by going back are `taken`.
         if (task.cursor - now > graceMs && task.schedule.kind !== "once") {
           moveCursor.run((task.cursor = now), task.id);
           moved = true;
         }
         const owed = due(task.schedule, task.cursor, now, zone);
-        if (owed.kind === "run") void fire(task, owed);
+        if (owed.kind === "run") jobs.fork(fire(task, owed));
         if (owed.kind !== "missed") continue;
         skip(task, owed, "W Code was closed or scheduled tasks were paused at that time.");
         moved = true;
@@ -802,10 +836,66 @@ export function scheduledTasks(db: Database, deps: Deps) {
       })),
     };
   }
+  const saveTask = Effect.fn("tasks.save")(function* (
+    input: unknown,
+    id?: string | null,
+    signingSecret?: unknown,
+  ) {
+    const settings = yield* Effect.try({
+      try: () => parseTask(input),
+      catch: (cause) => taskError("validate", cause),
+    });
+    const previous = read(id);
+    if (id != null && !previous)
+      return yield* Effect.fail(taskError("validate", "This task no longer exists."));
+    if (!deps.projects().some((project) => project.id === settings.project))
+      return yield* Effect.fail(taskError("validate", "Choose a project."));
+    // A thread that was fine when it was chosen is not checked again, so its task stays editable.
+    if (settings.thread && settings.thread !== previous?.thread) {
+      const found = yield* taskIO("thread", () => deps.thread(settings.thread!));
+      if (!found) return yield* Effect.fail(taskError("validate", "That thread no longer exists."));
+      if (found.thread.archivedAt)
+        return yield* Effect.fail(
+          taskError("validate", "That thread is archived. Unarchive it or pick another one."),
+        );
+      if (found.thread.project !== settings.project)
+        return yield* Effect.fail(taskError("validate", "That thread belongs to a different project."));
+    }
+    const now = clock.now();
+    const { schedule } = settings;
+    // A new schedule, or a task switched back on, counts from now. Runs it passed stay passed.
+    const restart =
+      !previous ||
+      !sameSchedule(previous.schedule, schedule) ||
+      (onOpened(schedule) && previous.project !== settings.project) ||
+      (settings.enabled && !previous.enabled);
+    if (schedule.kind === "once" && restart && settings.enabled && schedule.at <= now)
+      return yield* Effect.fail(
+        taskError("validate", "The run time has passed. Pick a time in the future."),
+      );
+    const task = previous?.id ?? crypto.randomUUID();
+    const newest =
+      onOpened(schedule) && restart && settings.enabled
+        ? yield* opened.newest(settings.project, schedule.kind)
+        : undefined;
+    const signature = signatureOf(settings);
+    // The secret is in the credential store before the task that needs it is saved.
+    const signing =
+      signature && (signingSecret || !hooks.signs(task)) && (yield* hooks.keep(signingSecret));
+    if (closed) return yield* Effect.fail(taskError("save", "The scheduler is closed."));
+    saveRow.run(task, JSON.stringify(settings), restart ? now : previous.cursor);
+    if (newest !== undefined) opened.mark(task, newest);
+    syncHooks();
+    if (signing || !signature) hooks.sign(task, signing || null);
+    changed();
+    return list();
+  }, Effect.scoped);
   syncHooks();
   arm();
   // The rest of the host is not there yet.
-  queueMicrotask(() => void flows.recover());
+  queueMicrotask(() => {
+    if (!closed) jobs.fork(flows.recover);
+  });
   return {
     /** Answers a request to a webhook address, from the loopback listener or any other way in. */
     webhook: hooks.handle,
@@ -813,46 +903,9 @@ export function scheduledTasks(db: Database, deps: Deps) {
       async tasks() {
         return list();
       },
-      async saveTask(input: unknown, id?: string | null, signingSecret?: unknown) {
-        const settings = parseTask(input);
-        const previous = read(id);
-        if (id != null && !previous) throw Error("This task no longer exists.");
-        if (!deps.projects().some((project) => project.id === settings.project))
-          throw Error("Choose a project.");
-        // A thread that was fine when it was chosen is not checked again, so its task stays editable.
-        if (settings.thread && settings.thread !== previous?.thread) {
-          const found = await deps.thread(settings.thread);
-          if (!found) throw Error("That thread no longer exists.");
-          if (found.thread.archivedAt)
-            throw Error("That thread is archived. Unarchive it or pick another one.");
-          if (found.thread.project !== settings.project)
-            throw Error("That thread belongs to a different project.");
-        }
-        const now = clock.now();
-        const { schedule } = settings;
-        // A new schedule, or a task switched back on, counts from now. Runs it passed stay passed.
-        const restart =
-          !previous ||
-          !sameSchedule(previous.schedule, schedule) ||
-          (onOpened(schedule) && previous.project !== settings.project) ||
-          (settings.enabled && !previous.enabled);
-        if (schedule.kind === "once" && restart && settings.enabled && schedule.at <= now)
-          throw Error("The run time has passed. Pick a time in the future.");
-        const task = previous?.id ?? crypto.randomUUID();
-        const newest =
-          onOpened(schedule) && restart && settings.enabled
-            ? await opened.newest(settings.project, schedule.kind)
-            : undefined;
-        const signature = signatureOf(settings);
-        // The secret is in the credential store before the task that needs it is saved.
-        const signing =
-          signature && (signingSecret || !hooks.signs(task)) && (await hooks.keep(signingSecret));
-        saveRow.run(task, JSON.stringify(settings), restart ? now : previous.cursor);
-        if (newest !== undefined) opened.mark(task, newest);
-        syncHooks();
-        if (signing || !signature) hooks.sign(task, signing || null);
-        changed();
-        return list();
+      async saveTask(...args: Parameters<typeof saveTask>) {
+        requireOpen();
+        return jobs.run(saveTask(...args));
       },
       async taskWebhook(id: string, replace?: boolean) {
         return hooks.address(id, replace === true);
@@ -864,6 +917,7 @@ export function scheduledTasks(db: Database, deps: Deps) {
         return log.read(id);
       },
       async removeTask(id: string) {
+        requireOpen();
         remove(id);
         syncHooks();
         changed();
@@ -871,17 +925,18 @@ export function scheduledTasks(db: Database, deps: Deps) {
       },
       /** Runs a task once, now. Its schedule stays as it is. */
       async runTask(id: string) {
+        requireOpen();
         const task = read(id);
         if (!task) throw Error("This task no longer exists.");
         if (task.schedule.kind === "webhook")
           throw Error("This task runs when its webhook gets a request.");
         if (onOpened(task.schedule)) throw Error("This task runs when something new is opened.");
         if (firing.has(task.id)) throw Error("This task is already starting a run.");
-        await fire(task);
-        return list();
+        return jobs.run(Effect.map(fire(task), list));
       },
       /** Stops the run a task has going, with the steps that would follow, and drops those that wait. */
       async stopTask(id: string) {
+        requireOpen();
         for (const { id: run, outcome, thread } of open.all(id)) {
           if (outcome === "waiting" && waiting.delete(run)) {
             setRun.run(clock.now(), "skipped", unstarted, null, run);
@@ -898,25 +953,32 @@ export function scheduledTasks(db: Database, deps: Deps) {
       },
       /** Ends one run of a workflow, also a paused one. */
       async stopRun(run: number) {
+        requireOpen();
         flows.stop(run);
         return list();
       },
       async pauseRun(run: number) {
+        requireOpen();
         flows.pause(run);
         return list();
       },
       async resumeRun(run: number) {
+        requireOpen();
         await flows.resume(run);
+        requireOpen();
         return list();
       },
       async answerRun(run: number, step: number, answer: unknown) {
+        requireOpen();
         await flows.answer(run, step, answer);
+        requireOpen();
         return list();
       },
       async stepResult(run: number, step: number) {
         return steps.result(run, step);
       },
       async pauseTasks(pause: boolean) {
+        requireOpen();
         if (typeof pause !== "boolean") throw Error("Invalid request");
         db.run("INSERT OR REPLACE INTO scheduledPause VALUES(1,?)", [Number(pause)]);
         changed();
@@ -951,10 +1013,11 @@ export function scheduledTasks(db: Database, deps: Deps) {
     },
     /** Called when these threads may have become free: a turn ended or a queue was emptied. */
     resume(threads: string[]) {
-      if (waiting.size) pump(new Set(threads));
+      if (!closed && waiting.size) pump(new Set(threads));
     },
     /** A deleted thread takes the tasks that continue it along, as in T3 Code. */
     forget(thread: string) {
+      if (closed) return;
       dropSeed.run(thread);
       for (const turn of continued.values()) if (turn.thread === thread) continued.delete(turn.id);
       const bound = all().filter((task) => task.thread === thread);
@@ -964,16 +1027,26 @@ export function scheduledTasks(db: Database, deps: Deps) {
       changed();
     },
     close() {
+      if (shutdown) return shutdown;
+      // Abort listeners can call close again before the first call returns.
+      const done = Promise.withResolvers<void>();
+      shutdown = done.promise;
       closed = true;
       flows.close();
       opened.close();
+      const listener = hooks.close();
       closing.abort();
       for (const stop of preparing.values()) stop.abort();
-      for (const place of places.values()) place.release();
-      hooks.close();
+      const releasing = [...places.values()].map(async (place) => place.release());
       cancel?.();
       for (const wake of waiters) wake();
       waiters.clear();
+      void Promise.allSettled([jobs.close(), listener, ...releasing]).then((results) => {
+        const failure = results.find((result) => result.status === "rejected");
+        if (failure) done.reject(failure.reason);
+        else done.resolve();
+      });
+      return shutdown;
     },
   };
 }

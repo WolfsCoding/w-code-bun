@@ -2,7 +2,15 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { backgroundService, launchAgent, scheduledTask, systemdUnit, type Machine } from "./service";
+import { Effect, Fiber } from "effect";
+import {
+  BackgroundService,
+  backgroundService,
+  launchAgent,
+  scheduledTask,
+  systemdUnit,
+  type Machine,
+} from "./service";
 
 // Nothing here registers a service. The commands go to a fake and the files to a temporary home.
 let home = "";
@@ -119,4 +127,30 @@ test("odd paths stay one argument and cannot add lines or tags", () => {
   expect(launchAgent(odd, "/bin", "/")).toContain("<string>C:\\Bun &amp; &lt;Co&gt;\\</string>");
   const text = scheduledTask({ ...odd, profile: "p" }, "ada", "C:\\", "conhost.exe");
   expect(text).toContain('--headless "C:\\Bun &amp; &lt;Co&gt;\\\\" "serve"');
+});
+
+test("interruption stops registration and removes the temporary task file", async () => {
+  const started = Promise.withResolvers<AbortSignal>();
+  const layer = BackgroundService.layer(
+    {
+      ...machine("win32"),
+      run: (_command, _args, options) => {
+        started.resolve(options!.signal!);
+        return new Promise(() => {});
+      },
+    },
+    plan(),
+  );
+  const fiber = Effect.runFork(
+    Effect.gen(function* () {
+      const service = yield* BackgroundService;
+      yield* service.install;
+    }).pipe(Effect.provide(layer)),
+  );
+  const signal = await started.promise;
+  const path = join(home, "service-task.xml");
+  expect(existsSync(path)).toBeTrue();
+  await Effect.runPromise(Fiber.interrupt(fiber));
+  expect(signal.aborted).toBeTrue();
+  expect(existsSync(path)).toBeFalse();
 });

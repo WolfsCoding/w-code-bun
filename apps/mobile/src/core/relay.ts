@@ -1,5 +1,12 @@
+import * as Cause from "effect/Cause";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Pull from "effect/Pull";
+import * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
+import { NetworkError, networkError } from "./gateway";
 import { linesOf, type Net, type Request } from "./net";
-import { join, openTunnel, type Stream } from "./tunnel";
+import { join, connectTunnel, type Tunnel } from "./tunnel";
 
 /*
  * HTTP/1.1 and WebSocket inside the sealed connection, where the phone's own network code cannot
@@ -19,79 +26,68 @@ function head(line: string, headers: Record<string, string>) {
   return utf8.encode([line, "Host: " + HOST, ...lines, "", ""].join("\r\n"));
 }
 
+const cut = () => Effect.fail(new NetworkError({ message: "The connection was cut." }));
+
 /** Hands out a stream's bytes by line and by count. */
-function reader(stream: Stream) {
-  const chunks = stream.read();
-  let held = new Uint8Array();
-  async function more() {
-    const { done, value } = await chunks.next();
-    if (done) return false;
-    held = held.length ? join(held, value) : (value as typeof held);
+function reader(stream: Tunnel) {
+  let held: Uint8Array = new Uint8Array();
+  const more = Effect.gen(function* () {
+    const value = yield* Pull.catchDone(stream.read, () => Effect.succeed(undefined));
+    if (!value) return false;
+    held = held.length ? join(held, value) : value;
     return true;
-  }
+  });
   const take = (count: number) => {
     const part = held.subarray(0, count);
     held = held.subarray(count);
     return part;
   };
-  async function line() {
+  const line = Effect.gen(function* () {
     for (;;) {
       const end = held.indexOf(10);
       if (end >= 0) return new TextDecoder().decode(take(end + 1)).trimEnd();
-      if (held.length > HEAD_LIMIT || !(await more())) throw Error("The connection was cut.");
+      if (held.length > HEAD_LIMIT || !(yield* more)) return yield* cut();
     }
-  }
-  return {
-    line,
-    /** As much as there is of the next `count` bytes, at least one. */
-    async some(count: number) {
-      if (!held.length && !(await more())) throw Error("The connection was cut.");
-      return take(Math.min(count, held.length));
-    },
-    async exactly(count: number) {
-      while (held.length < count) if (!(await more())) throw Error("The connection was cut.");
+  });
+  const headers = Effect.gen(function* () {
+    const status = Number(/^HTTP\/1\.1 (\d{3})/.exec(yield* line)?.[1]);
+    if (!status) return yield* cut();
+    const headers = new Map<string, string>();
+    for (let next = yield* line; next; next = yield* line) {
+      const colon = next.indexOf(":");
+      headers.set(next.slice(0, colon).toLowerCase(), next.slice(colon + 1).trim());
+    }
+    return { status, headers };
+  });
+  const exactly = (count: number) =>
+    Effect.gen(function* () {
+      while (held.length < count) if (!(yield* more)) return yield* cut();
       return take(count);
-    },
-    /** The rest until the other side ends. */
-    async *rest() {
-      do if (held.length) yield take(held.length);
-      while (await more());
-    },
-    async head() {
-      const status = Number(/^HTTP\/1\.1 (\d{3})/.exec(await line())?.[1]);
-      if (!status) throw Error("The connection was cut.");
-      const headers = new Map<string, string>();
-      for (let next = await line(); next; next = await line()) {
-        const colon = next.indexOf(":");
-        headers.set(next.slice(0, colon).toLowerCase(), next.slice(colon + 1).trim());
-      }
-      return { status, headers };
-    },
-  };
-}
-type Reader = ReturnType<typeof reader>;
-
-async function* bodyOf(from: Reader, headers: Map<string, string>) {
-  if (headers.get("transfer-encoding")?.toLowerCase() === "chunked") {
-    for (;;) {
-      let left = parseInt(await from.line(), 16);
-      if (!(left >= 0)) throw Error("The connection was cut.");
-      if (!left) return;
-      while (left) {
-        const part = await from.some(left);
+    });
+  function body(headers: Map<string, string>) {
+    const chunked = headers.get("transfer-encoding")?.toLowerCase() === "chunked";
+    let left = chunked ? 0 : Number(headers.get("content-length") ?? Infinity);
+    let needsDelimiter = false;
+    return Stream.fromEffectRepeat(
+      Effect.gen(function* () {
+        if (chunked && !left) {
+          if (needsDelimiter) yield* line;
+          needsDelimiter = true;
+          left = parseInt(yield* line, 16);
+          if (!(left >= 0)) return yield* cut();
+        }
+        if (!left) return yield* Cause.done();
+        if (!held.length && !(yield* more)) {
+          if (left === Infinity) return yield* Cause.done();
+          return yield* cut();
+        }
+        const part = take(Math.min(left, held.length));
         left -= part.length;
-        yield part;
-      }
-      await from.line();
-    }
+        return part;
+      }),
+    );
   }
-  const length = headers.get("content-length");
-  if (length === undefined) return yield* from.rest();
-  for (let left = Number(length); left > 0;) {
-    const part = await from.some(left);
-    left -= part.length;
-    yield part;
-  }
+  return { headers, exactly, body };
 }
 /** A frame from the phone to the computer. Only a client's frames are masked. */
 function frame(opcode: number, content: Uint8Array) {
@@ -107,79 +103,98 @@ function frame(opcode: number, content: Uint8Array) {
 }
 
 export function overRelay(relay: string, key: string, Socket: typeof WebSocket): Net {
+  const connect = connectTunnel(relay, key, Socket);
   return {
-    async request({ path, method = "POST", headers, body = "", signal }: Request) {
-      const stream = await openTunnel(relay, key, Socket);
-      const { close, write } = stream;
-      const abort = () => close();
-      if (signal?.aborted) {
-        close();
-        throw Error("Cancelled");
-      }
-      signal?.addEventListener("abort", abort);
-      const content = typeof body === "string" ? utf8.encode(body) : body;
-      const from = reader(stream);
-      const length = { ...headers, "Content-Length": String(content.length), Connection: "close" };
-      write(head(`${method} ${path} HTTP/1.1`, length));
-      if (content.length) write(content);
-      const answer = await from.head();
-      async function* chunks() {
-        try {
-          yield* bodyOf(from, answer.headers);
-        } finally {
-          signal?.removeEventListener("abort", abort);
-          close();
-        }
-      }
-      return {
-        status: answer.status,
-        lines: () => linesOf(chunks()),
-        async text() {
-          const parts: Uint8Array[] = [];
-          for await (const part of chunks()) parts.push(part.slice());
-          return new TextDecoder().decode(join(...parts));
-        },
+    request({ path, method = "POST", headers, body = "", signal }: Request) {
+      // The public adapter hands the body to its caller. Transfer ownership of this scope with it.
+      const scope = Scope.makeUnsafe();
+      const close = Scope.close(scope, Exit.void);
+      const abort = () => {
+        Effect.runFork(close);
       };
+      const request = Effect.gen(function* () {
+        if (signal?.aborted) return yield* Effect.fail(new NetworkError({ message: "Cancelled" }));
+        const stream = yield* connect;
+        const content = typeof body === "string" ? utf8.encode(body) : body;
+        const length = { ...headers, "Content-Length": String(content.length), Connection: "close" };
+        yield* Effect.try({
+          try: () => {
+            stream.write(head(`${method} ${path} HTTP/1.1`, length));
+            if (content.length) stream.write(content);
+          },
+          catch: networkError,
+        });
+        const from = reader(stream);
+        const answer = yield* from.headers;
+        signal?.addEventListener("abort", abort);
+        yield* Effect.addFinalizer(() => Effect.sync(() => signal?.removeEventListener("abort", abort)));
+        const chunks = from.body(answer.headers).pipe(Stream.ensuring(close));
+        return {
+          status: answer.status,
+          lines: () => linesOf(Stream.toAsyncIterable(chunks)),
+          text: () =>
+            Effect.runPromise(
+              Stream.runCollect(chunks).pipe(
+                Effect.map((parts) => new TextDecoder().decode(join(...parts))),
+              ),
+            ),
+        };
+      });
+      return Effect.runPromise(
+        request.pipe(
+          Scope.provide(scope),
+          Effect.onError(() => close),
+        ),
+        { signal },
+      );
     },
     listen(path, protocols, events) {
-      let stream: Stream | undefined;
+      let stream: Tunnel | undefined;
       let over = false;
       function finish(code: number, reason = "") {
-        stream?.close();
         if (over) return;
         over = true;
         events.close(code, reason);
       }
-      async function open() {
-        stream = await openTunnel(relay, key, Socket);
-        if (over) return stream.close();
-        const nonce = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))));
-        stream.write(
-          head(`GET ${path} HTTP/1.1`, {
-            Upgrade: "websocket",
-            Connection: "Upgrade",
-            "Sec-WebSocket-Version": "13",
-            "Sec-WebSocket-Key": nonce,
-            "Sec-WebSocket-Protocol": protocols.join(", "),
-          }),
-        );
-        const from = reader(stream);
-        if ((await from.head()).status !== 101) return finish(1006);
+      const listen = Effect.gen(function* () {
+        const tunnel = yield* connect;
+        stream = tunnel;
+        yield* Effect.try({
+          try: () => {
+            const nonce = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))));
+            tunnel.write(
+              head(`GET ${path} HTTP/1.1`, {
+                Upgrade: "websocket",
+                Connection: "Upgrade",
+                "Sec-WebSocket-Version": "13",
+                "Sec-WebSocket-Key": nonce,
+                "Sec-WebSocket-Protocol": protocols.join(", "),
+              }),
+            );
+          },
+          catch: networkError,
+        });
+        const from = reader(tunnel);
+        if ((yield* from.headers).status !== 101) return finish(1006);
         if (over) return;
         events.open();
-        const numberOf = async (count: number) =>
-          (await from.exactly(count)).reduce((value, byte) => value * 256 + byte, 0);
         let kind = 0;
         let parts: Uint8Array[] = [];
-        for (;;) {
-          const [first, second] = await from.exactly(2);
+        while (!over) {
+          const [first, second] = yield* from.exactly(2);
           let length = second & 127;
-          if (length > 125) length = await numberOf(length === 126 ? 2 : 8);
-          if (length > MESSAGE_LIMIT) throw Error("Too large");
-          const content = await from.exactly(length);
+          if (length > 125)
+            length = (yield* from.exactly(length === 126 ? 2 : 8)).reduce(
+              (value, byte) => value * 256 + byte,
+              0,
+            );
+          if (length > MESSAGE_LIMIT)
+            return yield* Effect.fail(new NetworkError({ message: "Too large" }));
+          const content = yield* from.exactly(length);
           const opcode = first & 15;
           if (over) return;
-          if (opcode === 9) stream.write(frame(10, content));
+          if (opcode === 9)
+            yield* Effect.try({ try: () => tunnel.write(frame(10, content)), catch: networkError });
           else if (opcode === 8)
             return length < 2
               ? finish(1005)
@@ -193,19 +208,25 @@ export function overRelay(relay: string, key: string, Socket: typeof WebSocket):
             events.message(kind === 1 ? new TextDecoder().decode(whole) : whole);
           }
         }
-      }
-      open().catch(() => finish(1006));
+      });
+      const fiber = Effect.runFork(
+        listen.pipe(
+          Effect.scoped,
+          Effect.catch(() => Effect.sync(() => finish(1006))),
+        ),
+      );
       return {
         send(text) {
           try {
             if (!over) stream?.write(frame(1, utf8.encode(text)));
           } catch {
+            fiber.interruptUnsafe();
             finish(1006);
           }
         },
         close() {
           over = true;
-          stream?.close();
+          fiber.interruptUnsafe();
         },
       };
     },

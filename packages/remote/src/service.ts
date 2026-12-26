@@ -1,5 +1,7 @@
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { Context, Effect, Layer } from "effect";
+import { attempt, RemoteError, waitFor } from "./store";
 import type { Exec } from "./network";
 
 // Adapted from T3 Code's apps/server/src/cloud/bootService.ts.
@@ -133,13 +135,18 @@ export function scheduledTask(plan: ServicePlan, user: string, home: string, con
 }
 
 /** Starts W Code at sign-in and again when it ends. Only the `w-code service` command uses this. */
-export function backgroundService(machine: Machine, plan: ServicePlan) {
+function makeBackgroundService(machine: Machine, plan: ServicePlan) {
   const { platform, home, env, uid, run } = machine;
   const path = env.PATH ?? "/usr/local/bin:/usr/bin:/bin";
-  async function must(name: string, ...args: string[]) {
-    const { code, stdout, stderr } = await run(name, args, { timeout: 120_000 });
-    if (code) throw Error(`${name} ${args[0]} failed.\n${(stderr || stdout).trim()}`);
-  }
+  const invoke = (name: string, args: string[], timeout?: number) =>
+    waitFor((signal) => run(name, args, { timeout, signal }));
+  const must = Effect.fn("BackgroundService.run")(function* (name: string, ...args: string[]) {
+    const { code, stdout, stderr } = yield* invoke(name, args, 120_000);
+    if (code)
+      return yield* Effect.fail(
+        new RemoteError({ message: `${name} ${args[0]} failed.\n${(stderr || stdout).trim()}` }),
+      );
+  });
   function write(file: string, content: string | Buffer) {
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, content, { mode: 0o600 });
@@ -151,26 +158,26 @@ export function backgroundService(machine: Machine, plan: ServicePlan) {
     const schtasks = system + "schtasks.exe";
     // Every user of the computer shares one list of tasks.
     const task = ["/TN", "w-code-" + user.replace(/[\\/:*?"<>|]/g, "-")];
-    const installed = async () => !(await run(schtasks, ["/Query", ...task])).code;
+    const installed = invoke(schtasks, ["/Query", ...task]).pipe(Effect.map(({ code }) => !code));
+    const start = must(schtasks, "/Run", ...task);
     return {
       installed,
-      async install() {
+      install: Effect.gen(function* () {
         const file = join(plan.profile, "service-task.xml");
         const text = scheduledTask(plan, user, home, system + "conhost.exe");
         // Task Scheduler reads UTF-16 with a byte order mark.
-        write(file, Buffer.from("\ufeff" + text, "utf16le"));
-        try {
-          await must(schtasks, "/Create", "/XML", file, ...task, "/F");
-        } finally {
-          rmSync(file, { force: true });
-        }
-        await must(schtasks, "/Run", ...task);
-      },
+        yield* Effect.acquireUseRelease(
+          attempt(() => write(file, Buffer.from("\ufeff" + text, "utf16le"))),
+          () => must(schtasks, "/Create", "/XML", file, ...task, "/F"),
+          () => Effect.sync(() => rmSync(file, { force: true })),
+        );
+        yield* start;
+      }),
       /** The host keeps running, so the caller stops it. */
-      async uninstall() {
-        if (await installed()) await must(schtasks, "/Delete", ...task, "/F");
-      },
-      start: () => must(schtasks, "/Run", ...task),
+      uninstall: Effect.gen(function* () {
+        if (yield* installed) yield* must(schtasks, "/Delete", ...task, "/F");
+      }),
+      start,
     };
   }
   if (platform === "linux") {
@@ -178,42 +185,65 @@ export function backgroundService(machine: Machine, plan: ServicePlan) {
     const file = join(config, "systemd", "user", unit);
     const systemctl = (...args: string[]) => must("systemctl", "--user", ...args);
     return {
-      installed: async () => existsSync(file),
-      async install() {
-        write(file, systemdUnit(plan, path));
-        await systemctl("daemon-reload");
-        await systemctl("enable", unit);
-        await systemctl("restart", unit);
-      },
-      async uninstall() {
+      installed: Effect.sync(() => existsSync(file)),
+      install: Effect.gen(function* () {
+        yield* attempt(() => write(file, systemdUnit(plan, path)));
+        yield* systemctl("daemon-reload");
+        yield* systemctl("enable", unit);
+        yield* systemctl("restart", unit);
+      }),
+      uninstall: Effect.gen(function* () {
         if (!existsSync(file)) return;
-        await systemctl("disable", "--now", unit);
-        rmSync(file);
-        await systemctl("daemon-reload");
-      },
-      start: () => systemctl("restart", unit),
+        yield* systemctl("disable", "--now", unit);
+        yield* attempt(() => rmSync(file));
+        yield* systemctl("daemon-reload");
+      }),
+      start: systemctl("restart", unit),
       hint: "It stops when you sign out. To keep it running, use: loginctl enable-linger",
     };
   }
   if (platform === "darwin") {
     const file = join(home, "Library", "LaunchAgents", label + ".plist");
     const domain = "gui/" + uid;
-    const bootout = () => run("launchctl", ["bootout", "--wait", domain + "/" + label]);
+    const bootout = () => invoke("launchctl", ["bootout", "--wait", domain + "/" + label]);
     return {
-      installed: async () => existsSync(file),
-      async install() {
-        await bootout();
-        write(file, launchAgent(plan, path, home));
-        await must("launchctl", "enable", domain + "/" + label);
-        await must("launchctl", "bootstrap", domain, file);
-      },
-      async uninstall() {
+      installed: Effect.sync(() => existsSync(file)),
+      install: Effect.gen(function* () {
+        yield* bootout();
+        yield* attempt(() => write(file, launchAgent(plan, path, home)));
+        yield* must("launchctl", "enable", domain + "/" + label);
+        yield* must("launchctl", "bootstrap", domain, file);
+      }),
+      uninstall: Effect.gen(function* () {
         if (!existsSync(file)) return;
-        await bootout();
-        rmSync(file);
-      },
-      start: () => must("launchctl", "kickstart", "-k", domain + "/" + label),
+        yield* bootout();
+        yield* attempt(() => rmSync(file));
+      }),
+      start: must("launchctl", "kickstart", "-k", domain + "/" + label),
     };
   }
   throw Error("The background service works on Windows, macOS and Linux.");
+}
+
+export class BackgroundService extends Context.Service<
+  BackgroundService,
+  ReturnType<typeof makeBackgroundService>
+>()("@w-code/remote/BackgroundService") {
+  static layer(machine: Machine, plan: ServicePlan) {
+    return Layer.effect(
+      BackgroundService,
+      attempt(() => makeBackgroundService(machine, plan)),
+    );
+  }
+}
+
+export function backgroundService(machine: Machine, plan: ServicePlan) {
+  const service = makeBackgroundService(machine, plan);
+  return {
+    ...("hint" in service && { hint: service.hint }),
+    installed: () => Effect.runPromise(service.installed),
+    install: () => Effect.runPromise(service.install),
+    uninstall: () => Effect.runPromise(service.uninstall),
+    start: () => Effect.runPromise(service.start),
+  };
 }

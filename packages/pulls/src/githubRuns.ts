@@ -1,12 +1,20 @@
+import { Effect } from "effect";
+import { pullIO, type PullError } from "./effects";
 // Which log and rerun belongs to a check follows T3 Code's GitHubPullRequestApi.ts. See NOTICE.md.
-import { readJobLog, type GitHub } from "@w-code/github";
+import {
+  jobLogEffect,
+  githubEffects,
+  readJobLog,
+  runGitHub,
+  type GitHubRequirements,
+  type GitHub,
+} from "@w-code/github";
 import { dotCom } from "@w-code/github/accounts";
 import type { PullDetail } from "./model";
 import type { CheckLog, CheckRerun } from "./provider";
 
 type Run = PullDetail["runs"][number];
 const NOT_A_JOB = "This check is not a GitHub Actions job, so GitHub holds nothing of it.";
-const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** The workflow run and job a check's address names, when they are this repository's. */
 export function jobOf({ repository, host = dotCom }: Pick<GitHub, "repository" | "host">, url = "") {
@@ -29,35 +37,58 @@ export function tail(log: string, lines: number) {
   };
 }
 
-export const checkLogs = (client: GitHub, runs: Run[], lines: number, read = readJobLog) =>
-  Promise.all(
-    runs.map(async ({ name, url }): Promise<CheckLog> => {
+export const logs = (client: GitHub, runs: Run[], lines: number, read = readJobLog) =>
+  Effect.forEach(
+    runs,
+    ({ name, url }): Effect.Effect<CheckLog, never, GitHubRequirements> => {
       const found = jobOf(client, url);
-      if (!found) return { name, note: NOT_A_JOB };
-      try {
-        return { name, ...tail(await read(client.repository, found.job, client.host), lines) };
-      } catch (error) {
-        return { name, note: reason(error) };
-      }
-    }),
+      if (!found) return Effect.succeed({ name, note: NOT_A_JOB });
+      const source: Effect.Effect<
+        string,
+        Effect.Error<ReturnType<typeof jobLogEffect>> | PullError,
+        GitHubRequirements
+      > =
+        read === readJobLog
+          ? jobLogEffect(client.repository, found.job, client.host)
+          : pullIO("job log", (signal) => read(client.repository, found.job, client.host, signal));
+      return source.pipe(
+        Effect.match({
+          onSuccess: (text) => ({ name, ...tail(text, lines) }),
+          onFailure: (error) => ({ name, note: error.message }),
+        }),
+      );
+    },
+    { concurrency: 4 },
   );
 
+export const checkLogs = (...args: Parameters<typeof logs>) => runGitHub(logs(...args));
+
 /** Runs the failed jobs of each check's workflow again or, with `alone`, only the checks' own jobs. */
-export async function rerunChecks(client: GitHub, runs: Run[], alone: boolean) {
-  const asked = new Map<string, Promise<string | undefined>>();
-  return Promise.all(
-    runs.map(async ({ name, url }): Promise<CheckRerun> => {
-      const found = jobOf(client, url);
-      if (!found) return { name, started: false, note: NOT_A_JOB };
-      const path = alone ? ["jobs", found.job, "rerun"] : ["runs", found.run, "rerun-failed-jobs"];
-      const key = path.join("/");
-      if (!asked.has(key))
-        asked.set(
-          key,
-          client.write("POST", ["actions", ...path], {}).then(() => undefined, reason),
-        );
-      const note = await asked.get(key);
-      return { name, started: !note, ...(note && { note }) };
-    }),
+export const rerun = Effect.fn("pulls.rerun")(function* (client: GitHub, runs: Run[], alone: boolean) {
+  const api = githubEffects(client);
+  const keys = runs.map(({ url }) => {
+    const found = jobOf(client, url);
+    if (!found) return;
+    return alone ? `jobs/${found.job}/rerun` : `runs/${found.run}/rerun-failed-jobs`;
+  });
+  const targets = [...new Set(keys.filter((key) => key !== undefined))];
+  const answers = yield* Effect.forEach(
+    targets,
+    (key) =>
+      api.write("POST", ["actions", ...key.split("/")], {}).pipe(
+        Effect.match({
+          onSuccess: () => [key, undefined] as const,
+          onFailure: (error) => [key, error.message] as const,
+        }),
+      ),
+    { concurrency: 4 },
   );
-}
+  const notes = new Map(answers);
+  return runs.map(({ name }, index): CheckRerun => {
+    const key = keys[index];
+    const note = key ? notes.get(key) : NOT_A_JOB;
+    return { name, started: !note, ...(note && { note }) };
+  });
+});
+
+export const rerunChecks = (...args: Parameters<typeof rerun>) => runGitHub(rerun(...args));

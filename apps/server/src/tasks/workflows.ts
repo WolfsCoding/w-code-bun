@@ -1,3 +1,5 @@
+import { Effect, Result } from "effect";
+import type { TaskError, TaskScope } from "./runtime";
 import type { Database } from "bun:sqlite";
 import { stepGroups, type FlowStep, type StepRun, type TaskSettings } from "@w-code/tasks";
 import { fillPrompt, fillQuestion, type WebhookRequest } from "@w-code/tasks/template";
@@ -14,14 +16,20 @@ export type StepEnd = {
   reason: string | null;
   result: string;
 };
-type Work = { thread: string; done: Promise<StepEnd> };
+type Work = { thread: string; done: Effect.Effect<StepEnd> };
 type Deps = {
+  jobs: TaskScope;
   now: () => number;
   steps: ReturnType<typeof taskSteps>;
   /** Starts a step in a new thread. `claim` runs in the transaction that records its turn. */
-  start: (flow: Flow, step: number, prompt: string, claim: (thread: string) => void) => Promise<Work>;
+  start: (
+    flow: Flow,
+    step: number,
+    prompt: string,
+    claim: (thread: string) => void,
+  ) => Effect.Effect<Work, TaskError>;
   /** Goes on with the turn of a step that a restart cut short. Undefined when that cannot be done. */
-  goOn: (flow: Flow, step: number, thread: string) => Promise<Work | undefined>;
+  goOn: (flow: Flow, step: number, thread: string) => Effect.Effect<Work | undefined, TaskError>;
   stop: (thread: string) => void;
   /** Called when a run starts no further step for now, or ever. */
   settle: (run: number, outcome: "paused" | "completed" | "stopped", reason: string | null) => void;
@@ -83,38 +91,44 @@ export function workflowRuns(db: Database, deps: Deps) {
     deps.settle(run, outcome, reason);
   }
   /** Starts what comes next in a run, or settles it once nothing in it works anymore. */
-  async function advance(run: number): Promise<void> {
-    const flow = read(run, "running");
-    if (closed || !flow) return;
-    const done = new Map(steps.of(run).map((step) => [step.step, step]));
-    const busy = working.get(run);
-    const open = stepGroups(flow.task.steps!)
-      .map((group) => group.filter((step) => done.get(step)?.outcome !== "completed"))
-      .find((group) => group.length);
-    const halt = stopping.has(run) || flow.hold || refused.has(run);
-    if (open && !halt) {
-      const ready = open.filter((step) => {
-        const { outcome, again = 0 } = done.get(step) ?? {};
-        return !busy?.has(step) && (!outcome || (outcome === "retrying" && again <= deps.now()));
-      });
-      if (ready.length) {
-        await Promise.all(ready.map((step) => begin(run, flow, step)));
-        return advance(run);
+  function advance(run: number): Effect.Effect<void> {
+    return Effect.gen(function* () {
+      if (closed) return;
+      const flow = read(run, "running");
+      if (!flow) return;
+      const done = new Map(steps.of(run).map((step) => [step.step, step]));
+      const busy = working.get(run);
+      const open = stepGroups(flow.task.steps!)
+        .map((group) => group.filter((step) => done.get(step)?.outcome !== "completed"))
+        .find((group) => group.length);
+      const halt = stopping.has(run) || flow.hold || refused.has(run);
+      if (open && !halt) {
+        const ready = open.filter((step) => {
+          const { outcome, again = 0 } = done.get(step) ?? {};
+          return !busy?.has(step) && (!outcome || (outcome === "retrying" && again <= deps.now()));
+        });
+        if (ready.length) {
+          yield* Effect.forEach(ready, (step) => begin(run, flow, step), {
+            concurrency: "unbounded",
+            discard: true,
+          });
+          return yield* advance(run);
+        }
       }
-    }
-    if (busy) return;
-    if (!open) return settle(run, "completed", null);
-    if (stopping.has(run))
-      return settle(run, "stopped", `${done.has(open[0]) ? "At" : "Before"} step ${open[0]}.`);
-    // A step that waits for its next try goes on beside one that is stuck.
-    if (!halt && open.some((step) => done.get(step)?.outcome === "retrying")) return deps.changed();
-    const stuck = open.find((step) => done.has(step) && done.get(step)!.outcome !== "retrying");
-    const { outcome, reason = "Stopped." } = (stuck && done.get(stuck)) || {};
-    if (refused.has(run)) settle(run, "paused", refused.get(run)!);
-    else if (outcome === "asking") settle(run, "paused", `Step ${stuck} waits for your answer.`);
-    else settle(run, "paused", stuck ? `Step ${stuck}: ${reason}` : null);
+      if (busy) return;
+      if (!open) return settle(run, "completed", null);
+      if (stopping.has(run))
+        return settle(run, "stopped", `${done.has(open[0]) ? "At" : "Before"} step ${open[0]}.`);
+      // A step that waits for its next try goes on beside one that is stuck.
+      if (!halt && open.some((step) => done.get(step)?.outcome === "retrying")) return deps.changed();
+      const stuck = open.find((step) => done.has(step) && done.get(step)!.outcome !== "retrying");
+      const { outcome, reason = "Stopped." } = (stuck && done.get(stuck)) || {};
+      if (refused.has(run)) settle(run, "paused", refused.get(run)!);
+      else if (outcome === "asking") settle(run, "paused", `Step ${stuck} waits for your answer.`);
+      else settle(run, "paused", stuck ? `Step ${stuck}: ${reason}` : null);
+    });
   }
-  async function begin(run: number, flow: Flow, step: number) {
+  const begin = Effect.fn("tasks.begin")(function* (run: number, flow: Flow, step: number) {
     const groups = stepGroups(flow.task.steps!);
     const before = groups.slice(
       0,
@@ -129,22 +143,23 @@ export function workflowRuns(db: Database, deps: Deps) {
       return deps.changed();
     }
     enter(run, step);
-    try {
-      const work = await deps.start(flow, step, fillPrompt(part.prompt, filling), (thread) => {
+    const work = yield* Effect.result(
+      deps.start(flow, step, fillPrompt(part.prompt, filling), (thread) => {
         // The task can be removed, and the run stopped, while the step was being checked.
         if (!read(run, "running")) throw Error("The task was removed.");
         if (stopping.has(run)) throw Error("Stopped");
         steps.start(run, step, deps.now(), thread);
         move.run(thread, run);
-      });
-      follow(run, step, flow, work);
-    } catch (error) {
+      }),
+    );
+    if (Result.isSuccess(work)) follow(run, step, flow, work.success);
+    else {
       leave(run, step);
       // It would fail the same way at once, so it is not tried again.
       if (!closed && one.get(run) && !refused.has(run))
-        refused.set(run, `Step ${step}: ${error instanceof Error ? error.message : String(error)}`);
+        refused.set(run, `Step ${step}: ${work.failure.message}`);
     }
-  }
+  });
   function enter(run: number, step: number) {
     working.set(run, (working.get(run) ?? new Set()).add(step));
   }
@@ -155,19 +170,22 @@ export function workflowRuns(db: Database, deps: Deps) {
   function follow(run: number, step: number, flow: Flow, { thread, done }: Work) {
     deps.changed();
     if (stopping.has(run)) deps.stop(thread);
-    void done.then(({ outcome, reason, result }) => {
-      // A closing host interrupts the turn. The next start goes on from there.
-      if (closed) return;
-      leave(run, step);
-      if (!one.get(run)) return deps.settle(run, "stopped", null);
-      const { attempt = 1 } = steps.of(run).find((item) => item.step === step) ?? {};
-      const { retries = 0 } = stepOf(flow.task, step);
-      if (outcome === "failed" && attempt <= retries)
-        steps.end(run, step, "retrying", reason, "", deps.now() + waits[attempt - 1]);
-      else steps.end(run, step, outcome, reason, result);
-      deps.changed();
-      void advance(run);
-    });
+    deps.jobs.fork(
+      Effect.gen(function* () {
+        const { outcome, reason, result } = yield* done;
+        // A closing host interrupts the turn. The next start goes on from there.
+        if (closed) return;
+        leave(run, step);
+        if (!one.get(run)) return deps.settle(run, "stopped", null);
+        const { attempt = 1 } = steps.of(run).find((item) => item.step === step) ?? {};
+        const { retries = 0 } = stepOf(flow.task, step);
+        if (outcome === "failed" && attempt <= retries)
+          steps.end(run, step, "retrying", reason, "", deps.now() + waits[attempt - 1]);
+        else steps.end(run, step, outcome, reason, result);
+        deps.changed();
+        yield* advance(run);
+      }),
+    );
   }
   const threads = () =>
     going
@@ -180,22 +198,28 @@ export function workflowRuns(db: Database, deps: Deps) {
           ),
       );
   /** Goes on with the runs the last session left, in the threads of their steps where it can. */
-  async function recover() {
+  const recover = Effect.gen(function* () {
+    if (closed) return;
     const left = threads();
     const runs = going.all();
     for (const { run, step } of left) enter(run, step);
-    await Promise.all(
-      left.map(async ({ run, step, thread }) => {
-        const flow = read(run, "running")!;
-        const work = await deps.goOn(flow, step, thread).catch(() => undefined);
-        if (closed) return;
-        if (work) return follow(run, step, flow, work);
-        steps.end(run, step, "interrupted", cut);
-        leave(run, step);
-      }),
+    yield* Effect.forEach(
+      left,
+      ({ run, step, thread }) =>
+        Effect.gen(function* () {
+          const flow = read(run, "running")!;
+          const work = yield* deps
+            .goOn(flow, step, thread)
+            .pipe(Effect.catch(() => Effect.succeed(undefined)));
+          if (closed) return;
+          if (work) return follow(run, step, flow, work);
+          steps.end(run, step, "interrupted", cut);
+          leave(run, step);
+        }),
+      { concurrency: "unbounded", discard: true },
     );
-    for (const { run } of runs) void advance(run);
-  }
+    yield* Effect.forEach(runs, ({ run }) => advance(run), { concurrency: "unbounded", discard: true });
+  });
   return {
     advance,
     /** Lets a recorded run start its steps through `advance`. */
@@ -210,14 +234,14 @@ export function workflowRuns(db: Database, deps: Deps) {
       stopping.add(run);
       for (const { step, outcome, thread } of steps.of(run))
         if (outcome === "running" && thread && working.get(run)?.has(step)) deps.stop(thread);
-      void advance(run);
+      deps.jobs.fork(advance(run));
     },
     /** Starts no further step in a run. The one that works goes on to its end. */
     pause(run: number) {
       if (!read(run, "running")) throw Error("This run is not going on.");
       saveHold.run(1, run);
       deps.changed();
-      void advance(run);
+      deps.jobs.fork(advance(run));
     },
     /** Goes on with a paused run, from the step that did not complete. */
     async resume(run: number) {
@@ -231,7 +255,7 @@ export function workflowRuns(db: Database, deps: Deps) {
         steps.reset(run);
         resume.run(run);
       })();
-      await advance(run);
+      await deps.jobs.run(advance(run));
     },
     /** Answers the question of a step, and goes on with its run. */
     async answer(run: number, step: number, input: unknown) {
@@ -245,7 +269,7 @@ export function workflowRuns(db: Database, deps: Deps) {
         if (paused) resume.run(run);
       })();
       deps.changed();
-      await advance(run);
+      await deps.jobs.run(advance(run));
     },
     /** The steps of a run with what they ask. */
     steps(run: number): StepRun[] {
@@ -269,7 +293,7 @@ export function workflowRuns(db: Database, deps: Deps) {
         .flatMap(({ run }) => steps.of(run))
         .flatMap(({ outcome, again }) => (outcome === "retrying" && again !== undefined ? [again] : [])),
     retry() {
-      for (const { run } of going.all()) void advance(run);
+      for (const { run } of going.all()) deps.jobs.fork(advance(run));
     },
     prune: () => void prune.run(),
     close() {

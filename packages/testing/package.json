@@ -18,6 +18,7 @@
     "@w-code/preferences": "workspace:*",
     "@w-code/contracts": "workspace:*",
     "@w-code/web": "workspace:*",
+    "effect": "catalog:",
     "playwright": "catalog:"
   },
   "devDependencies": {

@@ -1,3 +1,4 @@
+import { Context, Data, Effect, Exit, Fiber, Layer, Scope, Stream } from "effect";
 import { EFFORT } from "./catalog";
 import { SPEED } from "./modelOptions";
 import type { RunInput } from "./provider";
@@ -69,110 +70,178 @@ const LAST_WORDS = 1000;
  * What a process writes, until it ends. A command it left behind can hold the pipe open for as long
  * as it runs, so the pipe alone does not tell.
  */
-export async function* outputOf(
+export function processOutput(
   { exited }: { exited: Promise<number> },
   stream: ReadableStream<Uint8Array<ArrayBuffer>>,
 ) {
-  const reader = stream.getReader();
-  let timer: Timer | undefined;
-  let done = false;
-  void exited.then(() => {
-    if (!done) timer = setTimeout(() => void reader.cancel().catch(() => {}), LAST_WORDS);
-  });
-  try {
-    for (let next = await reader.read(); !next.done; next = await reader.read()) yield next.value;
-  } finally {
-    done = true;
-    clearTimeout(timer);
+  return Stream.fromReadableStream({
+    evaluate: () => stream,
+    onError: (cause) => new CliError({ operation: "read", cause }),
+  }).pipe(
+    Stream.interruptWhen(Effect.promise(() => exited).pipe(Effect.andThen(Effect.sleep(LAST_WORDS)))),
+  );
+}
+
+export const outputOf = (...args: Parameters<typeof processOutput>) =>
+  Stream.toAsyncIterable(processOutput(...args));
+
+export class CliError extends Data.TaggedError("CliError")<{
+  operation: "start" | "read" | "write";
+  cause: unknown;
+}> {
+  override get message() {
+    return this.cause instanceof Error ? this.cause.message : String(this.cause);
   }
 }
 
-/** Starts a CLI that speaks JSON lines, and stops it with the signal. */
-export function startCli(
+type Options = {
+  cwd: string;
+  env?: Env;
+  signal: AbortSignal;
+  heard?: (text: string) => void;
+};
+
+function parse(text: string): object | undefined {
+  try {
+    const value: unknown = JSON.parse(text);
+    if (value && typeof value === "object") return value;
+  } catch {
+    // CLIs occasionally write diagnostics on stdout.
+  }
+}
+
+/** A process scope can span multiple turns. Closing it also interrupts the stderr reader. */
+const open = Effect.fn("AgentCli.open")(function* (
   command: string[],
-  {
-    cwd,
-    env,
-    signal,
-    heard = () => {},
-  }: {
-    cwd: string;
-    env?: Env;
-    signal: AbortSignal;
-    /** Gets what it writes to stderr, as it comes. */
-    heard?: (text: string) => void;
-  },
+  { cwd, env, signal, heard }: Options,
 ) {
-  signal.throwIfAborted();
-  const child = Bun.spawn(command, {
-    cwd,
-    env: withEnv(env),
-    stdin: "pipe",
-    stdout: "pipe",
-    stderr: "pipe",
-  });
+  const child = yield* Effect.acquireRelease(
+    Effect.try({
+      try: () => {
+        signal.throwIfAborted();
+        return Bun.spawn(command, {
+          cwd,
+          env: withEnv(env),
+          stdin: "pipe",
+          stdout: "pipe",
+          stderr: "pipe",
+        });
+      },
+      catch: (cause) => new CliError({ operation: "start", cause }),
+    }),
+    (child) => Effect.promise(() => stopProcess(child)),
+  );
   const stop = () => stopProcess(child);
   signal.addEventListener("abort", stop, { once: true });
-  async function listen() {
-    const decoder = new TextDecoder();
-    let all = "";
-    for await (const chunk of outputOf(child, child.stderr)) {
-      const text = decoder.decode(chunk, { stream: true });
-      all += text;
-      heard(text);
-    }
-    return all;
-  }
-  const stderr = listen();
+  yield* Effect.addFinalizer(() => Effect.sync(() => signal.removeEventListener("abort", stop)));
+  const errors = yield* processOutput(child, child.stderr).pipe(
+    Stream.decodeText(),
+    Stream.runFold(
+      () => "",
+      (all, text) => {
+        heard?.(text);
+        return all + text;
+      },
+    ),
+    Effect.forkScoped({ startImmediately: true }),
+  );
+  const frames = processOutput(child, child.stdout).pipe(
+    Stream.decodeText(),
+    Stream.splitLines,
+    Stream.map(parse),
+    Stream.filter((frame): frame is object => frame !== undefined),
+  );
+  const write = (line: string) =>
+    Effect.tryPromise({
+      try: async () => {
+        await child.stdin.write(line);
+        await child.stdin.flush();
+      },
+      catch: (cause) => new CliError({ operation: "write", cause }),
+    }).pipe(
+      Effect.catch((error) => {
+        const { cause } = error;
+        // A process that ended reports its error through its exit code.
+        return cause instanceof Error && "code" in cause && cause.code === "EPIPE"
+          ? Effect.void
+          : Effect.fail(error);
+      }),
+    );
+  return { child, stop, frames, write, stderr: Fiber.join(errors) };
+});
+
+/** Short-lived probes need both pipes drained concurrently, even on nonzero exit. */
+export const captureCli = Effect.fn("AgentCli.capture")(function* (
+  command: string[],
+  options: { cwd?: string; env: Env; timeout: number },
+) {
+  const capture = Effect.gen(function* () {
+    const child = yield* Effect.acquireRelease(
+      Effect.try({
+        try: () =>
+          Bun.spawn(command, {
+            cwd: options.cwd,
+            env: options.env,
+            stdin: "ignore",
+            stdout: "pipe",
+            stderr: "pipe",
+          }),
+        catch: (cause) => new CliError({ operation: "start", cause }),
+      }),
+      (child) => Effect.promise(() => stopProcess(child)),
+    );
+    const text = (pipe: typeof child.stdout) =>
+      processOutput(child, pipe).pipe(
+        Stream.decodeText(),
+        Stream.runFold(
+          () => "",
+          (all, part) => all + part,
+        ),
+      );
+    return yield* Effect.all(
+      {
+        stdout: text(child.stdout),
+        stderr: text(child.stderr),
+        code: Effect.promise(() => child.exited),
+      },
+      { concurrency: "unbounded" },
+    );
+  });
+  return yield* capture.pipe(Effect.timeout(options.timeout), Effect.scoped);
+});
+
+export class AgentCli extends Context.Service<
+  AgentCli,
+  { open: typeof open; capture: typeof captureCli }
+>()("w-code/AgentCli") {}
+export const agentCliLayer = Layer.succeed(AgentCli, { open, capture: captureCli });
+
+/** Promise adapter for providers that hand the process from one turn to the next. */
+export function startCli(command: string[], options: Options) {
+  options.signal.throwIfAborted();
+  const scope = Scope.makeUnsafe();
+  const cli = Effect.runSync(Scope.provide(open(command, options), scope));
+  const { child, frames, stop } = cli;
+  const stderr = Effect.runPromise(cli.stderr);
+  // A provider can close the process without needing diagnostics.
+  void stderr.catch(() => {});
   return {
     child,
     stop,
     stderr,
-    async write(line: string) {
-      try {
-        await child.stdin.write(line);
-        await child.stdin.flush();
-      } catch (error) {
-        // A process that ended says why with its exit code. An answer to it has nowhere to go.
-        if (!(error instanceof Error && "code" in error && error.code === "EPIPE")) throw error;
-      }
-    },
+    scope,
+    frames,
+    send: cli.write,
+    write: (line: string) => Effect.runPromise(cli.write(line)),
     end: () => child.stdin.end(),
-    /** Hands over every line that is a JSON object, until the process ends or closes its output. */
-    async read(handle: (frame: object) => void) {
-      const line = (text: string) => {
-        if (!text.trim()) return;
-        let frame: unknown;
-        try {
-          frame = JSON.parse(text);
-        } catch {
-          return; // CLIs print occasional non-JSON noise on stdout.
-        }
-        if (frame && typeof frame === "object") handle(frame);
-      };
-      const decoder = new TextDecoder();
-      let buffer = "";
-      for await (const chunk of outputOf(child, child.stdout)) {
-        buffer += decoder.decode(chunk, { stream: true });
-        let newline: number;
-        while ((newline = buffer.indexOf("\n")) >= 0) {
-          line(buffer.slice(0, newline));
-          buffer = buffer.slice(newline + 1);
-        }
-      }
-      line(buffer + decoder.decode());
-    },
-    /** What the process left behind when it ended in an error. */
+    read: (handle: (frame: object) => void) =>
+      Effect.runPromise(Stream.runForEach(frames, (frame) => Effect.sync(() => handle(frame)))),
     async failure(name: string) {
       const code = await child.exited;
       if (code === 0) return;
       const detail = (await stderr).trim().split("\n").slice(-5).join("\n");
       return new Error(`${name} exited with code ${code}${detail ? `: ${detail}` : ""}`);
     },
-    close() {
-      signal.removeEventListener("abort", stop);
-      // Killed on its own, it would leave behind what `stopProcess` is about to end.
-      if (child.exitCode === null && !stopping.has(child)) child.kill();
-    },
+    close: () => Effect.runPromise(Scope.close(scope, Exit.void)),
   };
 }

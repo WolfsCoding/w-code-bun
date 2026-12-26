@@ -1,12 +1,16 @@
 // Adapted from T3 Code's WorkspaceEntries.browse, ManagedProjectFolders and
 // SourceControlRepositoryService.
 import { existsSync, mkdirSync, statSync } from "node:fs";
-import { mkdir, readdir, rm } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readdir, realpath, rename, rm, rmdir } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import type { FolderListing } from "@w-code/contracts";
 import { projectFolderName } from "@w-code/contracts/project";
-import { git } from "@w-code/workspace/git";
+import { attempt, io, refused, workspaceMethod } from "@w-code/workspace/effects";
+import * as Git from "@w-code/workspace/git";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Result from "effect/Result";
 
 /** An absolute path, or one below the home folder that starts with `~/`. */
 export function fullPath(path: unknown) {
@@ -26,22 +30,24 @@ function isFolder(path: string) {
 }
 
 /** The folders in `path`, or null when it is not a folder. */
-export async function browseFolders(path: unknown): Promise<FolderListing | null> {
-  const parent = fullPath(path);
-  let entries;
-  try {
-    entries = await readdir(parent, { withFileTypes: true });
-  } catch (error) {
-    const { code } = error as NodeJS.ErrnoException;
+export const browseFoldersEffect = Effect.fn("ProjectFolders.browse")(function* (path: unknown) {
+  const parent = yield* attempt("project.path", () => fullPath(path));
+  const entries = yield* Effect.result(
+    io("project.list", () => readdir(parent, { withFileTypes: true })),
+  );
+  if (Result.isFailure(entries)) {
+    const { code } = entries.failure.cause as NodeJS.ErrnoException;
     // A folder that cannot be listed can still hold one that can be opened.
     return code === "EACCES" || code === "EPERM" ? { parent, folders: [] } : null;
   }
-  const folders = entries.filter(
+  const folders = entries.success.filter(
     (entry) => entry.isDirectory() || (entry.isSymbolicLink() && isFolder(join(parent, entry.name))),
   );
   const { compare } = new Intl.Collator(undefined, { numeric: true });
   return { parent, folders: folders.map((entry) => entry.name).sort(compare) };
-}
+});
+export const browseFolders: (path: unknown) => Promise<FolderListing | null> =
+  workspaceMethod(browseFoldersEffect);
 
 /** The full path of a folder to add. It is created when it does not exist yet. */
 export function ensureFolder(path: unknown) {
@@ -86,46 +92,64 @@ function iconSvg(name: string) {
 }
 
 // A plain mkdir claims the name, so an existing folder is never written to.
-async function claimFolder(parent: string, name: string) {
-  await mkdir(parent, { recursive: true });
-  for (let attempt = 1; attempt <= 100; attempt++) {
-    const folder = join(parent, attempt === 1 ? name : name + "-" + attempt);
-    try {
-      await mkdir(folder);
-      return folder;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-    }
+const claimFolder = Effect.fn("ProjectFolders.claim")(function* (parent: string, name: string) {
+  yield* io("project.parent", () => mkdir(parent, { recursive: true }));
+  for (let n = 1; n <= 100; n++) {
+    const folder = join(parent, n === 1 ? name : name + "-" + n);
+    const result = yield* Effect.result(io("project.claim", () => mkdir(folder)));
+    if (Result.isSuccess(result)) return folder;
+    if ((result.failure.cause as NodeJS.ErrnoException).code !== "EEXIST") return yield* result.failure;
   }
-  throw Error(`Every folder name for "${name}" is taken.`);
-}
+  return yield* refused("project.claim", `Every folder name for "${name}" is taken.`);
+});
 
 /** Starts a Git repository in `root`, on the branch the user's Git prefers. Commits nothing. */
-export async function initRepository(root: string) {
-  const branch = (await git(root, ["config", "--get", "init.defaultBranch"]).catch(() => "")).trim();
-  await git(root, ["init", "--quiet", "--initial-branch=" + (branch || "main")]);
-}
+export const initRepositoryEffect = Effect.fn("ProjectFolders.init")(function* (root: string) {
+  const git = yield* Git.Git;
+  const branch = yield* git
+    .run(root, ["config", "--get", "init.defaultBranch"])
+    .pipe(Effect.orElseSucceed(() => ""));
+  yield* git.run(root, ["init", "--quiet", "--initial-branch=" + (branch.trim() || "main")]);
+});
 
 /** Starts a Git repository in a new folder under `parent`, with a README, an icon and a first commit. */
-export async function createRepository(parent: string, name: string) {
-  const root = await claimFolder(parent, projectFolderName(name));
-  try {
-    await initRepository(root);
-    await Bun.write(
-      join(root, "README.md"),
-      `<img src="assets/icon.svg" width="64" height="64" alt="">\n\n# ${name}\n`,
-    );
-    await Bun.write(join(root, "assets/icon.svg"), iconSvg(name));
-    // Force the names so a global ignore file cannot drop them.
-    await git(root, ["add", "--force", "--", "README.md", "assets/icon.svg"]);
-  } catch (error) {
-    await rm(root, { recursive: true, force: true });
-    throw error;
-  }
-  try {
-    await git(root, ["commit", "--quiet", "--message", "Initial commit"]);
-  } catch (error) {
-    const reason = (error as Error).message;
+export const createRepositoryEffect = Effect.fn("ProjectFolders.create")(function* (
+  parent: string,
+  name: string,
+) {
+  const git = yield* Git.Git;
+  const root = yield* Effect.acquireUseRelease(
+    claimFolder(parent, projectFolderName(name)),
+    (root) =>
+      Effect.gen(function* () {
+        yield* initRepositoryEffect(root);
+        // Let each write settle before rolling back its directory on interruption.
+        yield* Effect.uninterruptible(
+          io("project.readme", () =>
+            Bun.write(
+              join(root, "README.md"),
+              `<img src="assets/icon.svg" width="64" height="64" alt="">\n\n# ${name}\n`,
+            ),
+          ),
+        );
+        yield* Effect.uninterruptible(
+          io("project.icon", () => Bun.write(join(root, "assets/icon.svg"), iconSvg(name))),
+        );
+        // Force the names so a global ignore file cannot drop them.
+        yield* git.run(root, ["add", "--force", "--", "README.md", "assets/icon.svg"]);
+        return root;
+      }),
+    (root, exit) =>
+      Exit.isFailure(exit)
+        ? io("project.rollback", () => rm(root, { recursive: true, force: true }))
+        : Effect.void,
+  );
+  // Once staged, the project belongs to the user even if committing fails.
+  const commit = yield* Effect.result(
+    git.run(root, ["commit", "--quiet", "--message", "Initial commit"]),
+  );
+  if (Result.isFailure(commit)) {
+    const reason = commit.failure.message;
     return {
       root,
       commitError: /identity unknown|tell me who you are|no (name|email) was given/i.test(reason)
@@ -134,26 +158,101 @@ export async function createRepository(parent: string, name: string) {
     };
   }
   return { root };
-}
+});
+
+// A .git directory alone doesn't prove ownership. Another clone can win the same destination.
+const directoryId = (path: string) =>
+  io("project.identity", () => lstat(path, { bigint: true })).pipe(
+    Effect.map((info) => (info.isDirectory() ? `${info.dev}:${info.ino}:${info.birthtimeNs}` : null)),
+    Effect.catchIf(
+      ({ cause }) => (cause as NodeJS.ErrnoException).code === "ENOENT",
+      () => Effect.succeed(undefined),
+    ),
+  );
+
+const cloneStage = Effect.fn("ProjectFolders.cloneStage")(function* (parent: string) {
+  const path = yield* io("project.stage", () => mkdtemp(join(parent, ".wcb-clone-")));
+  const id = yield* directoryId(path);
+  if (!id) return yield* refused("project.stage", "The clone folder is no longer available.");
+  return { path, id };
+});
+
+const publishClone = Effect.fn("ProjectFolders.publishClone")(function* (
+  stage: { path: string; id: string },
+  requested: string,
+  folder: string,
+  original: string | undefined,
+) {
+  if ((yield* directoryId(stage.path)) !== stage.id)
+    return yield* refused("project.stage", "The clone folder is no longer available.");
+  if (
+    (original && (yield* io("project.destination", () => realpath(requested))) !== folder) ||
+    (yield* directoryId(folder)) !== original
+  )
+    return yield* refused("project.destination", "Destination path changed while cloning.");
+  // POSIX rename can replace an empty directory. Windows needs it removed first.
+  // Non-recursive rmdir refuses even a single file added since the initial check.
+  const removeEmpty = process.platform === "win32" && !!original;
+  if (removeEmpty) yield* io("project.empty", () => rmdir(folder));
+  yield* io("project.publish", () => rename(stage.path, folder)).pipe(
+    Effect.onError(() =>
+      removeEmpty ? Effect.ignore(io("project.restore", () => mkdir(folder))) : Effect.void,
+    ),
+  );
+}, Effect.uninterruptible);
 
 /** Clones `url` into a new or empty folder and returns its path. */
-export async function cloneRepository(url: unknown, destination: unknown) {
-  if (typeof url !== "string" || !url.trim()) throw Error("Enter a repository path or clone URL.");
-  const folder = fullPath(destination);
-  if (existsSync(folder)) {
-    const entries = await readdir(folder).catch(() => {
-      throw Error("Destination path already exists and is not a directory.");
-    });
-    if (entries.length) throw Error("Destination path already exists and is not empty.");
+export const cloneRepositoryEffect = Effect.fn("ProjectFolders.clone")(function* (
+  url: unknown,
+  destination: unknown,
+) {
+  if (typeof url !== "string" || !url.trim())
+    return yield* refused("project.url", "Enter a repository path or clone URL.");
+  const folder = yield* attempt("project.path", () => fullPath(destination));
+  // Keep the user's link or junction intact and stage on the target's filesystem.
+  const target = existsSync(folder) ? yield* io("project.destination", () => realpath(folder)) : folder;
+  const original = yield* directoryId(target);
+  if (original === null)
+    return yield* refused(
+      "project.destination",
+      "Destination path already exists and is not a directory.",
+    );
+  if (original) {
+    const entries = yield* io("project.destination", () => readdir(target)).pipe(
+      Effect.catch(() =>
+        refused("project.destination", "Destination path already exists and is not a directory."),
+      ),
+    );
+    if (entries.length)
+      return yield* refused("project.destination", "Destination path already exists and is not empty.");
   }
   const parent = dirname(folder);
-  if (!existsSync(parent)) await mkdir(parent, { recursive: true });
-  try {
-    await git(parent, ["clone", "--quiet", "--", url.trim(), basename(folder)]);
-  } catch (error) {
-    // Git can repeat the address, which may hold a password.
-    const reason = (error as Error).message.replace(/\/\/[^/@\s]*@/g, "//");
-    throw Error("Clone failed. " + reason);
-  }
+  if (!existsSync(parent)) yield* io("project.parent", () => mkdir(parent, { recursive: true }));
+  const git = yield* Git.Git;
+  yield* Effect.acquireUseRelease(
+    cloneStage(dirname(target)),
+    (stage) =>
+      Effect.gen(function* () {
+        yield* git.run(parent, ["clone", "--quiet", "--", url.trim(), stage.path]).pipe(
+          // Git can repeat the address, which may hold a password.
+          Effect.catch(({ message }) =>
+            refused("project.clone", "Clone failed. " + message.replace(/\/\/[^/@\s]*@/g, "//")),
+          ),
+        );
+        yield* publishClone(stage, folder, target, original);
+      }),
+    // The Git finalizer has reaped the process before this outer release runs.
+    (stage, exit) =>
+      Effect.gen(function* () {
+        if (Exit.isSuccess(exit) || (yield* directoryId(stage.path)) !== stage.id) return;
+        yield* io("project.rollback", () =>
+          rm(stage.path, { recursive: true, force: true, maxRetries: 5 }),
+        );
+      }),
+  );
   return folder;
-}
+});
+
+export const initRepository = Git.gitMethod(initRepositoryEffect);
+export const createRepository = Git.gitMethod(createRepositoryEffect);
+export const cloneRepository = Git.gitMethod(cloneRepositoryEffect);

@@ -1,3 +1,5 @@
+import { Context, Effect, Exit, Fiber, FiberSet, Layer, Result, Scope } from "effect";
+import { attempt, io, refused, workspaceMethod, type WorkspaceError } from "@w-code/workspace/effects";
 import type { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import { resolvePreferences, type StoredPreferences } from "@w-code/preferences";
@@ -11,15 +13,10 @@ import {
 } from "@w-code/contracts/worktree";
 import { formatBytes } from "@w-code/diagnostics";
 import {
-  deletePackages,
-  finishRemoval,
+  WorktreeRemovalService,
   folderIdentity,
   inside,
-  inspectWorktree,
   installedPackages,
-  removeWorktree,
-  restoreWorktree,
-  sweepPackages,
 } from "@w-code/workspace/worktreeRemoval";
 import { systemClock, type TaskClock } from "../tasks/tasks";
 
@@ -54,7 +51,12 @@ const WORTH_INSTALLING_AGAIN = 50 * 1024 * 1024;
 export const within = (folder: string) => (path: string) => inside(folder, path);
 
 /** The worktrees W Code made. Only these can be removed, by hand or by the cleanup rules. */
-export function worktreeCleanup(db: Database, { clock = systemClock, ...deps }: Deps) {
+function prepareCleanup(
+  db: Database,
+  { clock = systemClock, ...deps }: Deps,
+  trees: WorktreeRemovalService["Service"],
+  fork: <A, E extends WorkspaceError>(work: Effect.Effect<A, E>) => Fiber.Fiber<A, E>,
+) {
   db.run(`CREATE TABLE IF NOT EXISTS createdWorktrees(
     root TEXT PRIMARY KEY, project TEXT NOT NULL, branch TEXT NOT NULL, head TEXT NOT NULL,
     identity TEXT NOT NULL, created INTEGER NOT NULL, removed INTEGER, aside TEXT)`);
@@ -95,69 +97,92 @@ export function worktreeCleanup(db: Database, { clock = systemClock, ...deps }: 
     (listed.all().some((item) => inside(root, item.root))
       ? "This folder is a project of its own. Remove that project first."
       : undefined);
-  async function inspect(project: string | undefined, root: string) {
-    const row = made(root);
-    const home = row && deps.find(row.project)?.root;
-    if (!row || row.project !== project || !home)
-      throw Error("W Code did not create this folder, so it does not remove it.");
-    const recovery = deps.state().recovery ?? {};
-    const texts = Object.entries(recovery).filter(([folder]) => inside(root, folder));
-    const reviewed = await inspectWorktree(home, root, {
+  const inspect = Effect.fn("WorktreeCleanup.inspect")(function* (
+    project: string | undefined,
+    root: string,
+  ) {
+    const { home, texts } = yield* attempt("cleanup.verify", () => {
+      const row = made(root);
+      const home = row && deps.find(row.project)?.root;
+      if (!row || row.project !== project || !home)
+        throw Error("W Code did not create this folder, so it does not remove it.");
+      const recovery = deps.state().recovery ?? {};
+      const texts = Object.entries(recovery).filter(([folder]) => inside(root, folder));
+      return { home, texts };
+    });
+    const reviewed = yield* trees.inspect(home, root, {
       files: texts.flatMap(([, files]) => Object.keys(files)),
       text: JSON.stringify(texts),
     });
-    reviewed.loss.blocked ??= inUse(root);
+    reviewed.loss.blocked ??= yield* attempt("cleanup.busy", () =>
+      closed ? "W Code is closing." : inUse(root),
+    );
     return reviewed;
-  }
-  async function remove(project: string | undefined, root: string, request: WorktreeRemoval) {
-    if (!project) throw Error("Unknown project");
-    if (removing.has(root)) throw Error("This worktree is being removed already.");
-    // From here on nothing starts in the worktree, so what runs in it cannot change any more.
-    removing.add(root);
-    try {
-      const reviewed = await inspect(project, root);
-      const { branch, head } = reviewed.loss;
-      const warning = await removeWorktree(reviewed, request, (aside) => {
-        const reason = closed ? "W Code is closing." : inUse(root);
-        if (reason) throw Error(reason);
-        try {
-          db.run("UPDATE createdWorktrees SET aside=? WHERE root=?", [aside, root]);
-        } catch (error) {
-          // The note is only for a crash. On a full disk, removing the worktree is what makes room.
-          if ((error as { code?: string }).code !== "SQLITE_FULL") throw error;
-        }
-      });
-      if (!closed) {
-        const { aside } = find.get(root)!;
-        db.run("UPDATE createdWorktrees SET removed=?,branch=?,head=?,aside=? WHERE root=?", [
-          clock.now(),
-          branch,
-          head,
-          aside && existsSync(aside) ? aside : null,
-          root,
-        ]);
-      }
-      deps.release(root);
-      return { removed: { root, project, branch }, warning };
-    } finally {
-      removing.delete(root);
-    }
-  }
+  });
 
-  /** Deletes the packages in a worktree that stays. Nothing starts in it meanwhile. */
-  async function free(root: string, packages: { path: string }[]) {
-    removing.add(root);
-    try {
-      const reason = inUse(root);
-      if (reason) throw Error(reason);
-      await deletePackages(
-        root,
-        packages.map(({ path }) => path),
-      );
-    } finally {
-      removing.delete(root);
-    }
-  }
+  // Prevent a second removal or new work in this checkout until cleanup settles.
+  const exclusive = <A>(root: string, work: Effect.Effect<A, WorkspaceError>) =>
+    Effect.acquireUseRelease(
+      attempt("cleanup.lock", () => {
+        if (removing.has(root)) throw Error("This worktree is being removed already.");
+        removing.add(root);
+      }),
+      () => work,
+      () =>
+        Effect.sync(() => {
+          removing.delete(root);
+        }),
+    );
+  const remove = (project: string | undefined, root: string, request: WorktreeRemoval) =>
+    exclusive(
+      root,
+      Effect.gen(function* () {
+        if (!project) return yield* refused("cleanup.remove", "Unknown project");
+        const reviewed = yield* inspect(project, root);
+        const { branch, head } = reviewed.loss;
+        return yield* Effect.uninterruptible(
+          Effect.gen(function* () {
+            const warning = yield* trees.remove(reviewed, request, (aside) => {
+              const reason = closed ? "W Code is closing." : inUse(root);
+              if (reason) throw Error(reason);
+              try {
+                db.run("UPDATE createdWorktrees SET aside=? WHERE root=?", [aside, root]);
+              } catch (error) {
+                // The note is only for a crash. On a full disk, removing the worktree is what makes room.
+                if ((error as { code?: string }).code !== "SQLITE_FULL") throw error;
+              }
+            });
+            yield* attempt("cleanup.record", () => {
+              if (!closed) {
+                const { aside } = find.get(root)!;
+                db.run("UPDATE createdWorktrees SET removed=?,branch=?,head=?,aside=? WHERE root=?", [
+                  clock.now(),
+                  branch,
+                  head,
+                  aside && existsSync(aside) ? aside : null,
+                  root,
+                ]);
+              }
+              deps.release(root);
+            });
+            return { removed: { root, project, branch }, warning };
+          }),
+        );
+      }),
+    );
+
+  const free = (root: string, packages: { path: string }[]) =>
+    exclusive(
+      root,
+      Effect.gen(function* () {
+        const reason = yield* attempt("cleanup.busy", () => inUse(root));
+        if (reason) return yield* refused("cleanup.free", reason);
+        yield* trees.free(
+          root,
+          packages.map(({ path }) => path),
+        );
+      }),
+    );
 
   const threadsIn = (threads: Thread[], root: string) =>
     threads.filter((thread) => thread.worktree && inside(root, thread.worktree));
@@ -195,91 +220,132 @@ export function worktreeCleanup(db: Database, { clock = systemClock, ...deps }: 
     return "No rule applies yet";
   }
   /** Removes what the rules ask for and nothing would be lost from. Branches always stay. */
-  async function sweep(): Promise<CleanupReport> {
+  const sweep = Effect.fn("WorktreeCleanup.sweep")(function* () {
     const report: CleanupReport = { time: clock.now(), removed: [], kept: [] };
-    for (const project of deps.open()) {
-      if (!resolvePreferences(deps.preferences(project.root)).worktreeCleanup) continue;
-      for (const { root, project: owner, branch } of rows.all()) {
-        const row = owner === project.id && !removing.has(root) ? made(root) : undefined;
-        if (!row || closed) continue;
-        let reason: string | undefined;
-        try {
-          let state = deps.state();
-          // Reading a whole worktree is slow, so one that no rule could pick is not read.
-          reason = due(threadsIn(state.threads, root), state, project, { activity: 0 }, row);
-          if (reason) {
-            report.kept.push({ root, branch, reason });
-            continue;
-          }
-          const reviewed = await inspect(project.id, root);
-          const { loss } = reviewed;
-          if (closed) break;
-          state = deps.state();
-          const threads = threadsIn(state.threads, root);
-          reason = loss.blocked ?? due(threads, state, project, loss, row);
-          if (!reason) {
-            const packages = installedPackages(reviewed);
-            const lost = lossSummary({
-              ...loss,
-              ignored: loss.ignored.filter(({ path }) => !packages.some((item) => item.path === path)),
-            });
-            if (!lost.length) {
-              const { removed } = await remove(project.id, root, { fingerprint: loss.fingerprint });
-              report.removed.push(removed);
-              continue;
+    for (const project of yield* attempt("cleanup.projects", deps.open)) {
+      if (closed) break;
+      if (
+        !(yield* attempt(
+          "cleanup.preferences",
+          () => resolvePreferences(deps.preferences(project.root)).worktreeCleanup,
+        ))
+      )
+        continue;
+      for (const { root, project: owner, branch } of yield* attempt("cleanup.list", () => rows.all())) {
+        if (closed) break;
+        const row =
+          owner === project.id && !removing.has(root)
+            ? yield* attempt("cleanup.made", () => made(root))
+            : undefined;
+        if (!row) continue;
+        const decision = yield* Effect.result(
+          Effect.gen(function* () {
+            let reason: string | undefined;
+            let state = yield* attempt("cleanup.state", deps.state);
+            // Reading a whole worktree is slow, so one that no rule could pick is not read.
+            reason = due(threadsIn(state.threads, root), state, project, { activity: 0 }, row);
+            if (reason) return reason;
+            const reviewed = yield* inspect(project.id, root);
+            const { loss } = reviewed;
+            if (closed) return;
+            state = yield* attempt("cleanup.state", deps.state);
+            const threads = threadsIn(state.threads, root);
+            reason = loss.blocked ?? due(threads, state, project, loss, row);
+            if (!reason) {
+              const packages = installedPackages(reviewed);
+              const lost = lossSummary({
+                ...loss,
+                ignored: loss.ignored.filter(({ path }) => !packages.some((item) => item.path === path)),
+              });
+              if (!lost.length) {
+                const { removed } = yield* remove(project.id, root, { fingerprint: loss.fingerprint });
+                report.removed.push(removed);
+                return;
+              }
+              reason = "Has " + lost.join(", ");
+              const active = Math.max(
+                row.created,
+                loss.activity,
+                ...threads.map(({ updated }) => updated),
+              );
+              const bytes = packages.reduce((sum, { frees }) => sum + frees, 0);
+              if (bytes >= WORTH_INSTALLING_AGAIN && clock.now() - active >= day) {
+                yield* free(root, packages);
+                reason += `. Its installed packages were deleted, ${formatBytes(bytes)}`;
+              }
             }
-            reason = "Has " + lost.join(", ");
-            const active = Math.max(
-              row.created,
-              loss.activity,
-              ...threads.map(({ updated }) => updated),
-            );
-            const bytes = packages.reduce((sum, { frees }) => sum + frees, 0);
-            if (bytes >= WORTH_INSTALLING_AGAIN && clock.now() - active >= day) {
-              await free(root, packages);
-              reason += `. Its installed packages were deleted, ${formatBytes(bytes)}`;
-            }
-          }
-        } catch (error) {
-          reason = error instanceof Error ? error.message : String(error);
-        }
-        report.kept.push({ root, branch, reason });
+            return reason;
+          }),
+        );
+        if (closed) break;
+        const reason = Result.isFailure(decision) ? decision.failure.message : decision.success;
+        if (reason) report.kept.push({ root, branch, reason });
       }
     }
     return (last = report);
-  }
-  let running: Promise<CleanupReport> | undefined;
-  /** One sweep at a time. A second request gets the result of the one that runs. */
-  const run = () => (running ??= sweep().finally(() => (running = undefined)));
+  });
+  let running: Fiber.Fiber<CleanupReport, WorkspaceError> | undefined;
+  /** A second request shares the current sweep, including its report. */
+  const run = () =>
+    Effect.suspend(() => {
+      if (running) return Fiber.join(running);
+      const fiber = fork(sweep());
+      running = fiber;
+      fiber.addObserver(() => {
+        if (running === fiber) running = undefined;
+      });
+      return Fiber.join(fiber);
+    });
 
-  async function recover() {
-    for (const { root, project, aside, removed } of rows.all()) {
-      await sweepPackages(root).catch(() => {});
+  const recover = Effect.fn("WorktreeCleanup.recover")(function* () {
+    for (const { root, project, aside, removed } of yield* attempt("cleanup.list", () => rows.all())) {
+      yield* Effect.ignore(trees.sweep(root));
       if (closed) return;
       const home = deps.find(project)?.root;
       if (!aside || !home || closed) continue;
-      await finishRemoval(home, root, aside).catch((error) =>
-        console.error("Could not finish removing a worktree.", error),
-      );
+      yield* trees
+        .finish(home, root, aside)
+        .pipe(
+          Effect.catch((error) =>
+            Effect.sync(() => console.error("Could not finish removing a worktree.", error.cause)),
+          ),
+        );
       if (closed) return;
-      const back = removed === null && existsSync(root);
-      if (back) db.run("UPDATE createdWorktrees SET aside=NULL WHERE root=?", [root]);
-      else if (!existsSync(aside))
-        db.run("UPDATE createdWorktrees SET aside=NULL,removed=coalesce(removed,?) WHERE root=?", [
-          clock.now(),
-          root,
-        ]);
+      yield* attempt("cleanup.recover", () => {
+        const back = removed === null && existsSync(root);
+        if (back) db.run("UPDATE createdWorktrees SET aside=NULL WHERE root=?", [root]);
+        else if (!existsSync(aside))
+          db.run("UPDATE createdWorktrees SET aside=NULL,removed=coalesce(removed,?) WHERE root=?", [
+            clock.now(),
+            root,
+          ]);
+      });
     }
-  }
-  const ready = recover().catch((error) => console.error("Could not read worktrees.", error));
+  });
+  const ready = fork(
+    recover().pipe(
+      Effect.catch((error) =>
+        Effect.sync(() => console.error("Could not read worktrees.", error.cause)),
+      ),
+    ),
+  );
   let cancel: (() => void) | undefined;
   function schedule(ms: number) {
     cancel?.();
     cancel = clock.after(ms, () => {
-      void ready
-        .then(run)
-        .catch((error) => console.error("Could not clean up worktrees.", error))
-        .finally(() => !closed && schedule(hour));
+      fork(
+        Fiber.join(ready).pipe(
+          Effect.flatMap(() => (closed ? Effect.void : Effect.asVoid(run()))),
+          Effect.catch((error) =>
+            Effect.sync(() => console.error("Could not clean up worktrees.", error.cause)),
+          ),
+          Effect.ensuring(
+            Effect.sync(() => {
+              if (!closed) schedule(hour);
+            }),
+          ),
+        ),
+      );
     });
   }
   // Until there is a worktree to look after, nothing wakes up for one.
@@ -294,36 +360,45 @@ export function worktreeCleanup(db: Database, { clock = systemClock, ...deps }: 
       if ([...removing].some((folder) => inside(folder, root)))
         throw Error("This worktree is being removed.");
     },
-    inspect: async (project: string | undefined, root: string) => (await inspect(project, root)).loss,
+    inspect: (project: string | undefined, root: string) =>
+      Effect.map(inspect(project, root), (review) => review.loss),
     /** What each worktree W Code made for a project would lose. */
-    async losses(project: string | undefined) {
+    losses: Effect.fn("WorktreeCleanup.losses")(function* (project: string | undefined) {
       const found: WorktreeLoss[] = [];
-      for (const { root, project: owner } of rows.all()) {
-        if (owner !== project || !made(root)) continue;
+      for (const { root, project: owner } of yield* attempt("cleanup.list", () => rows.all())) {
+        if (closed) break;
+        if (owner !== project || !(yield* attempt("cleanup.made", () => made(root)))) continue;
         // One that Git no longer lists has nothing to offer here.
-        const reviewed = await inspect(owner, root).catch(() => undefined);
+        const reviewed = yield* inspect(owner, root).pipe(Effect.orElseSucceed(() => undefined));
         if (reviewed) found.push(reviewed.loss);
       }
       return found;
-    },
+    }),
     remove,
-    async restore(project: string | undefined, root: string) {
-      const row = find.get(root);
+    restore: Effect.fn("WorktreeCleanup.restore")(function* (project: string | undefined, root: string) {
+      const row = yield* attempt("cleanup.find", () => find.get(root));
       const home = row && deps.find(row.project)?.root;
       if (!row || row.project !== project || row.removed === null || !home)
-        throw Error("This worktree was not removed by W Code.");
-      const restored = await restoreWorktree(home, root, row.branch, row.head);
-      if (!closed)
-        db.run("UPDATE createdWorktrees SET removed=NULL,identity=?,created=? WHERE root=?", [
-          folderIdentity(restored),
-          clock.now(),
-          root,
-        ]);
-      const failed = await deps.restoreRepositories(home, restored, row.branch);
+        return yield* refused("cleanup.restore", "This worktree was not removed by W Code.");
+      const restored = yield* trees.restore(home, root, row.branch, row.head);
+      yield* attempt("cleanup.restored", () => {
+        if (!closed)
+          db.run("UPDATE createdWorktrees SET removed=NULL,identity=?,created=? WHERE root=?", [
+            folderIdentity(restored),
+            clock.now(),
+            root,
+          ]);
+      });
+      const failed = yield* io("cleanup.nested", () =>
+        deps.restoreRepositories(home, restored, row.branch),
+      );
       if (failed.length)
-        throw Error(`The worktree is back, but these repositories in it are not: ${failed.join(", ")}.`);
+        return yield* refused(
+          "cleanup.restore",
+          `The worktree is back, but these repositories in it are not: ${failed.join(", ")}.`,
+        );
       return restored;
-    },
+    }, Effect.uninterruptible),
     removed: (): RemovedWorktree[] =>
       rows
         .all()
@@ -332,8 +407,53 @@ export function worktreeCleanup(db: Database, { clock = systemClock, ...deps }: 
     run,
     last: () => last,
     close() {
+      if (closed) return;
       closed = true;
       cancel?.();
     },
+  };
+}
+
+export const makeWorktreeCleanup = Effect.fn("WorktreeCleanup.make")(function* (
+  db: Database,
+  deps: Deps,
+) {
+  const trees = yield* WorktreeRemovalService;
+  const fork = yield* FiberSet.makeRuntime<never, unknown, WorkspaceError>();
+  const service = yield* attempt("cleanup.open", () => prepareCleanup(db, deps, trees, fork));
+  yield* Effect.addFinalizer(() => Effect.sync(service.close));
+  return service;
+});
+
+export class WorktreeCleanup extends Context.Service<
+  WorktreeCleanup,
+  ReturnType<typeof prepareCleanup>
+>()("w-code/WorktreeCleanup") {
+  static layer = (db: Database, deps: Deps) =>
+    Layer.effect(WorktreeCleanup, makeWorktreeCleanup(db, deps));
+}
+
+export function worktreeCleanup(
+  db: Database,
+  deps: Deps,
+  trees: WorktreeRemovalService["Service"] = WorktreeRemovalService.live,
+) {
+  const scope = Scope.makeUnsafe();
+  let closing: Promise<void> | undefined;
+  const service = Effect.runSync(
+    makeWorktreeCleanup(db, deps).pipe(
+      Effect.provideService(WorktreeRemovalService, trees),
+      Scope.provide(scope),
+      Effect.mapError((failure) => failure.cause),
+    ),
+  );
+  return {
+    ...service,
+    close: () => (closing ??= Effect.runPromise(Scope.close(scope, Exit.void))),
+    inspect: workspaceMethod(service.inspect),
+    remove: workspaceMethod(service.remove),
+    restore: workspaceMethod(service.restore),
+    losses: workspaceMethod(service.losses),
+    run: workspaceMethod(service.run),
   };
 }

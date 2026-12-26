@@ -1,28 +1,31 @@
+import { Cause, Context, Effect, Exit, Fiber, FiberSet, Layer, Scope } from "effect";
+import { attempt, stopDeadline, TurnFailure } from "./host/turn";
+import { assetPath, HostConfig, hostLayer, HostProfile, HostStores } from "./host/profile";
 import type { Model } from "@w-code/agents/catalog";
 import { findModel, optionsFor } from "@w-code/agents/modelOptions";
 import { firstModel, withOwnModels } from "@w-code/agents/ownModels";
 import { isProvider } from "@w-code/agents/providers";
-import { createReplies } from "./agents/agentReplies";
+import { AgentReplies, agentRepliesLayer } from "./agents/agentReplies";
 import { approvals } from "./agents/approvals";
 import { lastLists } from "./projects/lastLists";
-import { Database } from "bun:sqlite";
 import { createConnect, type WindowDirectory } from "@w-code/connect";
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { stat } from "node:fs/promises";
-import { basename, dirname, join, relative, resolve, isAbsolute, sep } from "node:path";
+import { basename, dirname, join, resolve, isAbsolute } from "node:path";
 import { Workspace } from "@w-code/workspace";
+import { Git } from "@w-code/workspace/git";
+import { runWorkspace } from "@w-code/workspace/effects";
+import { WorktreeRemovalService } from "@w-code/workspace/worktreeRemoval";
 import { checkedOutBranch } from "@w-code/workspace/branch";
 import {
-  dropWorktree,
+  Worktrees,
   fetchRemote,
   git,
   resolveWorktree,
   worktreeBranches,
-  worktreePaths,
   worktrees,
-  worktreeStart,
 } from "@w-code/workspace/worktrees";
-import { locate, savedSessions, sessionHomes, type SessionHomes } from "./threads/savedSessions";
+import { locateEffect, SavedSessions, sessionHomes, type SessionHomes } from "./threads/savedSessions";
 import {
   findRepositories,
   projectFolders,
@@ -33,26 +36,25 @@ import { addRepositories, joinable, restoreRepositories } from "@w-code/workspac
 import { issueMethods } from "@w-code/issues";
 import { githubIssues } from "@w-code/issues/github";
 import { issueScope, type IssuePage, type IssueScope } from "@w-code/issues/types";
-import { terminalServer } from "./terminal/terminal";
-import { previewServer } from "./pages/previews";
+import { TerminalManager, terminalLayer, PtyAdapterLive } from "./terminal/terminal";
+import { WorkspacePreviews, previewLayer } from "./pages/previews";
 import { socketRouter } from "./system/sockets";
-import { browserService } from "@w-code/browser";
+import { BrowserSessions, browserLayer } from "@w-code/browser";
+import { ChromiumLauncherLive } from "@w-code/browser/chromium";
 import { localServers } from "@w-code/browser/servers";
 import { presetSize, webAddress } from "@w-code/browser/types";
 import { keepAwake } from "./system/awake";
-import { previewReady } from "./pages/preview";
-import { projectConfigs } from "./projects/projectConfig";
-import { preferenceStore } from "./system/preferences";
+import { PreviewProbe, PreviewProbeLive, waitForPreview } from "./pages/preview";
 import { resolvePreferences } from "@w-code/preferences";
-import { existingFolder, projectStore } from "./projects/projects";
+import { existingFolder } from "./projects/projects";
 import { scratchFolders } from "./projects/scratchFolders";
 import {
-  browseFolders,
-  cloneRepository,
-  createRepository,
+  browseFoldersEffect,
+  cloneRepositoryEffect,
+  createRepositoryEffect,
   ensureFolder,
   fullPath,
-  initRepository,
+  initRepositoryEffect,
 } from "./projects/newProject";
 import { checkPlace, runsWhenOpened } from "@w-code/contracts/open";
 import type { Launcher } from "@w-code/launch";
@@ -60,7 +62,7 @@ import { findFavicon, imageUrl } from "./projects/projectImage";
 import { replyImage } from "./pages/replyImage";
 import { outsideFile, replyFile } from "./pages/replyFile";
 import { mcpApps } from "./mcp/apps";
-import { framePath, frameStore } from "./pages/frames";
+import { framePath } from "./pages/frames";
 import { maxTracked, parseProjectActions, parseProjectIcon } from "@w-code/contracts/project";
 import {
   findRepository,
@@ -78,7 +80,10 @@ import {
   agents as adapters,
   availableProviders,
   endKept,
-  runAgent,
+  type runAgent,
+  type RunInput,
+  AgentRunner,
+  agentRunnerLayer,
   type AgentEvent,
   stopKept,
   type Steer,
@@ -89,9 +94,9 @@ import type { ToolCall } from "@w-code/agents/toolCalls";
 import { accountId, type AccountRef } from "@w-code/agents/accounts";
 import { cachedLimits, isLimitProvider, type ProviderLimits } from "@w-code/agents/limits";
 import { accountLimits, accountReset, accountStore } from "./agents/accounts";
-import { cliTools, requireCli, useCli } from "./agents/clis";
+import { cliPublicError, cliTools, requireCli, useCli } from "./agents/clis";
 import { prepareTriage } from "./system/triage";
-import { agentRegistry, installedAgent } from "./agents/registry";
+import { agentRegistry, installedAgent, registryPublicError } from "./agents/registry";
 import { modelPrices } from "./usage/prices";
 import { generateText, TextError } from "@w-code/agents/textGeneration";
 import {
@@ -109,17 +114,15 @@ import {
 } from "@w-code/agents/textPrompts";
 import { readStatus } from "@w-code/agents/status";
 import { textApis } from "./texts/textApis";
-import { textWriter } from "./texts/texts";
-import { setupMark } from "./projects/setup";
+import { TextWriter, textWriterLayer } from "./texts/texts";
 import { allowsAccess, allowsProvider, refusal, type Policy } from "@w-code/policy";
 import type { Updater } from "@w-code/update";
 import { linkOf, type PullPage } from "@w-code/pulls/model";
 import { pullGuides } from "./texts/guides";
-import { usageLedger } from "./usage/usage";
-import { sessionLogs } from "./usage/sessionLogs";
+import { SessionLogs, sessionLogsLayer } from "./usage/sessionLogs";
 import { logFolders, type LogFolders } from "@w-code/agents/sessionLogs";
 import { limitSources } from "./usage/limitSources";
-import { diagnostics } from "./system/diagnostics";
+import { openDiagnostics } from "./system/diagnostics";
 import { endProcess } from "./system/processes";
 import type { Machine } from "./system/resources";
 import { storage } from "./system/storage";
@@ -128,7 +131,7 @@ import { mcpStore, noSecrets, type McpSecrets } from "./mcp/mcp";
 import { mcpRelay, relayPath } from "./mcp/relay";
 import type { AgentConfigs } from "./agents/agentConfigs";
 import { findServers } from "./mcp/mcpImport";
-import { skillStore } from "./agents/skills";
+import { skillPublicError, skillStore } from "./agents/skills";
 import { forges as forgeStore, type ForgeOptions } from "@w-code/forges";
 import { parseRemote } from "@w-code/forges/remote";
 import { threadBusy } from "@w-code/tasks";
@@ -136,7 +139,7 @@ import { issueSource, pullSource } from "./tasks/opened";
 import { runPlace } from "./tasks/runPlace";
 import { lastEvent, scheduledTasks, type TaskClock } from "./tasks/tasks";
 import { agentApp } from "./agents/agentApp";
-import { agentTool, type AgentTool } from "./agents/agentServer";
+import { agentTool, type AgentTool, type Caller } from "./agents/agentServer";
 import { browserAgentTools } from "./agents/browserAgentTools";
 import { pullTools } from "./agents/pullTools";
 import { pullLinker } from "./agents/pullLinker";
@@ -145,36 +148,45 @@ import { appTools } from "./agents/appTools";
 import { threadTools } from "./agents/threadTools";
 import { outsideServer } from "./agents/outsideTools";
 import { htmlRender } from "./pages/htmlRender";
-import { isPutAway, leftCommands, waitTool, type Kept } from "./agents/background";
+import {
+  isPutAway,
+  BackgroundProcesses,
+  backgroundProcessesLayer,
+  waitTool,
+  type Kept,
+} from "./agents/background";
 import type { Outcome } from "./agents/delegatedTasks";
-import { worktreesAhead } from "./projects/worktreeAhead";
-import { within, worktreeCleanup } from "./projects/worktreeCleanup";
+import { WorktreesAhead } from "./projects/worktreeAhead";
+import { within, WorktreeCleanup } from "./projects/worktreeCleanup";
 import { isRunAccess, savedAccess } from "@w-code/agents/access";
-import { isAgentOptions } from "@w-code/agents/agentOptions";
 import { createDevices, type Devices } from "@w-code/devices/host";
 import { deviceTools } from "@w-code/devices/tools";
-import { openVsx } from "@w-code/themes/openVsx";
 import { themeTools } from "./agents/themeTools";
 import type {
   ActiveTurn,
   AddedProject,
   AgentStatus,
   Job,
-  Methods,
   Project,
   SteerMessage,
   Thread,
   WireEvent,
-  WorkspaceMethods,
 } from "@w-code/contracts";
 import { onePassword } from "./system/onePassword";
 import { readReferences, type ReadReference } from "./threads/references";
 import { attachmentFiles } from "./threads/attachments";
 import { secretFiles } from "./agents/secrets";
 import { clip, LONGEST } from "@w-code/agents/activity";
-import { commandOutputs, endedOutput } from "./threads/commandOutput";
-import { forgetTurns, history, journalsAhead, NEW_SESSION } from "./threads/history";
-import { changes, snapshot } from "./threads/checkpoints";
+import { commandOutputs } from "./threads/commandOutput";
+import {
+  forgetTurns,
+  historyAdapter,
+  journalsAhead,
+  NEW_SESSION,
+  stoppedByUser,
+  TurnJournal,
+} from "./threads/history";
+import { changes, snapshotEffect, type Snapshot } from "./threads/checkpoints";
 import { canContinue } from "./threads/continuations";
 
 /** What the window shows in place of the bundled workbench. */
@@ -183,20 +195,29 @@ export type CustomFrontend =
   /** A trusted dev server on this device. Nothing is asked of its address unless it is `connected`. */
   | { server: string; connected: boolean };
 import { liveSockets } from "./system/live";
-import { UnknownPage } from "@w-code/contracts/sync";
+import {
+  isJob,
+  makeDispatch,
+  request as rpc,
+  streamResponse,
+  type WorkspaceCalls,
+  type HostCalls,
+} from "./host/dispatch";
 import { triagePrompt } from "@w-code/contracts/triage";
-import { stateSync } from "./threads/sync";
+import { StateSync } from "./threads/sync";
+import { ProjectStore } from "./projects/projects";
+import { originalError } from "./threads/threadEffects";
+import { syncResult } from "./threads/persistence";
 import { threadEdits } from "./threads/threadEdits";
 import { changeThread } from "./threads/changeThread";
 import { threadCommands, type Sender } from "./threads/threadCommands";
 import { threadMoves } from "@w-code/remote/move";
-import { createRemote, type Remote, type RemoteOptions } from "@w-code/remote";
+import { RemoteAccess, type RemoteOptions } from "@w-code/remote";
+import { HostRelay } from "@w-code/remote/viaRelay";
 import type { AlertEvent } from "@w-code/remote/alerts";
 import { sendAsset } from "@w-code/remote/assets";
 import { announceHost } from "@w-code/remote/control";
 import { protocolHeader, socketToken, type SocketData } from "@w-code/remote/gateway";
-import { localOnly } from "@w-code/remote/policy";
-import type { Device } from "@w-code/remote/types";
 
 export type HostOptions = {
   connect?: {
@@ -305,19 +326,7 @@ export type HostOptions = {
   devices?: Devices;
 };
 
-/** How long an agent has to end after Stop, in milliseconds. */
-const STOP_WITHIN = 5000;
-/** Who made a call: the page, when it told, and the device when it came through the gateway. */
-type Caller = { page?: string; device?: Device };
 const pageOf = (req: Request) => (new URL(req.url).searchParams.get("page") ?? "").slice(0, 64);
-
-export function assetPath(dir: string, path: string) {
-  const resolved = realpathSync(join(dir, path));
-  const rel = relative(dir, resolved);
-  if (rel === ".." || rel.startsWith(".." + sep) || isAbsolute(rel) || !statSync(resolved).isFile())
-    throw Error("Invalid asset");
-  return resolved;
-}
 
 // Adapted from unavailableHtml in T3 Code. The window's own menu restores the bundled workbench.
 function unavailableFrontend(custom: CustomFrontend) {
@@ -354,71 +363,94 @@ function unavailableFrontend(custom: CustomFrontend) {
   );
 }
 
-export class ProfileInUse extends Error {
-  constructor() {
-    super("W Code Bun is already running with this profile. Use the window that is open.");
-  }
-}
-// Every host loads and saves the rows of all projects, so one process works on a database at
-// a time. The operating system drops the lock when that process ends, however it ends.
-const locks = new Map<string, { file: Database; hosts: number }>();
-export function lockDatabase(database: string) {
-  let lock = locks.get(database);
-  if (!lock) {
-    const file = new Database(database + ".lock", { create: true });
-    try {
-      file.run("BEGIN EXCLUSIVE");
-    } catch {
-      file.close();
-      throw new ProfileInUse();
-    }
-    locks.set(database, (lock = { file, hosts: 0 }));
-  }
-  const held = lock;
-  held.hosts++;
-  return () => {
-    if (--held.hosts) return;
-    locks.delete(database);
-    held.file.close();
-  };
-}
-
-export function openDatabase(file: string) {
-  const db = new Database(file, { create: true });
-  // Only the first statement of a new file can choose it. An older file keeps its free pages.
-  db.run("PRAGMA auto_vacuum=INCREMENTAL");
-  // A power cut can take back the last moments, and never damages the file.
-  db.run("PRAGMA journal_mode=WAL");
-  db.run("PRAGMA synchronous=NORMAL");
-  db.run("PRAGMA journal_size_limit=16777216");
-  // A backup or another program that reads the file can hold it for a moment.
-  db.run("PRAGMA busy_timeout=2000");
-  return db;
-}
+export { assetPath, lockDatabase, openDatabase, ProfileInUse } from "./host/profile";
 
 export function startHost(options: HostOptions) {
-  const assets = realpathSync(options.assets);
-  assetPath(assets, "index.html");
-  const unlock = lockDatabase(options.database);
-  const db = openDatabase(options.database);
-  const setup = options.frontend === undefined ? setupMark(db) : undefined;
-  const store = projectStore(db, options.frontend);
+  const scope = Scope.makeUnsafe();
+  const startup = Effect.gen(function* () {
+    // All listeners finish draining after the synchronous host finalizers.
+    const drain = yield* Scope.fork(scope, "parallel");
+    const context = yield* Layer.buildWithScope(
+      hostLayer(options).pipe(
+        Layer.provideMerge(Git.layer),
+        Layer.provideMerge(Worktrees.layer),
+        Layer.provideMerge(agentRunnerLayer),
+        Layer.provideMerge(PreviewProbeLive),
+      ),
+      scope,
+    ).pipe(Effect.mapError((error) => error.cause));
+    return yield* makeHost(scope, drain).pipe(Effect.provideContext(context), Scope.provide(scope));
+  });
+  const result = Effect.runSyncExit(startup);
+  if (Exit.isSuccess(result)) return result.value;
+  // startHost is synchronous. Preserve the actual startup error for the shell.
+  void Effect.runPromise(Scope.close(scope, result)).catch((error) =>
+    console.error("Could not release the failed host.", error),
+  );
+  throw Cause.squash(result.cause);
+}
+
+const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drain: Scope.Scope) {
+  const options = yield* HostConfig;
+  const runner = yield* AgentRunner;
+  const trees = yield* Worktrees;
+  const mutations = yield* Git;
+  const { db, assets } = yield* HostProfile;
+  const { setup, store, configs, preferences, themes, ledger, frames } = yield* HostStores;
   const { policy } = options;
   const allows = (provider: Thread["provider"]) => allowsProvider(policy, provider);
-  const configs = projectConfigs(db);
-  const preferences = preferenceStore(db, store.scope, options.frontend, policy, configs.settings);
-  const themes = openVsx(options.themeRegistry);
-  const ledger = usageLedger(db, options.frontend);
-  const frames = frameStore(db);
+  let stopping: Promise<void> | undefined;
+  function requireOpen() {
+    if (stopping) throw Error("Workspace closed");
+  }
+  // Start releases in dependency order, then wait for all workers before checkpointing.
+  // Startup failure must release the profile synchronously, before the shell retries.
+  const resourceScope = (order: "sequential" | "parallel") =>
+    Effect.acquireRelease(Scope.make(order), (child, exit) => {
+      const close = Scope.close(child, exit);
+      if (Exit.isSuccess(exit)) return close;
+      // During rollback start the close now, then wait for asynchronous disposal
+      // alongside the listener once synchronous profile cleanup has finished.
+      return Effect.gen(function* () {
+        const closing = yield* Effect.forkChild(close, {
+          startImmediately: true,
+          uninterruptible: true,
+        });
+        yield* Scope.addFinalizer(drain, Fiber.join(closing));
+      });
+    });
+  const workers = yield* resourceScope("parallel");
+  // Admitted calls and worktree preparation may wait for each other. Interrupt
+  // both in parallel and join their cleanup before checkpointing the profile.
+  const requests = yield* Scope.provide(FiberSet.make(), workers);
+  const runRequest = yield* FiberSet.runtimePromise(requests)();
+  const forkRequest = yield* FiberSet.runtime(requests)();
+  const onClose = (release: () => void | Promise<void>) =>
+    Effect.addFinalizer(() =>
+      Effect.gen(function* () {
+        const pending = release();
+        if (pending) {
+          const closing = yield* Effect.forkChild(
+            Effect.promise(() => pending),
+            {
+              startImmediately: true,
+              uninterruptible: true,
+            },
+          );
+          yield* Scope.addFinalizer(workers, Fiber.join(closing));
+        }
+      }),
+    );
   const logs =
     options.frontend === undefined && (options.logs || !options.run)
-      ? sessionLogs(db, options.logs ?? (() => logFolders(accounts.homes())))
+      ? Context.get(
+          yield* Layer.build(sessionLogsLayer(db, options.logs ?? (() => logFolders(accounts.homes())))),
+          SessionLogs,
+        )
       : undefined;
   const readsLogs = () => logs && resolvePreferences(preferences.read(), "device").outsideUsage;
-  // Claude Code deletes its logs after 30 days, so they are read without Usage being opened too.
-  const logTimer = setInterval(() => void (readsLogs() && logs?.read(0).catch(() => {})), 3 * 3600000);
-  logTimer.unref();
   const secrets = secretFiles(join(dirname(options.database), "secrets"));
+  yield* onClose(() => secrets.close());
   const vault = onePassword(
     () => resolvePreferences(preferences.read(), "device").onePasswordAccount,
     options.onePassword,
@@ -427,7 +459,9 @@ export function startHost(options: HostOptions) {
   const typed = async (value: unknown) =>
     typeof value === "string" ? vault.reveal(value, true) : value;
   const attachments = attachmentFiles(join(dirname(options.database), "attachments"), store.texts);
+  yield* onClose(() => attachments.close());
   const limitsStop = new AbortController();
+  yield* onClose(() => limitsStop.abort());
   const agentsFolder = join(resolve(dirname(options.database)), "agents");
   const accounts = accountStore(
     db,
@@ -462,22 +496,30 @@ export function startHost(options: HostOptions) {
       throw Error(policy.organization + " limits the agents, which turns text generators off.");
     return generators;
   }
-  const texts = textWriter(
-    options.generate ?? (options.run ? noText : generateText),
-    (call, usage) => {
-      if (stopping) return;
-      try {
-        ledger.recordText({ ...call, time: Date.now() }, usage);
-      } catch (error) {
-        console.error("Could not record a text's usage.", error);
-      }
-    },
-    options.generate || options.run ? undefined : accounts.launch,
-    generators,
+  const texts = Context.get(
+    yield* Layer.build(
+      textWriterLayer(
+        options.generate ?? (options.run ? noText : generateText),
+        (call, usage) => {
+          if (stopping) return;
+          try {
+            ledger.recordText({ ...call, time: Date.now() }, usage);
+          } catch (error) {
+            console.error("Could not record a text's usage.", error);
+          }
+        },
+        options.generate || options.run ? undefined : accounts.launch,
+        generators,
+      ),
+    ),
+    TextWriter,
   );
   const homes = options.sessions ?? (options.run ? undefined : sessionHomes());
-  const sessions = homes && savedSessions(homes);
-  const guides = pullGuides(db, texts);
+  const sessions = homes && Context.get(yield* Layer.build(SavedSessions.layer(homes)), SavedSessions);
+  const guides = pullGuides(db, {
+    ...texts,
+    write: (request) => Effect.runPromise(texts.write(request)),
+  });
   const builtin = options.frontend === undefined;
   // A custom frontend works in the folders it was given and cannot look for others.
   function requireBuiltin() {
@@ -500,6 +542,7 @@ export function startHost(options: HostOptions) {
     options.frontend === undefined
       ? mcpStore(db, options.mcpSecrets ?? noSecrets, (id) => !!store.find(id), vault)
       : undefined;
+  yield* onClose(() => mcp?.close());
   // Their text tells every agent what to do, so they too belong to the built-in Settings.
   const skills = builtin
     ? skillStore(join(dirname(options.database), "skills"), options.agentConfigs)
@@ -524,6 +567,7 @@ export function startHost(options: HostOptions) {
           source: options.cliSource,
         })
       : undefined;
+  yield* onClose(() => registry?.close());
   function registryAgents() {
     if (!registry) throw Error("This requires the built-in workbench.");
     return registry;
@@ -540,12 +584,15 @@ export function startHost(options: HostOptions) {
           },
         })
       : undefined;
+  yield* onClose(() => clis?.close());
   function cliRuns() {
     if (!clis) throw Error("This requires the built-in workbench.");
     return clis;
   }
   const apps = mcpApps(frames, async (project) => mcp?.forTurn(project, "claude"));
+  yield* onClose(() => apps.close());
   const relay = mcpRelay();
+  yield* onClose(() => relay.close());
   // The token of a service belongs to the user, so a custom frontend cannot use or replace one.
   const forgeAccess = builtin ? forgeStore(db, options.forges ?? { secrets: noSecrets }) : undefined;
   function forges() {
@@ -576,7 +623,7 @@ export function startHost(options: HostOptions) {
   }
   const health =
     options.frontend === undefined
-      ? diagnostics(options.database, {
+      ? yield* openDiagnostics(options.database, {
           desktop: !!options.chooseFolder,
           tools: !options.run,
           reveal: options.revealEntry,
@@ -621,11 +668,6 @@ export function startHost(options: HostOptions) {
       return;
     return { thread, text };
   }
-  let stopping: Promise<void> | undefined;
-  function requireOpen() {
-    if (stopping) throw Error("Workspace closed");
-  }
-
   // A checkout is one folder agents and editors work in: a project folder or one of its Git
   // worktrees. Each has its own files, turn journal and locks, so projects never wait on each other.
   function openCheckout(root: string) {
@@ -636,13 +678,25 @@ export function startHost(options: HostOptions) {
     } catch {
       throw Error("Project folder is unavailable: " + root);
     }
-    const workspace = new Workspace(root);
-    const journal = history(db, store.scope(root), workspace);
+    const workspace = new Workspace(root, mutations, trees);
+    // Each checkout has its own journal. Its layer also covers removal before host shutdown.
+    const lifetime = Effect.runSync(Scope.fork(workers));
+    const service = Context.get(
+      syncResult(
+        Layer.buildWithScope(TurnJournal.layer(db, store.scope(root), workspace), lifetime).pipe(
+          Effect.onError(() => Scope.close(lifetime, Exit.void)),
+        ),
+      ),
+      TurnJournal,
+    );
+    const journal = historyAdapter(service);
     return {
       root,
       workspace,
       journal,
-      recovered: journal.recoverCheckpoints(root),
+      journalEffects: service,
+      release: () => Effect.runSync(Scope.close(lifetime, Exit.void)),
+      recovered: forkRequest(service.recoverCheckpoints(root)),
       issues: issueMethods({
         provider: (scope) => issueProvider(root, scope),
         sources: async () => (await forgeAccess?.sources()) ?? [],
@@ -743,7 +797,10 @@ export function startHost(options: HostOptions) {
   // Mounts the folders of these projects and merges what the journals recorded since the threads
   // were last saved. A worktree whose journal has nothing new waits until something works in it.
   // A missing folder keeps its threads listed.
-  async function restore(projects: Project[], threads: Thread[]) {
+  const restoreCheckouts = Effect.fn("Host.restoreCheckouts")(function* (
+    projects: Project[],
+    threads: Thread[],
+  ) {
     // A scheduled run's thread is the host's to hand over until a saved state holds it.
     // So is a thread an agent started.
     threads.unshift(...tasks.unsaved(projects), ...agents.unsaved(projects));
@@ -755,38 +812,42 @@ export function startHost(options: HostOptions) {
         owners.set(worktree, { project, worktree });
     // Asking Git about one worktree after another would hold up the start.
     const found = new Map<string, Checkout>();
-    const queue = [...owners];
-    async function look() {
-      for (let next = queue.shift(); next; next = queue.shift())
-        try {
-          const [root, { project }] = next;
-          found.set(root, await checkout(root, project));
-        } catch {
-          // Its threads stay listed without it.
-        }
-    }
-    await Promise.all(Array.from({ length: 4 }, look));
+    yield* Effect.forEach(
+      owners,
+      ([root, { project }]) =>
+        rpc(() => checkout(root, project)).pipe(
+          Effect.tap((at) => Effect.sync(() => found.set(root, at))),
+          Effect.ignore,
+        ),
+      { concurrency: 4, discard: true },
+    );
     requireOpen();
     const activeTurns: ActiveTurn[] = [];
     for (const [root, belongs] of owners) {
       const at = found.get(root);
       if (!at) continue;
-      await at.recovered;
+      yield* Fiber.join(at.recovered);
       requireOpen();
       const mine = threads.filter((thread) => rootOf(thread) === root);
-      const now = new Map(at.journal.recover(mine, belongs).map((thread) => [thread.id, thread]));
+      const now = new Map(
+        (yield* at.journalEffects.recover(mine, belongs)).map((thread) => [thread.id, thread]),
+      );
       for (const [i, { id }] of threads.entries()) {
         threads[i] = now.get(id) ?? threads[i];
         now.delete(id);
       }
       threads.unshift(...now.values());
-      activeTurns.push(...at.journal.activeTurns().map((turn) => ({ ...turn, workspace: root })));
+      activeTurns.push(
+        ...(yield* at.journalEffects.activeTurns()).map((turn) => ({ ...turn, workspace: root })),
+      );
     }
     return activeTurns;
-  }
+  });
+  const restore = (projects: Project[], threads: Thread[]) =>
+    runRequest(restoreCheckouts(projects, threads).pipe(Effect.mapError((error) => error.cause)));
   let startProject = options.root === undefined ? undefined : store.add(options.root).id;
 
-  const replies = new Map<string, ReturnType<typeof createReplies>>();
+  const replies = new Map<string, AgentReplies["Service"]>();
   const remembered = approvals(db);
   const lists = lastLists(db);
   const lastPulls = lists<PullPage>("pulls");
@@ -797,7 +858,7 @@ export function startHost(options: HostOptions) {
     const remote = parseRemote(await git(root, "remote", "get-url", "origin").catch(() => ""));
     return JSON.stringify([root, remote?.host, remote?.path]);
   }
-  const writers = new Set<(event: WireEvent) => void>();
+  const writers = new Map<(event: WireEvent) => void, string>();
   type Running = {
     stop: AbortController;
     root: string;
@@ -807,14 +868,21 @@ export function startHost(options: HostOptions) {
     steer?: (message: SteerMessage) => Promise<boolean>;
   };
   const jobs = new Map<string, Running>();
-  const left = leftCommands({
-    wake: (settings, news) => agents.wake(settings, news),
-    busy: (thread) => jobs.has(thread),
-    dropped: (id) =>
-      isPutAway(sync ? sync.thread(id) : store.read().threads.find((thread) => thread.id === id)),
-    changed: () => agents.changed(),
-    use: useCli,
-  });
+  const background = yield* Scope.fork(scope);
+  const left = Context.get(
+    yield* Layer.buildWithScope(
+      backgroundProcessesLayer({
+        wake: (settings, news) => agents.wake(settings, news),
+        busy: (thread) => jobs.has(thread),
+        dropped: (id) =>
+          isPutAway(sync ? savedThread(id) : store.read().threads.find((thread) => thread.id === id)),
+        changed: () => agents.changed(),
+        use: useCli,
+      }),
+      background,
+    ),
+    BackgroundProcesses,
+  );
   /** The turns that run, and the processes that stay for a command after theirs. */
   const inUse = () => [...jobs.values(), ...left.kept()];
   /** Stops the turn of a thread, or what its last turn left running. */
@@ -850,6 +918,8 @@ export function startHost(options: HostOptions) {
       log: join(dirname(options.database), "emulator.log"),
       scrcpy: join(assets, "scrcpy-server"),
     });
+  yield* onClose(() => devices.close());
+  yield* onClose(() => options.snapShots?.close());
   function configureCapture() {
     const settings = resolvePreferences(preferences.read(), "device");
     options.snapShots?.configure(settings);
@@ -871,64 +941,86 @@ export function startHost(options: HostOptions) {
       ...connect,
       activity: () => jobs.size,
     });
+  yield* onClose(() => connections?.close());
   const accountOrigin = options.connect?.account?.origin;
   const token = crypto.randomUUID();
   const catalog = new Map<string, Promise<Model[]>>();
-  const terminals = terminalServer(
-    (root) => {
-      created?.requireKept(root);
-      if (!checkouts.has(root)) return;
-      const project = homeOf(root) ?? root;
-      // A setup command can copy what Git leaves out, such as .env, from the project's own folder.
-      return { WCODE_PROJECT_ROOT: project, WCODE_WORKTREE_PATH: project === root ? "" : root };
-    },
-    token,
-    () => resolvePreferences(preferences.read(), "device").terminalShells,
+  const terminals = Context.get(
+    yield* Layer.buildWithScope(
+      terminalLayer(
+        (root) => {
+          created?.requireKept(root);
+          if (!checkouts.has(root)) return;
+          const project = homeOf(root) ?? root;
+          // A setup command can copy what Git leaves out, such as .env, from the project's own folder.
+          return { WCODE_PROJECT_ROOT: project, WCODE_WORKTREE_PATH: project === root ? "" : root };
+        },
+        token,
+        () => resolvePreferences(preferences.read(), "device").terminalShells,
+      ).pipe(Layer.provide(PtyAdapterLive)),
+      scope,
+    ),
+    TerminalManager,
   );
-  const previews = previewServer(
-    () => "http://127.0.0.1:" + server.port,
-    (root, path) => {
-      if (attachments.holds(root)) return attachments.find(join(root, path));
-      const open = checkouts.get(root);
-      if (!open) throw Error("This project is closed.");
-      return open.workspace.existingFile(path);
-    },
-    (root, file) => {
-      if (!checkouts.has(root)) throw Error("This project is closed.");
-      return outsideFile(file);
-    },
+  const previews = Context.get(
+    yield* Layer.buildWithScope(
+      previewLayer(
+        () => "http://127.0.0.1:" + server.port,
+        (root, path) => {
+          if (attachments.holds(root)) return attachments.find(join(root, path));
+          const open = checkouts.get(root);
+          if (!open) throw Error("This project is closed.");
+          return open.workspace.existingFile(path);
+        },
+        (root, file) => {
+          if (!checkouts.has(root)) throw Error("This project is closed.");
+          return outsideFile(file);
+        },
+      ),
+      drain,
+    ),
+    WorkspacePreviews,
   );
+  const probe = yield* PreviewProbe;
   const ownPorts = (): number[] => [server.port!, ...(remote?.port() ? [remote.port()] : [])];
   const browser = options.browser
-    ? browserService({
-        db,
-        folder: options.browser,
-        token,
-        ports: ownPorts,
-        defaults() {
-          const settings = resolvePreferences(preferences.read(), "device");
-          const { browserSize, browserZoom, browserScheme: scheme } = settings;
-          return { viewport: presetSize(browserSize), zoom: browserZoom / 100, scheme };
-        },
-        reveal: options.revealEntry,
-      })
+    ? Context.get(
+        yield* Layer.buildWithScope(
+          browserLayer({
+            db,
+            folder: options.browser,
+            token,
+            ports: ownPorts,
+            defaults() {
+              const settings = resolvePreferences(preferences.read(), "device");
+              const { browserSize, browserZoom, browserScheme: scheme } = settings;
+              return { viewport: presetSize(browserSize), zoom: browserZoom / 100, scheme };
+            },
+            reveal: options.revealEntry,
+          }).pipe(Layer.provide(ChromiumLauncherLive)),
+          workers,
+        ),
+        BrowserSessions,
+      )
     : undefined;
   // Several pages of the built-in workbench can work on its state at once.
   const sync = builtin
-    ? stateSync(store, () =>
-        [...checkouts.values()].flatMap((at) =>
-          at.journal.activeTurns().map((turn) => ({ ...turn, workspace: at.root })),
+    ? Context.get(
+        yield* Layer.buildWithScope(
+          StateSync.layer(() =>
+            [...checkouts.values()].flatMap((at) =>
+              at.journal.activeTurns().map((turn) => ({ ...turn, workspace: at.root })),
+            ),
+          ).pipe(Layer.provide(Layer.succeed(ProjectStore, store.effects))),
+          scope,
         ),
+        StateSync,
       )
     : undefined;
-  const websocket = liveSockets(
-    sync,
-    (method, args, caller) => perform(method, args, caller).catch((error) => refuse(method, error)),
-    socketRouter({
-      terminal: terminals.websocket,
-      browser: browser?.websocket ?? terminals.websocket,
-    }),
-  );
+  const changed = () => {
+    if (sync) syncResult(sync.changed());
+  };
+  const savedThread = (id: string) => sync && syncResult(sync.thread(id));
   const preferenceSnapshot = () => ({
     device: preferences.read().device,
     projects: Object.fromEntries(
@@ -950,49 +1042,64 @@ export function startHost(options: HostOptions) {
   }
   // Worktrees live in the built-in workbench, so only its host may remove them.
   const created = worktreeSupport
-    ? worktreeCleanup(db, {
-        clock: options.clock,
-        find: store.find,
-        open: store.open,
-        state: store.read,
-        preferences: preferences.read,
-        restoreRepositories: (home, folder, branch) =>
-          restoreRepositories(home, folder, branch, configs.read(home).ignored),
-        busy(folder) {
-          if ([...jobs.values()].some((job) => [job.root, ...(job.folders ?? [])].some(within(folder))))
-            return "An agent is working in it. Stop it or wait until it is done.";
-          if (left.kept().some((kept) => [kept.root, ...(kept.folders ?? [])].some(within(folder))))
-            return "A command that an agent started is running in it. Stop it first.";
-          if (terminals.folders().some(within(folder)))
-            return "A terminal is open in it. Close the terminal first.";
-        },
-        release(folder) {
-          for (const root of [...checkouts.keys(), ...worktreeOwners.keys()].filter(within(folder))) {
-            checkouts.get(root)?.search?.abort();
-            checkouts.delete(root);
-            worktreeOwners.delete(root);
-          }
-        },
-      })
+    ? Context.get(
+        yield* Layer.buildWithScope(
+          WorktreeCleanup.layer(db, {
+            clock: options.clock,
+            find: store.find,
+            open: store.open,
+            state: store.read,
+            preferences: preferences.read,
+            restoreRepositories: (home, folder, branch) =>
+              restoreRepositories(home, folder, branch, configs.read(home).ignored),
+            busy(folder) {
+              if (
+                [...jobs.values()].some((job) => [job.root, ...(job.folders ?? [])].some(within(folder)))
+              )
+                return "An agent is working in it. Stop it or wait until it is done.";
+              if (left.kept().some((kept) => [kept.root, ...(kept.folders ?? [])].some(within(folder))))
+                return "A command that an agent started is running in it. Stop it first.";
+              if (terminals.folders().some(within(folder)))
+                return "A terminal is open in it. Close the terminal first.";
+            },
+            release(folder) {
+              for (const root of [...checkouts.keys(), ...worktreeOwners.keys()].filter(
+                within(folder),
+              )) {
+                checkouts.get(root)?.search?.abort();
+                checkouts.get(root)?.release();
+                checkouts.delete(root);
+                worktreeOwners.delete(root);
+              }
+            },
+          }).pipe(Layer.provide(WorktreeRemovalService.layer)),
+          workers,
+        ).pipe(Effect.mapError((error) => error.cause)),
+        WorktreeCleanup,
+      )
     : undefined;
-  const ahead = worktreeSupport ? worktreesAhead(db, options.clock) : undefined;
+  const ahead = worktreeSupport
+    ? Context.get(
+        yield* Layer.buildWithScope(WorktreesAhead.layer(db, options.clock), workers).pipe(
+          Effect.mapError((error) => error.cause),
+        ),
+        WorktreesAhead,
+      )
+    : undefined;
   function createdWorktrees() {
     if (!created) throw Error("Worktrees require the built-in workbench.");
     return created;
   }
-  const scoped: {
-    [M in keyof WorkspaceMethods]: (
-      at: Checkout,
-      ...args: Parameters<WorkspaceMethods[M]>
-    ) => ReturnType<WorkspaceMethods[M]> | Promise<ReturnType<WorkspaceMethods[M]>>;
-  } & ThisType<Caller> = {
-    async issueList(at, filters, after, scope) {
-      if (after || filters.q) return at.issues.issueList(filters, after, scope);
-      const [place, page] = await Promise.all([
-        listedAt(at.root, scope),
-        at.issues.issueList(filters, after, scope),
-      ]);
-      return lastIssues.keep(place, filters, page);
+  const scoped = {
+    issueList(at, filters, after, scope) {
+      return Effect.gen(function* () {
+        if (after || filters.q) return yield* rpc(() => at.issues.issueList(filters, after, scope));
+        const [place, page] = yield* Effect.all(
+          [rpc(() => listedAt(at.root, scope)), rpc(() => at.issues.issueList(filters, after, scope))],
+          { concurrency: 2 },
+        );
+        return lastIssues.keep(place, filters, page);
+      });
     },
     lastIssues: async (at, filters, scope) => lastIssues.read(await listedAt(at.root, scope), filters),
     issueDetail: (at, ...args) => at.issues.issueDetail(...args),
@@ -1001,37 +1108,49 @@ export function startHost(options: HostOptions) {
     issueAction: (at, ...args) => at.issues.issueAction(...args),
     issueSources: (at) => at.issues.issueSources(),
     createIssue: (at, ...args) => at.issues.createIssue(...args),
-    turns: (at, thread) => at.journal.turns(thread),
-    turnEvents: (at, thread, turn, after) => at.journal.turnEvents(thread, turn, after),
-    turnChanges: (at, thread, turn) => at.journal.turnChanges(thread, turn),
-    turnPatches: (at, thread, turn) => at.journal.turnPatches(thread, turn),
+    turns: (at, thread) => at.journalEffects.turns(thread),
+    turnEvents: (at, thread, turn, after) => at.journalEffects.turnEvents(thread, turn, after),
+    turnChanges: (at, thread, turn) => at.journalEffects.turnChanges(thread, turn),
+    turnPatches: (at, thread, turn) => at.journalEffects.turnPatches(thread, turn),
     previewCheckpoint(at, ...args) {
       at.validate();
-      return at.journal.previewCheckpoint(...args);
+      return at.journalEffects.previewCheckpoint(...args);
     },
     forgetPendingRestore(at, ...args) {
       at.validate();
-      return at.journal.forgetPendingRestore(...args);
+      return at.journalEffects.forgetPendingRestore(...args);
     },
     restoreCheckpoint(at, ...args) {
       at.validate();
-      return at.journal.restoreCheckpoint(...args);
+      return at.journalEffects.restoreCheckpoint(...args);
     },
-    async rewindThread(at, ...args) {
-      await at.recovered;
-      requireOpen();
-      at.validate();
-      return at.journal.rewindThread(...args);
+    rewindThread(at, ...args) {
+      return Effect.gen(function* () {
+        yield* Fiber.join(at.recovered);
+        requireOpen();
+        at.validate();
+        return yield* at.journalEffects.rewindThread(...args);
+      });
     },
-    async agentCommands(at, provider, access, account) {
-      if (!isProvider(provider) || !isRunAccess(access)) throw Error("Invalid agent");
-      const signal = AbortSignal.any([limitsStop.signal, AbortSignal.timeout(20000)]);
-      const scope = { cwd: at.root, access, signal, skills: await skills?.folder() };
-      if (options.commands) return options.commands(provider, scope);
-      if (options.run) return [];
-      return agentCommands(provider, scope, await accounts.launch({ provider, account }));
+    agentCommands(at, provider, access, account) {
+      return Effect.gen(function* () {
+        if (!isProvider(provider) || !isRunAccess(access)) throw Error("Invalid agent");
+        const signal = AbortSignal.any([limitsStop.signal, AbortSignal.timeout(20000)]);
+        const scope = {
+          cwd: at.root,
+          access,
+          signal,
+          skills: skills
+            ? yield* skills.folder.effect().pipe(Effect.mapError(skillPublicError))
+            : undefined,
+        };
+        if (options.commands) return yield* rpc(() => options.commands!(provider, scope));
+        if (options.run) return [];
+        const launch = yield* rpc(() => accounts.launch({ provider, account }));
+        return yield* rpc(() => agentCommands(provider, scope, launch));
+      });
     },
-    list: (at, path) => at.workspace.list(path),
+    list: (at, path) => at.workspace.effects.list(path),
     explore: (at, path) => at.workspace.explore(path),
     findPaths: (at, query, showHidden) => at.workspace.findPaths(query, showHidden),
     files: (at) => at.workspace.files(),
@@ -1062,12 +1181,17 @@ export function startHost(options: HostOptions) {
       return previews.file(at.root, path);
     },
     replyFile(at, named) {
-      if (this.device) throw Error("This file opens only in W Code on the computer itself.");
-      const { file, path } = replyFile(at.root, named, builtin);
-      return {
-        file,
-        ...(path !== undefined ? previews.file(at.root, path) : previews.outside(at.root, file)),
-      };
+      const caller = this;
+      return Effect.gen(function* () {
+        if (caller.device) throw Error("This file opens only in W Code on the computer itself.");
+        const { file, path } = replyFile(at.root, named, builtin);
+        return {
+          file,
+          ...(yield* path !== undefined
+            ? previews.file(at.root, path)
+            : previews.outside(at.root, file)),
+        };
+      });
     },
     revealReplyFile(at, named) {
       if (!options.revealEntry) throw Error("Reveal is only available on desktop");
@@ -1081,208 +1205,235 @@ export function startHost(options: HostOptions) {
       options.copyFile(path !== undefined ? at.workspace.existingFile(path) : file);
       return true;
     },
-    read: (at, path) => at.workspace.read(path),
-    save: (at, path, text, version) => at.workspace.save(path, text, version),
+    read: (at, path) => at.workspace.effects.read(path),
+    save: (at, path, text, version) => at.workspace.effects.save(path, text, version),
     search: (at, q) => at.workspace.search(q),
     searchContents(at, query) {
       at.search?.abort();
       at.search = new AbortController();
       return at.workspace.searchContents(query, at.search.signal);
     },
-    git: (at) => at.workspace.git(),
+    git: (at) => at.workspace.checkout.status(),
     worktreeBranches: (at) => worktreeBranches(at.root),
-    async worktrees(at, thread) {
-      if (!worktreeSupport) throw Error("Worktrees require the built-in workbench.");
-      const catalog = await worktrees(at.root);
-      requireOpen();
-      const source = worktreeOrigin.get(at.root)?.source;
-      const linked = new Set(linkedCheckouts.all(at.root, thread ?? "").map((row) => row.root));
-      for (const tree of catalog.trees) {
-        if (tree.path === source) tree.link = "Source checkout";
-        else if (linked.has(tree.path)) tree.link = "From this thread";
-        if (created?.made(tree.path)) tree.created = true;
-      }
-      return { ...catalog, context: worktreeContext(thread) };
+    worktrees(at, thread) {
+      return Effect.gen(function* () {
+        if (!worktreeSupport) throw Error("Worktrees require the built-in workbench.");
+        const catalog = yield* trees.list(at.root);
+        requireOpen();
+        const source = worktreeOrigin.get(at.root)?.source;
+        const linked = new Set(linkedCheckouts.all(at.root, thread ?? "").map((row) => row.root));
+        for (const tree of catalog.trees) {
+          if (tree.path === source) tree.link = "Source checkout";
+          else if (linked.has(tree.path)) tree.link = "From this thread";
+          if (created?.made(tree.path)) tree.created = true;
+        }
+        return { ...catalog, context: worktreeContext(thread) };
+      });
     },
-    async worktreeStart(at) {
-      const home = homeOf(at.root);
-      const start = worktreeSupport ? await worktreeStart(at.root) : null;
-      if (!start || !home) return start;
-      const repositories = await joinable(home, configs.read(home).ignored);
-      return { ...start, ...(repositories.length && { repositories }) };
+    worktreeStart(at) {
+      return Effect.gen(function* () {
+        const home = homeOf(at.root);
+        const start = worktreeSupport ? yield* trees.start(at.root) : null;
+        if (!start || !home) return start;
+        const repositories = yield* rpc(() => joinable(home, configs.read(home).ignored));
+        return { ...start, ...(repositories.length && { repositories }) };
+      });
     },
-    async prepareWorktree(at, ref, fromRemote) {
+    prepareWorktree(at, ref, fromRemote) {
       const home = homeOf(at.root);
       if (typeof ref !== "string") throw Error("Unknown branch");
-      if (home) await ahead?.prepare(home, ref, worktreeSettings(at, fromRemote));
-      return null;
+      return home && ahead
+        ? Effect.as(ahead.prepare(home, ref, worktreeSettings(at, fromRemote)), null)
+        : null;
     },
-    async openWorktree(at, request) {
-      const project = owner(at.root);
-      const home = homeOf(at.root);
-      if (!worktreeSupport || !project || !home)
-        throw Error("Worktrees require the built-in workbench.");
-      const context = request.kind === "create" ? request.context : undefined;
-      const reviewed = context && worktreeContext(context.thread);
-      if (context !== undefined && (!reviewed || reviewed.text !== context.text))
-        throw Error("The request changed or is unavailable. Refresh and review the context again.");
-      const options = request.kind === "create" ? worktreeSettings(at, request.fromRemote) : undefined;
-      const root = await resolveWorktree(
-        at.root,
-        request,
-        options,
-        (root, commit) => {
-          requireOpen();
-          if (request.kind === "create") created?.record(root, project, request.branch, commit);
-        },
-        async (commit) =>
-          request.kind === "create" && options
-            ? ahead?.take(home, request, options, request.branch, commit)
-            : undefined,
-      );
-      if (request.kind === "create" && request.repositories?.length)
-        try {
-          const { branch, ref } = request;
-          const { ignored } = configs.read(home);
-          await addRepositories(home, root, request.repositories, { branch, ref, ignored, options });
-        } catch (error) {
-          await dropWorktree(home, root, request.branch).catch(() => {});
-          throw error;
-        }
-      requireOpen();
-      created?.requireKept(root);
-      if (!store.find(project)) throw Error("Unknown workspace");
-      if (reviewed)
-        db.run("INSERT OR IGNORE INTO worktreeLinks(root,source,thread) VALUES(?,?,?)", [
-          root,
+    openWorktree(at, request) {
+      return Effect.gen(function* () {
+        const project = owner(at.root);
+        const home = homeOf(at.root);
+        if (!worktreeSupport || !project || !home)
+          throw Error("Worktrees require the built-in workbench.");
+        const context = request.kind === "create" ? request.context : undefined;
+        const reviewed = context && worktreeContext(context.thread);
+        if (context !== undefined && (!reviewed || reviewed.text !== context.text))
+          throw Error("The request changed or is unavailable. Refresh and review the context again.");
+        const options = request.kind === "create" ? worktreeSettings(at, request.fromRemote) : undefined;
+        const root = yield* trees.resolveWorktree(
           at.root,
-          reviewed.thread,
-        ]);
-      // The main checkout can be opened from one of its worktrees. It is the project itself.
-      if (root !== home) worktreeOwners.set(root, project);
-      mount(root);
-      return { root, draft: reviewed?.text };
+          request,
+          options,
+          (root, commit) => {
+            requireOpen();
+            if (request.kind === "create") created?.record(root, project, request.branch, commit);
+          },
+          // resolveWorktree owns the claim until publication or rollback.
+          async (commit) => {
+            if (request.kind === "create" && options && ahead)
+              return runWorkspace(ahead.take(home, request, options, request.branch, commit));
+          },
+        );
+        if (request.kind === "create" && request.repositories?.length) {
+          const { branch, ref, repositories } = request;
+          yield* rpc(() =>
+            addRepositories(home, root, repositories, {
+              branch,
+              ref,
+              ignored: configs.read(home).ignored,
+              options,
+            }),
+          ).pipe(
+            Effect.onError(() => Effect.ignore(trees.dropWorktree(home, root, branch))),
+            Effect.uninterruptible,
+          );
+        }
+        requireOpen();
+        created?.requireKept(root);
+        if (!store.find(project)) throw Error("Unknown workspace");
+        if (reviewed)
+          db.run("INSERT OR IGNORE INTO worktreeLinks(root,source,thread) VALUES(?,?,?)", [
+            root,
+            at.root,
+            reviewed.thread,
+          ]);
+        // The main checkout can be opened from one of its worktrees. It is the project itself.
+        if (root !== home) worktreeOwners.set(root, project);
+        mount(root);
+        return { root, draft: reviewed?.text };
+      });
     },
     worktreeLoss: (at, path) => createdWorktrees().inspect(owner(at.root), path),
     worktreeLosses: (at) => createdWorktrees().losses(owner(at.root)),
     removeWorktree: (at, path, removal) => createdWorktrees().remove(owner(at.root), path, removal),
-    restoreWorktree: async (at, path) => ({
-      root: await createdWorktrees().restore(owner(at.root), path),
-    }),
-    diff: (at, p, scope, from) => at.workspace.diff(p, scope, from),
-    indexIndentation: (at, p) => at.workspace.indexIndentation(p),
+    restoreWorktree: (at, path) =>
+      Effect.map(createdWorktrees().restore(owner(at.root), path), (root) => ({ root })),
+    diff: (at, p, scope, from) => at.workspace.checkout.diff(p, scope, from),
+    indexIndentation: (at, p) => at.workspace.checkout.indexIndentation(p),
     sourceFiles: (at, request) => at.workspace.sourceFiles(request),
-    gitAction: (at, action) => at.workspace.gitAction(action),
-    async generateTitle(at, { thread, provider, account, message, previous }) {
-      if (typeof message !== "string" || !message.trim()) throw Error("Nothing to title");
-      const settings = settingsAt(at);
-      const { title } = await texts.write({
-        kind: "title",
-        thread,
-        provider,
-        account,
-        settings,
-        prompt: () =>
-          titlePrompt({
-            message,
-            previous,
-            project: store.find(owner(at.root) ?? "")?.name,
-            instructions: settings.titleInstructions,
-          }),
-        keys: ["title"],
+    gitAction: (at, action) => at.workspace.checkout.gitAction(action),
+    generateTitle(at, { thread, provider, account, message, previous }) {
+      return Effect.gen(function* () {
+        if (typeof message !== "string" || !message.trim()) throw Error("Nothing to title");
+        const settings = settingsAt(at);
+        const { title } = yield* texts.write({
+          kind: "title",
+          thread,
+          provider,
+          account,
+          settings,
+          prompt: () =>
+            titlePrompt({
+              message,
+              previous,
+              project: store.find(owner(at.root) ?? "")?.name,
+              instructions: settings.titleInstructions,
+            }),
+          keys: ["title"],
+        });
+        const clean = cleanTitle(title);
+        if (!clean) return yield* Effect.fail(new TextError("The model gave no usable title."));
+        return clean;
       });
-      const clean = cleanTitle(title);
-      if (!clean) throw new TextError("The model gave no usable title.");
-      return clean;
     },
-    async generateBranchName(at, { thread, provider, account, message }) {
-      if (typeof message !== "string" || !message.trim()) throw Error("Nothing to name it after");
-      const settings = settingsAt(at);
-      const { branchNaming: naming, branchInstructions, branchPrefix } = settings;
-      const { branch } = await texts.write({
-        ...{ kind: "branch", thread, provider, account, settings },
-        prompt: () => branchPrompt({ message, naming, instructions: branchInstructions }),
-        keys: ["branch"],
+    generateBranchName(at, { thread, provider, account, message }) {
+      return Effect.gen(function* () {
+        if (typeof message !== "string" || !message.trim()) throw Error("Nothing to name it after");
+        const settings = settingsAt(at);
+        const { branchNaming: naming, branchInstructions, branchPrefix } = settings;
+        const { branch } = yield* texts.write({
+          ...{ kind: "branch", thread, provider, account, settings },
+          prompt: () => branchPrompt({ message, naming, instructions: branchInstructions }),
+          keys: ["branch"],
+        });
+        const name = cleanBranch(branch, naming, branchPrefix);
+        if (!name) return yield* Effect.fail(new TextError("The model gave no usable name."));
+        return name;
       });
-      const name = cleanBranch(branch, naming, branchPrefix);
-      if (!name) throw new TextError("The model gave no usable name.");
-      return name;
     },
-    async suggestPrompt(at, { thread, provider, account, conversation }) {
-      if (typeof conversation !== "string" || !conversation.trim()) throw Error("Nothing to go by");
-      const settings = settingsAt(at);
-      if (!settings.suggestPrompts) return "";
-      const { suggestion } = await texts.write({
-        kind: "suggestion",
-        thread,
-        provider,
-        account,
-        settings,
-        prompt: () => suggestionPrompt(conversation),
-        keys: ["suggestion"],
+    suggestPrompt(at, { thread, provider, account, conversation }) {
+      return Effect.gen(function* () {
+        if (typeof conversation !== "string" || !conversation.trim()) throw Error("Nothing to go by");
+        const settings = settingsAt(at);
+        if (!settings.suggestPrompts) return "";
+        const { suggestion } = yield* texts.write({
+          kind: "suggestion",
+          thread,
+          provider,
+          account,
+          settings,
+          prompt: () => suggestionPrompt(conversation),
+          keys: ["suggestion"],
+        });
+        return cleanSuggestion(suggestion);
       });
-      return cleanSuggestion(suggestion);
     },
-    async generateCommitMessage(at, thread, provider, account) {
-      const settings = settingsAt(at);
-      const style = settings.commitStyle;
-      let skipped: string[] = [];
-      const answer = await texts.write({
-        kind: "commit",
-        thread,
-        provider,
-        account,
-        settings,
-        async prompt() {
-          const changes = await at.workspace.commitChanges(PATCH_LIMIT);
-          skipped = changes.skipped;
-          if (!changes.files.length)
-            throw Error(
-              skipped.length
-                ? "Every changed file may hold secrets, so none was sent."
-                : "There are no changes to describe.",
-            );
-          return commitPrompt({
-            ...changes,
-            style,
-            recent: style === "repository" ? await at.workspace.recentSubjects() : [],
-            instructions: settings.commitInstructions,
-          });
-        },
-        keys: ["subject", "body"],
+    generateCommitMessage(at, thread, provider, account) {
+      return Effect.gen(function* () {
+        const settings = settingsAt(at);
+        const style = settings.commitStyle;
+        let skipped: string[] = [];
+        const answer = yield* texts.write({
+          kind: "commit",
+          thread,
+          provider,
+          account,
+          settings,
+          async prompt() {
+            const changes = await at.workspace.commitChanges(PATCH_LIMIT);
+            skipped = changes.skipped;
+            if (!changes.files.length)
+              throw Error(
+                skipped.length
+                  ? "Every changed file may hold secrets, so none was sent."
+                  : "There are no changes to describe.",
+              );
+            return commitPrompt({
+              ...changes,
+              style,
+              recent: style === "repository" ? await at.workspace.recentSubjects() : [],
+              instructions: settings.commitInstructions,
+            });
+          },
+          keys: ["subject", "body"],
+        });
+        const message = cleanCommit(answer);
+        if (!message) return yield* Effect.fail(new TextError("The model gave no usable message."));
+        return { message, skipped };
       });
-      const message = cleanCommit(answer);
-      if (!message) throw new TextError("The model gave no usable message.");
-      return { message, skipped };
     },
     cancelCommitMessage: (_, thread) => texts.cancel("commit", thread),
-    async generatePullText(at, thread, provider, base, account) {
-      const settings = settingsAt(at);
-      let skipped: string[] = [];
-      const answer = await texts.write({
-        kind: "pull",
-        thread,
-        provider,
-        account,
-        settings,
-        async prompt() {
-          const changes = await at.workspace.branchChanges(base, PATCH_LIMIT);
-          skipped = changes.skipped;
-          if (!changes.commits.length) throw Error("There are no commits to describe.");
-          return pullPrompt({ ...changes, base, instructions: settings.pullInstructions });
-        },
-        keys: ["title", "body"],
+    generatePullText(at, thread, provider, base, account) {
+      return Effect.gen(function* () {
+        const settings = settingsAt(at);
+        let skipped: string[] = [];
+        const answer = yield* texts.write({
+          kind: "pull",
+          thread,
+          provider,
+          account,
+          settings,
+          async prompt() {
+            const changes = await at.workspace.branchChanges(base, PATCH_LIMIT);
+            skipped = changes.skipped;
+            if (!changes.commits.length) throw Error("There are no commits to describe.");
+            return pullPrompt({ ...changes, base, instructions: settings.pullInstructions });
+          },
+          keys: ["title", "body"],
+        });
+        const written = cleanPull(answer);
+        if (!written) return yield* Effect.fail(new TextError("The model gave no usable title."));
+        return { ...written, skipped };
       });
-      const written = cleanPull(answer);
-      if (!written) throw new TextError("The model gave no usable title.");
-      return { ...written, skipped };
     },
     cancelPullText: (_, thread) => texts.cancel("pull", thread),
-    async pulls(at, filters, after) {
-      const provider = await pullProvider(at.root);
-      if (after || filters.search) return provider.list(filters, after);
-      const [place, page] = await Promise.all([listedAt(at.root), provider.list(filters, after)]);
-      return lastPulls.keep(place, filters, page);
+    pulls(at, filters, after) {
+      return Effect.gen(function* () {
+        const provider = yield* rpc(() => pullProvider(at.root));
+        if (after || filters.search) return yield* rpc(() => provider.list(filters, after));
+        const [place, page] = yield* Effect.all(
+          [rpc(() => listedAt(at.root)), rpc(() => provider.list(filters, after))],
+          { concurrency: 2 },
+        );
+        return lastPulls.keep(place, filters, page);
+      });
     },
     lastPulls: async (at, filters) => lastPulls.read(await listedAt(at.root), filters),
     pull: async (at, ref) => (await pullProvider(at.root)).detail(ref),
@@ -1294,29 +1445,31 @@ export function startHost(options: HostOptions) {
     async pullAction(at, ref, action) {
       return (await (await pullProvider(at.root)).act(ref, action)) ?? null;
     },
-    async checkoutPull(at, ref, place) {
-      const project = owner(at.root);
-      if (place !== "worktree" && place !== "checkout") throw Error("Unknown place");
-      if (place === "worktree" && (!worktreeSupport || !project))
-        throw Error("Worktrees require the built-in workbench.");
-      const { scope, detail } = await pullProvider(at.root);
-      const pull = await detail(typeof ref === "number" ? { ...scope, number: ref } : ref);
-      const done = await at.workspace.checkoutPull({
-        ...{ pull, place, busy: working },
-        options: place === "worktree" ? worktreeSettings(at) : undefined,
-        created(root, branch, commit) {
-          requireOpen();
-          created?.record(root, project!, branch, commit);
-        },
+    checkoutPull(at, ref, place) {
+      return Effect.gen(function* () {
+        const project = owner(at.root);
+        if (place !== "worktree" && place !== "checkout") throw Error("Unknown place");
+        if (place === "worktree" && (!worktreeSupport || !project))
+          throw Error("Worktrees require the built-in workbench.");
+        const { scope, detail } = yield* rpc(() => pullProvider(at.root));
+        const pull = yield* rpc(() => detail(typeof ref === "number" ? { ...scope, number: ref } : ref));
+        const done = yield* at.workspace.checkout.checkoutPull({
+          ...{ pull, place, busy: working },
+          options: place === "worktree" ? worktreeSettings(at) : undefined,
+          created(root, branch, commit) {
+            requireOpen();
+            created?.record(root, project!, branch, commit);
+          },
+        });
+        requireOpen();
+        if (place === "worktree") {
+          created?.requireKept(done.root);
+          if (!store.find(project!)) throw Error("Unknown workspace");
+          if (done.root !== homeOf(at.root)) worktreeOwners.set(done.root, project!);
+          mount(done.root);
+        }
+        return { ...done, link: linkOf(pull) };
       });
-      requireOpen();
-      if (place === "worktree") {
-        created?.requireKept(done.root);
-        if (!store.find(project!)) throw Error("Unknown workspace");
-        if (done.root !== homeOf(at.root)) worktreeOwners.set(done.root, project!);
-        mount(done.root);
-      }
-      return { ...done, link: linkOf(pull) };
     },
     pullReactions: async (at, ref, ids) => (await pullProvider(at.root)).reactions(ref, ids),
     signedUpload: async (at, url) => signedUpload((await originRepository(at.root)) ?? "", url),
@@ -1327,7 +1480,7 @@ export function startHost(options: HostOptions) {
         settings: settingsAt(at),
       }),
     cancelPullGuide: async (_, url) => guides.cancel(url),
-    branches: (at) => at.workspace.branches(),
+    branches: (at) => at.workspace.checkout.branches(),
     repositories: (at) =>
       repositories(
         at.root,
@@ -1335,23 +1488,27 @@ export function startHost(options: HostOptions) {
         worktreeOwners.has(at.root),
         trackedBy(at.root),
       ),
-    async branchAction(at, action) {
-      const wait = () => {
-        if (working(at.root))
-          throw Error("An agent is working in this folder. Try again when it is done.");
-      };
-      wait();
-      if (action.kind === "update") {
-        await fetchRemote(at.root);
+    branchAction(at, action) {
+      return Effect.gen(function* () {
+        const wait = () => {
+          if (working(at.root))
+            throw Error("An agent is working in this folder. Try again when it is done.");
+        };
         wait();
-      }
-      return at.workspace.branchAction(action);
+        if (action.kind === "update") {
+          yield* rpc(() => fetchRemote(at.root));
+          wait();
+        }
+        return yield* at.workspace.checkout.branchAction(action);
+      });
     },
-    async push(at, head) {
-      await at.workspace.push(head);
-      return true;
+    push(at, head) {
+      return Effect.gen(function* () {
+        yield* at.workspace.checkout.push(head);
+        return true;
+      });
     },
-    cancelPush: (at) => at.workspace.cancelPush(),
+    cancelPush: (at) => at.workspace.checkout.cancelPush(),
     async publishState(at) {
       const pulls = await pullProvider(at.root).then(
         () => true,
@@ -1359,30 +1516,36 @@ export function startHost(options: HostOptions) {
       );
       return { ...(await publishState(at.root)), pulls };
     },
-    async initGit(at) {
-      if ((await at.workspace.git()).checkout)
-        throw Error("This folder is in a Git repository already.");
-      await initRepository(at.root);
-      return true;
+    initGit(at) {
+      return Effect.gen(function* () {
+        if ((yield* at.workspace.checkout.status()).checkout)
+          throw Error("This folder is in a Git repository already.");
+        yield* initRepositoryEffect(at.root).pipe(Effect.provideService(Git, mutations));
+        return true;
+      });
     },
-    async publishRepository(at, name, visibility) {
-      requireBuiltin();
-      if (typeof name !== "string") throw Error("Enter the repository as owner/name.");
-      if ((await publishState(at.root)).origin)
-        throw Error("This repository has a remote named origin already.");
-      return publishRepository(at.root, name.trim(), visibility);
+    publishRepository(at, name, visibility) {
+      return Effect.gen(function* () {
+        requireBuiltin();
+        if (typeof name !== "string") throw Error("Enter the repository as owner/name.");
+        if ((yield* rpc(() => publishState(at.root))).origin)
+          throw Error("This repository has a remote named origin already.");
+        return yield* rpc(() => publishRepository(at.root, name.trim(), visibility));
+      });
     },
     pullDraft: async (at, base) => (await pullProvider(at.root)).draft(at.workspace, base),
     createPull: async (at, input) => (await pullProvider(at.root)).create(at.workspace, input),
-    async fetchRemote(at) {
-      await fetchRemote(at.root);
-      return at.workspace.git();
+    fetchRemote(at) {
+      return Effect.gen(function* () {
+        yield* rpc(() => fetchRemote(at.root));
+        return yield* at.workspace.checkout.status();
+      });
     },
     async openFrontend(at) {
       const project = store.find(owner(at.root) ?? "");
       return (project && (await options.openFrontend?.(project.root))) ?? false;
     },
-  };
+  } satisfies WorkspaceCalls<Checkout>;
   /** Lets go of a project's folders once `leave` took it out. Refuses while a thread runs. */
   function unload({ id, name }: Project, leave: () => void) {
     const owned = [...checkouts.keys()].filter((root) => owner(root) === id);
@@ -1392,29 +1555,33 @@ export function startHost(options: HostOptions) {
       throw Error("Stop the running threads in " + name + " first.");
     leave();
     for (const thread of mine) left.close(thread);
-    sync?.changed();
+    changed();
     // A worktree can be a project of its own and the workspace of another project's thread.
     const used = new Set(threads.filter((thread) => !mine.has(thread.id)).map(rootOf));
     const roots = owned.filter((root) => !used.has(root));
     terminals.close(roots);
     for (const root of roots) {
       checkouts.get(root)?.search?.abort();
+      checkouts.get(root)?.release();
       checkouts.delete(root);
       worktreeOwners.delete(root);
     }
   }
-  function attach(project: Project): Promise<AddedProject> {
-    sync?.changed();
-    const { threads, recovery } = store.saved(project);
-    return restore([project], threads).then((activeTurns) => ({
+  const attachProject = Effect.fn("Host.attachProject")(function* (project: Project) {
+    changed();
+    const { threads, recovery } = yield* store.effects.saved(project);
+    const activeTurns = yield* restoreCheckouts([project], threads);
+    return {
       project,
       threads,
       preferences: preferences.read(project.root).project,
       shared: configs.settings(project.root),
       recovery: recovery && { [project.root]: recovery },
       activeTurns,
-    }));
-  }
+    } satisfies AddedProject;
+  });
+  const attach = (project: Project) =>
+    runRequest(attachProject(project).pipe(Effect.mapError((error) => error.cause)));
   // A host with its own `run` has no CLI to look for.
   const found = async () =>
     options.run
@@ -1466,7 +1633,7 @@ export function startHost(options: HostOptions) {
     place: (project, options, signal) =>
       runPlace(project, options, signal, {
         open: async (project, request) =>
-          (await scoped.openWorktree(await checkout(project.root), request)).root,
+          (await runRequest(scoped.openWorktree(await checkout(project.root), request))).root,
         prefix: (project) => resolvePreferences(preferences.read(project.root)).branchPrefix,
         actions: (project) => [
           ...(project.actions ?? resolvePreferences(preferences.read()).defaultActions),
@@ -1474,6 +1641,13 @@ export function startHost(options: HostOptions) {
         ],
       }),
   });
+  // Fence the scheduler before an interrupted turn can look like a failed run.
+  // Its asynchronous cleanup joins the other workers before SQLite is released.
+  const scheduler = yield* Scope.fork(scope);
+  yield* Scope.provide(
+    onClose(() => tasks.close()),
+    scheduler,
+  );
   const forThreads = {
     cancel: stopThread,
     // A host with its own `run` has no CLI to look for.
@@ -1499,12 +1673,12 @@ export function startHost(options: HostOptions) {
       if (!found && base) throw Error("There is no branch " + base + ".");
       if (!found) throw Error("Check out a branch first. The new worktree starts from it.");
       const request = { kind: "create" as const, branch, ...found };
-      return (await scoped.openWorktree(await checkout(root), request)).root;
+      return (await runRequest(scoped.openWorktree(await checkout(root), request))).root;
     },
   } satisfies Partial<Parameters<typeof agentApp>[1]>;
   const edits = threadEdits({
     store,
-    reload: () => sync?.changed(),
+    reload: changed,
     unsaved: (projects) => [...tasks.unsaved(projects), ...agents.unsaved(projects)],
     delivered(threads) {
       tasks.delivered(threads);
@@ -1536,7 +1710,7 @@ export function startHost(options: HostOptions) {
       issues: issueProvider,
     },
     [
-      ...themeTools({ ...preferences, changed: () => sync?.changed() }),
+      ...themeTools({ ...preferences, changed }),
       agentTool(htmlRender(frames)),
       waitTool(left),
       ...(browser ? browserAgentTools(browser) : []),
@@ -1544,11 +1718,14 @@ export function startHost(options: HostOptions) {
       ...pullTools({ ...forTools, pulls: pullProvider }),
       ...threadTools({
         ...forTools,
+        scope,
         providers: found,
         models: (provider, account) => methods.models(provider, account),
         cancel: (id) => jobs.get(id)?.stop.abort(),
         createWorktree: forThreads.createWorktree,
-        start: (thread, prompt, from) => agents.start(thread, prompt, from),
+        get start() {
+          return agents.start;
+        },
       }),
       ...taskTools({ ...forTools, providers: found, tasks: tasks.methods }),
       ...appTools({
@@ -1560,6 +1737,7 @@ export function startHost(options: HostOptions) {
       ...(options.agentTools ?? []),
     ],
   );
+  yield* onClose(() => agents.close());
   /** The saved state holds these threads now. */
   function delivered(threads: Thread[]) {
     tasks.delivered(threads);
@@ -1585,14 +1763,14 @@ export function startHost(options: HostOptions) {
         follow: (thread, turn) => mount(rootOf(thread) ?? "").journal.follow(thread.id, turn),
         preferences: (project) => resolvePreferences(preferences.read(project.root)),
         change: db.transaction((thread: Thread, patch: Partial<Thread>) =>
-          changeThread({ store, delivered, reload: () => sync?.changed() }, thread, patch),
+          changeThread({ store, delivered, reload: changed }, thread, patch),
         ),
       },
       sender,
     );
   const moves = threadMoves({
     store,
-    reload: () => sync?.changed(),
+    reload: changed,
     running: (id) => jobs.has(id) || left.list().some(({ thread }) => thread === id),
     rootOf,
     scratch: async () => (await methods.openScratch()).project,
@@ -1600,78 +1778,80 @@ export function startHost(options: HostOptions) {
     worktreeOptions: (project) => resolvePreferences(preferences.read(project.root)),
     async ask(...request) {
       if (!remote) throw Error("Other machines are unavailable in this window.");
-      return remote.askMachine(...request);
+      return runRemote(remote.askMachine(...request));
     },
     label: (machine) => remote!.machineLabel(machine),
   });
-  const methods: {
-    [M in Exclude<keyof Methods, keyof WorkspaceMethods>]: (
-      ...args: Parameters<Methods[M]>
-    ) => Promise<ReturnType<Methods[M]>>;
-  } & ThisType<Caller> = {
+  const methods = {
     ...tasks.methods,
     ...devices.methods,
     ...moves.methods,
-    async sync() {
+    sync() {
       if (!sync || !this.page) throw Error("This page cannot follow others.");
       return sync.changes(this.page);
     },
-    async access(action) {
+    access(action) {
       if (!remote) throw Error("Remote access is unavailable in this window.");
-      return remote.access(action);
+      return remoteRequest(remote.access(action));
     },
     async phoneAlerts(action) {
       if (!remote || !this.device) throw Error("Only a paired phone can do this.");
       return remote.alerts.act(this.device, action);
     },
-    async guests(action) {
+    guests(action) {
       if (!remote) throw Error("Guest links are unavailable in this window.");
-      return remote.guests(action);
+      return remoteRequest(remote.guests(action));
     },
-    async outsideAgents(action) {
+    outsideAgents(action) {
       if (!remote) throw Error("Outside agents are unavailable in this window.");
       if (action?.type === "turn" && action.on && policy?.limits.connect === false)
         throw Error(policy.organization + " does not allow connections to W Code.");
-      return remote.outside(action);
+      return remoteRequest(remote.outside(action));
     },
-    async machines(action) {
+    machines(action) {
       if (!remote) throw Error("Other machines are unavailable in this window.");
-      return remote.machines(action);
+      return remoteRequest(remote.machines(action));
     },
     async devServers() {
       return this.device && !remote?.devServers ? null : localServers(ownPorts());
     },
-    async taskEvents(seen) {
-      const version = await tasks.until(seen);
-      requireOpen();
-      const waiting = new Set(tasks.unsaved(store.open()).map((thread) => thread.project));
-      const threads: Thread[] = [];
-      const turns = await restore(
-        store.open().filter((project) => waiting.has(project.id)),
-        threads,
-      );
-      // The journal also rebuilds threads the workbench has open and not saved yet.
-      const created = threads.filter((thread) => thread.scheduled !== undefined);
-      const ids = new Set(created.map((thread) => thread.id));
-      return {
-        version,
-        threads: created,
-        activeTurns: turns.filter((turn) => ids.has(turn.thread)),
-        continued: tasks.continued(),
-      };
+    taskEvents(seen) {
+      return Effect.gen(function* () {
+        const version = yield* rpc(() => tasks.until(seen));
+        requireOpen();
+        const waiting = new Set(
+          tasks.unsaved(yield* store.effects.open()).map((thread) => thread.project),
+        );
+        const threads: Thread[] = [];
+        const turns = yield* restoreCheckouts(
+          (yield* store.effects.open()).filter((project) => waiting.has(project.id)),
+          threads,
+        );
+        // The journal also rebuilds threads the workbench has open and not saved yet.
+        const created = threads.filter((thread) => thread.scheduled !== undefined);
+        const ids = new Set(created.map((thread) => thread.id));
+        return {
+          version,
+          threads: created,
+          activeTurns: turns.filter((turn) => ids.has(turn.thread)),
+          continued: tasks.continued(),
+        };
+      });
     },
-    async agentEvents(seen) {
-      const events = await agents.events(seen);
-      requireOpen();
-      const ids = new Set(agents.unsaved(store.open()).map((thread) => thread.id));
-      const threads: Thread[] = [];
-      const active = ids.size ? await restore(store.open(), threads) : [];
-      return {
-        ...events,
-        commands: left.list(),
-        threads: threads.filter((thread) => ids.has(thread.id)),
-        activeTurns: active.filter((turn) => ids.has(turn.thread)),
-      };
+    agentEvents(seen) {
+      return Effect.gen(function* () {
+        const events = yield* rpc(() => agents.events(seen));
+        requireOpen();
+        const ids = new Set(agents.unsaved(yield* store.effects.open()).map((thread) => thread.id));
+        const threads: Thread[] = [];
+        const active = ids.size ? yield* restoreCheckouts(yield* store.effects.open(), threads) : [];
+        return {
+          ...events,
+          commands: left.list(),
+          threads: threads.filter((thread) => ids.has(thread.id)),
+          activeTurns: active.filter((turn) => ids.has(turn.thread)),
+        };
+      });
     },
     async connect(action) {
       if (policy?.limits.connect === false)
@@ -1713,31 +1893,40 @@ export function startHost(options: HostOptions) {
       return !!options.updates;
     },
     accounts: async () => shownAccounts(),
-    async saveAccount(account) {
-      requireBuiltin();
-      await accounts.save(account);
-      if (account.id !== undefined) catalog.delete(account.id);
-      return shownAccounts();
+    saveAccount(account) {
+      return Effect.gen(function* () {
+        requireBuiltin();
+        // The account store may write SQLite after the credential store returns.
+        yield* Effect.uninterruptible(rpc(() => accounts.save(account)));
+        requireOpen();
+        if (account.id !== undefined) catalog.delete(account.id);
+        return shownAccounts();
+      });
     },
-    async removeAccount(id) {
-      requireBuiltin();
-      await accounts.remove(id);
-      for (const thread of store.read().threads) if (accountId(thread) === id) endKept(thread.id);
-      void registry?.prune();
-      catalog.delete(id);
-      return shownAccounts();
+    removeAccount(id) {
+      return Effect.gen(function* () {
+        requireBuiltin();
+        yield* Effect.uninterruptible(rpc(() => accounts.remove(id)));
+        requireOpen();
+        for (const thread of (yield* store.effects.read()).threads)
+          if (accountId(thread) === id) endKept(thread.id);
+        if (registry) yield* FiberSet.run(requests, Effect.ignore(registry.prune.effect()));
+        catalog.delete(id);
+        return shownAccounts();
+      });
     },
-    registryAgents: async () => registryAgents().list(),
-    async addRegistryAgent(id) {
-      await registryAgents().add(id);
-      return shownAccounts();
+    registryAgents: () => registryAgents().list.effect().pipe(Effect.mapError(registryPublicError)),
+    addRegistryAgent(id) {
+      return Effect.gen(function* () {
+        yield* registryAgents().add.effect(id).pipe(Effect.mapError(registryPublicError));
+        requireOpen();
+        return shownAccounts();
+      });
     },
-    cliInfo: async (account) => cliRuns().info(account),
-    async runCli(account, command) {
-      await cliRuns().start(account, command);
-      return true;
-    },
-    cliRun: async (seen) => cliRuns().watch(seen),
+    cliInfo: (account) => cliRuns().info.effect(account).pipe(Effect.mapError(cliPublicError)),
+    runCli: (account, command) =>
+      cliRuns().start.effect(account, command).pipe(Effect.mapError(cliPublicError), Effect.as(true)),
+    cliRun: (seen) => cliRuns().watch.effect(seen),
     async answerCli(line) {
       cliRuns().answer(line);
       return true;
@@ -1752,10 +1941,10 @@ export function startHost(options: HostOptions) {
       return true;
     },
     refuseAction: async (id, name) => configs.refuse(projectRoot(id), name),
-    previewReady: (address) => previewReady(address, limitsStop.signal),
+    previewReady: (address) =>
+      waitForPreview(address, limitsStop.signal).pipe(Effect.provideService(PreviewProbe, probe)),
     removedWorktrees: async () => created?.removed() ?? [],
-    cleanWorktrees: async (run) =>
-      (run === true ? await createdWorktrees().run() : created?.last()) ?? null,
+    cleanWorktrees: (run) => (run === true ? createdWorktrees().run() : (created?.last() ?? null)),
     async usage() {
       return ledger.list();
     },
@@ -1765,27 +1954,27 @@ export function startHost(options: HostOptions) {
     async readSessionLogs() {
       return readsLogs() ? logs!.read(1000) : { read: 0, total: 0, failed: 0, done: true };
     },
-    async archivedThreads() {
-      return store
-        .list()
-        .filter((project) => project.archived)
-        .flatMap((project) => store.saved(project).threads);
+    archivedThreads() {
+      return Effect.gen(function* () {
+        const archived = (yield* store.effects.list()).filter((project) => project.archived);
+        const saved = yield* Effect.forEach(archived, (project) => store.effects.saved(project));
+        return saved.flatMap((item) => item.threads);
+      });
     },
     usageLimits(fresh) {
       return limits(fresh === true);
     },
-    async redeemReset(provider, option, account) {
-      if (!isLimitProvider(provider) || !allows(provider)) throw Error("Invalid provider");
-      if (option != null && typeof option !== "string") throw Error("Invalid reset");
-      const outcome = await redeem(
-        provider,
-        option ?? undefined,
-        limitsStop.signal,
-        account ?? undefined,
-      );
-      // A read that began before the reset would hand its old windows to the next fresh one.
-      await limits().catch(() => {});
-      return outcome;
+    redeemReset(provider, option, account) {
+      return Effect.gen(function* () {
+        if (!isLimitProvider(provider) || !allows(provider)) throw Error("Invalid provider");
+        if (option != null && typeof option !== "string") throw Error("Invalid reset");
+        const outcome = yield* rpc(() =>
+          redeem(provider, option ?? undefined, limitsStop.signal, account ?? undefined),
+        );
+        // A read that began before the reset would hand its old windows to the next fresh one.
+        yield* Effect.ignore(rpc(() => limits()));
+        return outcome;
+      });
     },
     limitSources: async () => quotaSources().list(),
     saveLimitSource: async (source, id) => quotaSources().save(source, id),
@@ -1817,9 +2006,17 @@ export function startHost(options: HostOptions) {
         throw Error("Invalid models");
       return prices(models, limitsStop.signal);
     },
-    async sourceControl() {
-      const [status, origin] = await Promise.all([sourceControl(), forgeAccess?.originStatus()]);
-      return { ...status, origin };
+    sourceControl() {
+      return Effect.gen(function* () {
+        const [status, origin] = yield* Effect.all(
+          [
+            rpc(sourceControl),
+            forgeAccess ? rpc(() => forgeAccess.originStatus()) : Effect.succeed(undefined),
+          ],
+          { concurrency: 2 },
+        );
+        return { ...status, origin };
+      });
     },
     githubHosts,
     async useGithubAccount(host, login) {
@@ -1846,13 +2043,16 @@ export function startHost(options: HostOptions) {
         store.open().map((item) => item.root),
       );
     },
-    skills: async () => skillFiles().list(),
-    readSkill: async (name) => skillFiles().read(name),
+    skills: () => skillFiles().list.effect().pipe(Effect.mapError(skillPublicError)),
+    readSkill: (name) => skillFiles().read.effect(name).pipe(Effect.mapError(skillPublicError)),
     // A name that is left out arrives as null.
-    saveSkill: async (skill, before) => skillFiles().save(skill, before ?? undefined),
-    removeSkill: async (name) => skillFiles().remove(name),
-    findSkills: async () => skillFiles().found(),
-    addSkills: async (folders) => skillFiles().add(folders),
+    saveSkill: (skill, before) =>
+      skillFiles()
+        .save.effect(skill, before ?? undefined)
+        .pipe(Effect.mapError(skillPublicError)),
+    removeSkill: (name) => skillFiles().remove.effect(name).pipe(Effect.mapError(skillPublicError)),
+    findSkills: () => skillFiles().found.effect().pipe(Effect.mapError(skillPublicError)),
+    addSkills: (folders) => skillFiles().add.effect(folders).pipe(Effect.mapError(skillPublicError)),
     openApp: apps.openApp,
     callAppTool: apps.callAppTool,
     readAppResource: apps.readAppResource,
@@ -1905,31 +2105,36 @@ export function startHost(options: HostOptions) {
       windows().showMain();
       return true;
     },
-    async savedSessions() {
-      requireBuiltin();
-      if (!sessions) return [];
-      // A profile without a project has no journal yet.
-      const known = db.query("SELECT 1 FROM sqlite_master WHERE name='turns'").get()
-        ? db
-            .query<{ session: string }, []>(
-              "SELECT DISTINCT session FROM turns WHERE session IS NOT NULL",
-            )
-            .all()
-        : [];
-      const found = await sessions.list(new Set(known.map((row) => row.session)));
-      return locate(found, store.open(), worktreePaths);
+    savedSessions() {
+      return Effect.gen(function* () {
+        requireBuiltin();
+        if (!sessions) return [];
+        // A profile without a project has no journal yet.
+        const known = db.query("SELECT 1 FROM sqlite_master WHERE name='turns'").get()
+          ? db
+              .query<{ session: string }, []>(
+                "SELECT DISTINCT session FROM turns WHERE session IS NOT NULL",
+              )
+              .all()
+          : [];
+        const found = yield* sessions.list(new Set(known.map((row) => row.session)));
+        return yield* locateEffect(found, yield* store.effects.open()).pipe(
+          Effect.provideService(Worktrees, trees),
+        );
+      });
     },
-    async readSession(provider, id) {
-      requireBuiltin();
-      if (!sessions || (provider !== "codex" && provider !== "claude"))
-        throw Error("Unknown conversation");
-      const { total, ...conversation } = await sessions.read(provider, id);
-      if (total) ledger.start(id, total);
-      return conversation;
+    readSession(provider, id) {
+      return Effect.gen(function* () {
+        requireBuiltin();
+        if (!sessions || (provider !== "codex" && provider !== "claude"))
+          throw Error("Unknown conversation");
+        const { total, ...conversation } = yield* sessions.read(provider, id);
+        requireOpen();
+        if (total) ledger.start(id, total);
+        return conversation;
+      });
     },
-    async projects() {
-      return store.list();
-    },
+    projects: () => store.effects.list(),
     async addProject(path, create) {
       let folder: string | undefined;
       if (options.chooseFolder && !this.device && (path == null || !builtin))
@@ -1940,23 +2145,28 @@ export function startHost(options: HostOptions) {
       requireOpen();
       return folder === undefined ? null : attach(store.add(folder));
     },
-    async browseFolders(path) {
+    browseFolders(path) {
       requireBuiltin();
-      return browseFolders(path);
+      return browseFoldersEffect(path);
     },
     async pickFolder(startIn) {
       if (!options.chooseFolder) throw Error("Choosing a folder is only available on desktop");
       if (typeof startIn !== "string") throw Error("Invalid path");
       return (await options.chooseFolder(startIn)) ?? null;
     },
-    async newProject(name) {
-      requireBuiltin();
-      if (typeof name !== "string" || !name.trim()) throw Error("Enter a project name.");
-      if (name.length > 200) throw Error("Enter a shorter project name.");
-      const { root, commitError } = await createRepository(newProjectsFolder, name.trim());
-      requireOpen();
-      const { id } = store.add(root);
-      return { ...(await attach(store.update(id, { name })!)), commitError };
+    newProject(name) {
+      return Effect.gen(function* () {
+        requireBuiltin();
+        if (typeof name !== "string" || !name.trim()) throw Error("Enter a project name.");
+        if (name.length > 200) throw Error("Enter a shorter project name.");
+        const { root, commitError } = yield* createRepositoryEffect(newProjectsFolder, name.trim()).pipe(
+          Effect.provideService(Git, mutations),
+        );
+        requireOpen();
+        const { id } = yield* store.effects.add(root);
+        const project = yield* store.effects.update(id, { name });
+        return { ...(yield* attachProject(project!)), commitError };
+      });
     },
     async openScratch() {
       if (!scratch) throw Error("This requires the built-in workbench.");
@@ -1999,44 +2209,61 @@ export function startHost(options: HostOptions) {
       requireBuiltin();
       return options.promptLinks?.() ?? [];
     },
-    async checkedOut() {
-      requireBuiltin();
-      const roots = new Set([
-        ...checkouts.keys(),
-        ...store
-          .read()
-          .threads.flatMap(({ worktree }) => (worktree && existsSync(worktree) ? worktree : [])),
-      ]);
-      const found = await Promise.all(
-        [...roots].map(async (root) => [root, await checkedOutBranch(root)] as const),
-      );
-      return Object.fromEntries(found.filter((entry): entry is [string, string] => !!entry[1]));
+    checkedOut() {
+      return Effect.gen(function* () {
+        requireBuiltin();
+        const roots = new Set([
+          ...checkouts.keys(),
+          ...(yield* store.effects.read()).threads.flatMap(({ worktree }) =>
+            worktree && existsSync(worktree) ? worktree : [],
+          ),
+        ]);
+        const found = yield* Effect.forEach(
+          roots,
+          (root) =>
+            rpc(() => checkedOutBranch(root)).pipe(Effect.map((branch) => [root, branch] as const)),
+          { concurrency: "unbounded" },
+        );
+        return Object.fromEntries(found.filter((entry): entry is [string, string] => !!entry[1]));
+      });
     },
-    async projectRepositories() {
-      requireBuiltin();
-      const found = await Promise.all(
-        store
-          .open()
-          .map(async ({ id, root }) => [id, await originRepository(root).catch(() => null)] as const),
-      );
-      return Object.fromEntries(found.flatMap(([id, name]) => (name ? [[id, name]] : [])));
+    projectRepositories() {
+      return Effect.gen(function* () {
+        requireBuiltin();
+        const found = yield* Effect.forEach(
+          yield* store.effects.open(),
+          ({ id, root }) =>
+            rpc(() => originRepository(root)).pipe(
+              Effect.orElseSucceed(() => null),
+              Effect.map((name) => [id, name] as const),
+            ),
+          { concurrency: "unbounded" },
+        );
+        return Object.fromEntries(found.flatMap(([id, name]) => (name ? [[id, name]] : [])));
+      });
     },
-    async projectRemotes() {
-      requireBuiltin();
-      const found = await Promise.all(
-        store.list().map(async ({ id, root }) => {
-          const ask = (...args: string[]) => git(root, ...args).catch(() => "");
-          const [url, prefix] = await Promise.all([
-            ask("remote", "get-url", "origin"),
-            ask("rev-parse", "--show-prefix"),
-          ]);
-          const remote = parseRemote(url);
-          if (!remote) return [];
-          const address = (remote.host + "/" + remote.path).toLowerCase();
-          return [[id, { address, path: prefix.trim().replace(/\/$/, "") }]];
-        }),
-      );
-      return Object.fromEntries(found.flat());
+    projectRemotes() {
+      return Effect.gen(function* () {
+        requireBuiltin();
+        const found = yield* Effect.forEach(
+          yield* store.effects.list(),
+          ({ id, root }) =>
+            Effect.gen(function* () {
+              const ask = (...args: string[]) =>
+                trees.git(root, ...args).pipe(Effect.orElseSucceed(() => ""));
+              const [url, prefix] = yield* Effect.all(
+                [ask("remote", "get-url", "origin"), ask("rev-parse", "--show-prefix")],
+                { concurrency: 2 },
+              );
+              const remote = parseRemote(url);
+              if (!remote) return [];
+              const address = (remote.host + "/" + remote.path).toLowerCase();
+              return [[id, { address, path: prefix.trim().replace(/\/$/, "") }]];
+            }),
+          { concurrency: "unbounded" },
+        );
+        return Object.fromEntries(found.flat());
+      });
     },
     async projectFolders(id) {
       requireBuiltin();
@@ -2044,11 +2271,15 @@ export function startHost(options: HostOptions) {
       if (!project) throw Error("Unknown project");
       return projectFolders(project.root, project.tracked ?? [], configs.read(project.root).ignored);
     },
-    async cloneProject(url, destination) {
-      requireBuiltin();
-      const folder = await cloneRepository(url, destination);
-      requireOpen();
-      return attach(store.add(folder));
+    cloneProject(url, destination) {
+      return Effect.gen(function* () {
+        requireBuiltin();
+        const folder = yield* cloneRepositoryEffect(url, destination).pipe(
+          Effect.provideService(Git, mutations),
+        );
+        requireOpen();
+        return yield* attachProject(yield* store.effects.add(folder));
+      });
     },
     async removeProject(id) {
       const project = store.find(id);
@@ -2077,7 +2308,7 @@ export function startHost(options: HostOptions) {
       // The worktrees of a repository name the folder it was in. Those of a copy are not touched.
       if (gone) await git(root, "worktree", "repair").catch(() => {});
       db.run("UPDATE OR IGNORE worktreeLinks SET source=? WHERE source=?", [root, project.root]);
-      sync?.changed();
+      changed();
       return attach(store.find(id)!);
     },
     async restoreProject(id) {
@@ -2111,7 +2342,7 @@ export function startHost(options: HostOptions) {
       }
       const project = store.update(id, { name, icon: parsed, pinned, actions, tracked });
       if (!project) throw Error("Unknown project");
-      sync?.changed();
+      changed();
       return project;
     },
     // The path is read inside the project folder only, links followed.
@@ -2134,57 +2365,61 @@ export function startHost(options: HostOptions) {
     },
     saveSecret: async (value) => secrets.save(await typed(value)),
     openTargets: async () => options.launcher?.editors() ?? [],
-    async init() {
-      await recovered;
-      const started = this.device ? undefined : startProject;
-      if (!this.device) startProject = undefined;
-      const providers = await readyProviders();
-      if (scratch && store.find(scratch)) ensureFolder(scratch);
-      const state = store.read();
-      const projects = store.list();
-      // Started on a folder, a new profile is in use and has nothing left to set up.
-      if (projects.length) setup?.finish();
-      if (this.page) sync?.join(this.page);
-      const saved = new Set(state.threads);
-      const activeTurns = await restore(store.open(), state.threads);
-      const cutShort = goesOn(state.threads) ?? [];
-      // Started on a folder, the app opens on the thread that project last had selected.
-      const project = projects.find((item) => item.id === started);
-      const current =
-        [project && store.saved(project).current, state.current].find((id) =>
-          state.threads.some((thread) => thread.id === id),
-        ) ?? null;
-      return {
-        preferences: preferenceSnapshot(),
-        projects,
-        startProject: started,
-        providers,
-        accounts: shownAccounts(),
-        // Both are about this computer, where a paired device cannot sign in or restart anything.
-        setup: !!setup?.pending && !this.device,
-        updates: !!options.updates && !this.device,
-        policy,
-        desktop: !!options.chooseFolder && !this.device,
-        ...(remote ? { remote: { host: remote.label(), device: this.device?.name } } : {}),
-        copyFiles: !!options.copyFile && !this.device,
-        popouts: builtin && !!options.popouts && !this.device,
-        newProjectsFolder,
-        scratch,
-        worktrees: worktreeSupport,
-        terminalProfiles: options.terminal ? terminals.profiles() : [],
-        terminals: options.terminal ? terminals.state() : undefined,
-        browser: !!browser && (!this.device || !!remote?.devServers),
-        snapShots: !!options.snapShots && !this.device,
-        windows: !!options.windows && !this.device,
-        frontend:
-          options.customFrontend && !this.device
-            ? { saved: options.customFrontend.saved, active: !!options.customFrontend.current }
-            : undefined,
-        state: { ...state, current },
-        activeTurns,
-        cutShort,
-        unsaved: state.threads.flatMap((thread) => (saved.has(thread) ? [] : [thread.id])),
-      };
+    init() {
+      const caller = this;
+      return Effect.gen(function* () {
+        yield* Fiber.await(recovered);
+        requireOpen();
+        const started = caller.device ? undefined : startProject;
+        if (!caller.device) startProject = undefined;
+        const providers = yield* rpc(readyProviders);
+        if (scratch && store.find(scratch)) ensureFolder(scratch);
+        const state = yield* store.effects.read();
+        const projects = yield* store.effects.list();
+        // Started on a folder, a new profile is in use and has nothing left to set up.
+        if (projects.length) setup?.finish();
+        if (caller.page && sync) yield* sync.join(caller.page);
+        const saved = new Set(state.threads);
+        const activeTurns = yield* restoreCheckouts(yield* store.effects.open(), state.threads);
+        const cutShort = goesOn(state.threads) ?? [];
+        // Started on a folder, the app opens on the thread that project last had selected.
+        const project = projects.find((item) => item.id === started);
+        const current =
+          [project && (yield* store.effects.saved(project)).current, state.current].find((id) =>
+            state.threads.some((thread) => thread.id === id),
+          ) ?? null;
+        return {
+          preferences: preferenceSnapshot(),
+          projects,
+          startProject: started,
+          providers,
+          accounts: shownAccounts(),
+          // Both are about this computer, where a paired device cannot sign in or restart anything.
+          setup: !!setup?.pending && !caller.device,
+          updates: !!options.updates && !caller.device,
+          policy,
+          desktop: !!options.chooseFolder && !caller.device,
+          ...(remote ? { remote: { host: remote.label(), device: caller.device?.name } } : {}),
+          copyFiles: !!options.copyFile && !caller.device,
+          popouts: builtin && !!options.popouts && !caller.device,
+          newProjectsFolder,
+          scratch,
+          worktrees: worktreeSupport,
+          terminalProfiles: options.terminal ? terminals.profiles() : [],
+          terminals: options.terminal ? terminals.state() : undefined,
+          browser: !!browser && (!caller.device || !!remote?.devServers),
+          snapShots: !!options.snapShots && !caller.device,
+          windows: !!options.windows && !caller.device,
+          frontend:
+            options.customFrontend && !caller.device
+              ? { saved: options.customFrontend.saved, active: !!options.customFrontend.current }
+              : undefined,
+          state: { ...state, current },
+          activeTurns,
+          cutShort,
+          unsaved: state.threads.flatMap((thread) => (saved.has(thread) ? [] : [thread.id])),
+        };
+      });
     },
     async arrangeTerminals(thread, layout) {
       return !!options.terminal && terminals.arrange(thread, layout);
@@ -2202,30 +2437,32 @@ export function startHost(options: HostOptions) {
         }),
       );
     },
-    async persist(state, loaded, partial, removed = []) {
-      if (!state || !Array.isArray(state.threads) || !Array.isArray(loaded) || !Array.isArray(removed))
-        throw Error("Invalid state");
+    persist(state, loaded, partial, removed = []) {
       const { page } = this;
-      try {
-        db.transaction(() => {
-          const { threads } = sync
-            ? sync.write(page, state, loaded, partial === true, removed)
-            : (store.write(state, loaded), state);
-          delivered(threads);
-        })();
-      } catch (error) {
-        if (sync) sync.revert(page);
-        else store.reset();
-        throw error;
-      }
-      for (const thread of state.threads.filter(isPutAway)) {
-        if (!jobs.has(thread.id)) left.close(thread.id);
-        endKept(thread.id);
-      }
-      edits.persisted();
-      tasks.resume(state.threads.flatMap((thread) => (thread.queue?.length ? [] : [thread.id])));
-      await allStopped();
-      return true;
+      return Effect.gen(function* () {
+        if (!state || !Array.isArray(state.threads) || !Array.isArray(loaded) || !Array.isArray(removed))
+          throw Error("Invalid state");
+        try {
+          db.transaction(() => {
+            const { threads } = sync
+              ? syncResult(sync.write(page, state, loaded, partial === true, removed))
+              : (store.write(state, loaded), state);
+            delivered(threads);
+          })();
+        } catch (error) {
+          if (sync) syncResult(sync.revert(page));
+          else store.reset();
+          throw error;
+        }
+        for (const thread of state.threads.filter(isPutAway)) {
+          if (!jobs.has(thread.id)) left.close(thread.id);
+          endKept(thread.id);
+        }
+        edits.persisted();
+        tasks.resume(state.threads.flatMap((thread) => (thread.queue?.length ? [] : [thread.id])));
+        yield* Effect.promise(allStopped);
+        return true;
+      });
     },
     // The thread's folder can be gone, so this never opens the checkout.
     async forgetThread(root, id) {
@@ -2263,7 +2500,7 @@ export function startHost(options: HostOptions) {
       for (const [name, value] of Object.entries(values ?? {})) found[name] = await typed(value);
       return replies.get(id)?.respondSecret(requestId, found, secrets.save) ?? false;
     },
-    async attachmentFile(path) {
+    attachmentFile(path) {
       if (this.device) throw Error("Files open only in W Code on the computer itself.");
       const file = attachments.find(path);
       return previews.file(dirname(file), basename(file));
@@ -2305,7 +2542,7 @@ export function startHost(options: HostOptions) {
       options.customFrontend?.restore();
       return !!options.customFrontend;
     },
-  };
+  } satisfies HostCalls;
   /** A workflow goes on by itself with the turns of its own threads. */
   const goesOn = (threads: Thread[]) => cutShort(threads)?.filter((id) => !tasks.holds(id));
   /** The threads that go on with the turn the last close cut short. None when that is turned off. */
@@ -2323,33 +2560,19 @@ export function startHost(options: HostOptions) {
       pull: async (ref) => (await pullProvider(root)).detail(ref),
       issue: (ref) => mount(root).issues.issueDetail(ref),
     };
-  function streamResponse(stream: ReadableStream<Uint8Array>) {
-    return new Response(stream, {
-      headers: { "Content-Type": "application/x-ndjson", "Cache-Control": "no-store" },
-    });
-  }
   // `claim` records what started the turn. It saves with the turn or stops it from starting. A
   // `wake` is a turn the agent began itself, which takes no message.
-  async function run(body: Job, claim?: () => void, wake = false) {
+  const startTurn = Effect.fn("Host.startTurn")(function* (body: Job, claim?: () => void, wake = false) {
     const { id, provider, prompt, access, model, sessionId, folders } = body;
     const { effort, speed, ultracode, agentOptions } = body;
-    if (
-      !id ||
-      typeof prompt !== "string" ||
-      !prompt.trim() ||
-      !isProvider(provider) ||
-      (body.account !== undefined && typeof body.account !== "string") ||
-      !isRunAccess(access) ||
-      (agentOptions && !isAgentOptions(agentOptions)) ||
-      (folders && !(Array.isArray(folders) && folders.every((folder) => isAbsolute(folder))))
-    )
-      throw Error("Invalid job");
+    if (!isJob(body)) throw Error("Invalid job");
     const refused = refusal(policy, body);
     if (refused) throw Error(refused);
     const account = { provider, account: body.account };
     accounts.find(account);
     attachments.check(body.images);
-    const at = await checkout(body.workspace);
+    const at = yield* rpc(() => checkout(body.workspace));
+    requireOpen();
     const { root, workspace } = at;
     // Another page sent this queued message first, so this one joins its turn.
     if (body.turnId && at.journal.hasTurn(id, body.turnId))
@@ -2399,7 +2622,7 @@ export function startHost(options: HostOptions) {
           if (!closed) controller.close();
           closed = true;
         };
-        writers.add(finish);
+        writers.set(finish, id);
         let messageRecorded = false;
         let session = sessionId;
         let kept: Kept | undefined;
@@ -2407,12 +2630,14 @@ export function startHost(options: HostOptions) {
         const lookups: Promise<void>[] = [];
         const alertPhones = (event: AlertEvent) =>
           void remote?.alerts.notify(event, id, {
-            title: sync?.thread(id)?.title,
+            title: savedThread(id)?.title,
             project: store.find(body.project ?? owner(root) ?? "")?.name,
           });
         // Why the turn could not be recorded any more, such as a full disk.
         let unrecorded: { error: unknown } | undefined;
         const emit = (event: WireEvent) => {
+          // A stopped provider can outlive its turn and emit after this thread has been reused.
+          if (stopping || jobs.get(id) !== running) return;
           try {
             record(event);
           } catch (error) {
@@ -2476,209 +2701,225 @@ export function startHost(options: HostOptions) {
         };
         // A thread rebuilt from the journal then still hides what came before from the agent.
         if (body.fresh === true) emit({ type: "status", value: NEW_SESSION });
-        const channel = createReplies(
+        const replyLayer = agentRepliesLayer(
           job.signal,
           emit,
           remembered.forTurn(id, access, root, body.fresh === true),
         );
-        replies.set(id, channel);
-        // A process that cannot be ended, or a credential store that never answers, does not keep
-        // the thread at work once the user stopped it.
-        const overdue = Promise.withResolvers<never>();
-        overdue.promise.catch(() => {});
-        const giveUp = () => setTimeout(() => overdue.reject(Error("Aborted")), STOP_WITHIN).unref();
-        job.signal.addEventListener("abort", giveUp, { once: true });
-        const orStop = <T>(work: T) => Promise.race([work, overdue.promise]);
-        const capture = () => snapshot(root, workspace, job.signal).catch(() => null);
         let outcome: Outcome = "failed";
-        async function execute() {
-          let thrown: unknown;
-          let before = null;
-          let result: WireEvent = { type: "end", value: "" };
-          try {
-            const report = (
-              status: "running" | "completed" | "failed" | "interrupted",
-              name: string,
-              detail?: string,
-            ) => {
-              if (body.prepareWorkspace !== true) return;
-              emit({
-                type: "tool",
-                value: {
-                  id: "workspace-preparation:" + turn.id,
-                  name,
-                  status,
-                  ...(detail ? { detail } : {}),
-                  ...(status === "completed" ? { output: "Workspace preparation completed." } : {}),
-                },
-              });
-            };
-            const cancel = () => report("interrupted", "Workspace preparation cancelled");
-            report("running", "Preparing workspace");
-            job.signal.addEventListener("abort", cancel, { once: true });
-            try {
-              await at.recovered;
+        let before: Snapshot | null = null;
+        const prepare = Effect.fn("Host.prepareWorkspace")(function* () {
+          const report = (
+            status: "running" | "completed" | "failed" | "interrupted",
+            name: string,
+            detail?: string,
+          ) => {
+            if (body.prepareWorkspace !== true) return;
+            emit({
+              type: "tool",
+              value: {
+                id: "workspace-preparation:" + turn.id,
+                name,
+                status,
+                ...(detail ? { detail } : {}),
+                ...(status === "completed" ? { output: "Workspace preparation completed." } : {}),
+              },
+            });
+          };
+          const cancel = () => report("interrupted", "Workspace preparation cancelled");
+          report("running", "Preparing workspace");
+          job.signal.addEventListener("abort", cancel, { once: true });
+          yield* Effect.gen(function* () {
+            yield* Fiber.join(at.recovered);
+            job.signal.throwIfAborted();
+            at.validate();
+            if (access !== "read-only") {
+              const baseline = yield* snapshotEffect(root, workspace, job.signal).pipe(
+                Effect.catch(() => Effect.succeed(null)),
+              );
               job.signal.throwIfAborted();
+              // Directory identity may change while reading the baseline.
               at.validate();
-              if (access !== "read-only") {
-                const baseline = await capture();
-                job.signal.throwIfAborted();
-                // Directory identity may change while reading the baseline.
-                at.validate();
-                if (baseline) turn.baseline(baseline);
-                before = baseline;
-              }
-              report("completed", "Preparing workspace");
-            } catch (error) {
-              if (!job.signal.aborted)
+              if (baseline) turn.baseline(baseline);
+              before = baseline;
+            }
+            report("completed", "Preparing workspace");
+          }).pipe(
+            Effect.tapCause((cause) =>
+              Effect.sync(() => {
+                if (job.signal.aborted) return;
+                const error = Cause.squash(Cause.map(cause, (failure) => failure.cause));
                 report(
                   "failed",
                   "Workspace preparation failed",
                   error instanceof Error ? error.message : String(error),
                 );
-              throw error;
-            } finally {
-              job.signal.removeEventListener("abort", cancel);
-            }
-            // A read-only turn could use none of their tools, so no server is started for it.
-            const project = store.open().some((item) => item.id === body.project)
-              ? body.project
-              : owner(root);
-            const others =
-              access === "read-only" ? undefined : await orStop(mcp?.forTurn(project, provider));
-            const launch = options.run ? undefined : await orStop(accounts.launch(account));
-            const context = await readReferences(
-              body.userText ?? "",
-              readerAt(root),
-              job.signal,
-              (label, status, output) =>
-                emit({
-                  type: "tool",
-                  value: { id: "reference:" + label, name: "GitHub", detail: label, status, output },
-                }),
-            );
-            job.signal.throwIfAborted();
-            const caller = {
-              ...{ thread: id, turn: turn.id, project, root, ...account, model, effort, access },
-              signal: job.signal,
-              ask: channel.ask,
-            };
-            // The process can have ended since the turn began.
-            const process = resting?.process;
-            if (wake && !process) throw Error("The agent's process ended.");
-            const fresh = process ? undefined : left.keep(body, root);
-            kept = fresh?.kept ?? resting!;
-            let send: (event: AgentEvent) => void = emit;
-            if (process) send = kept.app?.renew(caller, emit) ?? emit;
-            else if (mcp && access !== "read-only") {
-              const relayed = others && relay.join(others, provider, root, origin);
-              const app = agents.join(caller, origin, emit, relayed?.mcp);
-              kept.app = {
-                ...app,
-                end() {
-                  app.end();
-                  relayed?.end();
-                },
-              };
-              send = app.emit;
-            }
-            const servers = kept.app?.servers;
-            const called = (call: ToolCall) =>
-              void lookups.push(
-                apps
-                  .find(
-                    call,
-                    { ...others!, secrets: secrets.values },
-                    { thread: id, project, root },
-                    job.signal,
-                  )
-                  .then(
-                    (app) => {
-                      const step = steps.get(call.step);
-                      if (app && step) emit({ type: "tool", value: { ...step, app } });
-                    },
-                    // The step stays as it is.
-                    () => {},
-                  ),
-              );
-            const message = {
-              ask: channel.ask,
-              images: body.images,
-              prompt: prompt + context,
-              signal: job.signal,
-              steering(steer?: Steer) {
-                running.steer =
-                  steer &&
-                  (async ({ text, prompt, images, attachments }) => {
-                    if (!(await steer(prompt, images))) return false;
-                    emit({
-                      type: "steer",
-                      value: text,
-                      ...(attachments?.length ? { attachments } : {}),
-                    });
-                    return true;
-                  });
+              }),
+            ),
+            Effect.ensuring(Effect.sync(() => job.signal.removeEventListener("abort", cancel))),
+          );
+        });
+        const provide = Effect.fn("Host.runProvider")(function* (channel: AgentReplies["Service"]) {
+          const ask: Caller["ask"] = (request, signal) =>
+            Effect.runPromise(channel.ask(request), { signal });
+          yield* prepare();
+          // A read-only turn could use none of their tools, so no server is started for it.
+          const project = store.open().some((item) => item.id === body.project)
+            ? body.project
+            : owner(root);
+          const others =
+            access === "read-only" || !mcp
+              ? undefined
+              : yield* attempt(() => mcp.forTurn(project, provider));
+          const launch = options.run ? undefined : yield* attempt(() => accounts.launch(account));
+          const context = yield* attempt(() =>
+            readReferences(body.userText ?? "", readerAt(root), job.signal, (label, status, output) =>
+              emit({
+                type: "tool",
+                value: { id: "reference:" + label, name: "GitHub", detail: label, status, output },
+              }),
+            ),
+          );
+          job.signal.throwIfAborted();
+          const caller = {
+            ...{ thread: id, turn: turn.id, project, root, ...account, model, effort, access },
+            signal: job.signal,
+            ask,
+          };
+          // The process can have ended since the turn began.
+          const process = resting?.process;
+          if (wake && !process) throw Error("The agent's process ended.");
+          const fresh = process ? undefined : left.keep(body, root);
+          kept = fresh?.kept ?? resting!;
+          let send: (event: AgentEvent) => void = emit;
+          if (process) send = kept.app?.renew(caller, emit) ?? emit;
+          else if (mcp && access !== "read-only") {
+            const relayed = others && relay.join(others, provider, root, origin);
+            const app = agents.join(caller, origin, emit, relayed?.mcp);
+            kept.app = {
+              ...app,
+              end() {
+                app.end();
+                relayed?.end();
               },
             };
-            if (process) {
-              // The turn also takes what came since it began.
-              kept.news = undefined;
-              await orStop(
-                process.run(
-                  {
-                    ...message,
-                    prompt: wake ? undefined : message.prompt,
-                    called: others && called,
-                  },
-                  send,
-                ),
-              );
-            } else
-              await orStop(
-                (options.run ?? runAgent)(
-                  {
-                    ...message,
-                    ...(servers ? { mcp: { ...servers, called: others && called } } : {}),
-                    skills: await skills?.folder(),
-                    cwd: root,
-                    folders:
-                      provider === "claude" ? [...(folders ?? []), ...attachments.folder()] : folders,
-                    ...(tracked.length && { tracked }),
-                    provider,
-                    access,
-                    effort,
-                    speed,
-                    ultracode: ultracode === true,
-                    agentOptions,
-                    model: model || undefined,
-                    sessionId,
-                    forkSession: body.forkSession === true,
-                    resumeSessionAt: body.resumeSessionAt,
-                    background: fresh!.background,
-                    thread: id,
-                  },
-                  send,
-                  launch,
-                ),
-              );
-          } catch (e) {
-            thrown = e;
+            send = app.emit;
           }
+          const servers = kept.app?.servers;
+          const called = (call: ToolCall) =>
+            void lookups.push(
+              apps
+                .find(
+                  call,
+                  { ...others!, secrets: secrets.values },
+                  { thread: id, project, root },
+                  job.signal,
+                )
+                .then(
+                  (app) => {
+                    const step = steps.get(call.step);
+                    if (app && step) emit({ type: "tool", value: { ...step, app } });
+                  },
+                  // The step stays as it is.
+                  () => {},
+                ),
+            );
+          const message = {
+            ask,
+            images: body.images,
+            prompt: prompt + context,
+            signal: job.signal,
+            steering(steer?: Steer) {
+              running.steer =
+                steer &&
+                (async ({ text, prompt, images, attachments }) => {
+                  if (!(await steer(prompt, images))) return false;
+                  emit({
+                    type: "steer",
+                    value: text,
+                    ...(attachments?.length ? { attachments } : {}),
+                  });
+                  return true;
+                });
+            },
+          };
+          if (process) {
+            // The turn also takes what came since it began.
+            kept.news = undefined;
+            yield* attempt(() =>
+              process.run(
+                {
+                  ...message,
+                  prompt: wake ? undefined : message.prompt,
+                  called: others && called,
+                },
+                send,
+              ),
+            );
+          } else {
+            const input: RunInput = {
+              ...message,
+              ...(servers ? { mcp: { ...servers, called: others && called } } : {}),
+              skills: skills
+                ? yield* skills.folder
+                    .effect()
+                    .pipe(
+                      Effect.mapError((error) => new TurnFailure({ cause: skillPublicError(error) })),
+                    )
+                : undefined,
+              cwd: root,
+              folders: provider === "claude" ? [...(folders ?? []), ...attachments.folder()] : folders,
+              ...(tracked.length && { tracked }),
+              provider,
+              access,
+              effort,
+              speed,
+              ultracode: ultracode === true,
+              agentOptions,
+              model: model || undefined,
+              sessionId,
+              forkSession: body.forkSession === true,
+              resumeSessionAt: body.resumeSessionAt,
+              background: fresh!.background,
+              thread: id,
+            };
+            job.signal.throwIfAborted();
+            const injected = options.run;
+            if (injected) yield* attempt(() => injected(input, send));
+            else yield* runner.run(input, send, launch);
+          }
+        });
+        const execute = Effect.fn("Host.executeTurn")(function* () {
+          const channel = yield* AgentReplies;
+          replies.set(id, channel);
+          const exit = yield* Effect.exit(Effect.raceFirst(provide(channel), stopDeadline(job.signal)));
+          if (stopping) return;
+          let thrown = Exit.isFailure(exit)
+            ? Cause.squash(
+                Cause.map(exit.cause, (failure) =>
+                  failure._tag === "TurnFailure" ? failure.cause : failure,
+                ),
+              )
+            : undefined;
+          let result: WireEvent = { type: "end", value: "" };
           if (unrecorded) thrown = unrecorded.error;
           if (thrown !== undefined)
             result = { type: "error", value: thrown instanceof Error ? thrown.message : String(thrown) };
           // Also when the turn was stopped before its process read of it.
           if (job.signal.aborted) {
             left.close(id);
-            await allStopped();
+            yield* Effect.promise(allStopped);
           }
           if (kept?.process) kept.app?.rest();
           else kept?.app?.end();
-          await Promise.all(lookups);
+          yield* Effect.promise(() => Promise.all(lookups));
           channel.close();
           const after = before
-            ? await snapshot(root, workspace, AbortSignal.timeout(4500)).catch(() => null)
+            ? yield* snapshotEffect(root, workspace, AbortSignal.timeout(4500)).pipe(
+                Effect.catch(() => Effect.succeed(null)),
+              )
             : null;
+          if (stopping) return;
           const review =
             before && after
               ? changes(before, after)
@@ -2695,8 +2936,7 @@ export function startHost(options: HostOptions) {
               emit({ type: "tool", value: { ...step, status: "interrupted" } });
           outputs.close(id);
           const stopped = job.signal.aborted && !unrecorded;
-          if (stopped) result = { type: "error", value: "Stopped", stoppedByUser: true };
-          outcome = stopped ? "stopped" : result.type === "end" ? "completed" : "failed";
+          if (stopped) result = stoppedByUser;
           if (!stopping) ledger.leave({ thread: id, turn: turn.id });
           result = {
             ...result,
@@ -2710,6 +2950,7 @@ export function startHost(options: HostOptions) {
             review.coverage,
             review.files,
           );
+          outcome = stopped ? "stopped" : result.type === "end" ? "completed" : "failed";
           health?.log.turn({
             provider,
             outcome,
@@ -2718,20 +2959,31 @@ export function startHost(options: HostOptions) {
           });
           finish(result);
           if (!stopped) alertPhones(result.type === "end" ? "finished" : "failed");
-        }
-        void execute()
-          .catch((e) => finish({ type: "error", value: String(e) }))
-          .finally(() => {
-            channel.close();
-            replies.delete(id);
-            jobs.delete(id);
-            releaseCli();
-            agents.ended(id, outcome);
-            edits.ended(id, { turn: turn.id, outcome });
-            syncAwake();
-            left.over(id);
-            tasks.resume([id]);
-          });
+        });
+        const work = execute().pipe(
+          Effect.provide(replyLayer),
+          Effect.catchCause((cause) =>
+            Effect.sync(() => {
+              if (stopping) return;
+              turn.fail();
+              finish({ type: "error", value: String(Cause.squash(cause)) });
+            }),
+          ),
+          Effect.ensuring(
+            Effect.sync(() => {
+              replies.delete(id);
+              jobs.delete(id);
+              releaseCli();
+              if (stopping) return;
+              agents.ended(id, outcome);
+              edits.ended(id, { turn: turn.id, outcome });
+              syncAwake();
+              left.over(id);
+              tasks.resume([id]);
+            }),
+          ),
+        );
+        forkTurn(work);
       },
       cancel() {
         writers.delete(finish);
@@ -2740,69 +2992,43 @@ export function startHost(options: HostOptions) {
       },
     });
     return streamResponse(stream);
+  });
+  // The scheduler and agent tools still accept Promise callbacks.
+  function run(body: Job, claim?: () => void, wake = false) {
+    return Effect.runPromise(startTurn(body, claim, wake).pipe(Effect.mapError((error) => error.cause)));
   }
-  /** Answers one call. The caller has been signed in, here or by the gateway. */
-  async function answer(method: string, req: Request, device?: Device) {
-    if (method === "attach") {
-      const part = await req.arrayBuffer();
-      requireOpen();
-      return Response.json(await attachments.write(new URL(req.url).searchParams, part));
-    }
-    const args = await req.json();
-    const id = req.headers.get("x-w-code-page");
-    return perform(method, args, { device, page: id && id.length <= 64 ? id : undefined });
-  }
-  function refuse(method: string, error: unknown) {
-    const unknownPage = error instanceof UnknownPage;
-    if (
-      !unknownPage &&
-      (["run", "follow"].includes(method) ||
-        Object.hasOwn(scoped, method) ||
-        Object.hasOwn(methods, method))
-    )
-      health?.log.request(method, error);
-    return new Response(error instanceof Error ? error.message : "Bad request", {
-      status: unknownPage ? 409 : 400,
-    });
-  }
-  async function perform(method: string, args: any, caller: Caller): Promise<Response> {
-    const { device } = caller;
-    if (device && localOnly.has(method)) throw Error("Only W Code on that computer can do this.");
-    requireOpen();
-    if (method === "run" || method === "follow") sync?.follows(caller.page, args.turnId);
-    if (method === "run") return await run(args);
-    if (method === "follow")
-      return streamResponse((await checkout(args.workspace)).journal.follow(args.id, args.turnId));
-    if (method === "commandOutput") {
-      const { workspace, id, turnId, step } = args;
-      const kept = (await checkout(workspace)).journal.keptOutput(id, turnId, step);
-      return streamResponse(kept || !jobs.has(id) ? endedOutput(kept) : outputs.follow(id, step));
-    }
-    if (!Array.isArray(args)) throw Error("Unknown method");
-    if (method === "deviceFrame")
-      return new Response(new Uint8Array(await devices.frame(args[0])), {
-        headers: { "Content-Type": "image/png", "Cache-Control": "no-store" },
-      });
-    if (method === "browserDownload" && browser && (!device || remote?.devServers))
-      return browser.download(args[0]);
-    if (method === "deviceVideo")
-      return new Response(await devices.video(args[0]), {
-        headers: { "Content-Type": "application/octet-stream", "Cache-Control": "no-store" },
-      });
-    if (method === "guestFile" && remote && !device)
-      return new Response(new Uint8Array(remote.guestFile(args[0])), {
-        headers: { "Content-Type": "application/octet-stream", "Cache-Control": "no-store" },
-      });
-    if (Object.hasOwn(scoped, method)) {
-      const [root, ...rest] = args;
-      const at = await checkout(root);
-      return Response.json(
-        await Reflect.apply(scoped[method as keyof typeof scoped], caller, [at, ...rest]),
-      );
-    }
-    if (!Object.hasOwn(methods, method)) throw Error("Unknown method");
-    return Response.json(await Reflect.apply(methods[method as keyof typeof methods], caller, args));
-  }
+  // Legacy callbacks drain after their producers have been told to close.
+  // Keep the response fiber alive to forward their actual final answer.
+  const responses = yield* Scope.fork(workers);
+  const pending = yield* Scope.provide(FiberSet.make(), responses);
+  yield* Scope.addFinalizer(responses, FiberSet.awaitEmpty(pending));
+  const dispatch = makeDispatch({
+    requests,
+    pending,
+    methods,
+    scoped,
+    checkout,
+    run: startTurn,
+    requireOpen,
+    sync,
+    devices,
+    browser,
+    attachments,
+    remote: () => remote,
+    outputs,
+    running: (id) => jobs.has(id),
+    log: (method, error) => {
+      if (!stopping) health?.log.request(method, error);
+    },
+  });
+  const websocket = liveSockets(
+    sync,
+    dispatch.socket,
+    socketRouter({
+      terminal: terminals.websocket,
+      browser: browser?.websocket ?? terminals.websocket,
+    }),
+  );
   /** For a page of the workbench. `sources` adds to the policy on where it may connect. */
   const pageHeaders = (sources: string) => ({
     "Cache-Control": "no-store",
@@ -2815,67 +3041,78 @@ export function startHost(options: HostOptions) {
       sources,
   });
   const live = { "sec-websocket-protocol": protocolHeader };
-  const remote: Remote | undefined =
+  const remote: RemoteAccess["Service"] | undefined =
     options.remote && builtin
-      ? createRemote(db, options.remote, {
-          assets,
-          guests: {
-            thread(id) {
-              const saved = sync?.thread(id);
-              if (!saved || saved.archivedAt) return;
-              // What a running turn wrote is only in the journal so far.
-              const journal = checkouts.get(rootOf(saved) ?? "")?.journal;
-              const thread = journal?.recover([saved], saved).find((item) => item.id === id) ?? saved;
-              return { ...thread, running: jobs.has(id) };
-            },
-            title: (id) => sync?.thread(id)?.title,
-            changed: () => sync?.changed(),
-          },
-          outside: {
-            serve: outsideServer({ ...forThreads, threads: threadsFor, projects: store.list }),
-            allows: (access) => allowsAccess(policy, access),
-            blocked: policy?.limits.connect === false,
-          },
-          call: answer,
-          ownPorts: () => [server.port!],
-          left: terminals.closeDevice,
-          // The bundled workbench, never a custom frontend: that one was trusted for this window.
-          async asset(path, host, request) {
-            if (path.startsWith(framePath))
-              return frames.serve(path.slice(framePath.length), "http://" + host);
-            const file = path === "/" ? "/index.html" : path;
-            try {
-              return await sendAsset(
-                request,
-                assetPath(
-                  assets,
-                  file === "/pair" || file === "/guest"
-                    ? file.slice(1) + "/index.html"
-                    : decodeURIComponent(file.slice(1)),
-                ),
-                pageHeaders(
-                  `; connect-src 'self' ws://${host} wss://${host}; frame-src http://${host}${framePath}`,
-                ),
-              );
-            } catch {
-              return new Response(null, { status: 404 });
-            }
-          },
-          upgrade(req, path, device, accept): boolean {
-            if (path === "/api/live") return accept(req, { page: pageOf(req) }, live);
-            if (path === "/api/calls")
-              return accept(req, { caller: { page: pageOf(req) || undefined, device } }, live);
-            if (path === "/api/browser")
-              return !!browser && !!remote?.devServers && accept(req, { service: "browser" }, live);
-            return (
-              path === "/api/terminal" &&
-              !!options.terminal &&
-              accept(req, { service: "terminal" }, live)
-            );
-          },
-          websocket,
-        })
+      ? Context.get(
+          yield* Layer.buildWithScope(
+            RemoteAccess.layer(db, options.remote, {
+              assets,
+              guests: {
+                thread(id) {
+                  const saved = savedThread(id);
+                  if (!saved || saved.archivedAt) return;
+                  // What a running turn wrote is only in the journal so far.
+                  const journal = checkouts.get(rootOf(saved) ?? "")?.journal;
+                  const thread =
+                    journal?.recover([saved], saved).find((item) => item.id === id) ?? saved;
+                  return { ...thread, running: jobs.has(id) };
+                },
+                title: (id) => savedThread(id)?.title,
+                changed,
+              },
+              outside: {
+                serve: outsideServer({ ...forThreads, threads: threadsFor, projects: store.list }),
+                allows: (access) => allowsAccess(policy, access),
+                blocked: policy?.limits.connect === false,
+              },
+              call: dispatch.remote,
+              ownPorts: () => [server.port!],
+              left: terminals.closeDevice,
+              // The bundled workbench, never a custom frontend: that one was trusted for this window.
+              async asset(path, host, request) {
+                if (path.startsWith(framePath))
+                  return frames.serve(path.slice(framePath.length), "http://" + host);
+                const file = path === "/" ? "/index.html" : path;
+                try {
+                  return await sendAsset(
+                    request,
+                    assetPath(
+                      assets,
+                      file === "/pair" || file === "/guest"
+                        ? file.slice(1) + "/index.html"
+                        : decodeURIComponent(file.slice(1)),
+                    ),
+                    pageHeaders(
+                      `; connect-src 'self' ws://${host} wss://${host}; frame-src http://${host}${framePath}`,
+                    ),
+                  );
+                } catch {
+                  return new Response(null, { status: 404 });
+                }
+              },
+              upgrade(req, path, device, accept): boolean {
+                if (path === "/api/live") return accept(req, { page: pageOf(req) }, live);
+                if (path === "/api/calls")
+                  return accept(req, { caller: { page: pageOf(req) || undefined, device } }, live);
+                if (path === "/api/browser")
+                  return !!browser && !!remote?.devServers && accept(req, { service: "browser" }, live);
+                return (
+                  path === "/api/terminal" &&
+                  !!options.terminal &&
+                  accept(req, { service: "terminal" }, live)
+                );
+              },
+              websocket,
+            }).pipe(Layer.provide(HostRelay.live)),
+            yield* resourceScope("sequential"),
+          ),
+          RemoteAccess,
+        )
       : undefined;
+  const remoteCalls = yield* FiberSet.make();
+  const runRemote = yield* FiberSet.runtimePromise(remoteCalls)();
+  const remoteRequest = <A, E>(operation: Effect.Effect<A, E>) =>
+    FiberSet.run(remoteCalls, operation).pipe(Effect.flatMap(Fiber.join));
   const server: Bun.Server<SocketData> = Bun.serve<SocketData>({
     hostname: "127.0.0.1",
     port: 0,
@@ -2960,33 +3197,31 @@ export function startHost(options: HostOptions) {
         ((origin === null || origin === "null") && req.headers.get("sec-fetch-site") === "same-origin");
       if (req.method !== "POST" || req.headers.get("authorization") !== "Bearer " + token || !local)
         return new Response(null, { status: 403 });
-      try {
-        server.timeout(req, 0);
-        if (!url.pathname.startsWith("/api/")) throw Error("Unknown request");
-        return await answer(url.pathname.slice(5), req);
-      } catch (error) {
-        return refuse(url.pathname.slice(5), error);
-      }
+      server.timeout(req, 0);
+      return dispatch.http(url.pathname, req);
     },
   });
+  yield* Scope.addFinalizer(
+    drain,
+    Effect.promise(() => server.stop()).pipe(
+      Effect.interruptible,
+      Effect.timeoutOrElse({ duration: 1500, orElse: () => Effect.promise(() => server.stop(true)) }),
+    ),
+  );
   const stopUpdates = options.updates?.start(() => resolvePreferences(preferences.read()).autoUpdate);
+  yield* onClose(() => stopUpdates?.());
   const origin = "http://127.0.0.1:" + server.port;
-  const recovered = builtin
-    ? agents.recover(goesOn).catch((error) => {
-        if (!stopping) console.error("Could not pick up delegated tasks.", error);
-      })
-    : undefined;
   // The `w-code` command reaches the running host through this.
   const commands =
     remote &&
     announceHost(options.remote!.profile, server.port!, {
       status: async () => ({
-        ...(await remote.access({ type: "snapshot" })),
+        ...(await runRemote(remote.access({ type: "snapshot" }))),
         pid: process.pid,
         running: jobs.size,
         kind: options.remote!.kind ?? "app",
       }),
-      access: remote.access,
+      access: (action) => runRemote(remote.access(action)),
       window: () => ({ url: self.url, kind: options.remote!.kind ?? "app" }),
       show() {
         options.remote!.show?.();
@@ -2995,10 +3230,10 @@ export function startHost(options: HostOptions) {
       project(folder) {
         requireOpen();
         const { id, name, root } = store.add(ensureFolder(folder));
-        sync?.changed();
+        changed();
         return { name, root };
       },
-      gateway: remote.gatewayPort,
+      gateway: (wanted) => runRemote(remote.gatewayPort(wanted)),
       usageLimits: () => limits(),
       usage: () => ledger.list(),
       stop() {
@@ -3007,6 +3242,53 @@ export function startHost(options: HostOptions) {
       },
       ...threadsFor({ name: "the command line", most: "full-access" }),
     });
+  yield* onClose(() => commands?.remove());
+
+  // A subscriber may go away at any time. The host scope owns the work it started.
+  const forkTurn = yield* FiberSet.makeRuntime();
+  yield* onClose(syncAwake);
+  yield* onClose(stopKept);
+  yield* Effect.addFinalizer((exit) => Scope.close(background, exit));
+  yield* onClose(() => {
+    for (const [id, job] of jobs) {
+      job.stop.abort("closing");
+      outputs.close(id);
+    }
+  });
+  // Finalizers run newest first. Record pending questions and finish subscribers before
+  // aborting agents (which resolves the questions) or letting the listeners shut down.
+  yield* onClose(() => {
+    const stopped = new Set([...jobs].flatMap(([id, job]) => (job.stop.signal.aborted ? [id] : [])));
+    for (const at of checkouts.values()) {
+      at.search?.abort();
+      const interruption = at.journal.close(stopped);
+      for (const [finish, id] of writers) finish(stopped.has(id) ? stoppedByUser : interruption);
+    }
+  });
+  yield* onClose(stopAtOnce);
+
+  // Claude Code deletes old logs, so import periodically even when Usage stays closed.
+  if (logs)
+    yield* Effect.forkScoped(
+      Effect.forever(
+        Effect.gen(function* () {
+          yield* Effect.sleep("3 hours");
+          if (readsLogs()) yield* Effect.tryPromise(() => logs.read(0)).pipe(Effect.ignore);
+        }),
+      ),
+    );
+  const recovered = yield* Effect.forkScoped(
+    builtin
+      ? agents.recover.effect(goesOn).pipe(
+          Effect.catch((error) =>
+            Effect.sync(() => {
+              if (!stopping) console.error("Could not pick up delegated tasks.", originalError(error));
+            }),
+          ),
+        )
+      : Effect.void,
+    { startImmediately: true },
+  );
   const self = {
     /** How many agents are working, or have a command running that closing the host would end. */
     get running() {
@@ -3029,57 +3311,14 @@ export function startHost(options: HostOptions) {
     pageLost: (seconds: number) => health?.log.stall("window", seconds),
     close() {
       if (stopping) return stopping;
-      stopAtOnce();
-      commands?.remove();
-      stopUpdates?.();
-      void remote?.close();
-      sync?.close();
-      connections?.close();
-      apps.close();
-      relay.close();
-      secrets.close();
-      mcp?.close();
-      attachments.close();
-      terminals.close();
-      void previews.close();
-      limitsStop.abort();
-      clis?.close();
-      registry?.close();
-      clearInterval(logTimer);
-      logs?.close();
-      health?.close();
-      texts.close();
-      tasks.close();
-      created?.close();
-      ahead?.close();
-      agents.close();
-      options.snapShots?.close();
-      void devices.close();
-      const stopped = new Set([...jobs].flatMap(([id, job]) => (job.stop.signal.aborted ? [id] : [])));
-      // First, so the journal still shows a request that waits for the user as open.
-      for (const at of checkouts.values()) {
-        at.search?.abort();
-        const interruption = at.journal.close(stopped);
-        // Every journal reports the same interruption. Streams end once below.
-        for (const finish of writers) finish(interruption);
-      }
-      // An agent can tell this from the user's Stop, and keep a goal it works towards.
-      for (const job of jobs.values()) job.stop.abort("closing");
-      left.closeAll();
-      stopKept();
-      const browserClosed = browser?.close();
-      // A copy of a closed profile needs only the one file.
-      db.run("PRAGMA wal_checkpoint(TRUNCATE)");
-      db.close();
-      unlock();
-      // Let connected clients receive their terminal event before closing sockets.
-      stopping = Promise.all([server.stop(), browserClosed]).then(() => {});
-      syncAwake();
-      const force = setTimeout(() => void server.stop(true), 1500);
-      force.unref();
-      void stopping.finally(() => clearTimeout(force));
+      // Publish before running any finalizer, including callbacks that can re-enter close().
+      const closed = Promise.withResolvers<void>();
+      stopping = closed.promise;
+      void Effect.runPromise(
+        Scope.close(scheduler, Exit.void).pipe(Effect.ensuring(Scope.close(scope, Exit.void))),
+      ).then(closed.resolve, closed.reject);
       return stopping;
     },
   };
   return self;
-}
+});

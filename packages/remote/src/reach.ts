@@ -1,3 +1,5 @@
+import { Effect } from "effect";
+import { attempt, RemoteError, waitFor } from "./store";
 import { Glob } from "bun";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -28,7 +30,7 @@ export type RemoteHost = { port: number; id: string; label: string; code?: strin
 /** Runs a script in the other machine's `sh`. It holds no single quotes, so any login shell passes it on. */
 export type Shell = (
   script: string,
-  options?: { stdin?: Uint8Array<ArrayBuffer>; timeout?: number },
+  options?: { stdin?: Uint8Array<ArrayBuffer>; timeout?: number; signal?: AbortSignal },
 ) => ReturnType<Exec>;
 
 // -- SSH. The user's own ssh signs in, with the user's config and agent.
@@ -109,9 +111,9 @@ export async function wslDistros(run: Exec, platform = process.platform) {
 }
 export const wslShell =
   (run: Exec, distro: string): Shell =>
-  async (script, { stdin, timeout } = {}) => {
+  async (script, { stdin, timeout, signal } = {}) => {
     const wsl = (args: string[], stdin: Uint8Array<ArrayBuffer>) =>
-      run("wsl.exe", ["-d", distro, "--exec", ...args], { stdin, timeout });
+      run("wsl.exe", ["-d", distro, "--exec", ...args], { stdin, timeout, signal });
     // Scripts go in on stdin, because wsl.exe rewrites quotes in arguments.
     const sh = (text: string) => wsl(["sh", "-s"], new TextEncoder().encode(text + "\n"));
     if (!stdin) return sh(script);
@@ -166,43 +168,52 @@ const lines = (stdout: string) =>
     .map((line) => line.slice(mark.length));
 
 /** Has a host run on the other machine, brings this build there first if needed, and asks for its gateway. */
-export async function startThere(
+export const startThereEffect = Effect.fn("MachineDirectory.startThere")(function* (
   shell: Shell,
   runtime: Runtime,
   options: { pair: boolean; port?: number; devServers?: boolean; problem: (stderr: string) => string },
-): Promise<RemoteHost> {
+) {
+  const fail = (message: string) => Effect.fail(new RemoteError({ message }));
+  const call = (script: string, timeout: number, stdin?: Uint8Array<ArrayBuffer>) =>
+    waitFor((signal) => shell(script, { timeout, signal, stdin }));
   const { version, archive } = runtime;
-  const found = await shell(probe(version), { timeout: 60_000 });
+  const found = yield* call(probe(version), 60_000);
   const said = lines(found.stdout);
   const bun = said.find((line) => line.startsWith("bun"))?.slice(4);
   if (bun === undefined)
-    throw Error(
+    return yield* fail(
       found.code === 255 || !found.stderr
         ? options.problem(found.stderr)
         : "The other machine has no POSIX shell. W Code runs on Linux, macOS and WSL there.",
     );
   const [major = 0, minor = 0] = bun.split(".").map(Number);
   if (!(major > 1 || (major === 1 && minor >= 4)))
-    throw Error(
+    return yield* fail(
       bun
         ? `The other machine has Bun ${bun}. W Code needs 1.4 or newer: bun upgrade`
         : "Install Bun on the other machine first: https://bun.sh",
     );
   if (!said.includes("ready")) {
-    const sent = await shell(install(version), { stdin: await archive(), timeout: 300_000 });
+    const sent = yield* call(install(version), 300_000, yield* waitFor(archive));
     if (!lines(sent.stdout).includes("ready"))
-      throw Error("Could not copy W Code to the other machine. " + sent.stderr.trim().slice(-300));
+      return yield* fail(
+        "Could not copy W Code to the other machine. " + sent.stderr.trim().slice(-300),
+      );
   }
   const args = ["connect", ...(options.pair ? ["--pair"] : [])];
   if (options.devServers) args.push("--dev-servers");
   if (options.port) args.push("--port", String(options.port));
-  const started = await shell(launch(version, args.join(" ")), { timeout: 60_000 });
+  const started = yield* call(launch(version, args.join(" ")), 60_000);
   const reply = lines(started.stdout)[0];
-  if (!reply) throw Error("W Code did not start there. " + started.stderr.trim().slice(-300));
-  const { port, id, label, code } = JSON.parse(reply) as Partial<RemoteHost>;
+  if (!reply) return yield* fail("W Code did not start there. " + started.stderr.trim().slice(-300));
+  const { port, id, label, code } = yield* attempt(() => JSON.parse(reply) as Partial<RemoteHost>);
   if (!Number.isInteger(port) || typeof id !== "string" || typeof label !== "string")
-    throw Error("The other machine gave an answer W Code does not know.");
+    return yield* fail("The other machine gave an answer W Code does not know.");
   return { port: port!, id, label, code: typeof code === "string" ? code : undefined };
+});
+
+export function startThere(...args: Parameters<typeof startThereEffect>): Promise<RemoteHost> {
+  return Effect.runPromise(startThereEffect(...args));
 }
 /** The line `w-code connect` prints for the machine that asked. */
 export const answerLine = (host: RemoteHost) => mark + JSON.stringify(host);

@@ -1,3 +1,4 @@
+import { Effect } from "effect";
 import { runState, together, webUrl } from "./checks";
 import { path, ServiceError, utc, type Api } from "./http";
 import type { IssueStatus } from "@w-code/issues/types";
@@ -94,14 +95,18 @@ const carries = (names: string[]) => (item: { labels?: Label[] }) =>
 
 /** Everything a list holds, up to `limit` pages. `next` is set when there is more. */
 async function all<T>(api: Api, at: string, query = {}, limit = 10): Promise<Page<T>> {
-  const items: T[] = [];
-  let after: string | undefined;
-  for (let read = 1; ; read++) {
-    const found = await api.get<Page<T>>(at, { ...query, limit: LIMIT, after });
-    items.push(...found.items);
-    if (!found.next || found.next === after || read === limit) return { items, next: found.next };
-    after = found.next;
-  }
+  return api.run(
+    Effect.gen(function* () {
+      const items: T[] = [];
+      let after: string | undefined;
+      for (let read = 1; ; read++) {
+        const found: Page<T> = yield* api.effects.get<Page<T>>(at, { ...query, limit: LIMIT, after });
+        items.push(...found.items);
+        if (!found.next || found.next === after || read === limit) return { items, next: found.next };
+        after = found.next;
+      }
+    }),
+  );
 }
 const labelsOf = (api: Api, root: string) => all<Label>(api, root + "/labels");
 /** The filters and writes take ids. A list matches any of several, so `carries` checks the rest. */
@@ -188,13 +193,20 @@ export function gitcafePulls(context: ServiceContext): PullService {
         authors: involvement === "authored" ? mine : undefined,
         reviewers: involvement === "reviewing" ? mine : undefined,
       };
-      let cursor = after ?? undefined;
-      for (let read = 1; ; read++) {
-        const { items, next } = await api.get<Page<Row>>(root + "/pulls", { ...query, after: cursor });
-        const rows = items.filter(wanted).map(row);
-        if (rows.length || !next || read === 5) return { rows, total: null, next };
-        cursor = next;
-      }
+      return api.run(
+        Effect.gen(function* () {
+          let cursor = after ?? undefined;
+          for (let read = 1; ; read++) {
+            const { items, next }: Page<Row> = yield* api.effects.get<Page<Row>>(root + "/pulls", {
+              ...query,
+              after: cursor,
+            });
+            const rows = items.filter(wanted).map(row);
+            if (rows.length || !next || read === 5) return { rows, total: null, next };
+            cursor = next;
+          }
+        }),
+      );
     },
     async detail(number) {
       const pull = root + path`/pulls/${number}`;

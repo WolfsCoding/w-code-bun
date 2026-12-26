@@ -23,6 +23,7 @@
     "@w-code/remote": "workspace:*",
     "@w-code/snapshots": "workspace:*",
     "@w-code/update": "workspace:*",
+    "effect": "catalog:",
     "electrobun": "2.0.8"
   },
   "devDependencies": {

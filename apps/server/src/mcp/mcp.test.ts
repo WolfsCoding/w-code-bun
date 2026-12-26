@@ -49,6 +49,49 @@ afterEach(() => db.close());
 const open = () => mcpStore(db, secrets, (id) => ["a", "b"].includes(id));
 const rows = () => JSON.stringify(db.query("SELECT * FROM mcpServers").all());
 
+test("close cancels active and queued saves and rolls back a credential written after unlock", async () => {
+  const waiting = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const erased = Promise.withResolvers<void>();
+  const normal = secrets;
+  let writes = 0;
+  secrets = (key) => ({
+    ...normal(key),
+    async set(value) {
+      if (++writes === 2) {
+        waiting.resolve();
+        await release.promise;
+      }
+      saved.set(key, value);
+    },
+    async delete() {
+      const late = saved.get(key) === "late";
+      saved.delete(key);
+      if (late) erased.resolve();
+    },
+  });
+  const store = open();
+  const input = http();
+  if (input.transport.type !== "http") throw Error("wrong fixture");
+  input.transport.headers.push({ name: "X-Late", set: "late" });
+  const active = store.save(input).catch((error: Error) => error.message);
+  await waiting.promise;
+  const queued = store.save(stdio()).catch((error: Error) => error.message);
+  try {
+    await store.close();
+    expect(await active).toBe("The MCP store was closed.");
+    expect(await queued).toBe("The MCP store was closed.");
+    expect(rows()).toBe("[]");
+    expect(saved.size).toBe(0);
+    db.close();
+    await expect(store.save(stdio())).rejects.toThrow("MCP store was closed");
+  } finally {
+    release.resolve();
+  }
+  await erased.promise;
+  expect(saved.size).toBe(0);
+}, 3000);
+
 test("a secret goes to the credential store and never to the database or the page", async () => {
   const store = open();
   const [server] = await store.save(http());
@@ -69,6 +112,33 @@ test("a secret goes to the credential store and never to the database or the pag
     ],
   });
 });
+
+test("close can interrupt a failed save waiting for credential cleanup", async () => {
+  const deleting = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const normal = secrets;
+  secrets = (key) => ({
+    ...normal(key),
+    async delete() {
+      deleting.resolve();
+      await release.promise;
+      saved.delete(key);
+    },
+  });
+  const store = open();
+  const input = http();
+  if (input.transport.type !== "http") throw Error("wrong fixture");
+  input.transport.headers.push({ name: "X-Missing", secret: "not-an-existing-key" });
+  const failed = store.save(input).catch((error: Error) => error.message);
+  try {
+    await deleting.promise;
+    await store.close();
+    expect(await failed).toBe("The MCP store was closed.");
+    expect(rows()).toBe("[]");
+  } finally {
+    release.resolve();
+  }
+}, 3000);
 
 test("replacing or removing a secret deletes the old entry", async () => {
   const store = open();
@@ -168,6 +238,61 @@ test("a result belongs to the server the turn started with", async () => {
   turn.report([{ name: "notes", state: "failed", error: "late" }]);
   expect(store.entries()[0].statuses).toEqual([]);
 });
+
+test("a host can reopen its profile before an interrupted MCP credential write returns", async () => {
+  const project = await fixture();
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const cleaned = Promise.withResolvers<void>();
+  const options: HostOptions = {
+    ...project,
+    assets,
+    run: async () => {},
+    mcpSecrets: (key) => ({
+      ...secrets(key),
+      async set(value) {
+        entered.resolve();
+        await release.promise;
+        saved.set(key, value);
+      },
+      async delete() {
+        if (saved.delete(key)) cleaned.resolve();
+      },
+    }),
+  };
+  const host = startHost(options);
+  const api = (target: typeof host, method: string, args: unknown[]) =>
+    fetch(target.origin + "/api/" + method, {
+      method: "POST",
+      headers: { origin: target.origin, authorization: "Bearer " + new URL(target.url).hash.slice(1) },
+      body: JSON.stringify(args),
+    });
+  let reopened: typeof host | undefined;
+  try {
+    const request = api(host, "saveMcpServer", [http()]).then(
+      (response) => response.text(),
+      (error: Error) => error.message,
+    );
+    await Promise.race([
+      entered.promise,
+      request.then(() => {
+        throw Error("Save ended before writing");
+      }),
+    ]);
+    await host.close();
+    reopened = startHost(options);
+    release.resolve();
+    await cleaned.promise;
+    expect(await request).not.toContain("Database has closed");
+    expect(await (await api(reopened, "mcpServers", [])).json()).toEqual([]);
+    expect(saved.size).toBe(0);
+  } finally {
+    release.resolve();
+    await host.close();
+    await reopened?.close();
+    await rm(project.profile, { recursive: true, force: true, maxRetries: 3 });
+  }
+}, 6000);
 
 test("the host gives servers to turns that can use them, and only to the built-in workbench", async () => {
   const project = await fixture();

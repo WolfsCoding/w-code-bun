@@ -1,3 +1,5 @@
+import { Context, Effect, Layer } from "effect";
+import { persist, syncMethod, syncResult } from "./persistence";
 import type { Database } from "bun:sqlite";
 import type { ToolStep } from "@w-code/agents";
 import type { Message, Thread } from "@w-code/contracts";
@@ -75,7 +77,7 @@ type Rows = {
 };
 
 /** One row per thread, by the key of its project. Only the threads that changed are written. */
-export function threadRows(db: Database, { setApart }: Pick<ReturnType<typeof stepStore>, "setApart">) {
+function prepareThreadRows(db: Database, { setApart }: Pick<ReturnType<typeof stepStore>, "setApart">) {
   const load = db.query<{ position: number; data: string }, [string]>(
     "SELECT position,data FROM threads WHERE project=? ORDER BY position",
   );
@@ -102,8 +104,10 @@ export function threadRows(db: Database, { setApart }: Pick<ReturnType<typeof st
     held.set(key, rows);
     return rows;
   }
-  function write(key: string, project: string, wanted: Thread[]) {
-    const { positions, threads } = rowsOf(key, project);
+  function write(key: string, rows: Rows, wanted: Thread[]) {
+    // Never mutate cached positions while SQLite can still reject the write.
+    const { threads } = rows;
+    const positions = new Map(rows.positions);
     const before = new Map(threads.map((thread) => [thread.id, thread]));
     const places = [...positions.values()];
     // New threads are listed first, unless they come after ones that are known.
@@ -124,19 +128,52 @@ export function threadRows(db: Database, { setApart }: Pick<ReturnType<typeof st
       positions.delete(id);
     }
     next.sort((a, b) => positions.get(a.id)! - positions.get(b.id)!);
-    held.set(key, { positions, threads: next });
+    return { positions, threads: next };
   }
+  const loadRows = (key: string, project: string) => persist("threads.load", () => rowsOf(key, project));
+  const saveRows = (key: string, rows: Rows, wanted: Thread[]) =>
+    persist("threads.write", () => {
+      const next = db.transaction(() => write(key, rows, wanted))();
+      held.set(key, next);
+    });
   return {
     /** The threads of a project. They are shared and never to be changed in place. */
-    read: (key: string, project: string) => rowsOf(key, project).threads,
+    read: (key: string, project: string) => Effect.map(loadRows(key, project), (rows) => rows.threads),
     /** Makes these the threads of the project. */
-    write,
+    write: (key: string, project: string, wanted: Thread[]) =>
+      Effect.flatMap(loadRows(key, project), (rows) => saveRows(key, rows, wanted)),
     /** Takes over threads that an older build left in the row of their project. */
     adopt(key: string, project: string, saved: Omit<Thread, "project">[]) {
-      const own = new Map(saved.map((thread) => [thread.id, setApart({ ...thread, project })]));
-      const kept = rowsOf(key, project).threads.filter(({ id }) => !own.has(id));
-      write(key, project, [...kept, ...own.values()]);
+      return Effect.gen(function* () {
+        const own = yield* persist(
+          "threads.adopt",
+          () => new Map(saved.map((thread) => [thread.id, setApart({ ...thread, project })])),
+        );
+        const rows = yield* loadRows(key, project);
+        const kept = rows.threads.filter(({ id }) => !own.has(id));
+        yield* saveRows(key, rows, [...kept, ...own.values()]);
+      });
     },
-    reset: () => held.clear(),
+    reset: () => Effect.sync(() => held.clear()),
+  };
+}
+
+export const makeThreadRows = (...args: Parameters<typeof prepareThreadRows>) =>
+  persist("threads.prepare", () => prepareThreadRows(...args));
+
+export class ThreadRows extends Context.Service<ThreadRows, ReturnType<typeof prepareThreadRows>>()(
+  "w-code/ThreadRows",
+) {
+  static layer = (...args: Parameters<typeof prepareThreadRows>) =>
+    Layer.effect(ThreadRows, makeThreadRows(...args));
+}
+
+export function threadRows(...args: Parameters<typeof prepareThreadRows>) {
+  const rows = syncResult(makeThreadRows(...args));
+  return {
+    read: syncMethod(rows.read),
+    write: syncMethod(rows.write),
+    adopt: syncMethod(rows.adopt),
+    reset: syncMethod(rows.reset),
   };
 }

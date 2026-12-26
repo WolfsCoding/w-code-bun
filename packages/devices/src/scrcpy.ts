@@ -2,6 +2,8 @@
 // It is made for one version of its client, so the file in scrcpy/ and this one change together.
 // See NOTICE.md.
 import { connect, type Socket } from "node:net";
+import { Deferred, Effect, Exit, Scope } from "effect";
+import { deviceIO, DeviceStreamError, streamError } from "./session";
 import type { TouchPhase } from ".";
 import { need, type Machine, type Viewer } from "./run";
 
@@ -33,52 +35,37 @@ function reader(socket: Socket) {
 }
 
 /** Starts the server on a device. `adb` is the start of each command, with the device's serial. */
-export async function openScrcpy(machine: Machine, adb: string[], server: string) {
+const startScrcpy = Effect.fn("Scrcpy.start")(function* (
+  machine: Machine,
+  adb: string[],
+  server: string,
+) {
+  const lifetime = yield* Scope.make();
   // Java reads this as a signed number, so the highest bit stays clear.
   const id = (crypto.getRandomValues(new Uint32Array(1))[0] >>> 1).toString(16).padStart(8, "0");
   const file = `/data/local/tmp/w-code-${id}.jar`;
   const viewers = new Map<Viewer, { ready: boolean }>();
   const ended = Promise.withResolvers<void>();
-  const sized = Promise.withResolvers<void>();
-  sized.promise.catch(() => {});
+  const sized = yield* Deferred.make<void, DeviceStreamError>();
   let size = { width: 0, height: 0 };
   let video: Socket | undefined;
   let control: Socket | undefined;
   let closed = false;
   let pressed: { x: number; y: number } | undefined;
 
-  await need(machine.run, [...adb, "push", await machine.place(server), file], { timeout: 60000 });
+  const source = yield* deviceIO(() => machine.place(server));
+  yield* deviceIO(() => need(machine.run, [...adb, "push", source, file], { timeout: 60000 }));
+  // adb's temporary listener can go as soon as both connections are established.
   const target = "localabstract:scrcpy_" + id;
-  const forwarded = await need(machine.run, [...adb, "forward", "tcp:0", target]);
-  const devicePort = Number(forwarded.toString());
-  // Connections that are open stay so.
-  const forget = () =>
-    void machine.run([...adb, "forward", "--remove", "tcp:" + devicePort]).catch(() => {});
-  const way = await machine.forward(devicePort).catch((error) => {
-    forget();
-    throw error;
-  });
-  const program = machine.start([
-    ...adb,
-    "shell",
-    `CLASSPATH=${file} app_process / com.genymobile.scrcpy.Server ${scrcpyVersion} scid=${id}` +
-      ` log_level=warn audio=false max_size=${maxSize} max_fps=60 tunnel_forward=true` +
-      ` clipboard_autosync=false send_device_meta=false`,
-  ]);
-
+  const forward = Effect.acquireRelease(
+    deviceIO(() => need(machine.run, [...adb, "forward", "tcp:0", target])).pipe(
+      Effect.map((bytes) => Number(bytes.toString())),
+    ),
+    (port) =>
+      deviceIO(() => machine.run([...adb, "forward", "--remove", "tcp:" + port])).pipe(Effect.ignore),
+  );
   function close() {
-    if (closed) return;
-    closed = true;
-    if (pressed) touch("up", pressed.x, pressed.y);
-    video?.destroy();
-    control?.end();
-    way.stop();
-    // The server deletes its file once the sockets are closed, and ends by itself.
-    const late = setTimeout(program.stop, 2000);
-    void program.ended.then(() => clearTimeout(late));
-    for (const viewer of viewers.keys()) viewer.ended();
-    viewers.clear();
-    ended.resolve();
+    Effect.runFork(Scope.close(lifetime, Exit.void));
   }
   function send(packet: Uint8Array) {
     if (!control?.writable) throw Error("The connection to the device ended. Try again.");
@@ -141,28 +128,30 @@ export async function openScrcpy(machine: Machine, adb: string[], server: string
     },
     watch(viewer: Viewer) {
       if (closed) throw Error("The connection to the device ended. Try again.");
-      viewers.set(viewer, { ready: false });
       // Asks for a picture that needs none before it.
       send(Uint8Array.of(17));
+      viewers.set(viewer, { ready: false });
       return () => void viewers.delete(viewer);
     },
   };
 
-  async function play(read: ReturnType<typeof reader>) {
-    const codec = (await read(4)).readUInt32BE();
-    if (codec !== h264) throw Error("The device sends no H.264 video.");
+  function* play(read: ReturnType<typeof reader>) {
+    const codec = (yield* deviceIO(() => read(4))).readUInt32BE();
+    if (codec !== h264)
+      return yield* new DeviceStreamError({ message: "The device sends no H.264 video." });
     let config: Buffer = Buffer.alloc(0);
     while (true) {
-      const head = Buffer.from(await read(12));
+      const head = Buffer.from(yield* deviceIO(() => read(12)));
       const flags = head[0];
       if (flags & 0x80) {
         size = { width: head.readUInt32BE(4), height: head.readUInt32BE(8) };
-        sized.resolve();
+        yield* Deferred.succeed(sized, undefined);
         continue;
       }
       const length = head.readUInt32BE(8);
-      if (length > 32 * 1024 * 1024) throw Error("The device sent a picture that is too large.");
-      const data = Buffer.from(await read(length));
+      if (length > 32 * 1024 * 1024)
+        return yield* new DeviceStreamError({ message: "The device sent a picture that is too large." });
+      const data = Buffer.from(yield* deviceIO(() => read(length)));
       if (flags & 0x40) {
         config = data;
         continue;
@@ -175,46 +164,109 @@ export async function openScrcpy(machine: Machine, adb: string[], server: string
       }
     }
   }
-  const died = program.ended.then((why) => {
-    throw Error("The video helper ended on the device. " + why);
-  });
-  died.catch(close);
-  try {
-    // adb takes a connection before the server listens and then drops it. The server greets with one byte.
-    for (let tries = 0; ; tries++) {
-      const socket = connect(way.port, "127.0.0.1");
-      const read = reader(socket);
-      const up = await Promise.race([
-        read(1).then(
-          () => true,
-          () => false,
+  const connectDevice = Effect.gen(function* () {
+    const devicePort = yield* forward;
+    let program: ReturnType<Machine["start"]> | undefined;
+    yield* Scope.addFinalizer(
+      lifetime,
+      Effect.sync(() => {
+        // The helper normally deletes its file and exits when its sockets close.
+        if (program) {
+          const helper = program;
+          Effect.runFork(
+            deviceIO(() => helper.ended).pipe(
+              Effect.timeoutOrElse({ duration: 2000, orElse: () => Effect.sync(helper.stop) }),
+              Effect.ignore,
+            ),
+          );
+        }
+        for (const viewer of viewers.keys()) viewer.ended();
+        viewers.clear();
+        ended.resolve();
+      }),
+    );
+    const way = yield* Effect.acquireRelease(
+      deviceIO(() => machine.forward(devicePort)),
+      (way) => Effect.sync(way.stop),
+    ).pipe(Scope.provide(lifetime));
+    const helper = (program = yield* Effect.try({
+      try: () =>
+        machine.start([
+          ...adb,
+          "shell",
+          `CLASSPATH=${file} app_process / com.genymobile.scrcpy.Server ${scrcpyVersion} scid=${id}` +
+            ` log_level=warn audio=false max_size=${maxSize} max_fps=60 tunnel_forward=true` +
+            ` clipboard_autosync=false send_device_meta=false`,
+        ]),
+      catch: streamError,
+    }));
+    yield* Scope.addFinalizer(
+      lifetime,
+      Effect.sync(() => {
+        closed = true;
+        Deferred.doneUnsafe(
+          sized,
+          Effect.fail(new DeviceStreamError({ message: "The device ended the connection." })),
+        );
+        try {
+          if (pressed) touch("up", pressed.x, pressed.y);
+        } finally {
+          video?.destroy();
+          control?.end();
+        }
+      }),
+    );
+    const failed = (error: DeviceStreamError) =>
+      Deferred.fail(sized, error).pipe(Effect.andThen(Effect.sync(close)));
+    const died = deviceIO(() => helper.ended).pipe(
+      Effect.flatMap((why) =>
+        Effect.fail(
+          new DeviceStreamError({
+            message: "The video helper ended on the device. " + why,
+          }),
         ),
-        died,
-      ]);
-      if (up) {
-        video = socket;
-        control = connect(way.port, "127.0.0.1");
-        control.resume().on("error", close).on("close", close);
-        play(read).catch((error) => {
-          sized.reject(error);
-          close();
-        });
-        break;
+      ),
+    );
+    // adb accepts a connection before the helper listens and then drops it.
+    const handshake = Effect.gen(function* () {
+      for (let tries = 0; ; tries++) {
+        const socket = (video = yield* Effect.try({
+          try: () => connect(way.port, "127.0.0.1"),
+          catch: streamError,
+        }));
+        const read = reader(socket);
+        if (yield* Effect.isSuccess(deviceIO(() => read(1)))) return read;
+        socket.destroy();
+        if (tries === 100)
+          return yield* new DeviceStreamError({
+            message: "The video helper did not start on the device.",
+          });
+        yield* Effect.sleep(100);
       }
-      socket.destroy();
-      if (tries === 100) throw Error("The video helper did not start on the device.");
-      await Bun.sleep(100);
-    }
-    const late = Bun.sleep(15000).then(() => {
-      throw Error("The device sent no video.");
     });
-    await Promise.race([sized.promise, died, late]);
-  } catch (error) {
-    close();
-    void machine.run([...adb, "shell", "rm", "-f", file]).catch(() => {});
-    throw error;
-  } finally {
-    forget();
-  }
-  return session;
-}
+    const read = yield* Effect.raceFirst(handshake, died);
+    control = yield* Effect.try({ try: () => connect(way.port, "127.0.0.1"), catch: streamError });
+    control.resume().on("error", close).on("close", close);
+    yield* Effect.forkIn(died.pipe(Effect.catch(failed)), lifetime);
+    yield* Effect.forkIn(Effect.gen(() => play(read)).pipe(Effect.catch(failed)), lifetime);
+    yield* Deferred.await(sized).pipe(
+      Effect.timeoutOrElse({
+        duration: 15000,
+        orElse: () => Effect.fail(new DeviceStreamError({ message: "The device sent no video." })),
+      }),
+    );
+    return session;
+  });
+  return yield* connectDevice.pipe(
+    Effect.onError(() =>
+      Scope.close(lifetime, Exit.void).pipe(
+        Effect.ensuring(
+          deviceIO(() => machine.run([...adb, "shell", "rm", "-f", file])).pipe(Effect.ignore),
+        ),
+      ),
+    ),
+  );
+}, Effect.scoped);
+
+export const openScrcpy = (...args: Parameters<typeof startScrcpy>) =>
+  Effect.runPromise(startScrcpy(...args));

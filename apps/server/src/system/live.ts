@@ -1,7 +1,8 @@
 import type { ServerWebSocket, WebSocketHandler } from "bun";
 import type { SocketData } from "@w-code/remote/gateway";
 import { alive } from "@w-code/contracts/calls";
-import type { stateSync } from "../threads/sync";
+import { syncResult } from "../threads/persistence";
+import type { StateSync } from "../threads/sync";
 import { pageCalls } from "./calls";
 
 type Caller = NonNullable<SocketData["caller"]>;
@@ -12,7 +13,7 @@ type Data = SocketData & { unlisten?: () => void; calls?: ReturnType<typeof page
  * page. Every other socket is a terminal.
  */
 export function liveSockets(
-  sync: ReturnType<typeof stateSync> | undefined,
+  sync: StateSync["Service"] | undefined,
   answer: (method: string, args: unknown, caller: Caller) => Promise<Response>,
   terminal: WebSocketHandler<Data>,
 ): WebSocketHandler<Data> {
@@ -27,7 +28,7 @@ export function liveSockets(
       }
       if (!isPage(ws)) return terminal.open?.(ws);
       try {
-        ws.data.unlisten = sync!.listen(ws.data.page!, () => ws.send("changed"));
+        ws.data.unlisten = syncResult(sync!.listen(ws.data.page!, () => ws.send("changed")));
       } catch {
         // The host restarted, or the page was away too long.
         ws.close(4002, "Reload");

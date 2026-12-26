@@ -1,4 +1,6 @@
-import type { GitHub } from "@w-code/github";
+import { githubMethod, type GitHubEffects } from "@w-code/github";
+import { Effect } from "effect";
+import { refuse, pullIO } from "./effects";
 import type { StackRebase } from "@w-code/workspace/restack";
 import { stackThrough, type MergeMethod, type PullStack, type StackHead } from "./model";
 
@@ -20,42 +22,51 @@ type RawStack = {
 };
 
 /** The stack a pull request belongs to. A GitHub without stacks answers with 404. */
-export async function readStack(client: GitHub, number: number): Promise<PullStack | undefined> {
-  const [stack] = await client
+export const readStackEffect = Effect.fn("pulls.readStack")(function* (
+  client: GitHubEffects,
+  number: number,
+) {
+  const stacks = yield* client
     .get<RawStack[]>("stacks", { pull_request: String(number) })
-    .catch((error: Error) => {
-      if (error.message.startsWith("GitHub could not find")) return [];
-      throw error;
-    });
-  return (
-    stack && {
-      number: stack.number,
-      base: typeof stack.base === "string" ? stack.base : stack.base.ref,
-      layers: stack.pull_requests.map((layer) => ({
-        number: layer.number,
-        title: layer.title ?? "",
-        head: layer.head.ref,
-        sha: layer.head.sha,
-        state:
-          layer.merged_at || layer.state === "merged"
-            ? "merged"
-            : layer.state === "closed"
-              ? "closed"
-              : "open",
-        draft: !!layer.draft,
-      })),
-    }
-  );
-}
+    .pipe(
+      Effect.catch((error) =>
+        error.message.startsWith("GitHub could not find")
+          ? Effect.succeed([] as RawStack[])
+          : Effect.fail(error),
+      ),
+    );
+  if (!Array.isArray(stacks) || (stacks[0] && !Array.isArray(stacks[0].pull_requests)))
+    return yield* refuse("GitHub returned an unreadable stack.");
+  const [stack] = stacks;
+  if (!stack) return;
+  const result: PullStack = {
+    number: stack.number,
+    base: typeof stack.base === "string" ? stack.base : stack.base.ref,
+    layers: stack.pull_requests.map((layer) => ({
+      number: layer.number,
+      title: layer.title ?? "",
+      head: layer.head.ref,
+      sha: layer.head.sha,
+      state:
+        layer.merged_at || layer.state === "merged"
+          ? "merged"
+          : layer.state === "closed"
+            ? "closed"
+            : "open",
+      draft: !!layer.draft,
+    })),
+  };
+  return result;
+});
 
 /** Reads the stack again and makes sure that it still is the one the user confirmed. */
-async function confirmed(
-  client: GitHub,
+const confirmed = Effect.fn("pulls.confirmed")(function* (
+  client: GitHubEffects,
   number: number,
   expected: { stack: number; heads: StackHead[] },
   part: (stack: PullStack) => PullStack["layers"],
 ) {
-  const stack = await readStack(client, number);
+  const stack = yield* readStackEffect(client, number);
   const layers = stack ? part(stack) : [];
   const { heads } = expected;
   if (
@@ -67,11 +78,13 @@ async function confirmed(
         layer.sha && heads.some((head) => head.number === layer.number && head.sha === layer.sha),
     )
   )
-    throw Error("The stack changed. Refresh it and try again.");
+    return yield* refuse("The stack changed. Refresh it and try again.");
   if (!layers.length || layers.some((layer) => layer.state !== "open"))
-    throw Error("A pull request in this stack is closed. Reopen it or take it out of the stack first.");
+    return yield* refuse(
+      "A pull request in this stack is closed. Reopen it or take it out of the stack first.",
+    );
   return { stack, layers };
-}
+});
 
 type MergeAnswer = {
   status: "pending" | "merged" | "enqueued" | "failed";
@@ -80,17 +93,17 @@ type MergeAnswer = {
 const MERGE_WAIT = 5 * 60_000;
 
 /** Merges a pull request with every open one below it, and waits until GitHub is done. */
-export async function mergeStack(
-  client: GitHub,
+export const mergeStackEffect = Effect.fn("pulls.mergeStack")(function* (
+  client: GitHubEffects,
   number: number,
   action: { stack: number; heads: StackHead[]; method: MergeMethod },
-  wait: (ms: number) => Promise<void> = Bun.sleep,
+  wait?: (ms: number) => Promise<void>,
 ) {
-  const { layers } = await confirmed(client, number, action, (stack) => stackThrough(stack, number));
+  const { layers } = yield* confirmed(client, number, action, (stack) => stackThrough(stack, number));
   if (layers.some((layer) => layer.draft))
-    throw Error("Every pull request that merges has to be ready for review.");
+    return yield* refuse("Every pull request that merges has to be ready for review.");
   const path = ["pulls", number, "merge-async"];
-  let answer = await client.write<MergeAnswer>("PUT", path, {
+  let answer = yield* client.write<MergeAnswer>("PUT", path, {
     merge_method: action.method,
     merge_action: "default",
     sha: layers.at(-1)!.sha,
@@ -98,67 +111,78 @@ export async function mergeStack(
   for (let waited = 0, pause = 1000; answer.status === "pending"; pause = Math.min(pause * 2, 10_000)) {
     const id = answer.details?.uuid;
     if (!id || waited >= MERGE_WAIT)
-      throw Error("The merge is still running on GitHub. Look there before you try again.");
-    await wait(pause);
+      return yield* refuse("The merge is still running on GitHub. Look there before you try again.");
+    yield* wait ? pullIO("wait", () => wait(pause)) : Effect.sleep(pause);
     waited += pause;
-    answer = await client.get<MergeAnswer>([...path, id].join("/"));
+    answer = yield* client.get<MergeAnswer>([...path, id].join("/"));
   }
   if (answer.status === "failed")
-    throw Error(
+    return yield* refuse(
       answer.details?.message || "GitHub refused to merge the stack. Check its branch rules and checks.",
     );
-}
+});
 
 /** GitHub has no call for this, and updating one branch after the other repeats old commits. */
-export async function rebaseStack(
-  client: GitHub,
+export const rebaseStackEffect = Effect.fn("pulls.rebaseStack")(function* (
+  client: GitHubEffects,
   number: number,
   action: { stack: number; heads: StackHead[] },
   rebase: StackRebase,
 ) {
-  const { stack, layers } = await confirmed(client, number, action, ({ layers }) =>
+  const { stack, layers } = yield* confirmed(client, number, action, ({ layers }) =>
     layers.filter((layer) => layer.state !== "merged"),
   );
-  await rebase({
-    base: stack.base,
-    layers: layers.map(({ number, head, sha }) => ({ number, head, sha: sha! })),
-    merged: stack.layers[stack.layers.indexOf(layers[0]) - 1]?.sha,
-  });
-}
+  yield* pullIO("rebase", () =>
+    rebase({
+      base: stack.base,
+      layers: layers.map(({ number, head, sha }) => ({ number, head, sha: sha! })),
+      merged: stack.layers[stack.layers.indexOf(layers[0]) - 1]?.sha,
+    }),
+  );
+});
 
 type RawPull = { number: number; base: { ref: string; repo: { default_branch: string } } };
 /** Well past any stack a person reviews. It only ends a circle of base branches. */
 const MAX_LAYERS = 30;
 
 /** Stacks a pull request on the open ones whose branches it is based on. */
-export async function linkStack(client: GitHub, number: number) {
-  if (await readStack(client, number)) throw Error("It is already part of a stack. Refresh to see it.");
+export const linkStackEffect = Effect.fn("pulls.linkStack")(function* (
+  client: GitHubEffects,
+  number: number,
+) {
+  if (yield* readStackEffect(client, number))
+    return yield* refuse("It is already part of a stack. Refresh to see it.");
   const [owner] = client.repository.split("/");
   const chain = [number];
-  let { base } = await client.get<RawPull>("pulls/" + number);
+  let { base } = yield* client.get<RawPull>("pulls/" + number);
   while (base.ref !== base.repo.default_branch) {
-    const [below] = await client.get<RawPull[]>("pulls", {
+    const [below] = yield* client.get<RawPull[]>("pulls", {
       state: "open",
       head: `${owner}:${base.ref}`,
       per_page: "1",
     });
     if (!below) break;
-    const stack = await readStack(client, below.number);
+    const stack = yield* readStackEffect(client, below.number);
     if (stack) {
       const top = stack.layers.at(-1)!.number;
       if (top !== below.number)
-        throw Error(
+        return yield* refuse(
           `#${below.number} already has #${top} above it in its stack, so #${number} cannot join it.`,
         );
-      await client.write("POST", ["stacks", stack.number, "add"], { pull_requests: chain });
+      yield* client.write("POST", ["stacks", stack.number, "add"], { pull_requests: chain });
       return;
     }
     if (chain.length === MAX_LAYERS)
-      throw Error(`#${number} sits on more than ${MAX_LAYERS} open pull requests.`);
+      return yield* refuse(`#${number} sits on more than ${MAX_LAYERS} open pull requests.`);
     chain.unshift(below.number);
     base = below.base;
   }
   if (chain.length < 2)
-    throw Error(`No open pull request merges ${base.ref}, so there is nothing to stack on.`);
-  await client.write("POST", ["stacks"], { pull_requests: chain });
-}
+    return yield* refuse(`No open pull request merges ${base.ref}, so there is nothing to stack on.`);
+  yield* client.write("POST", ["stacks"], { pull_requests: chain });
+});
+
+export const readStack = githubMethod(readStackEffect);
+export const mergeStack = githubMethod(mergeStackEffect);
+export const rebaseStack = githubMethod(rebaseStackEffect);
+export const linkStack = githubMethod(linkStackEffect);

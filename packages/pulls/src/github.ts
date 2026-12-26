@@ -1,4 +1,13 @@
-import type { GitHub } from "@w-code/github";
+import { proposals } from "./proposal";
+import {
+  githubMethod,
+  type GitHubEffects,
+  type GitHub,
+  type GitHubError,
+  type GitHubRequirements,
+} from "@w-code/github";
+import { Effect } from "effect";
+import { checked, refuse } from "./effects";
 import type { Branch } from "./provider";
 import type {
   MergeMethod,
@@ -23,8 +32,8 @@ import type {
 } from "./model";
 import { mergeMethods, stackThrough, verdicts } from "./model";
 import { checkFilters, qualifiers } from "./filters";
-import { waitingRuns } from "./githubBranch";
-import { readStack } from "./githubStack";
+import { waitingRunsEffect } from "./githubBranch";
+import { readStackEffect } from "./githubStack";
 
 // W Code desktop github.ts listing fields, plus T3's per-context checks on the head commit.
 const common = `
@@ -243,12 +252,15 @@ function row(item: Row, checks: Rollup | null | undefined): PullRow {
 }
 const rollup = <T>(item: Checked<T>) => item.commits.nodes[0]?.commit.statusCheckRollup;
 /** Reads again without what GitHub refused, so the rest of the page works. */
-async function readOr<T>(first: Promise<T>, plain: (error: Error) => Promise<T>) {
-  return first.catch((error: Error) => {
-    if (/^GitHub (?:could not find|request failed|denied access)/.test(error.message))
-      return plain(error);
-    throw error;
-  });
+type GitHubRead<T> = Effect.Effect<T, GitHubError, GitHubRequirements>;
+function readOr<T>(first: GitHubRead<T>, plain: (error: GitHubError) => GitHubRead<T>) {
+  return first.pipe(
+    Effect.catch((error) => {
+      if (/^GitHub (?:could not find|request failed|denied access)/.test(error.message))
+        return plain(error);
+      return Effect.fail(error);
+    }),
+  );
 }
 const states = { open: "is:open", closed: "is:closed is:unmerged", merged: "is:merged", all: "" };
 const involvement = { all: "", authored: "author:@me", reviewing: "review-requested:@me" };
@@ -259,20 +271,22 @@ const sort = {
   comments: "comments-desc",
 };
 
-export async function pulls(
-  client: GitHub,
+export const pullsEffect = Effect.fn("pulls.pulls")(function* (
+  client: GitHubEffects,
   filters: PullFilters,
   after: string | null,
-): Promise<PullPage> {
-  checkFilters(filters);
+) {
+  yield* checked(() => checkFilters(filters));
   if (after !== null && (typeof after !== "string" || after.length > 1024))
-    throw Error("Invalid pull request filters.");
+    return yield* refuse("Invalid pull request filters.");
   const search = filters.search.trim().replace(/^#(?=\d+$)/, "");
   if (
     /(?:^|[\s(])(?:-?(?:repo|org|user|type|sort):|is:issue\b)/i.test(search) ||
     /(?:^|[\s(])OR\b/.test(search)
   )
-    throw Error("Search within the current repository. Use Filters and Sort to change the scope.");
+    return yield* refuse(
+      "Search within the current repository. Use Filters and Sort to change the scope.",
+    );
   const q = [
     "repo:" + client.repository,
     "is:pr",
@@ -291,9 +305,9 @@ export async function pulls(
         pageInfo: { endCursor: string | null; hasNextPage: boolean };
       };
     }>(document, { q, after });
-  const { search: page } = await (client.host
+  const { search: page } = yield* client.host
     ? read(plainListing)
-    : readOr(read(fullListing), () => read(plainListing)));
+    : readOr(read(fullListing), () => read(plainListing));
   return {
     service: "GitHub",
     repository: client.repository,
@@ -308,9 +322,9 @@ export async function pulls(
     }),
     next: page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null,
   };
-}
+});
 
-function validate(client: GitHub, ref: PullRef) {
+function validate(client: Pick<GitHub, "repository" | "host">, ref: PullRef) {
   if (
     typeof ref?.repository !== "string" ||
     ref.host !== client.host ||
@@ -322,7 +336,7 @@ function validate(client: GitHub, ref: PullRef) {
 }
 
 /** The variables that name a pull request of this repository. */
-export function target(client: GitHub, ref: PullRef) {
+export function target(client: Pick<GitHub, "repository" | "host">, ref: PullRef) {
   validate(client, ref);
   const [owner, name] = client.repository.split("/");
   return { owner, name, number: ref.number };
@@ -439,25 +453,28 @@ const remark = (comment: Comment): PullComment => ({
 });
 const newest = (a: PullComment, b: PullComment) => b.date.localeCompare(a.date);
 
-export async function pull(client: GitHub, ref: PullRef): Promise<PullDetail> {
-  const variables = target(client, ref);
+export const pullEffect = Effect.fn("pulls.pull")(function* (client: GitHubEffects, ref: PullRef) {
+  const variables = yield* checked(() => target(client, ref));
   type Stands = { repository: { pullRequest: Standing | null } | null };
-  const [result, stands, stack] = await Promise.all([
-    client.query<{
-      viewer: Actor;
-      repository: (RepositoryRules & { pullRequest: Detail | null }) | null;
-    }>(detail(client.host ? "" : branchRules), variables),
-    readOr(
-      client.query<Stands>(standing(behind, everyCheck), {
-        ...variables,
-        head: `refs/pull/${ref.number}/head`,
-      }),
-      ({ message }) =>
-        client.query<Stands>(standing("", message.includes("denied") ? "" : everyCheck), variables),
-    ),
-    // Some accounts may not read stacks. The rest of the page works without them.
-    readStack(client, ref.number).catch(() => null),
-  ]);
+  const [result, stands, stack] = yield* Effect.all(
+    [
+      client.query<{
+        viewer: Actor;
+        repository: (RepositoryRules & { pullRequest: Detail | null }) | null;
+      }>(detail(client.host ? "" : branchRules), variables),
+      readOr(
+        client.query<Stands>(standing(behind, everyCheck), {
+          ...variables,
+          head: `refs/pull/${ref.number}/head`,
+        }),
+        ({ message }) =>
+          client.query<Stands>(standing("", message.includes("denied") ? "" : everyCheck), variables),
+      ),
+      // Some accounts may not read stacks. The rest of the page works without them.
+      readStackEffect(client, ref.number).pipe(Effect.catch(() => Effect.succeed(null))),
+    ],
+    { concurrency: "unbounded" },
+  );
   const item = result.repository?.pullRequest;
   const now = stands.repository?.pullRequest;
   if (
@@ -466,14 +483,16 @@ export async function pull(client: GitHub, ref: PullRef): Promise<PullDetail> {
     item.number !== ref.number ||
     item.repository.nameWithOwner.toLowerCase() !== client.repository.toLowerCase()
   )
-    throw Error("Pull request unavailable. Check the number and repository access.");
+    return yield* refuse("Pull request unavailable. Check the number and repository access.");
   const repository = result.repository!;
   const merge = mergeState(repository, item, now);
   const allowed = allowedActions(repository, item, now, merge, stack);
   const behindBy = allowed.includes("update") && now.baseRef?.compare?.behindBy;
   // Few pull requests need this. The page works without it.
   const waiting = allowed.includes("approveRuns")
-    ? await waitingRuns(client, ref.number, now.headRefOid).catch(() => [])
+    ? yield* waitingRunsEffect(client, ref.number, now.headRefOid).pipe(
+        Effect.catch(() => Effect.succeed([])),
+      )
     : [];
   const checks = rollup(now);
   const contexts = checks?.contexts;
@@ -550,11 +569,14 @@ export async function pull(client: GitHub, ref: PullRef): Promise<PullDetail> {
               required: run.isRequired,
             };
           }),
-  };
-}
+  } satisfies PullDetail;
+});
 
 /** What a thread shows of its pull requests, in one request. Those that are not here are left out. */
-export async function pullLinks(client: GitHub, refs: PullRef[]): Promise<PullLink[]> {
+export const pullLinksEffect = Effect.fn("pulls.pullLinks")(function* (
+  client: GitHubEffects,
+  refs: PullRef[],
+) {
   const numbers = refs.flatMap((ref) => {
     try {
       return target(client, ref).number;
@@ -562,13 +584,14 @@ export async function pullLinks(client: GitHub, refs: PullRef[]): Promise<PullLi
       return [];
     }
   });
-  return numbers.length ? readLinks(client, [...new Set(numbers)]) : [];
-}
-async function readLinks(client: GitHub, numbers: number[]): Promise<PullLink[]> {
+  if (!numbers.length) return [];
+  return yield* readLinks(client, [...new Set(numbers)]);
+});
+function readLinks(client: GitHubEffects, numbers: number[]): GitHubRead<PullLink[]> {
   const [owner, name] = client.repository.split("/");
   type Found = Pick<Row, "number" | "title" | "state" | "isDraft"> & { headRefName: string };
-  try {
-    const { repository } = await client.query<{ repository: Record<string, Found | null> | null }>(
+  return client
+    .query<{ repository: Record<string, Found | null> | null }>(
       `query WorkspacePullLinks($owner: String!, $name: String!) {
   repository(owner: $owner, name: $name) {
     ${numbers.map((number) => `p${number}: pullRequest(number: ${number}) { ...Link }`).join("\n    ")}
@@ -576,33 +599,42 @@ async function readLinks(client: GitHub, numbers: number[]): Promise<PullLink[]>
 }
 fragment Link on PullRequest { number title state isDraft headRefName }`,
       { owner, name },
+    )
+    .pipe(
+      Effect.map(({ repository }) =>
+        Object.values(repository ?? {}).flatMap((item) =>
+          item
+            ? {
+                repository: client.repository,
+                number: item.number,
+                title: item.title,
+                url: pullUrl(client.repository, item.number),
+                ...stateOf(item),
+                head: item.headRefName,
+              }
+            : [],
+        ),
+      ),
+      Effect.catch((error) => {
+        if (!error.message.startsWith("GitHub could not find")) return Effect.fail(error);
+        if (numbers.length === 1) return Effect.succeed([]);
+        // One unknown number refuses the whole query.
+        return Effect.forEach(numbers, (number) => readLinks(client, [number]), { concurrency: 4 }).pipe(
+          Effect.map((batches) => batches.flat()),
+        );
+      }),
     );
-    return Object.values(repository ?? {}).flatMap((item) =>
-      item
-        ? {
-            repository: client.repository,
-            number: item.number,
-            title: item.title,
-            url: pullUrl(client.repository, item.number),
-            ...stateOf(item),
-            head: item.headRefName,
-          }
-        : [],
-    );
-  } catch (error) {
-    if (!(error as Error).message.startsWith("GitHub could not find")) throw error;
-    // One unknown number refuses the whole query.
-    if (numbers.length === 1) return [];
-    return (await Promise.all(numbers.map((number) => readLinks(client, [number])))).flat();
-  }
 }
 
-export async function pullCommits(client: GitHub, ref: PullRef): Promise<PullCommit[]> {
-  validate(client, ref);
+export const pullCommitsEffect = Effect.fn("pulls.pullCommits")(function* (
+  client: GitHubEffects,
+  ref: PullRef,
+) {
+  yield* checked(() => validate(client, ref));
   const commits: PullCommit[] = [];
   // GitHub lists at most 250 commits of a pull request.
   for (let page = 1; page <= 3; page++) {
-    const found = await client.get<{ sha: string; commit: { message: string } }[]>(
+    const found = yield* client.get<{ sha: string; commit: { message: string } }[]>(
       "pulls/" + ref.number + "/commits",
       { per_page: "100", page: String(page) },
     );
@@ -610,23 +642,23 @@ export async function pullCommits(client: GitHub, ref: PullRef): Promise<PullCom
     if (found.length < 100) break;
   }
   return commits;
-}
+});
 
 /** The files of the whole pull request, or of one of its commits. */
-export async function pullFiles(
-  client: GitHub,
+export const pullFilesEffect = Effect.fn("pulls.pullFiles")(function* (
+  client: GitHubEffects,
   ref: PullRef,
   page: number,
   commit?: string,
-): Promise<PullFile[]> {
-  validate(client, ref);
-  if (!Number.isInteger(page) || page < 1 || page > 100) throw Error("Invalid file page.");
-  if (commit && !/^[0-9a-f]{40}$/.test(commit)) throw Error("Invalid commit.");
+) {
+  yield* checked(() => validate(client, ref));
+  if (!Number.isInteger(page) || page < 1 || page > 100) return yield* refuse("Invalid file page.");
+  if (commit && !/^[0-9a-f]{40}$/.test(commit)) return yield* refuse("Invalid commit.");
   type Files = (PullFile & { previous_filename?: string })[];
   const query = { per_page: "30", page: String(page) };
   const files = commit
-    ? ((await client.get<{ files?: Files }>("commits/" + commit, query)).files ?? [])
-    : await client.get<Files>("pulls/" + ref.number + "/files", query);
+    ? ((yield* client.get<{ files?: Files }>("commits/" + commit, query)).files ?? [])
+    : yield* client.get<Files>("pulls/" + ref.number + "/files", query);
   return files.map(({ filename, additions, deletions, patch, previous_filename: from }) => ({
     filename,
     additions,
@@ -634,7 +666,7 @@ export async function pullFiles(
     patch,
     from,
   }));
-}
+});
 
 const viewedQuery = `query WorkspacePullViewed($owner: String!, $name: String!, $number: Int!, $after: String) {
   repository(owner: $owner, name: $name) { pullRequest(number: $number) {
@@ -646,13 +678,16 @@ const viewedQuery = `query WorkspacePullViewed($owner: String!, $name: String!, 
 type Viewed = { path: string; viewerViewedState: "DISMISSED" | "UNVIEWED" | "VIEWED" };
 type ViewedList = Nodes<Viewed> & { pageInfo: { endCursor: string | null; hasNextPage: boolean } };
 type ViewedPage = { repository: { pullRequest: { files: ViewedList | null } | null } | null };
-export async function viewedFiles(client: GitHub, ref: PullRef): Promise<ViewedFiles> {
-  const variables = target(client, ref);
+export const viewedFilesEffect = Effect.fn("pulls.viewedFiles")(function* (
+  client: GitHubEffects,
+  ref: PullRef,
+) {
+  const variables = yield* checked(() => target(client, ref));
   const marked: ViewedFiles = {};
   let after: string | null = null;
   // GitHub lists at most 3000 files of a pull request.
   for (let page = 0; page < 30; page++) {
-    const found: ViewedPage = await client.query(viewedQuery, { ...variables, after });
+    const found: ViewedPage = yield* client.query<ViewedPage>(viewedQuery, { ...variables, after });
     const files: ViewedList | null | undefined = found.repository?.pullRequest?.files;
     for (const file of files?.nodes ?? [])
       if (file.viewerViewedState !== "UNVIEWED")
@@ -661,7 +696,7 @@ export async function viewedFiles(client: GitHub, ref: PullRef): Promise<ViewedF
     after = files.pageInfo.endCursor;
   }
   return marked;
-}
+});
 
 // Everyone with access, as in GitHub's own picker for reviewers.
 const optionsQuery = `query WorkspacePullOptions($owner: String!, $name: String!, $search: String) {
@@ -671,23 +706,26 @@ const optionsQuery = `query WorkspacePullOptions($owner: String!, $name: String!
   }
 }`;
 type Options<T> = Nodes<T> & { pageInfo: { hasNextPage: boolean } };
-export async function pullOptions(client: GitHub, search: string): Promise<PullOptions> {
-  if (typeof search !== "string" || search.length > 256) throw Error("Invalid search.");
+export const pullOptionsEffect = Effect.fn("pulls.pullOptions")(function* (
+  client: GitHubEffects,
+  search: string,
+) {
+  if (typeof search !== "string" || search.length > 256) return yield* refuse("Invalid search.");
   const [owner, name] = client.repository.split("/");
-  const { repository } = await client.query<{
+  const { repository } = yield* client.query<{
     repository: {
       labels: Options<PullOptions["labels"][number]>;
       assignableUsers: Options<Actor>;
     } | null;
   }>(optionsQuery, { owner, name, search: search.trim() || null });
-  if (!repository) throw Error("GitHub could not find this repository.");
+  if (!repository) return yield* refuse("GitHub could not find this repository.");
   const { labels, assignableUsers } = repository;
   return {
     labels: labels.nodes,
     people: assignableUsers.nodes.map(({ login }) => login),
     more: { labels: labels.pageInfo.hasNextPage, people: assignableUsers.pageInfo.hasNextPage },
   };
-}
+});
 
 type RestPull = { number: number; title: string; draft?: boolean };
 const linkTo = (client: GitHub, { number, title, draft }: RestPull, head: string): PullLink => ({
@@ -700,67 +738,37 @@ const linkTo = (client: GitHub, { number, title, draft }: RestPull, head: string
   head,
 });
 
-/** The text comes from the commits alone, so nothing from the chat reaches GitHub. */
-export async function pullDraft(client: GitHub, work: Branch, base?: string): Promise<PullDraft> {
-  const [bases, main] = await Promise.all([
-    work.remoteBranches(),
-    client.get<{ default_branch: string }>("").then((repository) => repository.default_branch),
-  ]);
-  const target = base ?? (bases.includes(main) ? main : bases[0]);
-  if (!target)
-    throw Error("Fetch origin first. It has no branches here to open a pull request against.");
-  const { commits, ...compared } = await work.comparison(target);
-  const { branch } = compared;
-  const openFrom = async (head: string) => {
-    const [found] = await client.get<RestPull[]>("pulls", {
-      head: client.repository.split("/")[0] + ":" + head,
-      state: "open",
-      per_page: "1",
-    });
-    return found && linkTo(client, found, head);
-  };
-  const [existing, below] = await Promise.all([
-    branch ? openFrom(branch) : undefined,
-    target === main ? undefined : openFrom(target),
-  ]);
-  return {
-    ...compared,
+function githubProposals(client: GitHub) {
+  return proposals({
+    name: "GitHub",
     repository: client.repository,
-    base: target,
-    bases,
-    commits: commits.length,
-    title: commits[0]?.subject ?? "",
-    body:
-      commits.length > 1
-        ? commits.map(({ subject }) => "- " + subject).join("\n")
-        : (commits[0]?.body ?? ""),
-    existing,
-    below,
-  };
+    stacked: true,
+    defaultBranch: async () => (await client.get<{ default_branch: string }>("")).default_branch,
+    async openFor(head) {
+      const [found] = await client.get<RestPull[]>("pulls", {
+        head: client.repository.split("/")[0] + ":" + head,
+        state: "open",
+        per_page: "1",
+      });
+      return found && linkTo(client, found, head);
+    },
+    async create(request) {
+      const created = await client.write<RestPull>("POST", ["pulls"], request);
+      return linkTo(client, created, request.head);
+    },
+  });
 }
 
-export async function createPull(client: GitHub, work: Branch, pull: NewPull): Promise<PullLink> {
-  const { head, branch, base, title, body, draft } = pull;
-  if (
-    [head, branch, base, title, body].some((value) => typeof value !== "string") ||
-    typeof draft !== "boolean" ||
-    title.length > 256 ||
-    body.length > 65536
-  )
-    throw Error("Invalid pull request.");
-  if (!title.trim()) throw Error("Enter a title.");
-  if (branch === base) throw Error("Choose a branch other than " + base + ".");
-  if (!(await work.comparison(base)).commits.length)
-    throw Error("There are no commits to propose. Commit your changes first.");
-  await work.push(head, branch);
-  const created = await client.write<RestPull>("POST", ["pulls"], {
-    title: title.trim(),
-    body: body.trim(),
-    head: branch,
-    base,
-    draft,
-  });
-  if (!Number.isSafeInteger(created.number) || created.number < 1)
-    throw Error("GitHub gave no pull request number. Check GitHub before you retry.");
-  return linkTo(client, created, branch);
-}
+export const pullDraft = (client: GitHub, work: Branch, base?: string): Promise<PullDraft> =>
+  githubProposals(client).draft(work, base);
+
+export const createPull = (client: GitHub, work: Branch, pull: NewPull): Promise<PullLink> =>
+  githubProposals(client).create(work, pull);
+
+export const pulls = githubMethod(pullsEffect);
+export const pull = githubMethod(pullEffect);
+export const pullLinks = githubMethod(pullLinksEffect);
+export const pullCommits = githubMethod(pullCommitsEffect);
+export const pullFiles = githubMethod(pullFilesEffect);
+export const viewedFiles = githubMethod(viewedFilesEffect);
+export const pullOptions = githubMethod(pullOptionsEffect);

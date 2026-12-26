@@ -22,23 +22,25 @@ export function createPlace(machine: Machine, scrcpy?: string, name?: DeviceMach
     /** Looks, starts and stops of the tools, one after another. */
     work: Promise.resolve() as Promise<unknown>,
     /** What W Code started. It has no window, so none may stay behind unseen. */
-    ours: new Map<string, () => void>(),
+    ours: new Map<string, () => unknown>(),
     /** Asks the tools what is there now. `keep` says whether the answer still counts. */
-    async look(keep: () => boolean) {
+    async look(keep: () => boolean, beforeApply?: () => void) {
       let failed: string | undefined;
       const { platform, tools } = await machine.probe().catch((error) => {
         failed = message(error);
         return { platform: undefined, tools: {} };
       });
+      if (!keep()) return;
       const none: Listing = { devices: [] };
       const [phones, simulators] = platform
         ? await Promise.all([
-            android.list(tools).catch(unlisted),
+            android.list(tools, keep).catch(unlisted),
             // Only a Mac has simulators, which needs no word about any other machine.
             name && platform !== "darwin" ? none : ios.list(platform, tools).catch(unlisted),
           ])
         : [none, none];
       if (!keep()) return;
+      beforeApply?.();
       place.found = [...phones.devices, ...simulators.devices].map((device) => ({
         ...device,
         id: device.id + suffix,
@@ -55,21 +57,29 @@ export function createPlace(machine: Machine, scrcpy?: string, name?: DeviceMach
       place.listed = true;
     },
     /** Starts a device that is off. `ended` hears why it closed by itself. */
-    async boot({ id, platform }: Found, ended: (reason: string) => void) {
+    async boot({ id, platform, driver }: Found, ended: (reason: string) => void) {
       const there = id.slice(0, id.length - suffix.length);
       if (platform === "android") place.ours.set(id, android.boot(there, ended));
       else {
+        // Shutdown swaps out the ownership map even if this machine is enabled again.
+        // A successful late boot still belongs to the old lifetime.
+        const owners = place.ours;
         await ios.boot(there);
-        place.ours.set(id, () => {});
+        if (place.ours !== owners) {
+          await driver?.stop({ leaving: true });
+          throw Error("The simulator was closed while it started.");
+        }
+        owners.set(id, () => driver?.stop({ leaving: true }));
       }
     },
     /** The app can exit right after its window closed, so every command starts before the first wait. */
     close() {
-      const ends: unknown[] = [...place.ours].map(([id, kill]) => {
+      const owners = place.ours;
+      place.ours = new Map();
+      const ends: unknown[] = [...owners].map(([id, kill]) => {
         const driver = place.found.find((device) => device.id === id)?.driver;
         return driver ? driver.stop({ leaving: true }) : kill();
       });
-      place.ours.clear();
       return Promise.allSettled([...ends, android.close(), ios.close()]);
     },
     forget() {

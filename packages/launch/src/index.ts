@@ -1,3 +1,8 @@
+import * as Context from "effect/Context";
+import * as Data from "effect/Data";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import type { OpenTarget, Place } from "@w-code/contracts/open";
@@ -166,52 +171,114 @@ export type Launcher = {
   openDefault: (path: string) => boolean;
 };
 
-export function launcher(openDefault: Launcher["openDefault"], env: Env = process.env): Launcher {
-  let found: { at: number; programs: Map<string, string> } | undefined;
-  function programs() {
-    // An editor installed while the app runs shows up without a restart.
-    if (!found || Date.now() - found.at > 60_000)
-      found = {
-        at: Date.now(),
-        programs: new Map(
-          editors.flatMap((editor) => {
-            const program = find(editor, env);
-            return program ? [[editor.id, program] as const] : [];
-          }),
-        ),
-      };
-    return found.programs;
-  }
+export class LaunchError extends Data.TaggedError("LaunchError")<{
+  message: string;
+  cause?: unknown;
+}> {}
+
+/** Native operations, injectable without starting a real application. */
+export type LaunchPlatform = {
+  find: (editor: Editor, env: Env) => string | undefined | null;
+  isDirectory: (path: string) => boolean;
+  spawn: (
+    program: string,
+    args: string[],
+    root: string,
+    env: Env,
+  ) => { exited: Promise<number>; unref(): void };
+};
+const system: LaunchPlatform = {
+  find,
+  isDirectory: (path) => statSync(path).isDirectory(),
+  // Bun refuses arguments that cmd.exe would act on.
+  spawn: (program, args, cwd, env) =>
+    Bun.spawn([program, ...args], {
+      cwd,
+      env,
+      stdio: ["ignore", "ignore", "ignore"],
+      detached: true,
+      windowsHide: isShim(program),
+    }),
+};
+
+const failed = (cause: unknown) =>
+  new LaunchError({ message: cause instanceof Error ? cause.message : String(cause), cause });
+
+export const makeLauncher = Effect.fn("launch.make")(function* (
+  openDefault: Launcher["openDefault"],
+  env: Env = process.env,
+  platform: LaunchPlatform = system,
+) {
+  const discover = Effect.try({
+    try: () =>
+      new Map(
+        editors.flatMap((editor) => {
+          const program = platform.find(editor, env);
+          return program ? [[editor.id, program] as const] : [];
+        }),
+      ),
+    catch: failed,
+  });
+  // An editor installed while the app runs shows up without a restart.
+  const [programs, invalidate] = yield* Effect.cachedInvalidateWithTTL(discover, "1 minute");
+  const list = Effect.map(programs, (found) =>
+    editors.filter(({ id }) => found.has(id)).map(({ id, label }) => ({ id, label })),
+  );
+  const open = Effect.fn("launch.open")(function* (
+    id: string,
+    path: string,
+    root: string,
+    place?: Place,
+  ) {
+    const program = (yield* programs).get(id);
+    const label = editors.find((editor) => editor.id === id)?.label;
+    if (!program || !label) return yield* new LaunchError({ message: "This editor is not installed." });
+    const folder = yield* Effect.try({ try: () => platform.isDirectory(path), catch: failed });
+    const args = editorArgs(id, path, { root, folder, place });
+    const child = yield* Effect.try({
+      try: () => platform.spawn(program, args, root, env),
+      catch: (cause) =>
+        new LaunchError({
+          message:
+            isShim(program) && (cause as NodeJS.ErrnoException)?.code === "ERR_INVALID_ARG_VALUE"
+              ? `${label} cannot be given a path with these characters.`
+              : `${label} could not be started.`,
+          cause,
+        }),
+    }).pipe(Effect.tapError(() => invalidate));
+    // The editor outlives the host. Only its initial exit observation belongs to this fiber.
+    child.unref();
+    const exit = yield* Effect.tryPromise({ try: () => child.exited, catch: failed }).pipe(
+      Effect.timeoutOption(1500),
+    );
+    if (Option.isSome(exit) && exit.value)
+      return yield* new LaunchError({
+        message: `${label} could not open this. It ended with code ${exit.value}.`,
+      });
+  });
   return {
-    openDefault,
-    editors: () =>
-      editors.filter(({ id }) => programs().has(id)).map(({ id, label }) => ({ id, label })),
-    async open(id, path, root, place) {
-      const program = programs().get(id);
-      const label = editors.find((editor) => editor.id === id)?.label;
-      if (!program || !label) throw Error("This editor is not installed.");
-      const args = editorArgs(id, path, { root, folder: statSync(path).isDirectory(), place });
-      const shim = isShim(program);
-      let child;
-      try {
-        // Bun refuses arguments that cmd.exe would act on.
-        child = Bun.spawn([program, ...args], {
-          cwd: root,
-          env,
-          stdio: ["ignore", "ignore", "ignore"],
-          detached: true,
-          windowsHide: shim,
-        });
-      } catch (error) {
-        found = undefined;
-        if (shim && (error as { code?: string }).code === "ERR_INVALID_ARG_VALUE")
-          throw Error(`${label} cannot be given a path with these characters.`);
-        throw Error(`${label} could not be started.`);
-      }
-      child.unref();
-      // An editor that runs already takes the file and ends. One that starts now stays.
-      const code = await Promise.race([child.exited, Bun.sleep(1500)]);
-      if (code) throw Error(`${label} could not open this. It ended with code ${code}.`);
-    },
+    editors: list,
+    open,
+    openDefault: (path: string) => Effect.try({ try: () => openDefault(path), catch: failed }),
   };
+});
+
+export class EditorLauncher extends Context.Service<
+  EditorLauncher,
+  Effect.Success<ReturnType<typeof makeLauncher>>
+>()("@w-code/launch/EditorLauncher") {
+  static layer = (...args: Parameters<typeof makeLauncher>) =>
+    Layer.effect(EditorLauncher, makeLauncher(...args));
+}
+
+export function launcherAdapter(service: EditorLauncher["Service"]): Launcher {
+  return {
+    editors: () => Effect.runSync(service.editors),
+    open: (...args) => Effect.runPromise(service.open(...args)),
+    openDefault: (path) => Effect.runSync(service.openDefault(path)),
+  };
+}
+
+export function launcher(openDefault: Launcher["openDefault"], env: Env = process.env): Launcher {
+  return launcherAdapter(Effect.runSync(makeLauncher(openDefault, env)));
 }

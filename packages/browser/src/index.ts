@@ -1,8 +1,18 @@
+import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Scope, Semaphore } from "effect";
 import type { Database } from "bun:sqlite";
 import type { ServerWebSocket, WebSocketHandler } from "bun";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { findChromium, launchChromium, type CdpEvent, type Chromium } from "./chromium";
+import {
+  BrowserError,
+  browserError,
+  browserIO,
+  ChromiumLauncher,
+  nativeLauncher,
+  startChromium,
+  type CdpEvent,
+  type Chromium,
+} from "./chromium";
 import { createPage, defaultSize, within, type Page } from "./page";
 import { downloads } from "./downloads";
 import { browserProfiles } from "./profiles";
@@ -34,7 +44,7 @@ type Tab = {
   logs: LogEntry[];
   target?: string;
   /** A tab saved in an earlier session has no page until someone looks at it. */
-  page?: Promise<Page>;
+  page?: Fiber.Fiber<Page, BrowserError>;
   waitingFrames: (() => void)[];
 };
 type Thread = {
@@ -50,19 +60,21 @@ type Thread = {
   /** Sites the user always allows here. Kept for this session only. */
   allowed: Set<string>;
   halt: AbortController;
-  queue: Promise<unknown>;
+  gate: Semaphore.Semaphore;
 };
 /** The Chromium of a profile. Each needs its own, since one opens a single folder. */
 type Engine = {
   folder: string;
-  running?: Promise<{ chromium: Chromium; userAgent: string }>;
+  running?: Fiber.Fiber<{ chromium: Chromium; userAgent: string }, BrowserError>;
   idle?: Timer;
+  scope?: Scope.Closeable;
+  sessions: Map<string, { tab: Tab; page: Page }>;
   /** Pages asked for here, until their session arrives. It does so before or after the answer. */
-  arrivals: Map<string, PromiseWithResolvers<string>>;
-  creating: Set<Promise<unknown>>;
+  arrivals: Map<string, Deferred.Deferred<string, BrowserError>>;
+  creating: Set<Deferred.Deferred<void>>;
   downloads: Set<string>;
   /** Holds the cookies of private tabs, only in memory. */
-  hidden?: Promise<string>;
+  hidden?: Fiber.Fiber<string, BrowserError>;
 };
 type Saved = Pick<ThreadBrowser, "active"> & {
   tabs: Pick<BrowserTab, "id" | "url" | "title" | "viewport" | "zoom" | "scheme" | "profile">[];
@@ -104,7 +116,7 @@ export type BrowserService = ReturnType<typeof browserService>;
  * holds its cookies and storage. Videos, downloads and the user's other profiles go to folders next
  * to it. `ports` are the app's own, which are not offered as dev servers.
  */
-export function browserService(options: {
+export type BrowserOptions = {
   db: Database;
   folder: string;
   token: string;
@@ -112,17 +124,18 @@ export function browserService(options: {
   /** What a new tab starts with. */
   defaults?: () => Pick<BrowserTab, "viewport" | "zoom" | "scheme">;
   reveal?: (file: string) => void;
-}) {
+};
+function makeBrowser(options: BrowserOptions, launcher: ChromiumLauncher["Service"]) {
   const { db, folder, token } = options;
   db.run("CREATE TABLE IF NOT EXISTS browserTabs(thread TEXT PRIMARY KEY, data TEXT NOT NULL)");
-  const program = findChromium();
+  const owner = Scope.makeUnsafe("parallel");
   const sockets = new Set<BrowserSocket>();
+  const signingIn = new Set<BrowserSocket>();
   const threads = new Map<string, Thread>();
   const engines = new Map<string, Engine>();
   let closed = false;
   /** How many pixels the window draws for one of the page. Frames come at the scale of the launch. */
   let scale = 1;
-  const sessions = new Map<string, { tab: Tab; page: Page }>();
   /** The tab whose page last opened a window. A link with noopener does not name its opener. */
   let opener: { tab: Tab; at: number } | undefined;
   const files = downloads(folder + "-downloads", changed);
@@ -135,6 +148,7 @@ export function browserService(options: {
       engine = {
         folder: id ? join(folder + "-profiles", id) : folder,
         arrivals: new Map(),
+        sessions: new Map(),
         creating: new Set(),
         downloads: new Set(),
       };
@@ -167,7 +181,7 @@ export function browserService(options: {
         stopped: false,
         allowed: new Set(),
         halt: new AbortController(),
-        queue: Promise.resolve(),
+        gate: Semaphore.makeUnsafe(1),
       };
       threads.set(id, thread);
     }
@@ -263,78 +277,122 @@ export function browserService(options: {
       downloadPath: files.folder,
       eventsEnabled: true,
     });
-  async function start(engine: Engine) {
-    if (!program)
-      throw Error(
-        "The built-in browser needs Microsoft Edge, Google Chrome or Chromium. Install one of them.",
-      );
-    mkdirSync(engine.folder, { recursive: true, mode: 0o700 });
-    const chromium = launchChromium(program, engine.folder, scale, (event) => received(engine, event));
-    void chromium.exited.then(() => {
-      engine.running = engine.hidden = undefined;
-      for (const [id, { tab }] of sessions) if (homeOf(tab) === engine) sessions.delete(id);
-      for (const wait of engine.arrivals.values()) wait.reject(Error("The browser closed"));
-      engine.arrivals.clear();
-      if (closed) return;
-      files.interrupt(engine.downloads);
-      engine.downloads.clear();
-      for (const tab of tabs())
-        if (tab.page && homeOf(tab) === engine) {
-          tab.page = tab.target = undefined;
-          update(tab, {
-            loading: false,
-            dialog: undefined,
-            files: undefined,
-            error: "The browser closed. Reload to start it again.",
-          });
-        }
-    });
-    const { userAgent } = await chromium.send("Browser.getVersion");
-    await Promise.all([
-      chromium.send("Target.setDiscoverTargets", { discover: true, filter: [{ type: "page" }] }),
-      // A new page waits until it is set up, so its first request already has every setting.
-      chromium.send("Target.setAutoAttach", {
-        autoAttach: true,
-        waitForDebuggerOnStart: true,
-        flatten: true,
-        filter: [{ type: "page" }],
-      }),
-      keepDownloads(chromium),
-    ]);
-    // A person reads these pages, so sites should not get the name of a browser without a window.
-    return { chromium, userAgent: (userAgent as string).replaceAll("Headless", "") };
+  function releasePage(engine: Engine, session: string) {
+    const active = engine.sessions.get(session);
+    if (!active) return;
+    engine.sessions.delete(session);
+    for (const ack of active.tab.waitingFrames.splice(0)) ack();
+    active.page.dispose();
   }
-  const browser = (engine: Engine) => {
+  function exited(engine: Engine, scope: Scope.Closeable, ready: boolean) {
+    if (engine.scope !== scope) return;
+    engine.running = engine.hidden = engine.scope = undefined;
+    for (const id of engine.sessions.keys()) releasePage(engine, id);
+    for (const wait of engine.arrivals.values())
+      Deferred.doneUnsafe(wait, Effect.fail(new BrowserError({ message: "The browser closed" })));
+    engine.arrivals.clear();
+    if (closed || !ready) return;
+    files.interrupt(engine.downloads);
+    engine.downloads.clear();
+    for (const tab of tabs())
+      if (tab.page && homeOf(tab) === engine) {
+        tab.page = tab.target = undefined;
+        update(tab, {
+          loading: false,
+          dialog: undefined,
+          files: undefined,
+          error: "The browser closed. Reload to start it again.",
+        });
+      }
+  }
+  const joinSession = <A>(fiber: Fiber.Fiber<A, BrowserError>) =>
+    Fiber.await(fiber).pipe(
+      Effect.flatMap((exit) =>
+        Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)
+          ? Effect.fail(new BrowserError({ message: "The browser closed" }))
+          : exit,
+      ),
+    );
+  const browser = Effect.fn("BrowserSessions.browser")(function* (engine: Engine) {
     clearTimeout(engine.idle);
-    return (engine.running ??= start(engine).catch((error) => {
-      engine.running = undefined;
-      throw error;
-    }));
-  };
+    if (closed) return yield* new BrowserError({ message: "The browser closed" });
+    if (engine.running) return yield* joinSession(engine.running);
+    const scope = (engine.scope = yield* Scope.fork(owner));
+    let ready = false;
+    yield* Scope.addFinalizer(
+      scope,
+      Effect.sync(() => exited(engine, scope, ready)),
+    );
+    const launch = startChromium(
+      engine.folder,
+      scale,
+      (event) => {
+        if (engine.scope === scope && !closed) received(engine, event);
+      },
+      () => {
+        Effect.runFork(Scope.close(scope, Exit.void));
+      },
+      files.folder,
+    ).pipe(
+      Effect.provideService(ChromiumLauncher, launcher),
+      Scope.provide(scope),
+      Effect.tap(() =>
+        Effect.sync(() => {
+          ready = true;
+        }),
+      ),
+      Effect.onError(() => Scope.close(scope, Exit.void)),
+    );
+    // A caller can stop waiting without interrupting another tab's startup.
+    engine.running = yield* Effect.forkIn(launch, scope);
+    return yield* joinSession(engine.running);
+  });
   /** Where a new page of this tab goes. All private tabs share one place. */
-  function contextOf(tab: Tab, engine: Engine, chromium: Chromium) {
+  const contextOf = Effect.fn("BrowserSessions.privateContext")(function* (
+    tab: Tab,
+    engine: Engine,
+    chromium: Chromium,
+    scope: Scope.Scope,
+  ) {
     if (tab.state.profile !== privateProfile) return;
-    return (engine.hidden ??= chromium
-      .send("Target.createBrowserContext")
-      .then(async ({ browserContextId }: { browserContextId: string }) => {
-        await keepDownloads(chromium, browserContextId);
-        return browserContextId;
-      })
-      .catch((error) => {
-        engine.hidden = undefined;
-        throw error;
-      }));
-  }
+    if (!engine.hidden) {
+      const create = Effect.gen(function* () {
+        const { browserContextId } = yield* browserIO(() =>
+          chromium.send("Target.createBrowserContext"),
+        );
+        yield* browserIO(() => keepDownloads(chromium, browserContextId)).pipe(
+          Effect.onError(() =>
+            browserIO(() => chromium.send("Target.disposeBrowserContext", { browserContextId })).pipe(
+              Effect.ignore,
+            ),
+          ),
+        );
+        return browserContextId as string;
+      });
+      const hidden = yield* Effect.forkIn(create, scope);
+      engine.hidden = hidden;
+      hidden.addObserver((exit) => {
+        if (Exit.isFailure(exit) && engine.hidden === hidden) engine.hidden = undefined;
+      });
+    }
+    return yield* joinSession(engine.hidden);
+  });
   function received(engine: Engine, { method, params, sessionId }: CdpEvent) {
     if (sessionId) {
-      const at = sessions.get(sessionId);
+      const at = engine.sessions.get(sessionId);
       if (at && method === "Page.windowOpen") opener = { tab: at.tab, at: Date.now() };
       return at?.page.handle(method, params);
     }
-    const byTarget = (id: string) => tabs().find((tab) => tab.target === id);
+    const byTarget = (id: string) => tabs().find((tab) => tab.target === id && homeOf(tab) === engine);
     switch (method) {
       case "Target.attachedToTarget":
-        void arrived(engine, params.sessionId, params.targetInfo).catch(() => {});
+        if (engine.scope)
+          Effect.runSync(
+            Effect.forkIn(
+              arrived(engine, params.sessionId, params.targetInfo).pipe(Effect.ignore),
+              engine.scope,
+            ),
+          );
         break;
       case "Target.targetDestroyed": {
         const tab = byTarget(params.targetId);
@@ -344,7 +402,8 @@ export function browserService(options: {
       case "Browser.downloadWillBegin": {
         const { frameId, guid, url, suggestedFilename } = params;
         const tab =
-          byTarget(frameId) ?? [...sessions.values()].find(({ page }) => page.holds(frameId))?.tab;
+          byTarget(frameId) ??
+          [...engine.sessions.values()].find(({ page }) => page.holds(frameId))?.tab;
         if (tab) update(tab, { loading: false });
         engine.downloads.add(guid);
         if (tab && files.begin(tab.thread, guid, url, String(suggestedFilename))) break;
@@ -363,34 +422,47 @@ export function browserService(options: {
   }
   function cancelDownload(guid: string) {
     const engine = [...engines.values()].find(({ downloads }) => downloads.has(guid));
-    void engine?.running
-      ?.then(({ chromium }) => chromium.send("Browser.cancelDownload", { guid }))
-      .catch(() => {});
+    if (!engine?.running || !engine.scope) return;
+    Effect.runSync(
+      Effect.forkIn(
+        joinSession(engine.running).pipe(
+          Effect.flatMap(({ chromium }) =>
+            browserIO(() => chromium.send("Browser.cancelDownload", { guid })),
+          ),
+          Effect.ignore,
+        ),
+        engine.scope,
+      ),
+    );
   }
-  async function arrived(
+  const arrived = Effect.fn("BrowserSessions.arrived")(function* (
     engine: Engine,
     session: string,
     info: { targetId: string; type: string; openerId?: string },
   ) {
-    const { chromium, userAgent } = await browser(engine);
-    await Promise.allSettled(engine.creating);
+    const scope = engine.scope;
+    const { chromium, userAgent } = yield* browser(engine);
+    yield* Effect.forEach([...engine.creating], (gate) => Deferred.await(gate), { discard: true });
+    if (closed || !scope || engine.scope !== scope) return;
     const waiting = engine.arrivals.get(info.targetId);
     const resume = () => chromium.send("Runtime.runIfWaitingForDebugger", {}, session);
-    if (waiting) return waiting.resolve(session);
+    if (waiting) return void Deferred.doneUnsafe(waiting, Effect.succeed(session));
     const from =
       info.type === "page"
-        ? (tabs().find((tab) => tab.target && tab.target === info.openerId) ??
-          (opener && Date.now() - opener.at < 3000 ? opener.tab : undefined))
+        ? (tabs().find((tab) => tab.target && tab.target === info.openerId && homeOf(tab) === engine) ??
+          (opener && homeOf(opener.tab) === engine && Date.now() - opener.at < 3000
+            ? opener.tab
+            : undefined))
         : undefined;
     if (!from) {
-      await resume();
-      return chromium.send("Target.detachFromTarget", { sessionId: session });
+      yield* browserIO(resume);
+      return yield* browserIO(() => chromium.send("Target.detachFromTarget", { sessionId: session }));
     }
     opener = undefined;
     const thread = threadOf(from.thread);
     if (thread.tabs.length >= maxTabs) {
       update(from, { notice: "The page tried to open another window. This thread has too many tabs." });
-      return chromium.send("Target.closeTarget", { targetId: info.targetId });
+      return yield* browserIO(() => chromium.send("Target.closeTarget", { targetId: info.targetId }));
     }
     const tab = newTab(from.thread, {
       viewport: from.state.viewport,
@@ -401,11 +473,22 @@ export function browserService(options: {
     });
     thread.tabs.splice(thread.tabs.indexOf(from) + 1, 0, tab);
     thread.active = tab.state.id;
-    tab.page = connect(chromium, tab, info.targetId, session, userAgent);
+    tab.page = yield* Effect.forkIn(
+      connect(engine, chromium, tab, info.targetId, session, userAgent),
+      scope,
+    );
     changed(from.thread);
-    await tab.page;
-  }
-  async function connect(
+    yield* joinSession(tab.page).pipe(
+      Effect.tapError((error) =>
+        Effect.sync(() => {
+          tab.page = undefined;
+          update(tab, { loading: false, error: error.message });
+        }),
+      ),
+    );
+  });
+  const connect = Effect.fn("BrowserSessions.connect")(function* (
+    engine: Engine,
     chromium: Chromium,
     tab: Tab,
     target: string,
@@ -445,64 +528,142 @@ export function browserService(options: {
         for (const ws of viewers(tab)) send(ws, { type: "cursor", cursor });
       },
     });
-    sessions.set(session, { tab, page });
-    const ready = page.setup(userAgent);
-    if (tab.state.scheme !== "system") void page.scheme(tab.state.scheme).catch(() => {});
-    void chromium.send("Runtime.runIfWaitingForDebugger", {}, session).catch(() => {});
-    await ready;
-    await page.zoom(tab.state.zoom);
-    if (tab.state.viewport) await page.resize(tab.state.viewport);
-    return page;
-  }
-  /** The live page of a tab. A tab from an earlier session opens its address again. */
-  function live(tab: Tab) {
-    if (tab.page) return tab.page;
-    const opening = (async () => {
-      const engine = homeOf(tab);
-      const { creating, arrivals } = engine;
-      const { chromium, userAgent } = await browser(engine);
-      const browserContextId = await contextOf(tab, engine, chromium);
-      // Pages in one window hide each other, and a hidden page paints nothing.
-      const created = chromium
-        .send("Target.createTarget", { url: "about:blank", newWindow: true, browserContextId })
-        .then(({ targetId }: { targetId: string }) => {
-          const { promise, resolve, reject } = Promise.withResolvers<string>();
-          arrivals.set(targetId, { promise, resolve, reject });
-          return { targetId, arrival: promise };
-        });
-      creating.add(created);
-      const { targetId, arrival } = await created.finally(() => creating.delete(created));
-      const session = await arrival.finally(() => arrivals.delete(targetId));
-      return connect(chromium, tab, targetId, session, userAgent);
-    })();
-    tab.page = opening;
-    opening.then(
-      (page) => {
-        if (!threadOf(tab.thread).tabs.includes(tab)) return void closeTarget(tab);
-        if (tab.state.url) void page.navigate(tab.state.url).catch(() => {});
-      },
-      (error) => {
-        if (tab.page === opening) tab.page = undefined;
-        update(tab, { loading: false, error: error.message });
-      },
+    engine.sessions.set(session, { tab, page });
+    const setup = Effect.gen(function* () {
+      const ready = yield* Effect.forkChild(page.setupEffect(userAgent), { startImmediately: true });
+      if (tab.state.scheme !== "system") void page.scheme(tab.state.scheme).catch(() => {});
+      void chromium.send("Runtime.runIfWaitingForDebugger", {}, session).catch(() => {});
+      yield* Fiber.join(ready);
+      yield* page.shape({ zoom: tab.state.zoom, room: tab.state.viewport });
+      return page;
+    });
+    return yield* setup.pipe(
+      Effect.onError(() =>
+        Effect.gen(function* () {
+          if (engine.sessions.get(session)?.page !== page) return;
+          releasePage(engine, session);
+          tab.target = undefined;
+          if (!closed)
+            yield* browserIO(() => chromium.send("Target.closeTarget", { targetId: target })).pipe(
+              Effect.ignore,
+            );
+        }),
+      ),
     );
-    return opening;
-  }
-  async function closeTarget(tab: Tab) {
-    const { target } = tab;
-    const { running } = homeOf(tab);
-    if (!target || !running) return;
-    const { chromium } = await running;
-    await chromium.send("Target.closeTarget", { targetId: target }).catch(() => {});
-  }
+  });
+  const openPage = Effect.fn("BrowserSessions.openPage")(function* (tab: Tab) {
+    const engine = homeOf(tab);
+    const { creating, arrivals } = engine;
+    const { chromium, userAgent } = yield* browser(engine);
+    const scope = engine.scope;
+    if (closed || !scope) return yield* new BrowserError({ message: "The browser closed" });
+    const stillOpen = () => threads.get(tab.thread)?.tabs.includes(tab);
+    if (!stillOpen()) return yield* new BrowserError({ message: "This tab was closed." });
+    const browserContextId = yield* contextOf(tab, engine, chromium, scope);
+    if (!stillOpen()) return yield* new BrowserError({ message: "This tab was closed." });
+    // Target.attachedToTarget may arrive before createTarget returns. Publish its
+    // Deferred before letting any waiting attachment inspect the new target.
+    const gate = yield* Deferred.make<void>();
+    creating.add(gate);
+    const arrival = yield* Deferred.make<string, BrowserError>();
+    const create = Effect.gen(function* () {
+      const { targetId } = yield* browserIO(() =>
+        chromium.send("Target.createTarget", {
+          url: "about:blank",
+          newWindow: true,
+          browserContextId,
+        }),
+      );
+      if (closed || engine.scope !== scope)
+        return yield* new BrowserError({ message: "The browser closed" });
+      // A caller may have closed a new tab while createTarget was in flight.
+      if (!stillOpen()) {
+        yield* browserIO(() => chromium.send("Target.closeTarget", { targetId })).pipe(Effect.ignore);
+        return yield* new BrowserError({ message: "This tab was closed." });
+      }
+      tab.target = targetId;
+      arrivals.set(targetId, arrival);
+      return targetId as string;
+    });
+    const targetId = yield* create.pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          creating.delete(gate);
+          Deferred.doneUnsafe(gate, Effect.void);
+        }),
+      ),
+    );
+    const session = yield* Deferred.await(arrival).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          if (arrivals.get(targetId) === arrival) arrivals.delete(targetId);
+        }),
+      ),
+    );
+    if (closed || engine.scope !== scope)
+      return yield* new BrowserError({ message: "The browser closed" });
+    if (!stillOpen()) return yield* new BrowserError({ message: "This tab was closed." });
+    return yield* connect(engine, chromium, tab, targetId, session, userAgent);
+  });
+  /** The live page of a tab. A tab from an earlier session opens its address again. */
+  const liveEffect = Effect.fn("BrowserSessions.live")(function* (
+    tab: Tab,
+    signal?: AbortSignal,
+    restore = true,
+  ) {
+    // A profile may be shared. Cancel only this caller's wait for the process so
+    // a stopped action cannot create a new target after a delayed launch.
+    if (signal && !tab.page) yield* browser(homeOf(tab));
+    if (signal?.aborted) return yield* new BrowserError({ message: "The browser action was stopped." });
+    if (tab.page) return yield* joinSession(tab.page);
+    const opening = yield* Effect.forkIn(openPage(tab), owner);
+    tab.page = opening;
+    opening.addObserver((exit) => {
+      if (closed || tab.page !== opening) return;
+      if (Exit.isFailure(exit)) {
+        tab.page = undefined;
+        if (threads.get(tab.thread)?.tabs.includes(tab))
+          update(tab, { loading: false, error: browserError(Cause.squash(exit.cause)).message });
+        return;
+      }
+      const page = exit.value;
+      if (!threads.get(tab.thread)?.tabs.includes(tab)) {
+        const engine = homeOf(tab);
+        for (const [id, at] of engine.sessions) if (at.page === page) releasePage(engine, id);
+        return void Effect.runFork(closeTarget(tab));
+      }
+      // Only a restored tab gets automatic navigation. An agent's requested address
+      // belongs to its cancellable step, never to the shared page acquisition.
+      if (restore && !signal?.aborted && tab.state.url)
+        void page.navigate(tab.state.url).catch(() => {});
+    });
+    return yield* joinSession(opening);
+  });
+  const live = (tab: Tab, signal?: AbortSignal) =>
+    Effect.runPromise(liveEffect(tab, signal), { signal });
+  const existing = (tab: Tab) => tab.page && Effect.runPromise(joinSession(tab.page));
+  const closeTarget = Effect.fn("BrowserSessions.closeTarget")(
+    function* (tab: Tab) {
+      const { target } = tab;
+      const { running } = homeOf(tab);
+      if (!target || !running) return;
+      const { chromium } = yield* joinSession(running);
+      yield* browserIO(() => chromium.send("Target.closeTarget", { targetId: target }));
+    },
+    (effect) => Effect.ignore(effect),
+  );
   /** Drops the cookies of private tabs. One that opens from now on starts with none. */
-  async function forgetPrivate(engine: Engine) {
-    const { hidden, running } = engine;
-    engine.hidden = undefined;
-    if (!hidden || !running) return;
-    const { chromium } = await running;
-    await chromium.send("Target.disposeBrowserContext", { browserContextId: await hidden });
-  }
+  const forgetPrivate = Effect.fn("BrowserSessions.forgetPrivate")(
+    function* (engine: Engine) {
+      const { hidden, running } = engine;
+      engine.hidden = undefined;
+      if (!hidden || !running) return;
+      const { chromium } = yield* joinSession(running);
+      const browserContextId = yield* joinSession(hidden);
+      yield* browserIO(() => chromium.send("Target.disposeBrowserContext", { browserContextId }));
+    },
+    (effect) => Effect.ignore(effect),
+  );
   const isPrivate = ({ state }: Tab) => state.profile === privateProfile;
   function remove(tab: Tab) {
     const thread = threadOf(tab.thread);
@@ -511,12 +672,15 @@ export function browserService(options: {
     thread.tabs.splice(index, 1);
     if (thread.active === tab.state.id)
       thread.active = (thread.tabs[index] ?? thread.tabs[index - 1])?.state.id ?? null;
-    for (const [id, at] of sessions) if (at.tab === tab) sessions.delete(id);
+    const engine = homeOf(tab);
+    const pending = tab.target && engine.arrivals.get(tab.target);
+    if (pending)
+      Deferred.doneUnsafe(pending, Effect.fail(new BrowserError({ message: "This tab was closed." })));
+    for (const [id, at] of engine.sessions) if (at.tab === tab) releasePage(engine, id);
     if (thread.ask?.tab === tab.state.id) thread.answer?.(false, false);
     changed(tab.thread);
-    const engine = homeOf(tab);
-    void closeTarget(tab);
-    if (isPrivate(tab) && !tabs().some(isPrivate)) void forgetPrivate(engine).catch(() => {});
+    Effect.runFork(closeTarget(tab));
+    if (isPrivate(tab) && !tabs().some(isPrivate)) Effect.runFork(forgetPrivate(engine));
     if (!tabs().some((tab) => tab.page && homeOf(tab) === engine)) rest(engine);
   }
   /** Ends a browser without pages after a while. */
@@ -524,7 +688,7 @@ export function browserService(options: {
     clearTimeout(engine.idle);
     engine.idle = setTimeout(() => {
       if (files.running) return rest(engine);
-      void engine.running?.then(({ chromium }) => chromium.close());
+      if (engine.scope) Effect.runFork(Scope.close(engine.scope, Exit.void));
     }, 30_000);
     engine.idle.unref();
   }
@@ -533,8 +697,7 @@ export function browserService(options: {
     const engine = engineOf(id);
     for (const tab of tabs()) if (tab.state.profile === id) remove(tab);
     clearTimeout(engine.idle);
-    const started = await engine.running?.catch(() => undefined);
-    await started?.chromium.close();
+    if (engine.scope) await Effect.runPromise(Scope.close(engine.scope, Exit.void));
     await removeFolder(engine.folder).catch(() => {
       throw Error("The data of this profile is still in use. Try again in a moment.");
     });
@@ -550,21 +713,21 @@ export function browserService(options: {
     changed(id);
     return tab;
   }
-  async function go(tab: Tab, url: string) {
-    // A tab without a page opens its address as soon as it has one.
+  const goEffect = Effect.fn("BrowserSessions.go")(function* (tab: Tab, url: string) {
     if (!tab.page) {
       update(tab, { url, error: undefined, notice: undefined });
-      await live(tab);
-      return show(tab);
+      yield* liveEffect(tab);
+      for (const ws of viewers(tab)) yield* lookEffect(ws, { ...ws.data.view! });
+      return;
     }
-    await (await tab.page).navigate(url);
-  }
-  /** Starts the picture for the panels that already wait on this tab. */
-  async function show(tab: Tab) {
-    for (const ws of viewers(tab)) await look(ws, { ...ws.data.view! });
-  }
-
-  async function look(ws: BrowserSocket, view: Session["view"]) {
+    const page = yield* joinSession(tab.page);
+    yield* page.navigateEffect(url);
+  });
+  const go = (tab: Tab, url: string) => Effect.runPromise(goEffect(tab, url));
+  const lookEffect = Effect.fn("BrowserSessions.look")(function* (
+    ws: BrowserSocket,
+    view: Session["view"],
+  ) {
     const before = ws.data.view;
     ws.data.view = view;
     if (before && before.tab !== view?.tab) {
@@ -572,25 +735,34 @@ export function browserService(options: {
       if (old && !viewers(old).length && old.page) {
         for (const ack of old.waitingFrames.splice(0)) ack();
         // A window that closed cannot take back the styles it tried out.
-        void old.page
-          .then((page) => Promise.all([page.cast(false), page.mark({ do: "end" })]))
-          .catch(() => {});
+        yield* Effect.forkIn(
+          joinSession(old.page).pipe(
+            Effect.flatMap((page) =>
+              Effect.all([page.castEffect(false), browserIO(() => page.mark({ do: "end" }))], {
+                concurrency: "unbounded",
+              }),
+            ),
+            Effect.ignore,
+          ),
+          owner,
+        );
       }
     }
     if (!view) return;
-    const tab = find(view.tab);
+    const tab = yield* Effect.try({ try: () => find(view.tab), catch: browserError });
     // A tab without an address shows the workbench's own start page.
     if (!tab.page && !tab.state.url) return;
-    const page = await live(tab);
+    const page = yield* liveEffect(tab);
     if (ws.data.view !== view) return;
-    await page.resize(tab.state.viewport ?? view.size);
+    yield* page.shape({ room: tab.state.viewport ?? view.size });
     if (ws.data.view !== view) return;
     // Another window that shows the page has to know its new size too.
     for (const ws of viewers(tab)) send(ws, { type: "viewing", tab: view.tab, ...page.drawn });
     if (page.casting && before?.tab === view.tab) return;
     for (const ack of tab.waitingFrames.splice(0)) ack();
-    await page.cast(true);
-  }
+    yield* page.castEffect(true);
+  });
+  const look = (ws: BrowserSocket, view: Session["view"]) => Effect.runPromise(lookEffect(ws, view));
   async function request(ws: BrowserSocket, message: BrowserRequest) {
     if (ws.data.device !== undefined && hostOnly.has(message.type))
       throw Error("Only W Code on that computer can do this.");
@@ -636,8 +808,7 @@ export function browserService(options: {
         return go(find(message.tab), url);
       }
       case "input": {
-        const { page } = find(message.tab);
-        return (await page)?.input(message.input);
+        return (await existing(find(message.tab)))?.input(message.input);
       }
       case "history":
         return (await live(find(message.tab))).go(message.delta);
@@ -646,17 +817,17 @@ export function browserService(options: {
         // After a failure the page itself is not at the address on show.
         if (tab.state.error || !tab.page) return go(tab, tab.state.url);
         update(tab, { notice: undefined });
-        return void (await (await tab.page).reload(message.hard));
+        return void (await (await live(tab)).reload(message.hard));
       }
       case "zoom": {
         const tab = find(message.tab);
         update(tab, { zoom: nextZoom(tab.state.zoom, message.step) });
-        await (await tab.page)?.zoom(tab.state.zoom);
+        await (await existing(tab))?.zoom(tab.state.zoom);
         return resized(tab);
       }
       case "find": {
         const { tab, query, step } = message;
-        const page = await find(tab).page;
+        const page = await existing(find(tab));
         if (page)
           send(ws, { type: "found", tab, query, ...(await page.find(query.slice(0, 200), step)) });
         return;
@@ -667,7 +838,7 @@ export function browserService(options: {
         return send(ws, { type: "clipboard", text: await (await live(find(message.tab))).copy() });
       case "mark": {
         const { tab, step } = message;
-        const page = await find(tab).page;
+        const page = await existing(find(tab));
         const marks = (await page?.mark(step).catch(() => null)) ?? null;
         if (step.do !== "end") send(ws, { type: "marks", tab, marks });
         return;
@@ -694,7 +865,7 @@ export function browserService(options: {
       case "scheme": {
         const tab = find(message.tab);
         update(tab, { scheme: message.scheme });
-        return void (await (await tab.page)?.scheme(message.scheme));
+        return void (await (await existing(tab))?.scheme(message.scheme));
       }
       case "console": {
         ws.data.console = message.tab ?? undefined;
@@ -752,7 +923,7 @@ export function browserService(options: {
         return send(ws, { type: "signIns", sites: signInSites(message.profile) });
       case "importSignIns": {
         const cookies = signInCookies(message.profile, message.sites);
-        const { chromium } = await browser(engineOf(known(message.into)));
+        const { chromium } = await Effect.runPromise(browser(engineOf(known(message.into))));
         // One by one, since Chromium refuses a whole list for one cookie it does not accept.
         const results = await Promise.allSettled(
           cookies.map((cookie) => chromium.send("Storage.setCookies", { cookies: [cookie] })),
@@ -765,7 +936,9 @@ export function browserService(options: {
         return send(ws, { type: "signIns", status });
       }
       case "clearSignIns":
-        await (await browser(engineOf(known(message.into)))).chromium.send("Storage.clearCookies");
+        await (
+          await Effect.runPromise(browser(engineOf(known(message.into))))
+        ).chromium.send("Storage.clearCookies");
         return send(ws, {
           type: "signIns",
           status: `All cookies of ${message.into ? "this profile" : "the built-in browser"} are gone.`,
@@ -799,12 +972,14 @@ export function browserService(options: {
     changed(thread);
   }
   /** Fits a tab to its fixed size, or to the panel that shows it. */
-  async function resized(tab: Tab) {
-    const page = await tab.page;
+  async function resized(tab: Tab, signal?: AbortSignal) {
+    const page = tab.page && (await Effect.runPromise(joinSession(tab.page), { signal }));
+    signal?.throwIfAborted();
     if (!page) return;
     const [viewer] = viewers(tab);
     const size = tab.state.viewport ?? viewer?.data.view?.size ?? defaultSize;
-    await page.resize(size);
+    await page.resize(size, signal);
+    signal?.throwIfAborted();
     for (const ws of viewers(tab)) send(ws, { type: "viewing", tab: tab.state.id, ...page.drawn });
   }
 
@@ -812,9 +987,12 @@ export function browserService(options: {
     maxPayloadLength: 1024 * 1024,
     idleTimeout: 0,
     open(ws) {
+      if (closed) return ws.close(1001, "Closed");
+      signingIn.add(ws);
       ws.data.timer = setTimeout(() => ws.close(1008, "Sign in timed out"), 5000);
     },
     message(ws, raw) {
+      if (closed) return;
       if (typeof raw !== "string") {
         if (sockets.has(ws)) ws.data.recording?.sink.write(raw);
         return;
@@ -831,12 +1009,13 @@ export function browserService(options: {
         if (message.type !== "open" || (device === undefined && message.token !== token))
           return ws.close(1008, "Not signed in");
         clearTimeout(ws.data.timer);
+        signingIn.delete(ws);
         sockets.add(ws);
         if (message.scale > 1) scale = Math.min(3, message.scale);
         return send(ws, {
           type: "ready",
           device: ws.data.device !== undefined,
-          available: !!program,
+          available: launcher.available,
           threads: Object.fromEntries([...threads].map(([id, thread]) => [id, stateOf(id, thread)])),
           profiles: profiles.list(),
         });
@@ -850,6 +1029,7 @@ export function browserService(options: {
     },
     close(ws) {
       clearTimeout(ws.data.timer);
+      signingIn.delete(ws);
       if (!sockets.delete(ws)) return;
       void look(ws, undefined).catch(() => {});
       void finishRecording(ws).catch(() => {});
@@ -857,7 +1037,7 @@ export function browserService(options: {
   };
 
   /** Asks the user in the browser panel. Ends with the turn, or when the user takes over. */
-  async function approve(
+  const approve = Effect.fn("BrowserSessions.approve")(function* (
     id: string,
     action: string,
     site: string,
@@ -866,85 +1046,137 @@ export function browserService(options: {
   ) {
     const thread = threadOf(id);
     if (thread.allowed.has(site)) return;
-    const { promise, resolve } = Promise.withResolvers<boolean>();
+    if (signal.aborted) return yield* new BrowserError({ message: "The browser action was stopped." });
+    const answer = yield* Deferred.make<boolean>();
     thread.ask = { id: crypto.randomUUID(), tab: tab?.state.id, action, site };
     thread.answer = (allow, always) => {
-      if (allow && always) thread.allowed.add(site);
-      resolve(allow);
+      if (Deferred.doneUnsafe(answer, Effect.succeed(allow)) && allow && always)
+        thread.allowed.add(site);
     };
-    const refuse = () => resolve(false);
+    const refuse = () => Deferred.doneUnsafe(answer, Effect.succeed(false));
     signal.addEventListener("abort", refuse);
     changed(id);
     broadcast({ type: "show", thread: id });
-    try {
-      if (!(await promise)) throw Error("The user did not allow this browser action.");
-    } finally {
-      signal.removeEventListener("abort", refuse);
-      thread.ask = thread.answer = undefined;
-      changed(id);
-    }
-  }
-  /**
-   * Runs one agent step on a thread's browser. Steps of a thread never overlap. `act` steps
-   * follow the permission mode, judged by the page they act on or, with `url`, the one they open.
-   */
-  function step<T>(
+    const allowed = yield* Deferred.await(answer).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          signal.removeEventListener("abort", refuse);
+          thread.ask = thread.answer = undefined;
+          if (threads.get(id) === thread) changed(id);
+        }),
+      ),
+    );
+    if (!allowed)
+      return yield* new BrowserError({ message: "The user did not allow this browser action." });
+  });
+  /** Steps in a thread never overlap. A failed or interrupted step releases its permit. */
+  function stepEffect<T>(
     context: AgentContext,
-    name: string | ((tab: Tab | undefined) => Promise<string>),
+    name: string | ((tab: Tab | undefined, signal: AbortSignal) => Promise<string>),
     kind: { act: boolean; url?: string; tab?: string },
     work: (tab: Tab | undefined, signal: AbortSignal) => Promise<T>,
-  ): Promise<T> {
-    const thread = threadOf(context.thread);
-    const next = thread.queue.then(async () => {
-      if (thread.stopped)
-        throw Error("The user stopped browser control. Do not try again until they say so.");
-      const signal = context.signal
-        ? AbortSignal.any([thread.halt.signal, context.signal])
-        : thread.halt.signal;
-      signal.throwIfAborted();
-      const wanted = kind.tab ?? thread.active;
-      const tab = thread.tabs.find((tab) => tab.state.id === wanted);
-      if (kind.tab && !tab) throw Error("There is no such tab in this thread.");
-      const label = typeof name === "string" ? name : await name(tab);
-      if (kind.act) {
-        const site = siteOf(kind.url ?? tab?.state.url ?? "");
-        const rule = pageActionRule(context.access, kind.url ?? tab?.state.url ?? "");
-        if (rule === "deny")
-          throw Error("This turn is read-only, so it can look at pages and not use them.");
-        if (rule === "ask") {
-          await approve(context.thread, label, site, tab, signal);
-          if (!kind.url && siteOf(tab?.state.url ?? "") !== site)
-            throw Error("The page moved to another site while the user was asked. Read it again.");
+  ) {
+    const stopped = new BrowserError({ message: "The browser action was stopped." });
+    return Effect.suspend(() => {
+      const thread = threadOf(context.thread);
+      return Effect.gen(function* () {
+        if (closed || threads.get(context.thread) !== thread) return yield* stopped;
+        if (thread.stopped)
+          return yield* new BrowserError({
+            message: "The user stopped browser control. Do not try again until they say so.",
+          });
+        const signal = context.signal
+          ? AbortSignal.any([thread.halt.signal, context.signal])
+          : thread.halt.signal;
+        if (signal.aborted) return yield* stopped;
+        const halted = Effect.callback<never, BrowserError>((resume) => {
+          const halt = () => resume(Effect.fail(stopped));
+          if (signal.aborted) return halt();
+          signal.addEventListener("abort", halt);
+          return Effect.sync(() => signal.removeEventListener("abort", halt));
+        });
+        const wanted = kind.tab ?? thread.active;
+        const tab = thread.tabs.find((tab) => tab.state.id === wanted);
+        if (kind.tab && !tab)
+          return yield* new BrowserError({ message: "There is no such tab in this thread." });
+        const label =
+          typeof name === "string"
+            ? name
+            : yield* Effect.raceFirst(
+                Effect.tryPromise({
+                  try: (interrupted) => name(tab, AbortSignal.any([signal, interrupted])),
+                  catch: browserError,
+                }),
+                halted,
+              );
+        if (signal.aborted) return yield* stopped;
+        if (kind.act) {
+          const site = siteOf(kind.url ?? tab?.state.url ?? "");
+          const rule = pageActionRule(context.access, kind.url ?? tab?.state.url ?? "");
+          if (rule === "deny")
+            return yield* new BrowserError({
+              message: "This turn is read-only, so it can look at pages and not use them.",
+            });
+          if (rule === "ask") {
+            yield* approve(context.thread, label, site, tab, signal);
+            if (!kind.url && siteOf(tab?.state.url ?? "") !== site)
+              return yield* new BrowserError({
+                message: "The page moved to another site while the user was asked. Read it again.",
+              });
+          }
         }
-      }
-      clearTimeout(thread.resting);
-      thread.agent = label;
-      changed(context.thread);
-      const halted = Promise.withResolvers<never>();
-      const halt = () => halted.reject(Error("The browser action was stopped."));
-      halted.promise.catch(() => {});
-      signal.addEventListener("abort", halt);
-      try {
-        signal.throwIfAborted();
-        return await Promise.race([work(tab, signal), halted.promise]);
-      } finally {
-        signal.removeEventListener("abort", halt);
-        thread.resting = setTimeout(() => {
-          thread.agent = undefined;
-          changed(context.thread);
-        }, 2500);
-      }
+        if (signal.aborted) return yield* stopped;
+        clearTimeout(thread.resting);
+        thread.agent = label;
+        changed(context.thread);
+        // A Promise does not stop when its waiting fiber is interrupted. Signal the
+        // operation, then wait for its cancellation cleanup before releasing the permit.
+        let active: Promise<T> | undefined;
+        return yield* Effect.tryPromise({
+          try: (interrupted) => {
+            const action = AbortSignal.any([signal, interrupted]);
+            action.throwIfAborted();
+            return (active = work(tab, action));
+          },
+          catch: (cause) => (signal.aborted ? stopped : browserError(cause)),
+        }).pipe(
+          Effect.onInterrupt(() =>
+            Effect.promise(async () => {
+              await active?.catch(() => {});
+            }),
+          ),
+          Effect.raceFirst(halted),
+          Effect.ensuring(
+            Effect.sync(() => {
+              if (closed || threads.get(context.thread) !== thread) return;
+              thread.resting = setTimeout(() => {
+                thread.agent = undefined;
+                changed(context.thread);
+              }, 2500);
+            }),
+          ),
+        );
+      }).pipe(thread.gate.withPermit);
     });
-    thread.queue = next.catch(() => {});
-    return next;
+  }
+  function step<T>(
+    context: AgentContext,
+    name: string | ((tab: Tab | undefined, signal: AbortSignal) => Promise<string>),
+    kind: { act: boolean; url?: string; tab?: string },
+    work: (tab: Tab | undefined, signal: AbortSignal) => Promise<T>,
+  ) {
+    return Effect.runPromise(stepEffect(context, name, kind, work));
   }
   const agent = {
     step,
+    stepEffect,
+    liveEffect,
     tabs: (id: string) => stateOf(id, threadOf(id)),
     live,
     logs: (tab: Tab) => tab.logs,
     /** The window that shows a tab records it, since only there is a picture that moves. */
-    async record(tab: Tab) {
+    async record(tab: Tab, signal?: AbortSignal) {
+      signal?.throwIfAborted();
       if ([...sockets].some((ws) => ws.data.recording?.tab === tab.state.id))
         throw Error("This tab is already being recorded.");
       const [ws] = viewers(tab);
@@ -955,9 +1187,14 @@ export function browserService(options: {
       const { promise, resolve } = Promise.withResolvers<void>();
       ws.data.started = resolve;
       send(ws, { type: "recording", on: true });
-      await within(promise, 5000, "The browser panel did not start to record.");
+      try {
+        await within(promise, 5000, "The browser panel did not start to record.", signal);
+      } finally {
+        if (ws.data.started === resolve) ws.data.started = undefined;
+      }
     },
-    async stopRecording(tab: Tab) {
+    async stopRecording(tab: Tab, signal?: AbortSignal) {
+      signal?.throwIfAborted();
       const ws = [...sockets].find((ws) => ws.data.recording?.tab === tab.state.id);
       if (!ws) {
         // It ends by itself when the user shows another tab.
@@ -968,26 +1205,58 @@ export function browserService(options: {
       const { promise, resolve } = Promise.withResolvers<Recording>();
       ws.data.ended = resolve;
       send(ws, { type: "recording", on: false });
-      return within(promise, 10_000, "The browser panel did not finish the video.");
+      try {
+        return await within(promise, 10_000, "The browser panel did not finish the video.", signal);
+      } finally {
+        if (ws.data.ended === resolve) ws.data.ended = undefined;
+      }
     },
-    async view(tab: Tab, size: Size | null | undefined, scheme: BrowserTab["scheme"] | undefined) {
+    async view(
+      tab: Tab,
+      size: Size | null | undefined,
+      scheme: BrowserTab["scheme"] | undefined,
+      signal?: AbortSignal,
+    ) {
+      signal?.throwIfAborted();
       if (size !== undefined) {
         update(tab, { viewport: size ?? undefined });
-        await resized(tab);
+        await resized(tab, signal);
       }
-      const page = await live(tab);
+      const page = await live(tab, signal);
+      signal?.throwIfAborted();
       if (scheme) {
         update(tab, { scheme });
-        await page.scheme(scheme);
+        await page.scheme(scheme, signal);
       }
       return page.size;
     },
-    async open(id: string, url: string, tab: Tab | undefined) {
+    async open(id: string, url: string, tab: Tab | undefined, signal?: AbortSignal) {
+      signal?.throwIfAborted();
       const address = webAddress(url);
       if (!address) throw Error("Only http and https pages open in the built-in browser.");
       const target = tab ?? open(id);
       broadcast({ type: "show", thread: id });
-      await go(target, address);
+      const visit = Effect.gen(function* () {
+        const first = !target.page;
+        const page = yield* liveEffect(target, signal, false);
+        if (signal?.aborted || closed || !threads.get(id)?.tabs.includes(target))
+          return yield* new BrowserError({ message: "The browser action was stopped." });
+        yield* page.navigateEffect(address, signal);
+        if (first) for (const ws of viewers(target)) yield* lookEffect(ws, { ...ws.data.view! });
+      });
+      try {
+        await Effect.runPromise(visit, { signal });
+      } catch (error) {
+        if (
+          signal?.aborted &&
+          !tab &&
+          !target.state.url &&
+          !closed &&
+          threads.get(id)?.tabs.includes(target)
+        )
+          remove(target);
+        throw error;
+      }
       return target;
     },
   };
@@ -1008,21 +1277,62 @@ export function browserService(options: {
       threads.delete(id);
     },
     async close() {
+      if (closed) return;
       closed = true;
-      save();
-      for (const thread of threads.values()) {
-        clearTimeout(thread.resting);
-        thread.halt.abort();
-      }
-      for (const ws of sockets) ws.close(1001, "Closed");
-      await Promise.all(
-        [...engines.values()].map(async ({ idle, running }) => {
-          clearTimeout(idle);
-          const started = await running?.catch(() => undefined);
-          await started?.chromium.close();
-        }),
+      // Register before flushing SQLite. Scope runs every finalizer, in reverse order,
+      // and retains failures from both the flush and the independent release operations.
+      await Effect.runPromise(
+        Effect.scoped(
+          Effect.gen(function* () {
+            yield* Effect.addFinalizer(() => Effect.sync(() => files.close()));
+            yield* Effect.addFinalizer(() => Scope.close(owner, Exit.void));
+            for (const engine of engines.values()) clearTimeout(engine.idle);
+            const recordings: Promise<void>[] = [];
+            yield* Effect.addFinalizer(() => Effect.promise(() => Promise.allSettled(recordings)));
+            for (const ws of [...sockets].reverse())
+              yield* Effect.addFinalizer(() =>
+                Effect.sync(() => {
+                  recordings.push(finishRecording(ws));
+                  ws.close(1001, "Closed");
+                }),
+              );
+            for (const ws of [...signingIn].reverse())
+              yield* Effect.addFinalizer(() =>
+                Effect.sync(() => {
+                  clearTimeout(ws.data.timer);
+                  signingIn.delete(ws);
+                  ws.close(1001, "Closed");
+                }),
+              );
+            for (const thread of threads.values())
+              yield* Effect.addFinalizer(() =>
+                Effect.sync(() => {
+                  clearTimeout(thread.resting);
+                  thread.halt.abort();
+                }),
+              );
+            yield* Effect.try({ try: save, catch: browserError });
+          }),
+        ),
       );
-      files.close();
     },
   };
 }
+
+export class BrowserSessions extends Context.Service<BrowserSessions, ReturnType<typeof makeBrowser>>()(
+  "w-code/BrowserSessions",
+) {}
+
+export const browserLayer = (options: BrowserOptions) =>
+  Layer.effect(
+    BrowserSessions,
+    Effect.gen(function* () {
+      const launcher = yield* ChromiumLauncher;
+      return yield* Effect.acquireRelease(
+        Effect.try({ try: () => makeBrowser(options, launcher), catch: browserError }),
+        (sessions) => Effect.promise(() => sessions.close()),
+      );
+    }),
+  );
+
+export const browserService = (options: BrowserOptions) => makeBrowser(options, nativeLauncher());

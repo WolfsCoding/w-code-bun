@@ -1,7 +1,9 @@
+import * as Context from "effect/Context";
+import * as Data from "effect/Data";
+import * as Effect from "effect/Effect";
 import type { Attachment, FollowUp, Message } from "@w-code/contracts";
 import { attachLimits } from "@w-code/contracts/attachments";
 import { attachmentLabel, attachmentPrompt } from "@w-code/web/chat/attachments";
-import type { Session } from "./session";
 
 /** A file the user picked on the phone. */
 export type Picked = {
@@ -24,20 +26,100 @@ const inlineText = 32 * 1024;
 const inlineTotal = 120_000;
 const PART = 2 * 1024 * 1024;
 
-async function readText(file: Picked) {
-  try {
-    const text = new TextDecoder("utf-8", { fatal: true }).decode(await file.read(0, file.size));
-    return text.includes("\0") ? undefined : text;
-  } catch {}
+export class AttachmentError extends Data.TaggedError("AttachmentError")<{
+  message: string;
+  cause?: unknown;
+}> {}
+export const attachmentError = (cause: unknown) =>
+  new AttachmentError({ cause, message: cause instanceof Error ? cause.message : String(cause) });
+const refused = (message: string) => Effect.fail(new AttachmentError({ message }));
+const read = (file: Picked, offset: number, length: number) =>
+  Effect.tryPromise({ try: () => file.read(offset, length), catch: attachmentError });
+
+/** Unreadable or binary content falls back to copying the file unchanged. */
+const readText = (file: Picked) =>
+  read(file, 0, file.size).pipe(
+    Effect.flatMap((bytes) =>
+      Effect.try({
+        try: () => new TextDecoder("utf-8", { fatal: true }).decode(bytes),
+        catch: attachmentError,
+      }),
+    ),
+    Effect.map((text) => (text.includes("\0") ? undefined : text)),
+    Effect.orElseSucceed(() => undefined),
+  );
+
+type UploadArgs = [file: Picked, part: number, progress: (sent: number) => void];
+export class FileUploads extends Context.Service<
+  FileUploads,
+  {
+    upload: (...args: UploadArgs) => Effect.Effect<string, AttachmentError>;
+  }
+>()("@w-code/mobile/FileUploads") {}
+
+/** One id per file. Each offset is acknowledged before the next part is read. */
+export function makeUploads<E>(
+  write: (query: string, bytes: Uint8Array<ArrayBuffer>) => Effect.Effect<string, E>,
+) {
+  const upload = Effect.fn("FileUploads.upload")(function* (
+    file: Picked,
+    part: number,
+    progress: (sent: number) => void,
+  ) {
+    const id = crypto.randomUUID();
+    const name = yield* Effect.try({ try: () => encodeURIComponent(file.name), catch: attachmentError });
+    let path = "";
+    let offset = 0;
+    do {
+      const bytes = yield* read(file, offset, part);
+      if (!bytes.length && offset < file.size) return yield* refused("This file could not be read.");
+      const query = `upload=${id}&name=${name}&offset=${offset}`;
+      path = yield* write(query, bytes).pipe(Effect.mapError(attachmentError));
+      offset += bytes.length;
+      progress(offset);
+    } while (offset < file.size);
+    return path;
+  });
+  return FileUploads.of({ upload });
 }
 
-/** Copies what goes into no message to the computer. One that fails does not keep the others back. */
-export async function attachFiles(
-  session: Pick<Session, "upload">,
+/** A batch runs in the owning session, including reads of files that never need an upload. */
+export type AttachmentTarget = {
+  upload: (...args: UploadArgs) => Promise<string>;
+  runFiles?: <A, E>(work: Effect.Effect<A, E, FileUploads>, signal?: AbortSignal) => Promise<A>;
+};
+export function runFiles<A, E>(
+  target: AttachmentTarget,
+  work: Effect.Effect<A, E, FileUploads>,
+  signal?: AbortSignal,
+) {
+  if (signal?.aborted) return Effect.runPromise(Effect.interrupt);
+  if (target.runFiles) return target.runFiles(work, signal);
+  // Keep the original upload-only adapter usable for standalone callers.
+  return Effect.runPromise(
+    work.pipe(
+      Effect.provideService(FileUploads, {
+        upload: (file, part, progress) =>
+          Effect.tryPromise({
+            try: (cancel) =>
+              target.upload(file, part, (sent) => {
+                if (!cancel.aborted) progress(sent);
+              }),
+            catch: attachmentError,
+          }),
+      }),
+    ),
+    { signal },
+  );
+}
+
+/** Only successful files spend the draft's remaining budget. Interruption stops the whole batch. */
+export const attachFilesEffect = Effect.fn("FileUploads.attachFiles")(function* (
   picked: Picked[],
   current: Attachment[],
   progress: (part: number) => void = () => {},
 ) {
+  const uploads = yield* FileUploads;
   const added: Attachment[] = [];
   const failed: string[] = [];
   const total = picked.reduce((sum, { size }) => sum + size, 0) || 1;
@@ -45,30 +127,42 @@ export async function attachFiles(
   let room = inlineTotal - current.reduce((sum, { text }) => sum + (text?.length ?? 0), 0);
   let imageRoom =
     attachLimits.images - current.reduce((sum, { image, size = 0 }) => sum + (image ? size : 0), 0);
-  for (const file of picked) {
+  const attach = Effect.fn("FileUploads.attach")(function* (file: Picked) {
     const { name, size } = file;
-    try {
-      if (current.length + added.length >= attachLimits.count)
-        throw Error(`Attach up to ${attachLimits.count} files to one message.`);
-      if (size > attachLimits.file) throw Error("Attach files up to 2 GB each.");
-      const image = size <= Math.min(attachLimits.image, imageRoom) ? file.image : undefined;
-      const text = !file.image && size <= Math.min(inlineText, room) ? await readText(file) : undefined;
-      if (text !== undefined) {
-        room -= text.length;
-        added.push({ name, text });
-        continue;
-      }
-      const path = await session.upload(file, PART, (sent) => progress((done + sent) / total));
-      if (image) imageRoom -= size;
-      added.push({ name, ...(image ? { image } : {}), file: path, size });
-    } catch (error) {
-      failed.push(name + ": " + (error instanceof Error ? error.message : String(error)));
-    } finally {
-      done += size;
-      progress(done / total);
+    if (current.length + added.length >= attachLimits.count)
+      return yield* refused(`Attach up to ${attachLimits.count} files to one message.`);
+    if (size > attachLimits.file) return yield* refused("Attach files up to 2 GB each.");
+    const image = size <= Math.min(attachLimits.image, imageRoom) ? file.image : undefined;
+    const text = !file.image && size <= Math.min(inlineText, room) ? yield* readText(file) : undefined;
+    if (text !== undefined) {
+      room -= text.length;
+      return { name, text };
     }
+    const path = yield* uploads.upload(file, PART, (sent) => progress((done + sent) / total));
+    if (image) imageRoom -= size;
+    return { name, ...(image ? { image } : {}), file: path, size };
+  });
+  for (const file of picked) {
+    yield* attach(file).pipe(
+      Effect.match({
+        onSuccess: (attachment) => added.push(attachment),
+        onFailure: (error) => failed.push(file.name + ": " + error.message),
+      }),
+    );
+    done += file.size;
+    progress(done / total);
   }
   return { added, failed };
+});
+
+export function attachFiles(
+  session: AttachmentTarget,
+  picked: Picked[],
+  current: Attachment[],
+  progress?: (part: number) => void,
+  signal?: AbortSignal,
+) {
+  return runFiles(session, attachFilesEffect(picked, current, progress), signal);
 }
 
 /** T3 Code's text for a message that holds only files. */

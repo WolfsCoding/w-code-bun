@@ -1,11 +1,25 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { maxDeviceText, type Device, type DeviceAction, type DeviceKey } from "@w-code/devices";
-import { call, deviceFrame, deviceVideo } from "../app/api";
+import * as Effect from "effect/Effect";
+import { runtime, deviceFrame } from "../app/api";
+import { callEffect, invalidResponse, post } from "../app/transport";
 import { playVideo } from "./video";
 
 /** Milliseconds from the start of one picture to the next. */
 const pace = 150;
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+function visibility(hidden: boolean) {
+  return Effect.callback<void>((resume) => {
+    const remove = () => document.removeEventListener("visibilitychange", changed);
+    function changed() {
+      if (document.hidden !== hidden) return;
+      remove();
+      resume(Effect.void);
+    }
+    document.addEventListener("visibilitychange", changed);
+    changed();
+    return Effect.sync(remove);
+  });
+}
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 const keys: Record<string, DeviceKey> = {
@@ -21,7 +35,7 @@ const isMove = (action: DeviceAction) => action.type === "touch" && action.phase
 /** Sends actions in order, one at a time. What was typed meanwhile goes along in one piece. */
 export function useDeviceInput(id: string, failed: (problem: string) => void) {
   const queue = useRef<{ items: DeviceAction[]; busy: boolean }>({ items: [], busy: false });
-  return async (action: DeviceAction) => {
+  return (action: DeviceAction) => {
     const { current } = queue;
     const last = current.items.at(-1);
     if (action.type === "text") {
@@ -37,17 +51,26 @@ export function useDeviceInput(id: string, failed: (problem: string) => void) {
       }
     } else if (isMove(action) && last && isMove(last)) current.items.splice(-1, 1, action);
     else current.items.push(action);
-    if (current.busy) return;
+    if (current.busy) return Promise.resolve();
     current.busy = true;
     failed("");
-    try {
-      for (let next; (next = current.items.shift());) await call("deviceAction", id, next);
-    } catch (error) {
-      current.items = [];
-      failed(message(error));
-    } finally {
-      current.busy = false;
-    }
+    return runtime.runPromise(
+      Effect.gen(function* () {
+        for (let next; (next = current.items.shift());) yield* callEffect("deviceAction", id, next);
+      }).pipe(
+        Effect.catch((error) =>
+          Effect.sync(() => {
+            current.items = [];
+            failed(message(error));
+          }),
+        ),
+        Effect.ensuring(
+          Effect.sync(() => {
+            current.busy = false;
+          }),
+        ),
+      ),
+    );
   };
 }
 
@@ -75,20 +98,11 @@ export function DeviceScreen({
 
   useEffect(() => {
     if (!visible) return;
-    let live = true;
     let film = "VideoDecoder" in window;
-    let end = () => {};
-    const hide = () => document.hidden && end();
-    document.addEventListener("visibilitychange", hide);
-    const seen = () =>
-      new Promise<void>((resolve) => {
-        if (!document.hidden) return resolve();
-        document.addEventListener("visibilitychange", () => resolve(), { once: true });
-      });
     /** Paints the picture after `turns` quarter turns clockwise. */
     function paint(picture: CanvasImageSource, w: number, h: number, turns = 0) {
       const to = canvas.current;
-      if (!live || !to) return;
+      if (!to) return;
       const [width, height] = turns % 2 ? [h, w] : [w, h];
       if (to.width !== width || to.height !== height) {
         to.width = width;
@@ -102,48 +116,63 @@ export function DeviceScreen({
       setProblem("");
       onShape?.(width > height);
     }
-    async function video() {
-      const reader = (await deviceVideo(id)).getReader();
-      end = () => void reader.cancel().catch(() => {});
-      if (!live || document.hidden) end();
-      try {
-        return await playVideo(reader, (frame, turns) => {
-          filming.current = true;
-          paint(frame, frame.displayWidth, frame.displayHeight, turns);
-        });
-      } finally {
-        filming.current = false;
-      }
-    }
-    void (async () => {
-      while (live) {
-        await seen();
-        if (!live) return;
-        if (film) {
-          const shown = await video().catch(() => false);
-          if (!live) return;
-          // Pictures work on a device that cannot send video.
-          film = shown || document.hidden;
-          continue;
-        }
-        const started = performance.now();
-        try {
-          const picture = await createImageBitmap(await deviceFrame(id));
-          paint(picture, picture.width, picture.height);
-          picture.close();
-        } catch (error) {
-          if (!live) return;
+    const video = Effect.gen(function* () {
+      const response = yield* post("deviceVideo", [id]);
+      return yield* Effect.acquireUseRelease(
+        Effect.try({ try: () => response.body!.getReader(), catch: invalidResponse }),
+        (reader) =>
+          Effect.tryPromise({
+            try: (signal) =>
+              playVideo(reader, (frame, turns) => {
+                if (signal.aborted) return;
+                filming.current = true;
+                paint(frame, frame.displayWidth, frame.displayHeight, turns);
+              }),
+            catch: invalidResponse,
+          }),
+        (reader) =>
+          Effect.tryPromise(() => reader.cancel()).pipe(
+            Effect.ignore,
+            Effect.ensuring(
+              Effect.sync(() => {
+                reader.releaseLock();
+                filming.current = false;
+              }),
+            ),
+          ),
+      );
+    }).pipe(Effect.orElseSucceed(() => false));
+    const picture = Effect.gen(function* () {
+      const response = yield* post("deviceFrame", [id]);
+      const blob = yield* Effect.tryPromise({ try: () => response.blob(), catch: invalidResponse });
+      yield* Effect.acquireUseRelease(
+        Effect.tryPromise({ try: () => createImageBitmap(blob), catch: invalidResponse }),
+        (frame) => Effect.sync(() => paint(frame, frame.width, frame.height)),
+        (frame) => Effect.sync(() => frame.close()),
+      );
+    }).pipe(
+      Effect.catch((error) =>
+        Effect.gen(function* () {
           setProblem(message(error));
-          await wait(1000);
+          yield* Effect.sleep(1000);
+        }),
+      ),
+    );
+    return runtime.runCallback(
+      Effect.gen(function* () {
+        while (true) {
+          yield* visibility(false);
+          if (film) {
+            // A hidden window pauses video. A device without video falls back to screenshots.
+            film = yield* Effect.raceFirst(video, visibility(true).pipe(Effect.as(true)));
+            continue;
+          }
+          const started = performance.now();
+          yield* picture;
+          yield* Effect.sleep(Math.max(0, pace - (performance.now() - started)));
         }
-        await wait(Math.max(0, pace - (performance.now() - started)));
-      }
-    })();
-    return () => {
-      live = false;
-      end();
-      document.removeEventListener("visibilitychange", hide);
-    };
+      }),
+    );
   }, [id, visible]);
 
   function place(e: { clientX: number; clientY: number }) {

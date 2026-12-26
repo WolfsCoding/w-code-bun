@@ -1,32 +1,21 @@
-import { useEffect, useRef } from "react";
-import type { SyncChanges } from "@w-code/contracts/sync";
-import { call, listen } from "./api";
+import * as Effect from "effect/Effect";
+import { useEffect, useRef, useState } from "react";
+import type { Info } from "@w-code/contracts";
+import { listen, runtime } from "./api";
+import { stateWriter, type Apply } from "./persist";
+import { onChanges } from "./subscriptions";
 
 /** Hands `apply` what other windows and devices changed on this host. */
-export function useSync(apply: (changes: SyncChanges) => void) {
+export function useSync(info: Info, apply: Apply) {
   const latest = useRef(apply);
   latest.current = apply;
-  useEffect(() => {
-    let live = true;
-    let asking = false;
-    let again = false;
-    async function ask() {
-      if (asking) {
-        again = true;
-        return;
-      }
-      asking = true;
-      do {
-        again = false;
-        const changes = await call("sync").catch(() => undefined);
-        if (live && changes) latest.current(changes);
-      } while (live && again);
-      asking = false;
-    }
-    const stop = listen(() => void ask());
-    return () => {
-      live = false;
-      stop();
-    };
-  }, []);
+  const [writer] = useState(() => stateWriter(info, (...args) => latest.current(...args)));
+  useEffect(
+    () =>
+      runtime.runCallback(
+        onChanges(listen, writer.refresh.pipe(Effect.catch((error) => Effect.logWarning(error)))),
+      ),
+    [writer],
+  );
+  return writer;
 }

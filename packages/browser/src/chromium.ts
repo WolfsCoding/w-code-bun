@@ -1,12 +1,13 @@
+import { Context, Data, Effect, Layer } from "effect";
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Readable, Writable } from "node:stream";
 
 export type Params = Record<string, unknown>;
 export type CdpEvent = { method: string; params: any; sessionId?: string };
 export type Chromium = {
-  send: (method: string, params?: Params, session?: string) => Promise<any>;
+  send: (method: string, params?: Params, session?: string, signal?: AbortSignal) => Promise<any>;
   pid: number | undefined;
   /** Pixels in a frame for one pixel of the page. */
   scale: number;
@@ -99,13 +100,27 @@ export function launchChromium(
     }
     if (chunk.length) parts.push(chunk);
   });
-  function send(method: string, params: Params = {}, sessionId?: string) {
+  function send(method: string, params: Params = {}, sessionId?: string, signal?: AbortSignal) {
+    if (signal?.aborted) return Promise.reject(signal.reason);
     if (gone) return Promise.reject(Error("The browser closed"));
     const id = ++last;
     const call = Promise.withResolvers<any>();
     waiting.set(id, call);
-    input.write(JSON.stringify({ id, method, params, sessionId }) + "\0");
-    return call.promise;
+    try {
+      input.write(JSON.stringify({ id, method, params, sessionId }) + "\0");
+    } catch (error) {
+      waiting.delete(id);
+      return Promise.reject(error);
+    }
+    if (!signal) return call.promise;
+    // The pipe cannot retract bytes already written. Discard a late reply and stop
+    // the caller before it can dispatch another command for this action.
+    const abort = () => {
+      if (waiting.delete(id)) call.reject(signal.reason);
+    };
+    signal.addEventListener("abort", abort, { once: true });
+    if (signal.aborted) abort();
+    return call.promise.finally(() => signal.removeEventListener("abort", abort));
   }
   return {
     send,
@@ -115,9 +130,115 @@ export function launchChromium(
     async close() {
       if (gone) return;
       send("Browser.close").catch(() => {});
-      const timer = setTimeout(() => child.kill(), 3000);
-      await exited;
-      clearTimeout(timer);
+      await Effect.runPromise(
+        Effect.promise(() => exited).pipe(
+          Effect.timeoutOrElse({
+            duration: 3000,
+            orElse: () =>
+              Effect.sync(() => child.kill()).pipe(Effect.andThen(Effect.promise(() => exited))),
+          }),
+        ),
+      );
     },
   };
 }
+
+export class BrowserError extends Data.TaggedError("BrowserError")<{
+  message: string;
+  cause?: unknown;
+}> {}
+
+export const browserError = (cause: unknown) =>
+  cause instanceof BrowserError
+    ? cause
+    : new BrowserError({ message: cause instanceof Error ? cause.message : String(cause), cause });
+export const browserIO = <A>(work: () => Promise<A>) =>
+  Effect.tryPromise({ try: work, catch: browserError });
+
+export class ChromiumLauncher extends Context.Service<
+  ChromiumLauncher,
+  {
+    available: boolean;
+    /** Maximum time for the version query and initial CDP configuration together. */
+    handshakeTimeoutMs?: number;
+    launch: (
+      folder: string,
+      scale: number,
+      onEvent: (event: CdpEvent) => void,
+    ) => Effect.Effect<Chromium, BrowserError>;
+  }
+>()("w-code/ChromiumLauncher") {}
+
+export function nativeLauncher() {
+  const program = findChromium();
+  return ChromiumLauncher.of({
+    available: !!program,
+    launch: (folder, scale, onEvent) =>
+      Effect.try({
+        try: () => {
+          if (!program)
+            throw Error(
+              "The built-in browser needs Microsoft Edge, Google Chrome or Chromium. Install one of them.",
+            );
+          mkdirSync(folder, { recursive: true, mode: 0o700 });
+          return launchChromium(program, folder, scale, onEvent);
+        },
+        catch: browserError,
+      }),
+  });
+}
+export const ChromiumLauncherLive = Layer.effect(ChromiumLauncher, Effect.sync(nativeLauncher));
+
+/** The process belongs to its profile, including the time before CDP is ready. */
+export const startChromium = Effect.fn("ChromiumLauncher.start")(function* (
+  folder: string,
+  scale: number,
+  onEvent: (event: CdpEvent) => void,
+  onExit: () => void,
+  downloads: string,
+) {
+  const launcher = yield* ChromiumLauncher;
+  const chromium = yield* Effect.acquireRelease(launcher.launch(folder, scale, onEvent), (chromium) =>
+    browserIO(() => chromium.close()).pipe(Effect.orDie),
+  );
+  yield* Effect.forkScoped(
+    Effect.promise(() => chromium.exited).pipe(Effect.andThen(Effect.sync(onExit))),
+  );
+  const handshake = Effect.gen(function* () {
+    const { userAgent } = yield* browserIO(() => chromium.send("Browser.getVersion"));
+    yield* Effect.all(
+      [
+        browserIO(() =>
+          chromium.send("Target.setDiscoverTargets", { discover: true, filter: [{ type: "page" }] }),
+        ),
+        // A new page waits until configured, so its first request uses all of the tab's settings.
+        browserIO(() =>
+          chromium.send("Target.setAutoAttach", {
+            autoAttach: true,
+            waitForDebuggerOnStart: true,
+            flatten: true,
+            filter: [{ type: "page" }],
+          }),
+        ),
+        browserIO(() =>
+          chromium.send("Browser.setDownloadBehavior", {
+            behavior: "allowAndName",
+            downloadPath: downloads,
+            eventsEnabled: true,
+          }),
+        ),
+      ],
+      { concurrency: "unbounded", discard: true },
+    );
+    return { chromium, userAgent: (userAgent as string).replaceAll("Headless", "") };
+  });
+  return yield* handshake.pipe(
+    Effect.timeoutOrElse({
+      duration: launcher.handshakeTimeoutMs ?? 15_000,
+      orElse: () =>
+        Effect.fail(
+          new BrowserError({ message: "The browser did not answer during startup. Try again." }),
+        ),
+    }),
+  );
+});

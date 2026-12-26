@@ -194,6 +194,55 @@ test("concurrent checks coalesce and cannot resurrect removed routes or write af
   expect(db.query("SELECT * FROM connect_routes").all()).toEqual([]);
 });
 
+test("closing the directory cancels pending probes and releases its window", async () => {
+  const directory = new WindowDirectory();
+  const started = Promise.withResolvers<AbortSignal>();
+  const host = createConnect(db, "demo", {
+    ...options,
+    directory,
+    read: (_url, signal) => {
+      started.resolve(signal!);
+      return new Promise(() => {});
+    },
+  });
+  const pending = host.connect(add).then(
+    () => false,
+    () => true,
+  );
+  const signal = await started.promise;
+  host.close();
+  expect(signal.aborted).toBeTrue();
+  expect(await pending).toBeTrue();
+  expect(directory.windows.size).toBe(0);
+  expect(db.query("SELECT * FROM connect_routes").all()).toEqual([]);
+});
+
+test("closing during account refresh interrupts all three relay reads", async () => {
+  const started = Promise.withResolvers<void>();
+  const signals: AbortSignal[] = [];
+  const read = (signal?: AbortSignal) => {
+    signals.push(signal!);
+    if (signals.length === 3) started.resolve();
+    return new Promise<never>(() => {});
+  };
+  const reader = {
+    name: "Test",
+    current: () => true,
+    environments: read,
+    devices: read,
+    requests: read,
+  };
+  const host = createConnect(db, "demo", { ...options, account: { reader: () => reader } });
+  const refresh = host.connect({ type: "refresh" }).then(
+    () => false,
+    () => true,
+  );
+  await started.promise;
+  host.close();
+  expect(await refresh).toBeTrue();
+  expect(signals.every((signal) => signal.aborted)).toBeTrue();
+});
+
 async function pair() {
   const directory = new WindowDirectory();
   let time = 0,

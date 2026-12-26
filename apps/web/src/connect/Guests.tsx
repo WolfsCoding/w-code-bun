@@ -2,7 +2,10 @@ import { useEffect, useState } from "react";
 import { Eye, File as FileIcon } from "@w-code/icons";
 import type { Thread } from "@w-code/contracts";
 import type { GuestAction, GuestFile, GuestLink, GuestReply } from "@w-code/remote/types";
-import { call, guestFile, hostChanges } from "../app/api";
+import { call, guestFile, observeHost, runtime } from "../app/api";
+import * as Effect from "effect/Effect";
+import { callEffect } from "../app/transport";
+import { onChanges } from "../app/subscriptions";
 import { Checkbox } from "../ui/Checkbox";
 import { DialogActions, DialogButton, Modal } from "../ui/dialogs";
 import { Select } from "../ui/Select";
@@ -15,20 +18,19 @@ const until = (time: number) =>
 /** The guest links of this host. A guest can open one or ask for something at any time. */
 function useGuests() {
   const [links, setLinks] = useState<GuestLink[]>([]);
-  useEffect(() => {
-    let live = true;
-    const ask = () =>
-      void call("guests", { type: "list" }).then(
-        (reply) => live && setLinks(reply.links),
-        () => {},
-      );
-    ask();
-    hostChanges.addEventListener("change", ask);
-    return () => {
-      live = false;
-      hostChanges.removeEventListener("change", ask);
-    };
-  }, []);
+  useEffect(
+    () =>
+      runtime.runCallback(
+        onChanges(
+          observeHost,
+          callEffect("guests", { type: "list" }).pipe(
+            Effect.map((reply) => setLinks(reply.links)),
+            Effect.ignore,
+          ),
+        ),
+      ),
+    [],
+  );
   const act = (action: GuestAction) => call("guests", action).then((reply) => setLinks(reply.links));
   return { links, act };
 }

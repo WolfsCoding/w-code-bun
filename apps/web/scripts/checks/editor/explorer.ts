@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { fixture } from "@w-code/testing/fixture";
 import { draftOf, tip } from "@w-code/testing/ui";
 import { startHost } from "@w-code/server";
+import { withCleanup } from "../cleanup";
 import { repoPath } from "@w-code/testing/repo";
 
 // Run after build:web. Pass a screenshot directory to capture the disposable Orbit workspace.
@@ -62,46 +63,59 @@ function git(...args: string[]) {
   assert.equal(result.exitCode, 0, result.stderr.toString());
 }
 git("init", "-q", "-b", "main");
-const host = startHost({ ...project, assets: repoPath("dist") });
-// A new thread that keeps the editor tabs puts one split file in two threads.
-const seeded = await fetch(host.origin + "/api/preferences", {
-  method: "POST",
-  headers: { origin: host.origin, authorization: "Bearer " + new URL(host.url).hash.slice(1) },
-  body: JSON.stringify(["device", { reuseTabs: true }]),
-});
-assert(seeded.ok);
-const browser = await chromium.launch();
-const page = await browser.newPage({ viewport: { width: 1550, height: 824 } });
-const errors: string[] = [];
-page.on("pageerror", (e) => {
-  if (e.message !== "Canceled") errors.push(e.message);
-});
-page.setDefaultTimeout(4000);
-// Each visited thread keeps its own Explorer. Only the selected thread's one is shown.
-const tree = page.locator(".explorer:visible");
-const row = (path: string) => tree.locator('[data-item-path="' + path + '"]').first();
-const title = (name: string) => tip(page, name).filter({ visible: true });
-const menu = (name: string) => page.getByRole("menuitem", { name, exact: true });
-const search = tree.getByRole("searchbox");
-const groups = page.getByRole("region", { name: "Editor group" });
-const left = groups.first();
-const right = groups.nth(1);
-const input = (path: string) => page.getByRole("textbox", { name: "Code editor, " + path, exact: true });
-/** Waits for the notification of a failed action, which leaves no dialog open, and closes it. */
-async function failed(message: string | RegExp, shot?: string) {
-  const notice = page.locator(".notice").filter({ has: page.getByText(message, { exact: true }) });
-  await notice.waitFor();
-  assert.equal(await page.locator("dialog[open]").count(), 0);
-  if (shot) await capture(shot);
-  await notice.getByRole("button", { name: "Dismiss" }).click();
-}
-async function capture(name: string) {
-  if (!shots) return;
-  await page.evaluate(() => document.fonts.ready);
-  await page.waitForTimeout(200);
-  await page.screenshot({ path: join(shots, name + ".png") });
-}
-try {
+await withCleanup(async (defer) => {
+  defer(() => rm(project.profile, { recursive: true, force: true, maxRetries: 3 }));
+  const host = startHost({ ...project, assets: repoPath("dist") });
+  defer(() => host.close());
+  // A new thread that keeps the editor tabs puts one split file in two threads.
+  const seeded = await fetch(host.origin + "/api/preferences", {
+    method: "POST",
+    headers: { origin: host.origin, authorization: "Bearer " + new URL(host.url).hash.slice(1) },
+    body: JSON.stringify(["device", { reuseTabs: true }]),
+  });
+  assert(seeded.ok);
+  const browser = await chromium.launch();
+  defer(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1550, height: 824 } });
+  const errors: string[] = [];
+  page.on("pageerror", (e) => {
+    if (e.message !== "Canceled") errors.push(e.message);
+  });
+  page.setDefaultTimeout(4000);
+  // Each visited thread keeps its own Explorer. Only the selected thread's one is shown.
+  const tree = page.locator(".explorer:visible");
+  const row = (path: string) => tree.locator('[data-item-path="' + path + '"]').first();
+  const title = (name: string) => tip(page, name).filter({ visible: true });
+  const menu = (name: string) => page.getByRole("menuitem", { name, exact: true });
+  const search = tree.getByRole("searchbox");
+  const groups = page.getByRole("region", { name: "Editor group" });
+  const left = groups.first();
+  const right = groups.nth(1);
+  const input = (path: string) =>
+    page.getByRole("textbox", { name: "Code editor, " + path, exact: true });
+  /** Waits for the notification of a failed action, which leaves no dialog open, and closes it. */
+  async function failed(message: string | RegExp, shot?: string) {
+    const notice = page.locator(".notice").filter({ has: page.getByText(message, { exact: true }) });
+    await notice.waitFor();
+    assert.equal(await page.locator("dialog[open]").count(), 0);
+    if (shot) await capture(shot);
+    await notice.getByRole("button", { name: "Dismiss" }).click();
+  }
+  async function capture(name: string) {
+    if (!shots) return;
+    await page.evaluate(() => document.fonts.ready);
+    await page.waitForTimeout(200);
+    await page.screenshot({ path: join(shots, name + ".png") });
+  }
+  defer(async (failed) => {
+    if (!failed) return;
+    console.error(
+      errors,
+      await tree.innerText({ timeout: 500 }).catch(() => "No tree"),
+      await page.locator("dialog").allTextContents(),
+    );
+    await capture("failure");
+  });
   await page.goto(host.url);
   await page.locator(".we-source").getByText("searchProjects", { exact: true }).first().waitFor();
   await page.keyboard.press("Control+Shift+E");
@@ -414,16 +428,4 @@ try {
   assert.match(await draftOf(page.getByLabel("Message agent")), /\[README.md\]\(README.md\)/);
   assert.deepEqual(errors, []);
   console.log("Explorer integration passed");
-} catch (e) {
-  console.error(
-    errors,
-    await tree.innerText({ timeout: 500 }).catch(() => "No tree"),
-    await page.locator("dialog").allTextContents(),
-  );
-  await capture("failure");
-  throw e;
-} finally {
-  await browser.close();
-  host.close();
-  await rm(project.profile, { recursive: true, force: true, maxRetries: 3 });
-}
+});

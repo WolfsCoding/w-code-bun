@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
-import type { Thread } from "@w-code/contracts";
+import type { State, Thread } from "@w-code/contracts";
 import type { PullAction, PullDetail } from "@w-code/pulls/model";
 import type { PullProvider } from "@w-code/pulls/provider";
-import type { ThreadEdits } from "../threads/threadEdits";
+import { threadEdits } from "../threads/threadEdits";
 import type { AgentTool, Caller } from "./agentServer";
 import { pullLinker } from "./pullLinker";
 import { pullTools } from "./pullTools";
@@ -77,12 +77,22 @@ function setup(item = pull(), refuse?: PullAction["kind"]) {
       return runs.map(({ name }) => ({ name, started: true }));
     },
   } as Partial<PullProvider> as PullProvider;
-  const edits = {
-    async edit(id: string, change: (thread: Thread) => Partial<Thread>) {
-      expect(id).toBe("mine");
-      return (thread = { ...thread, ...change(thread) });
+  let waiting: PromiseWithResolvers<void> | undefined;
+  const edits = threadEdits({
+    store: {
+      read() {
+        waiting?.resolve();
+        return { threads: waiting ? [] : [thread] } as State;
+      },
+      write(state) {
+        thread = state.threads[0];
+      },
+      open: () => [],
     },
-  } as ThreadEdits;
+    unsaved: () => [thread],
+    reload() {},
+    delivered() {},
+  });
   const tools = new Map<string, AgentTool>(
     pullTools({
       pulls: async () => service,
@@ -98,15 +108,40 @@ function setup(item = pull(), refuse?: PullAction["kind"]) {
     sent,
     named,
     edits,
+    holdPersistence() {
+      waiting = Promise.withResolvers();
+      return waiting.promise;
+    },
     service,
     thread: () => thread,
-    async call(name: string, args: object): Promise<any> {
+    async call(name: string, args: object, signal = new AbortController().signal): Promise<any> {
       const tool = tools.get(name)!;
       const checked = await tool.check?.(args as never, caller);
-      return tool.run(args as never, caller, new AbortController().signal, checked);
+      return tool.run(args as never, caller, signal, checked);
     },
   };
 }
+
+test("aborting pending pull request edits preserves links and watches", async () => {
+  for (const [name, args] of [
+    ["link_pull_requests", { pulls: ["7"] }],
+    ["unlink_pull_requests", { pulls: ["7"] }],
+    ["watch_pull_request", { number: 7 }],
+    ["unwatch_pull_request", { number: 7 }],
+  ] as const) {
+    const { call, thread, holdPersistence } = setup();
+    if (name.startsWith("un")) await call("watch_pull_request", { number: 7 });
+    const before = thread();
+    const waiting = holdPersistence();
+    const stop = new AbortController();
+    const pending = call(name, args, stop.signal);
+    await waiting;
+    const reason = Error("Cancelled " + name);
+    stop.abort(reason);
+    await expect(pending).rejects.toBe(reason);
+    expect(thread()).toBe(before);
+  }
+});
 
 test("an update sends only what changes", async () => {
   const { call, sent } = setup();

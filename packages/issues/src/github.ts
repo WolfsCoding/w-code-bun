@@ -1,4 +1,6 @@
-import type { GitHub } from "@w-code/github";
+import { Effect } from "effect";
+import { githubEffects, runGitHub, type GitHub, type GitHubEffects } from "@w-code/github";
+import { checked, problem, request } from "./effects";
 import type { IssueProvider } from "./provider";
 import type { IssueAction, IssueFilters, IssueLabel, IssueRow, IssueStatus } from "./types";
 
@@ -193,23 +195,26 @@ type RestIssue = {
   labels: { name: string }[];
   assignees: { login: string }[];
 };
-export function githubIssues(client: GitHub): IssueProvider {
+function makeTracker(client: GitHubEffects) {
   const { repository, host } = client;
   const at = host && { host };
   const [owner, name] = repository.split("/");
   const target = { owner, name };
   return {
     scope: { ...at, repository },
-    async list(filters, cursor) {
-      const page = await client.query<{
+    list: Effect.fn("issues.github.list")(function* (
+      ...[filters, cursor]: Parameters<IssueProvider["list"]>
+    ) {
+      const page = yield* client.query<{
         repository: { hasIssuesEnabled: boolean; isArchived: boolean };
         search: Nodes<RawRow> & { pageInfo: { hasNextPage: boolean; endCursor: string | null } };
       }>(listDocument, {
         ...target,
-        q: search(repository, filters),
+        q: yield* checked(() => search(repository, filters)),
         cursor,
       });
-      if (!page.repository?.hasIssuesEnabled) throw Error("Issues are disabled for this repository.");
+      if (!page.repository?.hasIssuesEnabled)
+        return yield* Effect.fail(problem("list", "Issues are disabled for this repository."));
       const { pageInfo, nodes } = page.search;
       return {
         service: "GitHub",
@@ -221,9 +226,11 @@ export function githubIssues(client: GitHub): IssueProvider {
           .map((item) => ({ ...row(item), ...at })),
         next: pageInfo.hasNextPage ? pageInfo.endCursor : null,
       };
-    },
-    async detail(number) {
-      const data = await client.query<{ repository: Access & { issue: RawDetail | null } }>(
+    }),
+    detail: Effect.fn("issues.github.detail")(function* (
+      ...[number]: Parameters<IssueProvider["detail"]>
+    ) {
+      const data = yield* client.query<{ repository: Access & { issue: RawDetail | null } }>(
         detailDocument,
         {
           ...target,
@@ -231,7 +238,10 @@ export function githubIssues(client: GitHub): IssueProvider {
         },
       );
       const item = data.repository?.issue;
-      if (!item) throw Error("Issue not found. Check the number and your access.");
+      if (!item)
+        return yield* Effect.fail(
+          problem("detail", "Issue not found. Check the number and your access."),
+        );
       return {
         ...row(item),
         ...at,
@@ -254,17 +264,19 @@ export function githubIssues(client: GitHub): IssueProvider {
           .filter((g) => g.reactors.totalCount > 0)
           .map((g) => ({ content: g.content, count: g.reactors.totalCount })),
       };
-    },
-    async comments(number, before) {
-      const data = await client.query<{ repository: { issue: { comments: Comments } } }>(
+    }),
+    comments: Effect.fn("issues.github.comments")(function* (
+      ...[number, before]: Parameters<IssueProvider["comments"]>
+    ) {
+      const data = yield* client.query<{ repository: { issue: { comments: Comments } } }>(
         commentsDocument,
         { ...target, number, cursor: before },
       );
       return comments(data.repository.issue.comments);
-    },
-    async options() {
+    }),
+    options: Effect.fn("issues.github.options")(function* (...[]: Parameters<IssueProvider["options"]>) {
       type Options<T> = Nodes<T> & { pageInfo: { hasNextPage: boolean } };
-      const data = await client.query<{
+      const data = yield* client.query<{
         repository: { labels: Options<IssueLabel>; assignableUsers: Options<{ login: string }> };
       }>(optionsDocument, target);
       const { labels, assignableUsers } = data.repository;
@@ -274,28 +286,34 @@ export function githubIssues(client: GitHub): IssueProvider {
         moreLabels: labels.pageInfo.hasNextPage,
         moreAssignees: assignableUsers.pageInfo.hasNextPage,
       };
-    },
-    async create(input) {
-      const made = await client.write<RestIssue>("POST", ["issues"], input);
+    }),
+    create: Effect.fn("issues.github.create")(function* (
+      ...[input]: Parameters<IssueProvider["create"]>
+    ) {
+      const made = yield* client.write<RestIssue>("POST", ["issues"], input);
       if (!Number.isSafeInteger(made?.number) || made.number < 1)
-        throw Error("GitHub gave no issue number. Check GitHub before you retry.");
+        return yield* Effect.fail(
+          problem("create", "GitHub gave no issue number. Check GitHub before you retry."),
+        );
       return { ...at, repository, number: made.number, title: made.title, url: made.html_url };
-    },
-    async change(number, change) {
+    }),
+    change: Effect.fn("issues.github.change")(function* (
+      ...[number, change]: Parameters<IssueProvider["change"]>
+    ) {
       const issue = ["issues", number];
       if ("comment" in change) {
-        await client.write("POST", [...issue, "comments"], { body: change.comment });
+        yield* client.write("POST", [...issue, "comments"], { body: change.comment });
         return;
       }
       if ("status" in change) {
         const { state, stateReason } = change.status;
-        await client.write("PATCH", issue, {
+        yield* client.write("PATCH", issue, {
           state: state.toLowerCase(),
           ...(stateReason && { state_reason: stateReason.toLowerCase() }),
         });
         return;
       }
-      const { labels, assignees } = await client.write<RestIssue>("PATCH", issue, change);
+      const { labels, assignees } = yield* client.write<RestIssue>("PATCH", issue, change);
       // GitHub answers with success when it leaves out a name this account may not set.
       if (
         ("labels" in change &&
@@ -309,7 +327,46 @@ export function githubIssues(client: GitHub): IssueProvider {
             assignees.map(({ login }) => login),
           ))
       )
-        throw Error("GitHub did not apply all of this. Refresh the issue to see what it kept.");
-    },
+        return yield* Effect.fail(
+          problem("change", "GitHub did not apply all of this. Refresh the issue to see what it kept."),
+        );
+    }),
   };
+}
+
+const trackers = new WeakMap<IssueProvider, ReturnType<typeof makeTracker>>();
+
+export function trackerEffects(provider: IssueProvider) {
+  return (
+    trackers.get(provider) ?? {
+      scope: provider.scope,
+      list: (...args: Parameters<IssueProvider["list"]>) =>
+        request("list", () => provider.list(...args)),
+      detail: (...args: Parameters<IssueProvider["detail"]>) =>
+        request("detail", () => provider.detail(...args)),
+      comments: (...args: Parameters<IssueProvider["comments"]>) =>
+        request("comments", () => provider.comments(...args)),
+      options: (...args: Parameters<IssueProvider["options"]>) =>
+        request("options", () => provider.options(...args)),
+      create: (...args: Parameters<IssueProvider["create"]>) =>
+        request("create", () => provider.create(...args)),
+      change: (...args: Parameters<IssueProvider["change"]>) =>
+        request("change", () => provider.change(...args)),
+    }
+  );
+}
+
+export function githubIssues(client: GitHub): IssueProvider {
+  const tracker = makeTracker(githubEffects(client));
+  const provider: IssueProvider = {
+    scope: tracker.scope,
+    list: (...args) => runGitHub(tracker.list(...args)),
+    detail: (...args) => runGitHub(tracker.detail(...args)),
+    comments: (...args) => runGitHub(tracker.comments(...args)),
+    options: (...args) => runGitHub(tracker.options(...args)),
+    create: (...args) => runGitHub(tracker.create(...args)),
+    change: (...args) => runGitHub(tracker.change(...args)),
+  };
+  trackers.set(provider, tracker);
+  return provider;
 }

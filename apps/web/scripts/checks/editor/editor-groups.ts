@@ -5,13 +5,17 @@ import { chromium } from "playwright";
 import { fixture } from "@w-code/testing/fixture";
 import { draftOf, tip } from "@w-code/testing/ui";
 import { startHost } from "@w-code/server";
+import { withCleanup } from "../cleanup";
 import { repoPath } from "@w-code/testing/repo";
 
 // Run after build:web. Uses an isolated Orbit workspace and a disposable database.
 const project = await fixture();
-const host = startHost({ ...project, assets: repoPath("dist") });
-const browser = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
-try {
+await withCleanup(async (defer) => {
+  defer(() => rm(project.profile, { recursive: true, force: true }));
+  const host = startHost({ ...project, assets: repoPath("dist") });
+  defer(() => host.close());
+  const browser = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
+  defer(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1550, height: 824 } });
   const failures: string[] = [];
   page.on("pageerror", (error) => failures.push(error.message));
@@ -406,8 +410,4 @@ try {
   console.log(
     "Editor groups passed: pins, shared text, undo, independent views, split resize, reload, focus, join, cold tab Find, F3, Shift+F3, fork isolation, workspace flags, stale siblings and Find restoration after Issues and Pull Requests, and a late file that leaves the message box its focus.",
   );
-} finally {
-  await browser.close();
-  host.close();
-  await rm(project.profile, { recursive: true, force: true });
-}
+});

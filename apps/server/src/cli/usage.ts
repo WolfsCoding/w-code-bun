@@ -1,7 +1,9 @@
 import type { ParseArgsConfig } from "node:util";
 import { accountId } from "@w-code/agents/accounts";
 import type { ProviderLimits, UsageRecord } from "@w-code/contracts";
-import { control } from "@w-code/remote/control";
+import { Effect } from "effect";
+import { CliError, attempt } from "./lifecycle";
+import { HostControl } from "@w-code/remote/control";
 
 export const usageHelp = `
   w-code usage limits              Show what your accounts have left and when it resets
@@ -56,23 +58,32 @@ const limitLines = (account: ProviderLimits) => {
   });
 };
 
-export async function usageCommand(
-  profile: string,
+type UsageValues = { since?: string; until?: string; json?: boolean };
+export function usageCommand(profile: string, args: string[], values: UsageValues) {
+  return Effect.runPromise(usageEffect(args, values).pipe(Effect.provide(HostControl.layer(profile))));
+}
+export const usageEffect = Effect.fn("Cli.usage")(function* (
   [name]: string[],
-  { since, until, json }: { since?: string; until?: string; json?: boolean },
+  { since, until, json }: UsageValues,
 ) {
+  const control = yield* HostControl;
   const print = (value: unknown, lines: string[], none: string) =>
     console.log(json ? JSON.stringify(value) : lines.join("\n") || none);
   if (name === "limits") {
-    const limits = await control(profile, "usageLimits");
+    const limits = yield* control("usageLimits");
     return print(limits, limits.flatMap(limitLines), "No account says what it has left.");
   }
-  if (name !== "tokens") throw Error("Use: w-code usage limits|tokens");
-  const last = day("--until", until);
-  const rows = perDay(await control(profile, "usage"), day("--since", since ?? until), last);
+  if (name !== "tokens")
+    return yield* Effect.fail(new CliError({ message: "Use: w-code usage limits|tokens" }));
+  const last = yield* attempt(() => day("--until", until));
+  const rows = perDay(
+    yield* control("usage"),
+    yield* attempt(() => day("--since", since ?? until)),
+    last,
+  );
   const lines = rows.map(
     ({ day, provider, model, input, cachedInput, output }) =>
       `${day}  ${model || provider}  ${input} in (${cachedInput} cached)  ${output} out`,
   );
   return print(rows, lines, "No usage on these days.");
-}
+});

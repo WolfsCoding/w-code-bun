@@ -19,7 +19,7 @@ export type DevServer = NonNullable<Awaited<ReturnType<typeof openDevServer>>>;
  * Connects to a running dev server. With a key, only the checkout that holds it will do. The
  * connection ends with the server's process, so while it lasts no other program has the port.
  */
-export async function openDevServer(value: string, trustedKey?: string) {
+export async function openDevServer(value: string, trustedKey?: string, signal?: AbortSignal) {
   const server = devServerOrigin(value);
   if (!server) return;
   const connection = new AbortController();
@@ -29,7 +29,7 @@ export async function openDevServer(value: string, trustedKey?: string) {
     const response = await fetch(server + DEV_SERVER_PATH, {
       headers: { "X-Frontend-Challenge": challenge },
       redirect: "error",
-      signal: connection.signal,
+      signal: signal ? AbortSignal.any([signal, connection.signal]) : connection.signal,
     });
     const publicKey = response.headers.get("x-frontend-key") ?? "";
     const proof = response.headers.get("x-frontend-proof") ?? "";

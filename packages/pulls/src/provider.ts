@@ -44,7 +44,7 @@ export type PullProvider = {
    * the service refuses it throws the service's own reason, which the page shows. It answers with
    * the pull request it opened, if any.
    */
-  act(ref: PullRef, action: PullAction): Promise<PullRef | void>;
+  act(ref: PullRef, action: PullAction, signal?: AbortSignal): Promise<PullRef | void>;
   /** The labels and people that match a search, or the first ones without one. */
   options(search: string): Promise<PullOptions>;
   /** What a pull request from the checked out branch would hold. Changes nothing. */

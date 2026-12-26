@@ -18,6 +18,7 @@
     "@w-code/pulls": "workspace:*",
     "@w-code/workspace": "workspace:*",
     "diff": "catalog:",
+    "effect": "catalog:",
     "mdast-util-from-markdown": "catalog:"
   },
   "devDependencies": {

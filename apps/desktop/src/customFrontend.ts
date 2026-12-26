@@ -1,3 +1,5 @@
+import * as Effect from "effect/Effect";
+import { DesktopError, native } from "./nativeEffect";
 import { readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
@@ -30,76 +32,77 @@ function savedSelection(file: string): Selection | undefined {
 
 // Adapted from DesktopCustomFrontend in T3 Code. The choice is kept outside the database, so
 // deleting one file brings the bundled workbench back.
-export function customFrontend(profile: string, reload: () => void) {
+export function customFrontend(profile: string, reload: () => void, connect = openDevServer) {
   const file = join(profile, "custom-frontend.json");
   let saved = savedSelection(file);
   let current: CustomFrontend | undefined;
-  let stop = () => {};
-
+  let generation = 0;
+  let release = () => {};
+  function stop() {
+    generation++;
+    const close = release;
+    release = () => {};
+    close();
+  }
   function show(directory: string) {
     stop();
     current = { directory };
-    stop = watchFrontend(directory, reload);
+    release = watchFrontend(directory, reload);
   }
-  /** Shows the server, and shows it again each time the same checkout's server comes back. */
+  const open = (server: string, key?: string) =>
+    Effect.tryPromise({ try: (signal) => connect(server, key, signal), catch: DesktopError.from });
+
+  /** Keep reconnecting to the same trusted checkout until the selection changes. */
   function follow(opened: DevServer) {
     stop();
     const { server, publicKey } = opened;
     const source = { server, connected: true };
-    let connection: DevServer | undefined = opened;
-    let stopped = false;
     current = source;
-    stop = () => {
-      stopped = true;
-      connection?.close();
-    };
-    void (async () => {
-      while (!stopped) {
-        await connection?.closed;
+    let connection: DevServer | undefined = opened;
+    const watch = Effect.gen(function* () {
+      while (true) {
+        const previous = connection!;
+        yield* Effect.promise(() => previous.closed);
         source.connected = false;
-        while (!stopped && !(connection = await openDevServer(server, publicKey))) await Bun.sleep(1000);
-        if (stopped) break;
+        while (!(connection = yield* open(server, publicKey))) yield* Effect.sleep(1000);
         source.connected = true;
-        reload();
+        yield* native(reload);
       }
-      connection?.close();
-    })();
+    });
+    release = Effect.runCallback(
+      watch.pipe(
+        Effect.ensuring(Effect.sync(() => connection?.close())),
+        Effect.catch((error) => Effect.sync(() => console.error(error))),
+      ),
+    );
   }
   function save(selection: Selection) {
     writeFileSync(file, JSON.stringify(selection));
     saved = selection;
   }
 
-  return {
-    /** The remembered address or folder. The bundled workbench stands in while it is unavailable. */
-    get saved() {
-      return saved && label(saved);
-    },
-    /** What the main window shows, if not the bundled workbench. */
-    get current() {
-      return current;
-    },
-    /** Shows the saved choice if it is still what the user trusted. */
-    async start() {
-      const wanted = saved;
-      if (!wanted) return;
-      if ("directory" in wanted) {
-        try {
-          if (buildFolder(wanted.directory) === wanted.directory) show(wanted.directory);
-        } catch {}
-        return;
-      }
-      const opened = await openDevServer(wanted.server, wanted.publicKey);
-      // The user can have chosen something else meanwhile.
-      if (opened && saved === wanted) follow(opened);
-      else opened?.close();
-    },
-    /**
-     * Shows and remembers a dev server's address or a build folder. False when the user does not
-     * accept that another checkout now runs at the remembered address.
-     */
-    async use(source: string, acceptChange: (server: string) => Promise<boolean>) {
-      if (!/^https?:/i.test(source)) {
+  /** Closing the workbench during discovery also invalidates a late connection. */
+  const startEffect = Effect.gen(function* () {
+    const wanted = saved;
+    if (!wanted) return;
+    if ("directory" in wanted) {
+      yield* native(() => {
+        if (buildFolder(wanted.directory) === wanted.directory) show(wanted.directory);
+      }).pipe(Effect.ignore);
+      return;
+    }
+    const before = generation;
+    const opened = yield* open(wanted.server, wanted.publicKey);
+    if (opened && saved === wanted && generation === before) follow(opened);
+    else opened?.close();
+  });
+
+  const use = Effect.fn("desktop.frontend.use")(function* (
+    source: string,
+    acceptChange: (server: string) => Promise<boolean>,
+  ) {
+    if (!/^https?:/i.test(source)) {
+      return yield* native(() => {
         const path = source.replace(/^~(?=[\\/])/, () => homedir());
         if (!isAbsolute(path))
           throw Error("Enter the full path to a build folder containing index.html.");
@@ -107,33 +110,53 @@ export function customFrontend(profile: string, reload: () => void) {
         save({ directory });
         show(directory);
         return true;
-      }
-      const opened = await openDevServer(source);
-      if (!opened)
-        throw Error(
+      });
+    }
+    const before = generation;
+    const opened = yield* open(source);
+    if (!opened)
+      return yield* DesktopError.from(
+        Error(
           "No W Code Bun dev server answers there. Start one with “bun run dev:web” and enter the address it prints.",
-        );
+        ),
+      );
+    let accepted = false;
+    return yield* Effect.gen(function* () {
       const { server, publicKey } = opened;
       const changed =
         saved && "server" in saved && saved.server === server && saved.publicKey !== publicKey;
-      try {
-        if (changed && !(await acceptChange(server))) {
-          opened.close();
-          return false;
-        }
-        save({ server, publicKey });
-      } catch (error) {
-        opened.close();
-        throw error;
-      }
+      if (before !== generation) return false;
+      if (
+        changed &&
+        !(yield* Effect.tryPromise({ try: () => acceptChange(server), catch: DesktopError.from }))
+      )
+        return false;
+      if (before !== generation) return false;
+      yield* native(() => save({ server, publicKey }));
       follow(opened);
-      return true;
+      return (accepted = true);
+    }).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          if (!accepted) opened.close();
+        }),
+      ),
+    );
+  });
+
+  return {
+    get saved() {
+      return saved && label(saved);
     },
-    /** Lets go of the folder or server. */
-    stop: () => stop(),
+    get current() {
+      return current;
+    },
+    startEffect,
+    start: () => Effect.runPromise(startEffect),
+    use: (...args: Parameters<typeof use>) => Effect.runPromise(use(...args)),
+    stop,
     restore() {
       stop();
-      stop = () => {};
       saved = current = undefined;
       rmSync(file, { force: true });
     },

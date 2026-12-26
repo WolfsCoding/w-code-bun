@@ -7,6 +7,9 @@ import { fakeAzure } from "./fixtures/azure";
 import { fakeBitbucket } from "./fixtures/bitbucket";
 import { fakeForgejo } from "./fixtures/forgejo";
 import { fakeGitlab } from "./fixtures/gitlab";
+import { createApi } from "./http";
+import { gitlabPulls } from "./gitlab";
+import { pullsOf } from "./pulls";
 import { lineIn, splitPatch } from "./patch";
 
 afterAll(removeCheckouts);
@@ -175,6 +178,42 @@ test("sends a GitLab review with its line comments", async () => {
     review: "CHANGES_REQUESTED",
     requested: ["kai", "sam"],
   });
+});
+
+test("interrupting a GitLab rebase aborts its poll and prevents squash and merge writes", async () => {
+  const polling = Promise.withResolvers<AbortSignal>();
+  const response = Promise.withResolvers<Response>();
+  const writes: string[] = [];
+  const site = "https://gitlab.invalid";
+  const sha = "a".repeat(40);
+  const api = createApi("GitLab", site, {}, async (url, init) => {
+    const { pathname, searchParams } = new URL(url);
+    if (init.method === "PUT") {
+      writes.push(pathname.split("/").at(-1)!);
+      return new Response("");
+    }
+    if (searchParams.has("include_rebase_in_progress")) {
+      polling.resolve(init.signal!);
+      return response.promise;
+    }
+    return Response.json(pathname.endsWith("/1") ? { sha, detailed_merge_status: "need_rebase" } : {});
+  });
+  const provider = pullsOf(
+    gitlabPulls({ api, site, host: "gitlab.invalid", login: "sam", repository: "sam/orbit" }),
+  );
+  const controller = new AbortController();
+  const merge = provider.act(
+    { ...provider.scope, number: 1 },
+    { kind: "merge", method: "merge", sha },
+    controller.signal,
+  );
+  const signal = await polling.promise;
+  controller.abort();
+  await expect(merge).rejects.toThrow();
+  expect(signal.aborted).toBe(true);
+  response.resolve(Response.json({ sha: "b".repeat(40), squash: true }));
+  await Bun.sleep(0);
+  expect(writes).toEqual(["rebase"]);
 });
 
 test("merges on GitLab the commit that was reviewed", async () => {

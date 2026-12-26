@@ -1,3 +1,5 @@
+import { Effect } from "effect";
+import { taskError, taskIO } from "./runtime";
 import { stopProcess, withEnv, type Env } from "@w-code/agents/process";
 
 type Options = { cwd: string; env?: Env; timeout: number; signal: AbortSignal };
@@ -18,33 +20,38 @@ function shellFor(command: string, cwd: string) {
  * Runs a command the user wrote, without a window. Resolves with its exit code, or with why it has
  * none. What it started ends with it.
  */
-export async function runScript(
+export const script = Effect.fn("tasks.script")(function* (
   command: string,
   { cwd, env, timeout, signal }: Options,
-): Promise<number | "late" | "stopped"> {
-  if (signal.aborted) return "stopped";
-  const child = Bun.spawn(shellFor(command, cwd), {
-    cwd,
-    env: withEnv(env),
-    stdin: "ignore",
-    stdout: "ignore",
-    stderr: "ignore",
-    windowsHide: true,
-    windowsVerbatimArguments: true,
+) {
+  if (signal.aborted) return "stopped" as const;
+  const child = yield* Effect.acquireRelease(
+    Effect.try({
+      try: () =>
+        Bun.spawn(shellFor(command, cwd), {
+          cwd,
+          env: withEnv(env),
+          stdin: "ignore",
+          stdout: "ignore",
+          stderr: "ignore",
+          windowsHide: true,
+          windowsVerbatimArguments: true,
+        }),
+      catch: (cause) => taskError("spawn", cause),
+    }),
+    (child) => Effect.promise(() => stopProcess(child)),
+  );
+  const stopped = Effect.callback<"stopped">((resume) => {
+    const stop = () => resume(Effect.succeed("stopped"));
+    if (signal.aborted) return stop();
+    signal.addEventListener("abort", stop, { once: true });
+    return Effect.sync(() => signal.removeEventListener("abort", stop));
   });
-  let ended: "late" | "stopped" | undefined;
-  const end = (why: "late" | "stopped") => {
-    ended ??= why;
-    stopProcess(child);
-  };
-  const stop = () => end("stopped");
-  const timer = setTimeout(end, timeout, "late");
-  signal.addEventListener("abort", stop, { once: true });
-  try {
-    const code = await child.exited;
-    return ended ?? code;
-  } finally {
-    clearTimeout(timer);
-    signal.removeEventListener("abort", stop);
-  }
-}
+  return yield* Effect.raceFirst(
+    taskIO("script", () => child.exited),
+    stopped,
+  ).pipe(Effect.timeoutOrElse({ duration: timeout, orElse: () => Effect.succeed("late" as const) }));
+}, Effect.scoped);
+
+export const runScript = (command: string, options: Options) =>
+  Effect.runPromise(script(command, options));

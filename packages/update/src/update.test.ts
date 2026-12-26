@@ -81,6 +81,47 @@ const start = (options: Partial<UpdaterOptions> = {}) =>
     ...options,
   });
 
+test("concurrent checks share one request and an install cannot overtake them", async () => {
+  let requests = 0;
+  const response = Promise.withResolvers<Response>();
+  const updater = start({
+    request: () => {
+      requests++;
+      return response.promise;
+    },
+  });
+  const checks = [updater.check(), updater.check()];
+  expect(requests).toBe(1);
+  await expect(updater.install()).rejects.toThrow("still being checked");
+  response.resolve(Response.json(published.signed));
+  await Promise.all(checks);
+  expect(downloads).toBe(1);
+  expect(updater.state().phase).toBe("ready");
+});
+
+test("stopping an automatic check aborts its request and releases the next check", async () => {
+  const started = Promise.withResolvers<void>();
+  const aborted = Promise.withResolvers<void>();
+  let requests = 0;
+  const updater = start({
+    timing: { first: 1, every: 60_000 },
+    request: async (_, signal) => {
+      if (++requests > 1) return Response.json(published.signed);
+      signal.addEventListener("abort", () => aborted.resolve(), { once: true });
+      started.resolve();
+      return new Promise(() => {});
+    },
+  });
+  const stop = updater.start(() => true);
+  await started.promise;
+  stop();
+  await aborted.promise;
+  expect(updater.state().phase).toBe("idle");
+  await updater.check();
+  expect(updater.state().phase).toBe("ready");
+  expect(requests).toBe(2);
+});
+
 test("a signed newer release is downloaded and waits for the user", async () => {
   const updater = start();
   await updater.check();

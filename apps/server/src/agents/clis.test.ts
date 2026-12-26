@@ -3,12 +3,13 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
+import * as Effect from "effect/Effect";
 import { firstAccount } from "@w-code/agents/accounts";
 import type { CliRun } from "@w-code/agents/clis";
 import { fakeProgram } from "@w-code/agents/fixtures/program";
 import { fakeSource, withoutClis } from "@w-code/agents/fixtures/source";
 import { accountStore } from "./accounts";
-import { cliTools, isNewer, plainOutput, useCli } from "./clis";
+import { cliPublicError, cliTools, isNewer, plainOutput, useCli } from "./clis";
 import { noSecrets } from "../mcp/mcp";
 
 let folder: string;
@@ -29,7 +30,7 @@ beforeEach(async () => {
   clis = cliTools({ accounts, source: source.redirect, changed: (id) => void changed.push(id) });
 });
 afterEach(async () => {
-  clis.close();
+  await clis.close();
   db.close();
   source.stop();
   delete process.env.FAKE_CLI_VERSION;
@@ -47,6 +48,14 @@ async function until(reached: (run: CliRun) => boolean) {
 const finished = () => until((run) => run.status !== "running");
 const commandOf = async (id: string, kind: string) =>
   (await clis.info(id)).actions.find((action) => action.kind === kind)!.command;
+
+test("the CLI error mapper exposes the account error used by Promise callers", async () => {
+  const failure = await Effect.runPromise(Effect.flip(clis.info.effect("missing")));
+  expect(failure._tag).toBe("SetupIOError");
+  const message = "This account no longer exists.";
+  expect(cliPublicError(failure)).toMatchObject({ message });
+  await expect(clis.info("missing")).rejects.toThrow(message);
+});
 
 test("installs a missing CLI with the command it showed, and finds it without a restart", async () => {
   for (const provider of ["claude", "codex"] as const) {
@@ -80,7 +89,7 @@ test("installs an agent whose only installer is a Bash script", async () => {
 });
 
 test("a failed installer says so and leaves the provider missing", async () => {
-  clis.close();
+  await clis.close();
   clis = cliTools({ accounts, source: (url) => source.redirect(url) + ".gone", changed: () => {} });
   await clis.start("claude", await commandOf("claude", "install"));
   expect(await finished()).toMatchObject({ status: "failed" });
@@ -159,4 +168,71 @@ test("reads progress bars, colors and versions", () => {
   expect(plainOutput("\x1b[32m10%\r50%\r100%\x1b[0m\r\nDone\r")).toBe("100%\nDone");
   expect(isNewer("1.9.0", "1.10.0")).toBeTrue();
   expect(isNewer("2.0.0", "2.0.0-beta.1")).toBeFalse();
+});
+
+async function startInstaller() {
+  const entries = await accounts.save(
+    { ...firstAccount("acp"), id: undefined, name: "Parrot", enabled: true },
+    "parrot",
+  );
+  const { id } = entries.find((entry) => entry.registry === "parrot")!;
+  const aborted = Promise.withResolvers<void>();
+  const cleanup = Promise.withResolvers<void>();
+  await clis.close();
+  clis = cliTools({
+    accounts,
+    changed: (provider) => void changed.push(provider),
+    registry: {
+      installed: () => undefined,
+      find: async (id) => ({
+        id,
+        name: "Parrot",
+        description: "",
+        version: "1.0.0",
+        download: { type: "npm", name: "parrot", version: "1.0.0", args: [], env: {} },
+      }),
+      install: async (_, signal, print) => {
+        signal.addEventListener("abort", () => aborted.resolve(), { once: true });
+        print?.("Installing");
+        await cleanup.promise;
+      },
+    },
+  });
+  await clis.start(id, await commandOf(id, "install"));
+  const { version } = await until((run) => run.output === "Installing");
+  return { version, aborted, cleanup };
+}
+
+test("closing the CLI tools waits for installer cleanup and wakes watchers", async () => {
+  const { version, aborted, cleanup } = await startInstaller();
+  const watcher = clis.watch(version);
+  const closing = clis.close();
+  let settled = false;
+  const done = closing.then(() => {
+    settled = true;
+  });
+  try {
+    await aborted.promise;
+    expect((await watcher)!.version).toBeGreaterThan(version);
+    expect(clis.close()).toBe(closing);
+    expect(settled).toBeFalse();
+  } finally {
+    cleanup.resolve();
+  }
+  await done;
+  expect((await clis.watch(0))?.status).toBe("failed");
+  expect(changed).toEqual([]);
+});
+
+test("stopping an injected installer waits for its cleanup and wakes all watchers", async () => {
+  const { version, aborted, cleanup } = await startInstaller();
+  const watchers = [clis.watch(version), clis.watch(version)];
+  clis.stop();
+  await aborted.promise;
+  expect((await clis.watch(0))?.status).toBe("running");
+  expect(changed).toEqual([]);
+  cleanup.resolve();
+  for (const watcher of watchers)
+    expect(await watcher).toMatchObject({ status: "failed", problem: "Stopped." });
+  expect(changed).toEqual(["acp"]);
 });

@@ -1,4 +1,6 @@
+import { Context, Deferred, Effect, Exit, Layer, Scope } from "effect";
 import { connect, createServer, type Socket } from "node:net";
+import { RemoteError, type Refused } from "./store";
 import { HEARTBEAT, register, type Challenge } from "./relay";
 import { clientTunnel, hostTunnel, isKey, type Identity, type Tunnel } from "./tunnel";
 import type { RelayState } from "./types";
@@ -35,21 +37,20 @@ const wireOf = (ws: WebSocket) => ({
 });
 
 /** Keeps this host registered at a relay, and leads everyone who comes to its gateway. */
-export function joinRelay(
+const registerHost = Effect.fn("HostRelay.register")(function* (
   { url, key }: { url: string; key: string },
   identity: Identity,
   gatewayPort: () => number,
 ) {
   let state: RelayState = { url, state: "connecting" };
-  let control: WebSocket | undefined;
-  let retry: Timer | undefined;
+
   let wait = 1000;
-  let closed = false;
+
   const streams = new Set<WebSocket>();
-  const settled = Promise.withResolvers<RelayState>();
+  const settled = yield* Deferred.make<RelayState>();
   function become(next: Omit<RelayState, "url">) {
     state = { url, ...next };
-    if (next.state !== "connecting") settled.resolve(state);
+    if (next.state !== "connecting") Deferred.doneUnsafe(settled, Effect.succeed(state));
   }
 
   function accept(id: string) {
@@ -72,8 +73,14 @@ export function joinRelay(
       tunnel.closed();
     };
   }
-  function open() {
-    const ws = (control = socketAt(url, "/host"));
+  const connection = Effect.callback<number>((resume) => {
+    let ws: WebSocket;
+    try {
+      ws = socketAt(url, "/host");
+    } catch {
+      resume(Effect.succeed(1006));
+      return;
+    }
     let answered = false;
     let late = setTimeout(() => ws.close(), PATIENCE);
     ws.onmessage = ({ data }) => {
@@ -103,45 +110,79 @@ export function joinRelay(
     };
     ws.onclose = ({ code }) => {
       clearTimeout(late);
-      if (closed || control !== ws) return;
-      const error =
-        code === 4003
-          ? "The relay refused this computer. Check the access key."
-          : code === 4000
-            ? "Another W Code with this profile's key took this place."
-            : "The relay does not answer. Trying again.";
-      become({ state: "failed", error });
-      // Two copies of one profile would otherwise push each other out all the time.
-      if (code === 4000) wait = 60_000;
-      retry = setTimeout(open, wait);
-      wait = Math.min(wait * 2, 60_000);
+      resume(Effect.succeed(code));
     };
-  }
-  open();
+    return Effect.sync(() => {
+      clearTimeout(late);
+      ws.onmessage = ws.onclose = null;
+      ws.close();
+    });
+  });
+  yield* Effect.addFinalizer(() =>
+    Effect.sync(() => {
+      for (const ws of streams) ws.close();
+      Deferred.doneUnsafe(settled, Effect.succeed(state));
+    }),
+  );
+  yield* Effect.forkScoped(
+    Effect.forever(
+      Effect.gen(function* () {
+        const code = yield* connection;
+        const error =
+          code === 4003
+            ? "The relay refused this computer. Check the access key."
+            : code === 4000
+              ? "Another W Code with this profile's key took this place."
+              : "The relay does not answer. Trying again.";
+        become({ state: "failed", error });
+        // Two copies of one profile would otherwise push each other out all the time.
+        if (code === 4000) wait = 60_000;
+        yield* Effect.sleep(wait);
+        wait = Math.min(wait * 2, 60_000);
+      }),
+    ),
+    { startImmediately: true },
+  );
   return {
     get state() {
       return state;
     },
-    /** The first answer: it works, or why not. */
-    settled: settled.promise,
-    close() {
-      closed = true;
-      clearTimeout(retry);
-      control?.close();
-      for (const ws of streams) ws.close();
-      settled.resolve(state);
+    settled: Deferred.await(settled),
+  };
+});
+
+export class HostRelay extends Context.Service<HostRelay, { join: typeof registerHost }>()(
+  "@w-code/remote/HostRelay",
+) {
+  static readonly live = Layer.succeed(HostRelay, { join: registerHost });
+}
+
+export function joinRelay(...args: Parameters<typeof registerHost>) {
+  const scope = Scope.makeUnsafe();
+  const joined = Effect.runSync(registerHost(...args).pipe(Scope.provide(scope)));
+  return {
+    get state() {
+      return joined.state;
+    },
+    settled: Effect.runPromise(joined.settled),
+    close: () => {
+      void Effect.runPromise(Scope.close(scope, Exit.void));
     },
   };
 }
 
 /** A loopback port in front of a host behind a relay, as `ssh -L` gives one. */
-export async function relayForward(relay: string, host: string) {
+export const relayForwardEffect = Effect.fn("HostRelay.forward")(function* (
+  relay: string,
+  host: string,
+) {
   const sockets = new Set<Socket>();
   const server = createServer({ allowHalfOpen: true, pauseOnConnect: true }, (socket) => {
     sockets.add(socket);
     socket.on("close", () => sockets.delete(socket));
     socket.on("error", () => {});
     const ws = socketAt(relay, "/connect/" + host);
+    socket.once("close", () => ws.close());
     let tunnel: Tunnel | undefined;
     const late = setTimeout(() => ws.close(), PATIENCE);
     ws.onmessage = ({ data }) => {
@@ -157,10 +198,13 @@ export async function relayForward(relay: string, host: string) {
       else socket.resetAndDestroy();
     };
   });
-  const { promise, resolve, reject } = Promise.withResolvers<void>();
-  server.once("error", reject);
-  server.listen(0, "127.0.0.1", resolve);
-  await promise;
+  yield* Effect.callback<void, RemoteError | Refused>((resume) => {
+    server.once("error", (cause) => resume(Effect.fail(RemoteError.from(cause))));
+    server.listen(0, "127.0.0.1", () => resume(Effect.void));
+    return Effect.sync(() => {
+      server.close();
+    });
+  });
   const exited = Promise.withResolvers<string>();
   return {
     port: (server.address() as { port: number }).port,
@@ -171,4 +215,8 @@ export async function relayForward(relay: string, host: string) {
       exited.resolve("");
     },
   };
+});
+
+export function relayForward(relay: string, host: string) {
+  return Effect.runPromise(relayForwardEffect(relay, host));
 }

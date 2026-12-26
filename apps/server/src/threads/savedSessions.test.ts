@@ -9,7 +9,10 @@ import {
   codexFile,
   savedConversations,
 } from "@w-code/testing/savedConversations";
-import { locate, savedSessions, type SessionHomes } from "./savedSessions";
+import * as Effect from "effect/Effect";
+import * as Result from "effect/Result";
+import { Worktrees } from "@w-code/workspace/worktrees";
+import { locate, locateEffect, savedSessions, SavedSessions, type SessionHomes } from "./savedSessions";
 
 let base: string;
 let orbit: string;
@@ -53,6 +56,28 @@ test("lists conversations by last use, without subagents and known sessions, and
   await sessions.read("claude", ids.search);
   await sessions.read("codex", ids.branched);
   expect([await contentsOf(homes.claude), await contentsOf(homes.codex)]).toEqual(before);
+});
+
+test("a malformed conversation fails only its own import and leaves other sessions visible", async () => {
+  const id = "77777777-7777-4777-8777-777777777777";
+  await Bun.write(
+    join(homes.claude, "projects/x", id + ".jsonl"),
+    JSON.stringify({ type: "user", cwd: orbit, message: { content: 42 } }),
+  );
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const sessions = yield* SavedSessions;
+      const listed = yield* sessions.list(new Set());
+      expect(listed.map((session) => session.id)).toEqual([
+        ids.search,
+        ids.tests,
+        ids.branched,
+        ids.gone,
+      ]);
+      const imported = yield* Effect.result(sessions.read("claude", id));
+      expect(Result.isFailure(imported) && imported.failure._tag).toBe("PersistenceError");
+    }).pipe(Effect.provide(SavedSessions.layer(homes))),
+  );
 });
 
 test("reads a Claude conversation without setup text and what a rewind took back", async () => {
@@ -187,6 +212,30 @@ test("finds the project or worktree a conversation belongs to", async () => {
   const found = await savedSessions(homes).list(new Set());
   const project = { id: orbit, root: orbit, name: "orbit" };
   const located = await locate(found, [project], async () => [orbit, comet]);
+  const native = await Effect.runPromise(
+    Effect.gen(function* () {
+      const sessions = yield* SavedSessions;
+      return yield* locateEffect(yield* sessions.list(new Set()), [project]);
+    }).pipe(
+      Effect.provide(SavedSessions.layer(homes)),
+      Effect.provideService(Worktrees, {
+        ...Worktrees.live,
+        checkouts: () =>
+          Effect.succeed([
+            {
+              path: comet,
+              head: "",
+              branch: "",
+              current: false,
+              locked: false,
+              unavailable: false,
+              status: "Clean" as const,
+            },
+          ]),
+      }),
+    ),
+  );
+  expect(native).toEqual(located);
   expect(located.map(({ home, missing }) => ({ home, missing }))).toEqual([
     { home: { project: orbit }, missing: undefined },
     { home: { project: orbit, worktree: comet }, missing: undefined },

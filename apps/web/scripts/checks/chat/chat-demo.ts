@@ -4,6 +4,7 @@ import { mkdir, readFile, realpath, rm } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { Database } from "bun:sqlite";
 import { startHost, type HostOptions } from "@w-code/server";
+import { withCleanup } from "../cleanup";
 import { runAgentWith } from "@w-code/agents";
 import { buildArgs } from "@w-code/agents/fixtures/args";
 import { claudeStep, codexStep } from "@w-code/agents/activity";
@@ -497,16 +498,19 @@ const options: HostOptions = {
     emit({ type: "status", value: "done" });
   },
 };
-let host = startHost(options);
-// New threads keep the editor tabs here, so the chat stays in the side pane.
-const seeded = await fetch(host.origin + "/api/preferences", {
-  method: "POST",
-  headers: { origin: host.origin, authorization: "Bearer " + new URL(host.url).hash.slice(1) },
-  body: JSON.stringify(["device", { reuseTabs: true }]),
-});
-assert(seeded.ok);
-const browser = await chromium.launch();
-try {
+await withCleanup(async (defer) => {
+  defer(() => rm(project.profile, { recursive: true, force: true }));
+  let host = startHost(options);
+  defer(() => host.close());
+  // New threads keep the editor tabs here, so the chat stays in the side pane.
+  const seeded = await fetch(host.origin + "/api/preferences", {
+    method: "POST",
+    headers: { origin: host.origin, authorization: "Bearer " + new URL(host.url).hash.slice(1) },
+    body: JSON.stringify(["device", { reuseTabs: true }]),
+  });
+  assert(seeded.ok);
+  const browser = await chromium.launch();
+  defer(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1550, height: 824 } });
   page.setDefaultTimeout(4500);
   await callOverRequests(page);
@@ -565,7 +569,7 @@ try {
   async function restart({ keepWithholdingSnapshots = false } = {}) {
     await page.goto("about:blank");
     if (!keepWithholdingSnapshots) await page.unroute("**/api/persist");
-    host.close();
+    await host.close();
     host = startHost(options);
     const init = page.waitForResponse((response) => response.url().endsWith("/api/init"));
     await page.goto(host.url);
@@ -2507,8 +2511,4 @@ try {
   console.log(
     "Chat demo passed. Verified W Midnight styles, mentions, attachments, folders, secrets, restore, stream, queue, stop, model, approval, user input, changes, fork, command activity, journal replay and conversation rewind.",
   );
-} finally {
-  await browser.close();
-  host.close();
-  await rm(project.profile, { recursive: true, force: true });
-}
+});

@@ -1,8 +1,10 @@
+import { Effect, Layer } from "effect";
+import { ForgeCommand } from "@w-code/forges/command";
 import { test, expect } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { githubRepository, github, refusal } from ".";
+import { githubRepository, github, refusal, findRepositoryEffect, publishRepositoryEffect } from ".";
 
 test("a refused write shows GitHub's own reason, and a failed connection or sign-in ours", () => {
   const reason = (answer: unknown, problem = "gh: Validation Failed (HTTP 422)") =>
@@ -64,4 +66,50 @@ test("rejects unsafe paths, mutations and missing origins before any network cal
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }
+});
+
+test("a failed publish checks the origin without repeating a partial write", async () => {
+  const calls: string[] = [];
+  const cli = Layer.succeed(ForgeCommand, {
+    which: (name) => name,
+    run: ({ executable, args }) => {
+      calls.push([executable, ...args].join(" "));
+      return Effect.succeed(
+        executable === "git"
+          ? { out: "git@github.com:example/demo.git", code: 0, error: "", signal: null }
+          : { out: "", code: 1, error: "push failed", signal: null },
+      );
+    },
+  });
+  await expect(
+    Effect.runPromise(publishRepositoryEffect(".", "example/demo").pipe(Effect.provide(cli))),
+  ).rejects.toMatchObject({
+    _tag: "GitHubError",
+    message: "Created example/demo and added it as origin, but the push did not finish. Push again.",
+  });
+  expect(calls).toEqual([
+    "gh repo create github.com/example/demo --private --source=. --remote=origin --push",
+    "git remote get-url origin",
+  ]);
+});
+
+test("repository lookup tolerates an unavailable protocol preference", async () => {
+  const cli = Layer.succeed(ForgeCommand, {
+    which: (name) => name,
+    run: ({ args }) =>
+      Effect.succeed({
+        out: JSON.stringify({
+          full_name: "example/demo",
+          html_url: "page",
+          clone_url: "https",
+          ssh_url: "ssh",
+        }),
+        code: args[0] === "api" ? 0 : 1,
+        error: "",
+        signal: null,
+      }),
+  });
+  expect(
+    await Effect.runPromise(findRepositoryEffect("example/demo").pipe(Effect.provide(cli))),
+  ).toEqual({ name: "example/demo", url: "page", clone: "https" });
 });

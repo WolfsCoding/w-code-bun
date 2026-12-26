@@ -50,6 +50,21 @@ test("a host that stood still says for how long", async () => {
   watched.close();
 });
 
+test("closing diagnostics twice removes its crash monitor and records one stop", () => {
+  const before = process.listenerCount("uncaughtExceptionMonitor");
+  const watched = diagnostics(join(folder, "state.sqlite"), {
+    desktop: false,
+    tools: false,
+    projects: () => [],
+    machine: { every: 1e9, disk: async () => ({ free: 1, total: 1 }), memory: async () => undefined },
+  });
+  expect(process.listenerCount("uncaughtExceptionMonitor")).toBe(before + 1);
+  watched.close();
+  watched.close();
+  expect(process.listenerCount("uncaughtExceptionMonitor")).toBe(before);
+  expect(watched.log.list().map((entry) => entry.event)).toEqual(["stop", "start"]);
+});
+
 test("an error that ends the app is in the log without its message", async () => {
   const file = join(folder, "state.jsonl");
   const app = Bun.spawn(

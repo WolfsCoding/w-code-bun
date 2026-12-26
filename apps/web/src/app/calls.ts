@@ -1,88 +1,109 @@
 import { kinds, readFrame, type CallFrame } from "@w-code/contracts/calls";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
 import { untilLost } from "./connection";
 
 type Waiting = {
   status: (status: number) => void;
   part: (data: Uint8Array<ArrayBuffer>) => void;
   end: () => void;
-  fail: (error: unknown) => void;
+  fail: (error: Error) => void;
 };
 
-/** Makes calls over one socket, which `open` makes anew after it was lost. See the contract. */
-export function socketCalls(open: () => WebSocket) {
-  const waiting = new Map<number, Waiting>();
+/** Multiplexed calls share the handshake, but never share a subscriber's cancellation. */
+export function makeSocketCalls(open: () => WebSocket) {
   let last = 0;
-  let socket: Promise<WebSocket | undefined> | undefined;
-  /** The socket once the host is ready, or nothing when it cannot be opened. */
-  const ready = () =>
-    (socket ??= new Promise((resolve) => {
-      const ws = open();
-      const connection = untilLost();
-      let over = false;
-      function end() {
-        if (over) return;
-        over = true;
-        connection.stop();
-        socket = undefined;
-        resolve(undefined);
-        for (const call of [...waiting.values()]) call.fail(Error("The socket closed."));
-        ws.close();
-      }
-      // A socket whose connection died can take minutes to notice.
-      connection.signal.addEventListener("abort", end);
-      ws.binaryType = "arraybuffer";
-      ws.onmessage = ({ data }: MessageEvent<ArrayBuffer>) => {
-        const frame = readFrame(data);
-        const call = waiting.get(frame.id);
-        if (frame.kind === kinds.ready) resolve(ws);
-        else if (frame.kind === kinds.status) call?.status(Number(new TextDecoder().decode(frame.data)));
-        else if (frame.kind === kinds.part) call?.part(frame.data);
-        else if (frame.kind === kinds.end) call?.end();
-        else call?.fail(Error("The answer broke off."));
-      };
-      ws.onclose = end;
-    }));
+  let current: ReturnType<typeof connect> | undefined;
+  function connect() {
+    const ws = open();
+    const waiting = new Map<number, Waiting>();
+    const ready = Deferred.makeUnsafe<WebSocket | undefined>();
+    const connection = untilLost();
+    function close() {
+      connection.stop();
+      connection.signal.removeEventListener("abort", close);
+      if (current?.ready === ready) current = undefined;
+      ws.onclose = ws.onmessage = null;
+      Deferred.doneUnsafe(ready, Effect.succeed(undefined));
+      for (const call of waiting.values()) call.fail(Error("The socket closed."));
+      ws.close();
+    }
+    connection.signal.addEventListener("abort", close);
+    ws.binaryType = "arraybuffer";
+    ws.onmessage = ({ data }: MessageEvent<ArrayBuffer>) => {
+      const frame = readFrame(data);
+      const call = waiting.get(frame.id);
+      if (frame.kind === kinds.ready) Deferred.doneUnsafe(ready, Effect.succeed(ws));
+      else if (frame.kind === kinds.status) call?.status(Number(new TextDecoder().decode(frame.data)));
+      else if (frame.kind === kinds.part) call?.part(frame.data);
+      else if (frame.kind === kinds.end) call?.end();
+      else call?.fail(Error("The answer broke off."));
+    };
+    ws.onclose = close;
+    return { ready, waiting, close };
+  }
 
-  /** The answer as `fetch` would give it. Undefined when there is no socket to ask over. */
-  return async function call(name: string, body: string, signal?: AbortSignal) {
-    const ws = await ready();
-    if (!ws) return;
-    signal?.throwIfAborted();
+  const call = Effect.fn("WebSocket.call")(function* (name: string, body: string, signal?: AbortSignal) {
+    const session = yield* Effect.try(() => (current ??= connect()));
+    const ws = yield* Deferred.await(session.ready);
+    // Fallback to HTTP is safe only before the request was sent.
+    if (!ws || session !== current) return;
+    if (signal?.aborted) return yield* Effect.fail(signal.reason as Error);
     const id = ++last;
-    return new Promise<Response>((resolve, reject) => {
+    const { waiting } = session;
+    return yield* Effect.callback<Response, Error>((resume) => {
       let parts!: ReadableStreamDefaultController<Uint8Array<ArrayBuffer>>;
-      const over = () => {
-        waiting.delete(id);
+      let answered = false;
+      function over() {
         signal?.removeEventListener("abort", abort);
-      };
-      function stop() {
-        over();
-        if (ws!.readyState === WebSocket.OPEN) ws!.send(JSON.stringify({ id } satisfies CallFrame));
+        return waiting.delete(id);
       }
+      const stop = () => {
+        if (over() && ws.readyState === WebSocket.OPEN)
+          ws.send(JSON.stringify({ id } satisfies CallFrame));
+      };
       function abort() {
         stop();
-        reject(signal!.reason);
+        if (!answered) resume(Effect.fail(signal!.reason));
         parts.error(signal!.reason);
       }
       const stream = new ReadableStream<Uint8Array<ArrayBuffer>>({
         start: (controller) => void (parts = controller),
         cancel: stop,
       });
+      const fail = (error: Error) => {
+        over();
+        if (!answered) resume(Effect.fail(error));
+        parts.error(error);
+      };
       waiting.set(id, {
-        status: (status) => resolve(new Response(stream, { status })),
+        status(status) {
+          answered = true;
+          resume(Effect.succeed(new Response(stream, { status })));
+        },
         part: (data) => parts.enqueue(data),
         end() {
+          if (!answered) return fail(Error("Missing response status."));
           over();
           parts.close();
         },
-        fail(error) {
-          over();
-          reject(error);
-          parts.error(error);
-        },
+        fail,
       });
       signal?.addEventListener("abort", abort, { once: true });
-      ws.send(`{"id":${id},"call":${JSON.stringify(name)},"args":${body}}`);
+      try {
+        ws.send(`{"id":${id},"call":${JSON.stringify(name)},"args":${body}}`);
+      } catch {
+        fail(Error("The socket closed."));
+      }
+      // Once headers arrive the returned body owns the call via ReadableStream.cancel.
+      return Effect.sync(stop);
     });
-  };
+  });
+  return { call, close: () => current?.close() };
+}
+
+export function socketCalls(open: () => WebSocket) {
+  const socket = makeSocketCalls(open);
+  return (name: string, body: string, signal?: AbortSignal) =>
+    Effect.runPromise(socket.call(name, body, signal), { signal });
 }

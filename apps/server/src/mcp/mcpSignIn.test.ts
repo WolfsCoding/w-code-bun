@@ -196,3 +196,14 @@ test("a sign-in nobody answers ends by itself", async () => {
   const flow = await startSignIn(tracker.url, undefined, 1);
   await expect(flow.done).rejects.toThrow("took too long");
 });
+
+test("closing the store cancels the callback and discards a late sign-in", async () => {
+  const [{ id }] = await store.save(input());
+  const url = new URL(await store.signIn(id));
+  const pending = store.signedIn(id);
+  store.close();
+  await expect(pending).rejects.toThrow("cancelled");
+  await expect(fetch(url.searchParams.get("redirect_uri")!)).rejects.toThrow();
+  expect(saved.size).toBe(0);
+  expect(store.entries()).toMatchObject([{ signedIn: false }]);
+});

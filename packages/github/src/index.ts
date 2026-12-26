@@ -1,3 +1,6 @@
+import { Data, Effect } from "effect";
+import { ForgeCommand, commandLayer } from "@w-code/forges/command";
+import { providerCall, runProvider } from "@w-code/forges/operation";
 import { parseRemote } from "@w-code/forges/remote";
 import type { RepositoryInfo, SourceControlStatus } from "@w-code/contracts";
 import { accountEnv, chosenAccount, dotCom, onGitHub, withheld } from "./accounts";
@@ -72,7 +75,11 @@ async function identity([command, ...args]: string[]) {
   const host = at < 0 ? dotCom : args[at + 1];
   return command === "api" || command === "repo" ? accountEnv(host) : withheld(host);
 }
-export async function execute(
+export class GitHubError extends Data.TaggedError("GitHubError")<{ message: string }> {}
+const problem = (cause: unknown) =>
+  new GitHubError({ message: cause instanceof Error ? cause.message : String(cause) });
+
+export const executeEffect = Effect.fn("github.execute")(function* (
   command: "git" | "gh",
   args: string[],
   cwd?: string,
@@ -84,68 +91,73 @@ export async function execute(
   for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"])
     delete (env as NodeJS.ProcessEnv)[key];
   if (command === "gh")
-    for (const [key, value] of Object.entries(await identity(args)))
+    for (const [key, value] of Object.entries(
+      yield* Effect.tryPromise({ try: () => identity(args), catch: problem }),
+    ))
       if (value === undefined) delete (env as NodeJS.ProcessEnv)[key];
       else (env as NodeJS.ProcessEnv)[key] = value;
-  const exe = Bun.which(command, { PATH: process.env.PATH });
-  if (!exe)
-    throw Error(
-      command === "gh" ? "Install GitHub CLI (gh) and run gh auth login." : "Git is unavailable.",
+  const { which, run } = yield* ForgeCommand;
+  const executable = which(command);
+  if (!executable)
+    return yield* Effect.fail(
+      problem(
+        command === "gh" ? "Install GitHub CLI (gh) and run gh auth login." : "Git is unavailable.",
+      ),
     );
-  const proc = Bun.spawn([exe, ...args], {
+  const { out, error, code, signal } = yield* run({
+    executable,
+    args,
     cwd,
     env,
-    stdin: input ? new TextEncoder().encode(input) : "ignore",
-    stdout: "pipe",
-    stderr: "pipe",
+    input: input || undefined,
     timeout,
-    maxBuffer: 16 * 1024 * 1024,
   });
-  const [out, error, code] = await Promise.all([
-    new Response(proc.stdout).text(),
-    new Response(proc.stderr).text(),
-    proc.exited,
-  ]);
-  if (proc.signalCode) throw Error("The request timed out or was interrupted. Try again.");
+  if (signal) return yield* Effect.fail(problem("The request timed out or was interrupted. Try again."));
   if (code !== 0) {
-    if (command === "git") throw Error("No Git origin found. Open a repository with a GitHub origin.");
-    throw refused(out, error);
+    if (command === "git")
+      return yield* Effect.fail(problem("No Git origin found. Open a repository with a GitHub origin."));
+    return yield* Effect.fail(problem(refused(out, error)));
   }
   return out;
-}
+});
 
-async function api<T>(
-  args: string[],
-  input?: string,
-  refused?: typeof refusal,
-  host = dotCom,
-): Promise<T> {
-  const raw = await execute(
-    "gh",
-    ["api", "--hostname", host, ...args],
-    undefined,
-    input,
-    undefined,
-    refused,
-  );
-  // A write without anything to report, such as a removed label, has no body.
-  if (refused && !raw.trim()) return undefined as T;
-  try {
-    return JSON.parse(raw);
-  } catch {
-    throw Error("GitHub returned an unreadable response.");
-  }
+export type GitHubRequirements = ForgeCommand;
+export { providerCall };
+export const runGitHub = <A, E>(effect: Effect.Effect<A, E, ForgeCommand>, signal?: AbortSignal) =>
+  runProvider(Effect.provide(effect, commandLayer), signal);
+
+export const execute = (...args: Parameters<typeof executeEffect>) => runGitHub(executeEffect(...args));
+
+export function apiEffect<T>(args: string[], input?: string, refused?: typeof refusal, host = dotCom) {
+  return Effect.gen(function* () {
+    const raw = yield* executeEffect(
+      "gh",
+      ["api", "--hostname", host, ...args],
+      undefined,
+      input,
+      undefined,
+      refused,
+    );
+    // A write without anything to report, such as a removed label, has no body.
+    if (refused && !raw.trim()) return undefined as T;
+    return yield* Effect.try({
+      try: () => JSON.parse(raw) as T,
+      catch: () => problem("GitHub returned an unreadable response."),
+    });
+  });
 }
 
 /** The whole log of a GitHub Actions job, as text. */
-export const readJobLog = (repository: string, job: string, host = dotCom) =>
-  execute(
+export const jobLogEffect = (repository: string, job: string, host = dotCom) =>
+  executeEffect(
     "gh",
     ["api", "--hostname", host, `repos/${repository}/actions/jobs/${job}/logs`],
     undefined,
     undefined,
     60000,
   );
+export const readJobLog = (repository: string, job: string, host = dotCom, signal?: AbortSignal) =>
+  runGitHub(jobLogEffect(repository, job, host), signal);
 
 /** The HTML that GitHub makes of a comment in this repository. */
 export const renderMarkdown = (repository: string, text: string) =>
@@ -157,14 +169,14 @@ export const renderMarkdown = (repository: string, text: string) =>
   );
 
 /** Creates an issue or a comment, or changes an issue. `path` comes from server code only. */
-export function writeIssue<T>(
+export function writeIssueEffect<T>(
   repository: string,
   method: "POST" | "PATCH",
   path: string,
   data: Record<string, string | string[]>,
   host?: string,
 ) {
-  return api<T>(
+  return apiEffect<T>(
     ["--method", method, `repos/${repository}/issues${path}`, "--input", "-"],
     JSON.stringify(data),
     undefined,
@@ -172,63 +184,89 @@ export function writeIssue<T>(
   );
 }
 
+export function writeIssue<T>(...args: Parameters<typeof writeIssueEffect>) {
+  return runGitHub(writeIssueEffect<T>(...args));
+}
+
 /** Only versions and the login leave this function. The rest of the output describes the token. */
-export async function sourceControl(): Promise<SourceControlStatus> {
-  const [git, gh, auth] = await Promise.all([
-    execute("git", ["--version"]).catch(() => ""),
-    execute("gh", ["--version"]).catch(() => ""),
-    execute("gh", ["auth", "status", "--active", "--hostname", "github.com"]).catch(() => ""),
-  ]);
+export const sourceControlEffect = Effect.gen(function* () {
+  const probe = (...args: Parameters<typeof executeEffect>) =>
+    executeEffect(...args).pipe(Effect.catch(() => Effect.succeed("")));
+  const [git, gh, auth] = yield* Effect.all(
+    [
+      probe("git", ["--version"]),
+      probe("gh", ["--version"]),
+      probe("gh", ["auth", "status", "--active", "--hostname", "github.com"]),
+    ],
+    { concurrency: "unbounded" },
+  );
   return {
     git: git.match(/version (\S+)/)?.[1],
     gh: gh.match(/version (\S+)/)?.[1],
     account: chosenAccount(dotCom) ?? auth.match(/github\.com account ([a-z0-9-]+)/i)?.[1],
   };
-}
+});
 
-async function account() {
-  const { account } = await sourceControl();
-  if (!account) throw Error("Sign in to GitHub with gh auth login, then retry.");
+export const sourceControl = (): Promise<SourceControlStatus> => runGitHub(sourceControlEffect);
+
+const account = Effect.gen(function* () {
+  const { account } = yield* sourceControlEffect;
+  if (!account) return yield* Effect.fail(problem("Sign in to GitHub with gh auth login, then retry."));
   return account;
-}
+});
 
 /** Looks up `owner/name`, or `name` of the signed-in account. */
-export async function findRepository(name: unknown): Promise<RepositoryInfo> {
+export const findRepositoryEffect = Effect.fn("github.findRepository")(function* (name: unknown) {
   if (
     typeof name !== "string" ||
     !/^([a-z0-9][a-z0-9-]*\/)?[a-z0-9_.-]+$/i.test(name) ||
     /^\.+$/.test(name)
   )
-    throw Error("Enter the full owner/repository name.");
-  const path = name.includes("/") ? name : (await account()) + "/" + name;
-  const [found, protocol] = await Promise.all([
-    api<{ full_name: string; html_url: string; clone_url: string; ssh_url: string }>([
-      "--method",
-      "GET",
-      "repos/" + path,
-    ]).catch((error: Error) => {
-      if (!error.message.startsWith("GitHub could not find")) throw error;
-      throw Error(`GitHub could not find ${path}. Check the name and your access.`);
-    }),
-    execute("gh", ["config", "get", "git_protocol", "--host", "github.com"]).catch(() => ""),
-  ]);
+    return yield* Effect.fail(problem("Enter the full owner/repository name."));
+  const path = name.includes("/") ? name : (yield* account) + "/" + name;
+  const [found, protocol] = yield* Effect.all(
+    [
+      apiEffect<{ full_name: string; html_url: string; clone_url: string; ssh_url: string }>([
+        "--method",
+        "GET",
+        "repos/" + path,
+      ]).pipe(
+        Effect.mapError((error) =>
+          error.message.startsWith("GitHub could not find")
+            ? problem(`GitHub could not find ${path}. Check the name and your access.`)
+            : error,
+        ),
+      ),
+      executeEffect("gh", ["config", "get", "git_protocol", "--host", "github.com"]).pipe(
+        Effect.catch(() => Effect.succeed("")),
+      ),
+    ],
+    { concurrency: "unbounded" },
+  );
   return {
     name: found.full_name,
     url: found.html_url,
     clone: protocol.trim() === "ssh" ? found.ssh_url : found.clone_url,
   };
-}
+});
+export const findRepository = (name: unknown): Promise<RepositoryInfo> =>
+  runGitHub(findRepositoryEffect(name));
 
 /**
  * Creates a repository for the checkout at `root`, adds it as origin and pushes the branch to it.
  * A name without an owner is one of the signed-in account's.
  */
-export async function publishRepository(root: string, name: string, visibility = "private") {
+export const publishRepositoryEffect = Effect.fn("github.publishRepository")(function* (
+  root: string,
+  name: string,
+  visibility = "private",
+) {
   if (!/^([a-z0-9][a-z0-9-]*\/)?[a-z0-9_.-]+$/i.test(name) || /(^|\/)\.+$/.test(name))
-    throw Error("Enter the repository as owner/name.");
-  if (visibility !== "private" && visibility !== "public") throw Error("Choose private or public.");
-  const repository = name.includes("/") ? name : (await account()) + "/" + name;
-  await execute(
+    return yield* Effect.fail(problem("Enter the repository as owner/name."));
+  if (visibility !== "private" && visibility !== "public")
+    return yield* Effect.fail(problem("Choose private or public."));
+  const repository = name.includes("/") ? name : (yield* account) + "/" + name;
+  yield* executeEffect(
     "gh",
     [
       "repo",
@@ -242,85 +280,167 @@ export async function publishRepository(root: string, name: string, visibility =
     root,
     undefined,
     120000,
-  ).catch(async (error: Error) => {
-    const origin = await originRepository(root).catch(() => null);
-    if (origin?.toLowerCase() !== repository.toLowerCase()) throw error;
-    throw Error(
-      `Created ${repository} and added it as origin, but the push did not finish. Push again.`,
-    );
-  });
+  ).pipe(
+    Effect.catch((error) =>
+      Effect.gen(function* () {
+        const origin = yield* originEffect(root).pipe(Effect.catch(() => Effect.succeed(null)));
+        if (origin?.toLowerCase() !== repository.toLowerCase()) return yield* Effect.fail(error);
+        return yield* Effect.fail(
+          problem(
+            `Created ${repository} and added it as origin, but the push did not finish. Push again.`,
+          ),
+        );
+      }),
+    ),
+  );
   return repository;
-}
+});
+
+export const publishRepository = (...args: Parameters<typeof publishRepositoryEffect>) =>
+  runGitHub(publishRepositoryEffect(...args));
 
 /** `owner/name` of the checkout's origin, or null when that is not on GitHub. */
-export const originRepository = async (root: string) =>
-  githubRepository(await execute("git", ["remote", "get-url", "origin"], root));
+const originEffect = (root: string) =>
+  Effect.map(executeEffect("git", ["remote", "get-url", "origin"], root), githubRepository);
+export const originRepository = (root: string) => runGitHub(originEffect(root));
 
-/** The repository of an origin on a GitHub Enterprise server that gh is signed in to. */
-async function enterprise(root: string) {
-  const remote = parseRemote(await execute("git", ["remote", "get-url", "origin"], root));
-  return remote &&
+export const repositoryEffect = Effect.fn("github.repository")(function* (root: string) {
+  const url = yield* executeEffect("git", ["remote", "get-url", "origin"], root);
+  const own = githubRepository(url);
+  if (own) return { repository: own, host: undefined };
+  const remote = parseRemote(url);
+  if (
+    remote &&
     /^[a-z0-9][a-z0-9_-]*\/[a-z0-9_.-]+$/i.test(remote.path) &&
-    (await onGitHub(remote.host))
-    ? remote
-    : null;
+    (yield* Effect.tryPromise({ try: () => onGitHub(remote.host), catch: problem }))
+  )
+    return { repository: remote.path, host: remote.host };
+  return yield* Effect.fail(
+    problem(
+      "Issues and pull requests require an origin on github.com, or on a GitHub Enterprise server that gh is signed in to.",
+    ),
+  );
+});
+
+type Request<T> = Effect.Effect<T, GitHubError, ForgeCommand>;
+export type GitHubEffects = Pick<GitHub, "host" | "repository"> & {
+  get<T>(...args: Parameters<GitHub["get"]>): Request<T>;
+  query<T>(...args: Parameters<GitHub["query"]>): Request<T>;
+  write<T>(...args: Parameters<GitHub["write"]>): Request<T>;
+  mutate<T>(...args: Parameters<GitHub["mutate"]>): Request<T>;
+};
+
+function validatePath(path: string) {
+  if (
+    path &&
+    path.split("/").some((part) => !/^[a-z0-9_.-]+$/i.test(part) || part === "." || part === "..")
+  )
+    throw Error("Invalid GitHub repository path.");
 }
 
-export async function github(root: string): Promise<GitHub> {
-  const own = await originRepository(root);
-  const other = own ? null : await enterprise(root);
-  const repository = own ?? other?.path;
-  if (!repository)
-    throw Error(
-      "Issues and pull requests require an origin on github.com, or on a GitHub Enterprise server that gh is signed in to.",
-    );
-  const host = other?.host;
+export function repositoryClient(repository: string, host?: string): GitHubEffects {
+  const request = <T>(args: string[], input?: string, write = false) =>
+    apiEffect<T>(args, input, write ? refusal : undefined, host).pipe(Effect.mapError(problem));
+  function graph<T>(document: string, variables: object, mutation: boolean) {
+    return Effect.gen(function* () {
+      if (
+        mutation
+          ? !/^\s*mutation\b/.test(document)
+          : !/^\s*query\b/.test(document) || /\b(mutation|subscription)\b/i.test(document)
+      )
+        return yield* Effect.fail(
+          problem(
+            mutation
+              ? "Only GitHub mutations are supported."
+              : "Only read-only GitHub queries are supported.",
+          ),
+        );
+      const body = yield* Effect.try({
+        try: () => JSON.stringify({ query: document, variables }),
+        catch: problem,
+      });
+      const result = yield* request<{ data: T; errors?: unknown[] }>(
+        ["graphql", "--input", "-"],
+        body,
+        mutation,
+      );
+      if (!result.data || result.errors?.length)
+        return yield* Effect.fail(
+          problem(
+            mutation
+              ? refusal(JSON.stringify(result), "")
+              : failure(JSON.stringify(result.errors ?? [])),
+          ),
+        );
+      return result.data;
+    });
+  }
   return {
     ...(host && { host }),
     repository,
     get<T>(path: string, query?: Record<string, string>) {
-      if (
-        path &&
-        path.split("/").some((part) => !/^[a-z0-9_.-]+$/i.test(part) || part === "." || part === "..")
-      )
-        throw Error("Invalid GitHub repository path.");
-      const params = new URLSearchParams(query).toString();
-      const url = "repos/" + repository + (path ? "/" + path : "") + (params ? "?" + params : "");
-      return api<T>(["--method", "GET", url], undefined, undefined, host);
+      return Effect.gen(function* () {
+        yield* Effect.try({ try: () => validatePath(path), catch: problem });
+        const params = new URLSearchParams(query).toString();
+        const url = "repos/" + repository + (path ? "/" + path : "") + (params ? "?" + params : "");
+        return yield* request<T>(["--method", "GET", url]);
+      });
     },
-    async query<T>(document: string, variables: Record<string, string | number | null | string[]>) {
-      if (!/^\s*query\b/.test(document) || /\b(mutation|subscription)\b/i.test(document))
-        throw Error("Only read-only GitHub queries are supported.");
-      const result = await api<{ data: T; errors?: unknown[] }>(
-        ["graphql", "--input", "-"],
-        JSON.stringify({ query: document, variables }),
-        undefined,
-        host,
-      );
-      if (!result.data || result.errors?.length) throw failure(JSON.stringify(result.errors ?? []));
-      return result.data;
+    query: <T>(document: string, variables: object) => graph<T>(document, variables, false),
+    write<T>(method: string, path: (string | number)[], data: object) {
+      return Effect.gen(function* () {
+        const parts = path.map((part) => encodeURIComponent(part));
+        if (parts.some((part) => /^\.{0,2}$/.test(part)))
+          return yield* Effect.fail(problem("Invalid GitHub repository path."));
+        const input = yield* Effect.try({ try: () => JSON.stringify(data), catch: problem });
+        return yield* request<T>(
+          ["--method", method, ["repos", repository, ...parts].join("/"), "--input", "-"],
+          input,
+          true,
+        );
+      });
     },
-    async write<T>(method: string, path: (string | number)[], data: object) {
-      const parts = path.map((part) => encodeURIComponent(part));
-      if (parts.some((part) => /^\.{0,2}$/.test(part))) throw Error("Invalid GitHub repository path.");
-      return api<T>(
-        ["--method", method, ["repos", repository, ...parts].join("/"), "--input", "-"],
-        JSON.stringify(data),
-        refusal,
-        host,
-      );
-    },
-    async mutate<T>(document: string, variables: object) {
-      if (!/^\s*mutation\b/.test(document)) throw Error("Only GitHub mutations are supported.");
-      const body = JSON.stringify({ query: document, variables });
-      const result = await api<{ data: T; errors?: unknown[] }>(
-        ["graphql", "--input", "-"],
-        body,
-        refusal,
-        host,
-      );
-      if (!result.data || result.errors?.length) throw refusal(JSON.stringify(result), "");
-      return result.data;
-    },
+    mutate: <T>(document: string, variables: object) => graph<T>(document, variables, true),
   };
+}
+
+// A production adapter retains its native client. Tests and extensions can still inject plain Promises.
+const native = new WeakMap<GitHub, GitHubEffects>();
+export function githubEffects(client: GitHub): GitHubEffects {
+  const known = native.get(client);
+  if (known) return known;
+  const call = <T>(request: () => Promise<T>) => providerCall(request, problem);
+  return {
+    repository: client.repository,
+    host: client.host,
+    get: <T>(...args: Parameters<GitHub["get"]>) => call(() => client.get<T>(...args)),
+    query: <T>(...args: Parameters<GitHub["query"]>) => call(() => client.query<T>(...args)),
+    write: <T>(...args: Parameters<GitHub["write"]>) => call(() => client.write<T>(...args)),
+    mutate: <T>(...args: Parameters<GitHub["mutate"]>) => call(() => client.mutate<T>(...args)),
+  };
+}
+
+export const githubMethod =
+  <Args extends unknown[], A, E>(
+    program: (client: GitHubEffects, ...args: Args) => Effect.Effect<A, E, ForgeCommand>,
+  ) =>
+  (client: GitHub, ...args: Args) =>
+    runGitHub(program(githubEffects(client), ...args));
+
+export async function github(root: string): Promise<GitHub> {
+  const { repository, host } = await runGitHub(repositoryEffect(root));
+  const service = repositoryClient(repository, host);
+  const client: GitHub = {
+    ...(host && { host }),
+    repository,
+    get<T>(...args: Parameters<GitHub["get"]>) {
+      validatePath(args[0]); // The original public interface rejects unsafe paths synchronously.
+      return runGitHub(service.get<T>(...args));
+    },
+    query: <T>(...args: Parameters<GitHub["query"]>) => runGitHub(service.query<T>(...args)),
+    write: <T>(...args: Parameters<GitHub["write"]>) => runGitHub(service.write<T>(...args)),
+    mutate: <T>(...args: Parameters<GitHub["mutate"]>) => runGitHub(service.mutate<T>(...args)),
+  };
+  native.set(client, service);
+  return client;
 }

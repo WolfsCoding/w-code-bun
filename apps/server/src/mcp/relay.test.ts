@@ -19,7 +19,7 @@ beforeEach(async () => {
   relay = mcpRelay(() => now);
 });
 afterEach(async () => {
-  relay.close();
+  await relay.close();
   await rm(folder, { recursive: true, force: true, maxRetries: 3 });
 });
 
@@ -94,6 +94,35 @@ test("the values of a relayed server stay hidden", async () => {
   expect(JSON.stringify(mcp.servers)).not.toContain("probe-secret-value");
   expect(mcp.secrets()).toContain("probe-secret-value");
 });
+
+test("shutdown interrupts discovery while the stdio server is stalled listing tools", async () => {
+  const script = join(folder, "stall.ts");
+  await Bun.write(
+    script,
+    `
+    for await (const line of console) {
+      const { id, method } = JSON.parse(line);
+      if (method === "initialize") {
+        console.log(JSON.stringify({ id, result: { protocolVersion: "2025-06-18", capabilities: { tools: {} } } }));
+      }
+      if (method === "tools/list") await Bun.write("listing", "ready");
+    }
+  `,
+  );
+  const run = join_(server([script]));
+  try {
+    run.mcp.report(connected);
+    const until = performance.now() + 2500;
+    while (!existsSync(join(folder, "listing"))) {
+      if (performance.now() >= until) throw Error("The fake server did not receive tools/list.");
+      await Bun.sleep(10);
+    }
+  } finally {
+    run.end();
+    await relay.close();
+  }
+  expect(await relay.learned()).toEqual([]);
+}, 5000);
 
 test("the agent starts a server itself that is new, changed, old or cannot be relayed", async () => {
   const direct = (run: Run) => run.mcp.servers[0].transport.type === "stdio";

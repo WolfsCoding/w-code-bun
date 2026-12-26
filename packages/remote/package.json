@@ -16,6 +16,7 @@
     "@w-code/connect": "workspace:*",
     "@w-code/contracts": "workspace:*",
     "@w-code/workspace": "workspace:*",
+    "effect": "catalog:",
     "uqr": "catalog:"
   },
   "devDependencies": {

@@ -1,3 +1,4 @@
+import { Effect, Fiber } from "effect";
 import { test, expect, beforeEach, afterEach } from "bun:test";
 import { Database } from "bun:sqlite";
 import { join } from "node:path";
@@ -5,8 +6,8 @@ import { lstatSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { fixture } from "@w-code/testing/fixture";
 import { Workspace } from "@w-code/workspace";
-import { forgetTurns, history, NEW_SESSION } from "./history";
-import { snapshot, changes } from "./checkpoints";
+import { forgetTurns, history, historyAdapter, NEW_SESSION, TurnJournal } from "./history";
+import { snapshot, snapshotEffect, changes } from "./checkpoints";
 import type { Thread, Job } from "@w-code/contracts";
 
 let project: Awaited<ReturnType<typeof fixture>>,
@@ -157,6 +158,79 @@ test("recovers partial client writes exactly once and pages long streams", async
   expect(thread.messages.filter((m) => m.turnId === job.turnId)).toHaveLength(2);
   expect(thread.messages.at(-1)?.text).toBe("x".repeat(501));
 });
+test("a rejected terminal transaction ends waiting followers and retries the interruption on close", async () => {
+  const log = history(db, project.root, workspace);
+  const turn = log.start(job);
+  turn.baseline({ files: new Map(), paths: new Set(), incomplete: false });
+  const reader = log.follow(job.id, turn.id).getReader();
+  turn.append({ type: "text", value: "partial" });
+  expect((await reader.read()).done).toBeFalse();
+  const waiting = reader.read();
+  db.run(
+    "CREATE TRIGGER reject_terminal BEFORE UPDATE OF status ON turns BEGIN SELECT RAISE(ABORT, 'blocked status'); END",
+  );
+  expect(() => turn.finish({ type: "end", value: "" }, "completed", "done", [])).toThrow(
+    "blocked status",
+  );
+  turn.fail();
+  expect(JSON.parse(new TextDecoder().decode((await waiting).value))).toMatchObject({ type: "error" });
+  expect((await reader.read()).done).toBeTrue();
+  expect(log.activeTurns()).toEqual([]);
+  expect(log.turns(job.id)[0].status).toBe("interrupted");
+  expect(log.recover(threads, owner)[0].messages.at(-1)?.role).toBe("error");
+  expect(log.turnEvents(job.id, turn.id).map(({ event }) => event.type)).toEqual(["text"]);
+  db.run("DROP TRIGGER reject_terminal");
+  log.close();
+  expect(db.query("SELECT status FROM turns").get()).toEqual({ status: "interrupted" });
+  expect(db.query("SELECT 1 FROM turnBaselines").get()).toBeTruthy();
+  const next = history(db, project.root, workspace);
+  expect(next.turnEvents(job.id, turn.id).map(({ event }) => event.type)).toEqual(["text", "error"]);
+  expect(next.cutShort()).toEqual([]);
+});
+
+test("a failed completion immediately persists an interruption when SQLite allows it", async () => {
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const log = historyAdapter(yield* TurnJournal);
+      const turn = log.start(job);
+      db.run(
+        "CREATE TRIGGER reject_complete BEFORE UPDATE OF status ON turns WHEN NEW.status='completed' BEGIN SELECT RAISE(ABORT, 'no completion'); END",
+      );
+      expect(() => turn.finish({ type: "end", value: "" }, "completed", "", [])).toThrow(
+        "no completion",
+      );
+      expect(db.query("SELECT status FROM turns").get()).toEqual({ status: "interrupted" });
+      expect(log.turnEvents(job.id, turn.id).map(({ event }) => event.type)).toEqual(["error"]);
+      const later = log.start({ ...job, turnId: "turn-2" });
+      turn.fail();
+      expect(log.activeTurns().map((row) => row.id)).toEqual([later.id]);
+      later.fail();
+      expect(log.activeTurns()).toEqual([]);
+    }).pipe(Effect.provide(TurnJournal.layer(db, project.root, workspace))),
+  );
+});
+
+test("interrupting a snapshot joins its in-flight workspace reader", async () => {
+  expect(Bun.spawnSync(["git", "init", "-q"], { cwd: project.root }).exitCode).toBe(0);
+  const entered = Promise.withResolvers<void>();
+  let released = false;
+  workspace.effects.readCheckpointBatch = () =>
+    Effect.gen(function* () {
+      entered.resolve();
+      return yield* Effect.never;
+    }).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          released = true;
+        }),
+      ),
+    );
+  const fiber = Effect.runFork(snapshotEffect(project.root, workspace, new AbortController().signal));
+  await entered.promise;
+  await Effect.runPromise(Fiber.interrupt(fiber));
+  expect(released).toBeTrue();
+});
+
 test("closing the journal flushes unread event pages and interruption before the database closes", async () => {
   const log = history(db, project.root, workspace);
   const turn = log.start(job);
@@ -939,4 +1013,23 @@ test("threads saved before permission modes load in the mode that grants no more
     "approval-required",
     "auto",
   ]);
+});
+
+test("closing the Effect layer interrupts an active turn and drains its follower before SQLite closes", async () => {
+  const stream = await Effect.runPromise(
+    Effect.gen(function* () {
+      const journal = yield* TurnJournal;
+      const turn = yield* journal.start(job);
+      const stream = yield* journal.follow(job.id, turn.id);
+      yield* turn.append({ type: "text", value: "in progress" });
+      return stream;
+    }).pipe(Effect.provide(TurnJournal.layer(db, project.root, workspace))),
+  );
+  const replay = (await new Response(stream).text())
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+  expect(replay.map(({ type }) => type)).toEqual(["text", "error"]);
+  expect(replay[1].value).toContain("Interrupted");
+  expect(history(db, project.root, workspace).turns(job.id)[0].status).toBe("interrupted");
 });

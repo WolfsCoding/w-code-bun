@@ -1,3 +1,4 @@
+import { Deferred, Effect, Exit, Option, Queue } from "effect";
 import { diffLines } from "diff";
 import { tmpdir } from "node:os";
 import type { RunAccess } from "./access";
@@ -299,8 +300,10 @@ type Handlers = {
   /** Every notification, for those that end a prompt. */
   notified: (method: string, params: Json) => void;
 };
-/** Starts the agent and shakes hands. `within` fails as soon as the process is gone. */
-async function start(
+const asError = (cause: unknown) => (cause instanceof Error ? cause : Error(String(cause)));
+
+/** Starts the agent and shakes hands. Every RPC races the same process exit. */
+const start = Effect.fn("Acp.start")(function* (
   agent: AcpAgent,
   launch: Launch,
   scope: { cwd: string; signal: AbortSignal; access?: RunAccess; heard?: (text: string) => void },
@@ -311,9 +314,13 @@ async function start(
   const { access, ...where } = scope;
   const args = typeof agent.args === "function" ? agent.args(access) : agent.args;
   const env = envOf(launch);
-  const cli = startCli(commandLine(launch, [...args, ...(launch.args ?? [])]), {
-    ...where,
-    env: { ...launch.env, ...agent.env?.(env) },
+  const cli = yield* Effect.try({
+    try: () =>
+      startCli(commandLine(launch, [...args, ...(launch.args ?? [])]), {
+        ...where,
+        env: { ...launch.env, ...agent.env?.(env) },
+      }),
+    catch: asError,
   });
   const server = connect(
     cli,
@@ -338,32 +345,37 @@ async function start(
     },
     { name, version: "2.0" },
   );
-  const gone = server.closed.then(async () => {
-    throw (await cli.failure(name)) ?? Error(`${name} ended before it answered.`);
-  });
-  gone.catch(() => {});
-  const within = <Result>(work: Promise<Result>) => Promise.race([work, gone]);
-  async function call<Result = Json>(method: string, params: Json) {
-    try {
-      return (await within(server.call(method, params))) as Result;
-    } catch (error) {
-      const code = error instanceof Error && isRecord(error.cause) ? error.cause.code : undefined;
-      if (code === -32000)
-        throw Error(
-          `${name} is not signed in. Sign in ${agent.cli.signIn.length ? "under Settings → Providers" : agent.command ? "with its own command in a terminal" : "under Settings → Providers or with its own command in a terminal"}.`,
-          { cause: error },
-        );
-      throw error;
-    }
+  const gone = yield* Deferred.make<never, Error>();
+  void server.closed
+    .then(() => cli.failure(name))
+    .then(
+      (failure) =>
+        Deferred.doneUnsafe(gone, Exit.fail(failure ?? Error(`${name} ended before it answered.`))),
+      (cause) => Deferred.doneUnsafe(gone, Exit.fail(asError(cause))),
+    );
+  function call<Result = Json>(method: string, params: Json) {
+    return Effect.raceFirst(server.request(method, params), Deferred.await(gone)).pipe(
+      Effect.map((value) => value as Result),
+      Effect.mapError((error) =>
+        isRecord(error.cause) && error.cause.code === -32000
+          ? Error(
+              `${name} is not signed in. Sign in ${agent.cli.signIn.length ? "under Settings → Providers" : agent.command ? "with its own command in a terminal" : "under Settings → Providers or with its own command in a terminal"}.`,
+              { cause: error },
+            )
+          : error,
+      ),
+    );
   }
-  async function close() {
+  const dispose = Effect.gen(function* () {
     void cli.end();
-    await Promise.race([cli.child.exited, Bun.sleep(1500)]);
-    await cli.stop();
-    cli.close();
-  }
-  try {
-    const about = await call<Initialized>("initialize", {
+    yield* Effect.timeoutOption(
+      Effect.promise(() => cli.child.exited),
+      1500,
+    );
+    yield* Effect.promise(cli.close);
+  });
+  const initialize = Effect.gen(function* () {
+    const about = yield* call<Initialized>("initialize", {
       protocolVersion: VERSION,
       clientInfo: { name: "w-code-bun", title: "W Code Bun", version: "0" },
       clientCapabilities: {
@@ -376,24 +388,36 @@ async function start(
       ...(extras?.hello && { _meta: extras.hello }),
     });
     if (about.protocolVersion !== VERSION)
-      throw Error(`${name} speaks a version of ACP that W Code Bun doesn't know. Update one of them.`);
+      return yield* Effect.fail(
+        Error(`${name} speaks a version of ACP that W Code Bun doesn't know. Update one of them.`),
+      );
     const methodId = typeof signIn === "function" ? signIn(env) : signIn;
     if (methodId && about.authMethods?.some(({ id }) => id === methodId))
       // Without a saved sign-in this opens a browser and waits, which a thread cannot show.
-      await Promise.race([
-        call("authenticate", { methodId }),
-        Bun.sleep(30000).then(() => {
-          throw Error(`${name} did not confirm its sign-in. Sign in under Settings → Providers.`);
+      yield* call("authenticate", { methodId }).pipe(
+        Effect.timeoutOrElse({
+          duration: 30000,
+          orElse: () =>
+            Effect.fail(
+              Error(`${name} did not confirm its sign-in. Sign in under Settings → Providers.`),
+            ),
         }),
-      ]);
-    return { ...cli, name, about, call, notify: server.notify, closed: server.closed, handlers, close };
-  } catch (error) {
-    await close();
-    throw error;
-  }
-}
+      );
+    return {
+      ...cli,
+      name,
+      about,
+      call,
+      notify: server.notify,
+      closed: server.closed,
+      handlers,
+      dispose,
+    };
+  });
+  return yield* initialize.pipe(Effect.onError(() => dispose));
+});
 type PromptAnswer = { stopReason?: string; usage?: Json };
-type Agent = Awaited<ReturnType<typeof start>>;
+type Agent = Effect.Success<ReturnType<typeof start>>;
 /** A started agent with its open session. */
 type Session = { server: Agent; setup?: Setup; bridge?: AppBridge };
 
@@ -410,21 +434,31 @@ const opens = ({ agentCapabilities }: Initialized) =>
       : undefined;
 
 /** Sets one option and returns the state after it. The agent answers with every option. */
-async function setOption({ call }: Agent, setup: Setup, configId: string, value: OptionValue) {
-  const { configOptions } = await call<Setup>("session/set_config_option", {
+const setOption = Effect.fn("Acp.setOption")(function* (
+  { call }: Agent,
+  setup: Setup,
+  configId: string,
+  value: OptionValue,
+) {
+  const { configOptions } = yield* call<Setup>("session/set_config_option", {
     sessionId: setup.sessionId,
     configId,
     ...(typeof value === "boolean" && { type: "boolean" }),
     value,
   });
   return configOptions ? { ...setup, configOptions } : setup;
-}
+});
 
 /**
  * Holds the session to the thread's mode, or fails before the agent gets a prompt. Returns a check
  * that tells whether an update of the agent leaves the mode.
  */
-async function holdMode(agent: AcpAgent, server: Agent, setup: Setup, access: RunAccess) {
+const holdMode = Effect.fn("Acp.holdMode")(function* (
+  agent: AcpAgent,
+  server: Agent,
+  setup: Setup,
+  access: RunAccess,
+) {
   if (!agent.mode) return () => false;
   const { option, values } = agent.mode;
   const wanted = values[access] ?? [];
@@ -437,24 +471,24 @@ async function holdMode(agent: AcpAgent, server: Agent, setup: Setup, access: Ru
     ? flat(known.options).flatMap(({ value }) => value ?? [])
     : (setup.modes?.availableModes ?? []).flatMap(({ id }) => id ?? []);
   const value = wanted.find((item) => offered.includes(item));
-  if (!value) throw refuse();
+  if (!value) return yield* Effect.fail(refuse());
   // Written even when it is reported already: fx names a mode that it does not follow until then.
   if (known) {
     const leaves = ({ configOptions }: Setup) =>
       !!configOptions && configOptions.find(({ id }) => id === option)?.currentValue !== value;
-    if (leaves(await setOption(server, setup, option, value))) throw refuse();
+    if (leaves(yield* setOption(server, setup, option, value))) return yield* Effect.fail(refuse());
     return leaves;
   }
-  await server.call("session/set_mode", { sessionId: setup.sessionId, modeId: value });
+  yield* server.call("session/set_mode", { sessionId: setup.sessionId, modeId: value });
   return ({ currentModeId }: Update) => currentModeId !== undefined && currentModeId !== value;
-}
+});
 
 function windowOf(setup?: Setup, model = setup?.models?.currentModelId) {
   const listed = setup?.models?.availableModels?.find(({ modelId }) => modelId === model);
   return listed?._meta?.totalContextTokens;
 }
 
-async function chooseModel(
+const chooseModel = Effect.fn("Acp.chooseModel")(function* (
   server: Agent,
   setup: Setup,
   { model, effort, agentOptions }: RunInput,
@@ -464,30 +498,33 @@ async function chooseModel(
   const { sessionId } = setup;
   // They come first, because one of them can decide which models there are.
   for (const { id, value } of changedOptions(ownOptions(setup, held), agentOptions))
-    if (id === MODES) await server.call("session/set_mode", { sessionId, modeId: value });
-    else next = await setOption(server, next, id, value);
+    if (id === MODES) yield* server.call("session/set_mode", { sessionId, modeId: value });
+    else next = yield* setOption(server, next, id, value);
   // The picker offers "default" for an agent that lists no models.
   if (model && (model !== "default" || acpModels(setup).some(({ id }) => id === model))) {
     const option = pick(next.configOptions ?? [], "model");
     if (option?.id) {
-      if (option.currentValue !== model) next = await setOption(server, next, option.id, model);
+      if (option.currentValue !== model) next = yield* setOption(server, next, option.id, model);
     } else if (next.models) {
       const listed = next.models.availableModels?.find(({ modelId }) => modelId === model);
       const level = levelsOf(listed ?? {}).find(({ id }) => id === effort)?.id;
       if (next.models.currentModelId !== model || level)
-        await server.call("session/set_model", {
+        yield* server.call("session/set_model", {
           sessionId: next.sessionId,
           modelId: model,
           ...(level && { _meta: { reasoningEffort: level } }),
         });
-    } else throw Error(`${server.name} doesn't let W Code Bun pick a model. Use its default.`);
+    } else
+      return yield* Effect.fail(
+        Error(`${server.name} doesn't let W Code Bun pick a model. Use its default.`),
+      );
   }
   // The levels depend on the model.
   const option = effort ? effortOf(next.configOptions ?? []) : undefined;
   if (effort && option?.id && flat(option.options).some(({ value }) => value === effort))
-    next = await setOption(server, next, option.id, effort);
+    next = yield* setOption(server, next, option.id, effort);
   return next;
-}
+});
 
 /** Hands the session the servers of the turn, and says which ones the agent cannot use. */
 async function servers({ mcp }: RunInput, session: Session) {
@@ -519,13 +556,17 @@ async function servers({ mcp }: RunInput, session: Session) {
   );
 }
 
-async function run(agent: AcpAgent, input: RunInput, emit: Emit, launch: Launch) {
+const run = Effect.fn("Acp.run")(function* (
+  agent: AcpAgent,
+  input: RunInput,
+  emit: Emit,
+  launch: Launch,
+) {
   const { access, signal, images = [] } = input;
   checkImages(images);
   const calls = new Map<string, ToolCall>();
   const told = new Map<string, string>();
-  const changed = Promise.withResolvers<never>();
-  changed.promise.catch(() => {});
+  const changed = Deferred.makeUnsafe<never, Error>();
   let live = false;
   let leaves: (update: Update) => boolean = () => false;
   let fresh = true;
@@ -590,9 +631,12 @@ async function run(agent: AcpAgent, input: RunInput, emit: Emit, launch: Launch)
       const window = event.size || windowOf(open?.setup, input.model);
       emit({ type: "context", value: { used, ...(window && { window }) } });
     } else if (access !== "full-access" && leaves(event))
-      changed.reject(
-        Error(
-          `${providerInfo[agent.provider].name} left the thread's permission mode, so it was stopped.`,
+      Deferred.doneUnsafe(
+        changed,
+        Exit.fail(
+          Error(
+            `${providerInfo[agent.provider].name} left the thread's permission mode, so it was stopped.`,
+          ),
         ),
       );
   }
@@ -651,11 +695,12 @@ async function run(agent: AcpAgent, input: RunInput, emit: Emit, launch: Launch)
     const starting = new AbortController();
     const halt = () => starting.abort();
     signal.addEventListener("abort", halt, { once: true });
-    try {
-      open = { server: await start(agent, launch, { cwd, signal: starting.signal, access }, handlers) };
-    } finally {
-      signal.removeEventListener("abort", halt);
-    }
+    if (signal.aborted) halt();
+    open = {
+      server: yield* start(agent, launch, { cwd, signal: starting.signal, access }, handlers).pipe(
+        Effect.ensuring(Effect.sync(() => signal.removeEventListener("abort", halt))),
+      ),
+    };
   }
   const current: Session = open;
   const { server } = current;
@@ -664,48 +709,71 @@ async function run(agent: AcpAgent, input: RunInput, emit: Emit, launch: Launch)
   let prompting = false;
   /** Whether the agent finished the turn, so that its session can take another one. */
   let rests = false;
-  const stopped = Promise.withResolvers<never>();
-  stopped.promise.catch(() => {});
-  const ended = Promise.withResolvers<void>();
-  const stop = async () => {
-    // The agent saves the turn once it knows that it was cancelled.
-    if (prompting) {
-      server.notify("session/cancel", { sessionId });
-      await Promise.race([ended.promise, Bun.sleep(1000)]);
-    }
-    stopped.reject(Error("Aborted"));
-  };
-  signal.addEventListener("abort", stop, { once: true });
+  const ended = Deferred.makeUnsafe<void>();
+  const stop = Effect.callback<void>((resume) => {
+    const abort = () => resume(Effect.void);
+    if (signal.aborted) return abort();
+    signal.addEventListener("abort", abort, { once: true });
+    return Effect.sync(() => signal.removeEventListener("abort", abort));
+  }).pipe(
+    Effect.andThen(
+      Effect.gen(function* () {
+        // Give the agent time to save its cancelled turn before closing the session.
+        if (prompting) {
+          server.notify("session/cancel", { sessionId });
+          yield* Effect.timeoutOption(Deferred.await(ended), 1000);
+        }
+        return yield* Effect.fail(Error("Aborted"));
+      }),
+    ),
+  );
 
-  async function begin(): Promise<Setup> {
-    const scope = { cwd, mcpServers: await servers(input, current) };
+  const begin = Effect.gen(function* () {
+    const scope = {
+      cwd,
+      mcpServers: yield* Effect.tryPromise({ try: () => servers(input, current), catch: asError }),
+    };
     if (current.setup) return current.setup;
-    if (!sessionId) return call<Setup>("session/new", scope);
+    if (!sessionId) return yield* call<Setup>("session/new", scope);
     const method = opens(about);
     if (!method)
-      throw Error(`${name} cannot go on with an earlier session. Start a new thread to use it.`);
+      return yield* Effect.fail(
+        Error(`${name} cannot go on with an earlier session. Start a new thread to use it.`),
+      );
     const loading = call<Setup>(method, { sessionId, ...scope });
-    const quiet = Promise.withResolvers<Setup>();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    if (agent.extras?.quietLoad)
+    const quiet = Effect.gen(function* () {
+      const updates = yield* Queue.sliding<void>(1);
       replayed = () => {
-        clearTimeout(timer);
-        timer = setTimeout(quiet.resolve, 2000, {});
+        Queue.offerUnsafe(updates, undefined);
       };
-    const loaded = await Promise.race([loading, quiet.promise]);
-    clearTimeout(timer);
+      yield* Queue.take(updates);
+      while (Option.isSome(yield* Effect.timeoutOption(Queue.take(updates), 2000))) {
+        // The quiet period starts again after each replayed update.
+      }
+      return {} as Setup;
+    });
+    const loaded = agent.extras?.quietLoad
+      ? yield* Effect.raceFirst(quiet, loading).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              replayed = () => {};
+            }),
+          ),
+        )
+      : yield* loading;
     return { models: about._meta?.modelState, ...loaded, sessionId };
-  }
-  async function work() {
-    const opened = await begin();
+  });
+  const work = Effect.gen(function* () {
+    const opened = yield* begin;
     sessionId = opened.sessionId;
-    if (!sessionId) throw Error(`${name} did not open a session.`);
+    if (!sessionId) return yield* Effect.fail(Error(`${name} did not open a session.`));
     // The mode comes last, so nothing set before the prompt can change it again.
-    current.setup = await chooseModel(server, opened, input, heldBy(agent));
-    leaves = await holdMode(agent, server, current.setup, access);
+    const setup = yield* chooseModel(server, opened, input, heldBy(agent));
+    current.setup = setup;
+    leaves = yield* holdMode(agent, server, setup, access);
     emit({ type: "session", value: sessionId });
     if (images.length && !agent.extras?.images && !about.agentCapabilities?.promptCapabilities?.image)
-      throw Error(`${name} takes no images.`);
+      return yield* Effect.fail(Error(`${name} takes no images.`));
     const prompt = [
       ...images.map(readImage).flatMap(({ type, data }) => {
         return type ? [{ type: "image", mimeType: type, data }] : [];
@@ -718,125 +786,145 @@ async function run(agent: AcpAgent, input: RunInput, emit: Emit, launch: Launch)
     if (steer)
       input.steering?.(async (text, extra = []) => {
         if (extra.length || !prompting || signal.aborted) return false;
-        return call(steer.method, { sessionId, [steer.field]: text }).then(
-          ({ queued, result }) => queued === true || (isRecord(result) && result.status === "queued"),
-          () => false,
+        return Effect.runPromise(
+          call(steer.method, { sessionId, [steer.field]: text }).pipe(
+            Effect.match({
+              onSuccess: ({ queued, result }) =>
+                queued === true || (isRecord(result) && result.status === "queued"),
+              onFailure: () => false,
+            }),
+          ),
         );
       });
     const { ended: endedBy } = agent.extras ?? {};
     const promptId = endedBy && crypto.randomUUID();
-    const told = Promise.withResolvers<PromptAnswer>();
+    const told = Deferred.makeUnsafe<PromptAnswer, Error>();
     if (endedBy && promptId)
       server.handlers.notified = (method, params) => {
         try {
           const stopReason = endedBy(method, params, promptId);
-          if (stopReason) told.resolve({ stopReason });
+          if (stopReason) Deferred.doneUnsafe(told, Exit.succeed({ stopReason }));
         } catch (error) {
-          told.reject(error);
+          Deferred.doneUnsafe(told, Exit.fail(error instanceof Error ? error : Error(String(error))));
         }
       };
-    const { stopReason, usage } = await Promise.race([
+    const { stopReason, usage } = yield* Effect.raceFirst(
       call<PromptAnswer>("session/prompt", {
         sessionId,
         prompt,
         ...(promptId && { _meta: { promptId, requestId: promptId } }),
       }),
-      told.promise,
-    ])
-      .then((answer) => {
-        rests = true;
-        return answer;
-      })
-      .finally(() => {
-        prompting = false;
-        ended.resolve();
-      });
+      Deferred.await(told),
+    ).pipe(
+      Effect.onExit((exit) =>
+        Effect.sync(() => {
+          rests = Exit.isSuccess(exit);
+          prompting = false;
+          delete server.handlers.notified;
+          Deferred.doneUnsafe(ended, Exit.void);
+        }),
+      ),
+    );
     const spent = acpUsage(usage, input.model);
     if (spent) emit({ type: "usage", value: spent });
     if (stopReason === "end_turn") return;
-    if (stopReason === "refusal") throw Error(`${name} refused to go on with this.`);
-    if (stopReason === "cancelled") throw Error(`${name} cancelled the turn.`);
-    throw Error(`${name} stopped at its own limit (${stopReason}). Send a message to go on.`);
-  }
-  try {
-    if (signal.aborted) await stop();
-    await Promise.race([work(), stopped.promise, changed.promise]);
-    signal.throwIfAborted();
-    emit({ type: "status", value: "done" });
-  } finally {
+    if (stopReason === "refusal")
+      return yield* Effect.fail(Error(`${name} refused to go on with this.`));
+    if (stopReason === "cancelled") return yield* Effect.fail(Error(`${name} cancelled the turn.`));
+    return yield* Effect.fail(
+      Error(`${name} stopped at its own limit (${stopReason}). Send a message to go on.`),
+    );
+  });
+  const finish = Effect.gen(function* () {
     live = false;
     input.steering?.();
-    signal.removeEventListener("abort", stop);
     const { bridge } = current;
-    const close = async () => {
-      await server.close();
-      bridge?.close();
-    };
+    const close = server.dispose.pipe(Effect.ensuring(Effect.sync(() => bridge?.close())));
     const over = !rests || signal.reason === "closing";
-    if (thread === undefined || !sessionId || over || opens(about)) await close();
+    if (thread === undefined || !sessionId || over || opens(about)) yield* close;
     else {
       // Whatever it still says belongs to no turn, and its requests are refused.
       for (const name of Object.keys(handlers)) delete server.handlers[name as keyof Handlers];
       kept.keep(thread, {
-        ...{ session: sessionId, key, agent: current, closed: server.closed, close },
+        ...{
+          session: sessionId,
+          key,
+          agent: current,
+          closed: server.closed,
+          close: () => Effect.runPromise(close),
+        },
         stop() {
           server.stop();
           bridge?.close();
         },
       });
     }
-  }
-}
+  });
+  return yield* Effect.gen(function* () {
+    if (signal.aborted) return yield* Effect.fail(Error("Aborted"));
+    yield* Effect.raceAllFirst([stop, work, Deferred.await(changed)]);
+    if (signal.aborted) return yield* Effect.fail(Error("Aborted"));
+    emit({ type: "status", value: "done" });
+  }).pipe(Effect.ensuring(finish));
+});
 
 /** Opens a session without a prompt, only to read what the agent offers in it. */
 async function look<Result>(
   agent: AcpAgent,
   launch: Launch,
   scope: { cwd: string; signal: AbortSignal },
-  read: (setup: Setup, commands: Promise<Update["availableCommands"]>) => Result | Promise<Result>,
+  read: (setup: Setup, commands: Effect.Effect<Update["availableCommands"]>) => Effect.Effect<Result>,
 ) {
-  const commands = Promise.withResolvers<Update["availableCommands"]>();
-  const server = await start(agent, launch, scope, {
-    update: ({ sessionUpdate, availableCommands }) => {
-      if (sessionUpdate === "available_commands_update") commands.resolve(availableCommands);
-    },
-  });
-  try {
-    const setup = await server.call<Setup>("session/new", { cwd: scope.cwd, mcpServers: [] });
-    return await read(setup, commands.promise);
-  } finally {
-    await server.close();
-  }
+  return Effect.runPromise(
+    Effect.gen(function* () {
+      const commands = yield* Deferred.make<Update["availableCommands"]>();
+      const server = yield* start(agent, launch, scope, {
+        update: ({ sessionUpdate, availableCommands }) => {
+          if (sessionUpdate === "available_commands_update")
+            Deferred.doneUnsafe(commands, Exit.succeed(availableCommands));
+        },
+      });
+      return yield* server.call<Setup>("session/new", { cwd: scope.cwd, mcpServers: [] }).pipe(
+        Effect.flatMap((setup) => read(setup, Deferred.await(commands))),
+        Effect.ensuring(server.dispose),
+      );
+    }),
+  );
 }
 
 export function acpProvider(agent: AcpAgent): AgentProvider {
   return {
     command: agent.command,
     cli: agent.cli,
-    run: (input, emit, launch) => run(agent, input, emit, launch),
+    run: (input, emit, launch) => Effect.runPromise(run(agent, input, emit, launch)),
     models: (launch) =>
       look(agent, launch, { cwd: tmpdir(), signal: AbortSignal.timeout(20000) }, (setup) => {
         const models = acpModels(setup, heldBy(agent));
         const options = ownOptions(setup, heldBy(agent));
         // The options are shown with a model, also when the agent names none.
-        return models.length || !options.length
-          ? models
-          : [{ id: "default", name: "Default model", efforts: [], options }];
-      }),
-    commands: (scope, launch) =>
-      look(agent, launch, scope, async (_, listed) => {
-        // Agents list them right after the session opens, and one without any says nothing.
-        const found = await Promise.race([listed, Bun.sleep(2000)]);
-        return (found ?? []).flatMap(({ name, description, input }): AgentCommand[] =>
-          name
-            ? [{ name, ...(description && { description }), ...(input?.hint && { hint: input.hint }) }]
-            : [],
+        return Effect.succeed(
+          models.length || !options.length
+            ? models
+            : [{ id: "default", name: "Default model", efforts: [], options }],
         );
       }),
+    commands: (scope, launch) =>
+      look(agent, launch, scope, (_, listed) =>
+        Effect.gen(function* () {
+          // Agents list them right after the session opens, and one without any says nothing.
+          const found = Option.getOrUndefined(yield* Effect.timeoutOption(listed, 2000));
+          return (found ?? []).flatMap(({ name, description, input }): AgentCommand[] =>
+            name
+              ? [{ name, ...(description && { description }), ...(input?.hint && { hint: input.hint }) }]
+              : [],
+          );
+        }),
+      ),
     ...(!agent.command && {
       async signIns(launch, signal) {
-        const server = await start(agent, launch, { cwd: tmpdir(), signal });
-        await server.close();
+        const server = await Effect.runPromise(
+          start(agent, launch, { cwd: tmpdir(), signal }).pipe(Effect.tap((server) => server.dispose)),
+        );
         // The other types need a terminal or a key in the agent's variables.
         return (server.about.authMethods ?? []).flatMap(({ id, name, type = "agent" }) =>
           id && type === "agent" ? [{ id, name: name || id }] : [],
@@ -845,13 +933,19 @@ export function acpProvider(agent: AcpAgent): AgentProvider {
       async signIn(launch, id, signal, heard) {
         let over = false;
         const during = (text: string) => over || heard(text);
-        const server = await start(agent, launch, { cwd: tmpdir(), signal, heard: during });
-        try {
-          await server.call("authenticate", { methodId: id });
-        } finally {
-          over = true;
-          await server.close();
-        }
+        await Effect.runPromise(
+          start(agent, launch, { cwd: tmpdir(), signal, heard: during }).pipe(
+            Effect.flatMap((server) =>
+              server.call("authenticate", { methodId: id }).pipe(
+                Effect.ensuring(
+                  Effect.sync(() => {
+                    over = true;
+                  }).pipe(Effect.andThen(server.dispose)),
+                ),
+              ),
+            ),
+          ),
+        );
       },
     }),
   };

@@ -1,3 +1,5 @@
+import { Context, Effect, Layer } from "effect";
+import { attempt, io, refused, runWorkspace, workspaceMethod, type WorkspaceError } from "./effects";
 import {
   closeSync,
   existsSync,
@@ -28,7 +30,7 @@ function gitEnvironment(network: boolean) {
   );
 }
 
-async function gitBytes(
+const gitBytesEffect = Effect.fn("Git.bytes")(function* (
   root: string,
   args: string[],
   input?: string,
@@ -37,69 +39,116 @@ async function gitBytes(
   /** A copy of the repository's index, which this call may update. */
   ownIndex?: string,
 ) {
-  signal?.throwIfAborted();
+  yield* attempt("git.abort", () => signal?.throwIfAborted());
   const push = args[0] === "push";
   const download = args[0] === "clone" || args[0] === "fetch";
-  const proc = Bun.spawn(
-    [
-      gitProgram(),
-      ...(ownIndex ? [] : ["--no-optional-locks"]),
-      ...(args[0] === "check-ignore" ? [] : ["--literal-pathspecs"]),
-      "-c",
-      "core.fsmonitor=false",
-      "-c",
-      "core.untrackedCache=" + (ownIndex ? "keep" : "false"),
-      ...args,
-    ],
-    {
-      cwd: root,
-      env: {
-        ...gitEnvironment(push || download),
-        LC_ALL: "C",
-        GIT_TERMINAL_PROMPT: "0",
-        ...(ownIndex && { GIT_INDEX_FILE: ownIndex }),
-        ...(args[0] === "cat-file" ? { GIT_NO_LAZY_FETCH: "1", GIT_NO_REPLACE_OBJECTS: "1" } : {}),
+  const spawn = attempt("git.spawn", () =>
+    Bun.spawn(
+      [
+        gitProgram(),
+        ...(ownIndex ? [] : ["--no-optional-locks"]),
+        ...(args[0] === "check-ignore" ? [] : ["--literal-pathspecs"]),
+        "-c",
+        "core.fsmonitor=false",
+        "-c",
+        "core.untrackedCache=" + (ownIndex ? "keep" : "false"),
+        ...args,
+      ],
+      {
+        cwd: root,
+        env: {
+          ...gitEnvironment(push || download),
+          LC_ALL: "C",
+          GIT_TERMINAL_PROMPT: "0",
+          ...(ownIndex && { GIT_INDEX_FILE: ownIndex }),
+          ...(args[0] === "cat-file" ? { GIT_NO_LAZY_FETCH: "1", GIT_NO_REPLACE_OBJECTS: "1" } : {}),
+        },
+        stdin: input === undefined ? "ignore" : Buffer.from(input),
+        stdout: "pipe",
+        stderr: "pipe",
+        // Stopping a switch or merge halfway would leave files of both branches.
+        timeout: download
+          ? 1_800_000
+          : push || ["switch", "merge", "checkout", "rebase"].includes(args[0])
+            ? 120_000
+            : args[0] === "commit" || ownIndex
+              ? 60_000
+              : 10_000,
+        maxBuffer: 4 * 1024 * 1024,
       },
-      stdin: input === undefined ? "ignore" : Buffer.from(input),
-      stdout: "pipe",
-      stderr: "pipe",
-      // Stopping a switch or merge halfway would leave files of both branches.
-      timeout: download
-        ? 1_800_000
-        : push || ["switch", "merge", "checkout", "rebase"].includes(args[0])
-          ? 120_000
-          : args[0] === "commit" || ownIndex
-            ? 60_000
-            : 10_000,
-      maxBuffer: 4 * 1024 * 1024,
-    },
+    ),
   );
-  const stop = () => stopProcess(proc);
-  signal?.addEventListener("abort", stop, { once: true });
-  const [out, err, code] = await Promise.all([
-    new Response(proc.stdout).bytes(),
-    new Response(proc.stderr).text(),
-    proc.exited,
-  ]).finally(() => signal?.removeEventListener("abort", stop));
+  const [out, err, code] = yield* Effect.acquireUseRelease(
+    spawn,
+    (proc) => {
+      const stop = () => stopProcess(proc);
+      signal?.addEventListener("abort", stop, { once: true });
+      if (signal?.aborted) stop();
+      return Effect.all(
+        [
+          io("git.stdout", () => new Response(proc.stdout).bytes()),
+          io("git.stderr", () => new Response(proc.stderr).text()),
+          io("git.exit", () => proc.exited),
+        ],
+        { concurrency: 3 },
+      ).pipe(Effect.ensuring(Effect.sync(() => signal?.removeEventListener("abort", stop))));
+    },
+    (proc) =>
+      Effect.promise(async () => {
+        if (proc.exitCode === null && !proc.signalCode) await stopProcess(proc);
+        await proc.exited;
+      }),
+  );
   if (code === 0 || (code === 1 && allowDifferences)) return out;
   if (args[0] === "status" && code === 128 && err.includes("not a git repository"))
     return new Uint8Array();
-  throw new Error(err.trim() || "Git command failed");
+  return yield* refused("git.exit", err.trim() || "Git command failed");
+});
+
+export const gitEffect = (...args: Parameters<typeof gitBytesEffect>) =>
+  Effect.map(gitBytesEffect(...args), (bytes) => new TextDecoder().decode(bytes));
+
+export const git = workspaceMethod(gitEffect);
+
+/** Only active checkouts have entries. Failed acquisition never releases another action's lock. */
+export function makeGit() {
+  const active = new Set<string>();
+  const exclusive = <A, E, R>(root: string, work: Effect.Effect<A, E, R>) =>
+    Effect.acquireUseRelease(
+      attempt("git.lock", () => {
+        const path = realpathSync.native(root);
+        const key = process.platform === "win32" ? path.toLowerCase() : path;
+        if (active.has(key)) throw Error("A Git action is already running.");
+        active.add(key);
+        return key;
+      }),
+      () => work,
+      (key) =>
+        Effect.sync(() => {
+          active.delete(key);
+        }),
+    );
+  return { exclusive, run: gitEffect, bytes: gitBytesEffect };
 }
 
-export async function git(
-  root: string,
-  args: string[],
-  input?: string,
-  allowDifferences = false,
-  signal?: AbortSignal,
-  ownIndex?: string,
-) {
-  return new TextDecoder().decode(await gitBytes(root, args, input, allowDifferences, signal, ownIndex));
+export class Git extends Context.Service<Git, ReturnType<typeof makeGit>>()("w-code/Git") {
+  static live = makeGit();
+  static layer = Layer.succeed(Git, Git.live);
 }
 
-export async function ignoredPaths(root: string) {
-  const paths = await git(root, [
+export const command = (...args: Parameters<typeof gitEffect>) =>
+  Effect.flatMap(Git, (service) => service.run(...args));
+
+export const gitMethod =
+  <Args extends unknown[], A>(method: (...args: Args) => Effect.Effect<A, WorkspaceError, Git>) =>
+  (...args: Args) =>
+    runWorkspace(Effect.provideService(method(...args), Git, Git.live));
+
+export const mutate = <A, R>(root: string, work: Effect.Effect<A, WorkspaceError, R>) =>
+  Effect.flatMap(Git, (service) => service.exclusive(root, Effect.uninterruptible(work)));
+
+export const ignoredPathsEffect = Effect.fn("Git.ignoredPaths")(function* (root: string) {
+  const paths = yield* gitEffect(root, [
     "ls-files",
     "-z",
     "--others",
@@ -110,13 +159,19 @@ export async function ignoredPaths(root: string) {
     ".",
   ]);
   return new Set(paths.split("\0"));
-}
-export async function checkIgnoredPaths(root: string, paths: string[], ...flags: "--no-index"[]) {
+});
+export const ignoredPaths = workspaceMethod(ignoredPathsEffect);
+export const checkIgnoredPathsEffect = Effect.fn("Git.checkIgnoredPaths")(function* (
+  root: string,
+  paths: string[],
+  ...flags: "--no-index"[]
+) {
   if (!paths.length) return new Set<string>();
   const args = ["check-ignore", ...flags, "--stdin", "-z"];
-  const result = await git(root, args, paths.join("\0") + "\0", true);
+  const result = yield* command(root, args, paths.join("\0") + "\0", true);
   return new Set(result.split("\0"));
-}
+});
+export const checkIgnoredPaths = gitMethod(checkIgnoredPathsEffect);
 
 /** One check-ignore process per walk. --non-matching gives one four-field record
  * per path, so a level can finish without closing stdin or probing ignored folders. */
@@ -189,18 +244,21 @@ export function ignoreWalk(root: string) {
 }
 /** The Explorer already checks ignore rules. Read the index without checking
  * every tracked file a second time. Include parents of force-added files. */
-export async function trackedPaths(root: string) {
-  const files = await git(root, ["ls-files", "-z", "--cached", "--", "."]).catch((error: Error) => {
-    if (error.message.includes("not a git repository")) return "";
-    // The full index can exceed the output limit. Ask for the smaller subset then.
-    return git(root, ["ls-files", "-z", "--cached", "--ignored", "--exclude-standard"]);
-  });
+export const trackedPathsEffect = Effect.fn("Git.trackedPaths")(function* (root: string) {
+  const files = yield* command(root, ["ls-files", "-z", "--cached", "--", "."]).pipe(
+    Effect.catch((failure) => {
+      if (failure.message.includes("not a git repository")) return Effect.succeed("");
+      // The full index can exceed the output limit. Ask for the smaller subset then.
+      return command(root, ["ls-files", "-z", "--cached", "--ignored", "--exclude-standard"]);
+    }),
+  );
   const found = new Set<string>();
   for (let path of files.split("\0"))
     for (; path && !found.has(path); path = path.slice(0, Math.max(0, path.lastIndexOf("/"))))
       found.add(path);
   return found;
-}
+});
+export const trackedPaths = gitMethod(trackedPathsEffect);
 
 const statusArgs = [
   "status",
@@ -228,74 +286,88 @@ const slowRoots = new Set<string>();
  * branches, Git reads each one again on every call until its index has the new times. Git works on
  * a copy, so its lock never gets in the way of a command of the user or an agent.
  */
-export async function savingStatus(root: string) {
+export const savingStatusEffect = Effect.fn("Git.savingStatus")(function* (root: string) {
   const find = ["rev-parse", "--path-format=absolute", "--git-path", "index"];
-  const index = (await git(root, find)).trimEnd();
-  const folder = await mkdtemp(join(tmpdir(), "w-code-index-"));
-  try {
-    const copy = join(folder, "index");
-    const before = lstatSync(index);
-    const bytes = await readFile(index);
-    // Saving would drop the file monitor the user set up, which W Code leaves out.
-    if (bytes.includes("FSMN")) return await git(root, [...statusArgs, "."]);
-    await writeFile(copy, bytes);
-    keepTime(copy, before);
-    const raw = await git(root, [...statusArgs, "."], undefined, false, undefined, copy);
-    const refreshed = await readFile(copy);
-    if (!refreshed.equals(bytes)) replaceIndex(index, before, refreshed, lstatSync(copy));
-    return raw;
-  } finally {
-    await rm(folder, { recursive: true, force: true });
-  }
-}
+  const index = (yield* command(root, find)).trimEnd();
+  return yield* Effect.acquireUseRelease(
+    io("index.temp", () => mkdtemp(join(tmpdir(), "w-code-index-"))),
+    (folder) =>
+      Effect.gen(function* () {
+        const copy = join(folder, "index");
+        const before = yield* attempt("index.stat", () => lstatSync(index));
+        const bytes = yield* io("index.read", () => readFile(index));
+        // Saving would drop the file monitor the user set up, which W Code leaves out.
+        if (bytes.includes("FSMN")) return yield* command(root, [...statusArgs, "."]);
+        yield* io("index.copy", () => writeFile(copy, bytes));
+        yield* attempt("index.timestamp", () => keepTime(copy, before));
+        const raw = yield* command(root, [...statusArgs, "."], undefined, false, undefined, copy);
+        const refreshed = yield* io("index.refreshed", () => readFile(copy));
+        if (!refreshed.equals(bytes)) {
+          const written = yield* attempt("index.stat", () => lstatSync(copy));
+          yield* replaceIndex(index, before, refreshed, written);
+        }
+        return raw;
+      }),
+    (folder) => io("index.cleanup", () => rm(folder, { recursive: true, force: true })),
+  );
+});
+export const savingStatus = gitMethod(savingStatusEffect);
 /** Git reads a file again when it is not older than the index, so a copy must never look newer. */
 const keepTime = (path: string, { mtimeMs }: Stats) =>
   utimesSync(path, Math.floor(mtimeMs) / 1000, Math.floor(mtimeMs) / 1000);
 /** Changes the index the way Git does, unless Git changed it since or is about to. */
 function replaceIndex(index: string, before: Stats, bytes: Uint8Array, written: Stats) {
   const lock = index + ".lock";
-  let file: number;
-  try {
-    file = openSync(lock, "wx", before.mode);
-  } catch {
-    return;
-  }
-  try {
-    try {
-      writeFileSync(file, bytes);
-    } finally {
-      closeSync(file);
-    }
-    keepTime(lock, written);
-    const { ino, size, mtimeMs } = lstatSync(index);
-    if (ino !== before.ino || size !== before.size || mtimeMs !== before.mtimeMs)
-      throw Error("The index changed");
-    renameSync(lock, index);
-  } catch {
-    // The status is right without it, and the next slow one tries again.
-    rmSync(lock, { force: true });
-  }
+  // A failed exclusive open must never clean up somebody else's lock.
+  return Effect.acquireUseRelease(
+    attempt("index.lock", () => openSync(lock, "wx", before.mode)),
+    (fd) =>
+      Effect.gen(function* () {
+        yield* attempt("index.write", () => {
+          try {
+            writeFileSync(fd, bytes);
+          } finally {
+            closeSync(fd);
+          }
+        });
+        yield* attempt("index.publish", () => {
+          keepTime(lock, written);
+          const { ino, size, mtimeMs } = lstatSync(index);
+          if (ino !== before.ino || size !== before.size || mtimeMs !== before.mtimeMs)
+            throw Error("The index changed");
+          renameSync(lock, index);
+        });
+      }),
+    (_, exit) =>
+      exit._tag === "Failure"
+        ? attempt("index.unlock", () => rmSync(lock, { force: true }))
+        : Effect.void,
+  ).pipe(Effect.uninterruptible, Effect.ignore);
 }
 
-async function rawStatus(root: string) {
+const rawStatus = Effect.fn("Git.rawStatus")(function* (root: string) {
   const start = performance.now();
-  try {
-    if (!slowRoots.has(root)) return await git(root, [...statusArgs, "."]);
-    return await savingStatus(root).catch(() => git(root, [...statusArgs, "."]));
-  } finally {
-    if (performance.now() - start > SLOW_STATUS) slowRoots.add(root);
-    else slowRoots.delete(root);
-  }
-}
+  const plain = command(root, [...statusArgs, "."]);
+  return yield* (
+    slowRoots.has(root) ? savingStatusEffect(root).pipe(Effect.catch(() => plain)) : plain
+  ).pipe(
+    Effect.ensuring(
+      Effect.sync(() => {
+        if (performance.now() - start > SLOW_STATUS) slowRoots.add(root);
+        else slowRoots.delete(root);
+      }),
+    ),
+  );
+});
 
-export async function gitStatus(root: string, validate: Validate): Promise<Repo> {
-  const raw = await rawStatus(root);
+export const gitStatusEffect = Effect.fn("Git.gitStatus")(function* (root: string, validate: Validate) {
+  const raw = yield* rawStatus(root);
   const repo: Repo = { branch: "", changes: [] };
   if (!raw) return repo;
-  if (!raw.endsWith("\0")) throw Error("Incomplete Git status");
+  if (!raw.endsWith("\0")) return yield* refused("git.validate", "Incomplete Git status");
   const records = raw.split("\0");
   const prefix = !existsSync(join(root, ".git"))
-    ? (await git(root, ["rev-parse", "--show-prefix"])).replace(/\r?\n$/, "")
+    ? (yield* command(root, ["rev-parse", "--show-prefix"])).replace(/\r?\n$/, "")
     : "";
   const checkout: NonNullable<Repo["checkout"]> = {
     staged: [],
@@ -367,7 +439,8 @@ export async function gitStatus(root: string, validate: Validate): Promise<Repo>
   for (const files of [checkout.staged, checkout.unstaged])
     files.sort((a, b) => a.path.localeCompare(b.path));
   return repo;
-}
+});
+export const gitStatus = gitMethod(gitStatusEffect);
 
 const MAX_COUNTED_FILES = 2000;
 const MAX_COUNTED_BYTES = 1024 * 1024;
@@ -382,48 +455,59 @@ async function linesOf(file: string) {
 }
 
 /** The lines that differ from the last commit. Absent before the first one, or with too many new files. */
-export async function changedLines(
+export const changedLinesEffect = Effect.fn("Git.changedLines")(function* (
   root: string,
   { changes, checkout }: Repo,
   validate: Validate,
-): Promise<Repo["lines"]> {
+) {
   const created = changes.filter(({ status }) => status === "??");
   if (!checkout?.head || created.length > MAX_COUNTED_FILES) return;
-  const stat = await git(root, [...diffArgs, "--shortstat", "HEAD", "--", "."]);
+  const stat = yield* command(root, [...diffArgs, "--shortstat", "HEAD", "--", "."]);
   const count = (unit: RegExp) => Number(unit.exec(stat)?.[1] ?? 0);
   let added = count(/(\d+) insertion/);
   for (const { path } of created) {
-    try {
-      added += await linesOf(validate(path));
-    } catch {
-      // It was removed since, or is no regular file.
-    }
+    // It can be removed between status and counting.
+    added += yield* io("git.countLines", () => linesOf(validate(path))).pipe(
+      Effect.orElseSucceed(() => 0),
+    );
   }
   return { added, removed: count(/(\d+) deletion/) };
-}
+});
+export const changedLines = gitMethod(changedLinesEffect);
 
 // Resolve a single regular stage-zero entry. Read by object ID so a concurrent
 // index update cannot change the blob between checking its size and reading it.
-export async function indexBytes(root: string, path: string, maxBytes: number) {
-  const entry = await git(root, ["ls-files", "--stage", "-z", "--", path]);
+export const indexBytesEffect = Effect.fn("Git.indexBytes")(function* (
+  root: string,
+  path: string,
+  maxBytes: number,
+) {
+  const entry = yield* command(root, ["ls-files", "--stage", "-z", "--", path]);
   const match = /^100(?:644|755) ([0-9a-f]{40}(?:[0-9a-f]{24})?) 0\t/.exec(entry);
   if (!match || entry.slice(match[0].length) !== path + "\0") return null;
-  const size = Number(await git(root, ["cat-file", "-s", match[1]]));
+  const size = Number(yield* command(root, ["cat-file", "-s", match[1]]));
   if (!Number.isSafeInteger(size) || size < 0 || size > maxBytes) return null;
-  return gitBytes(root, ["cat-file", "blob", match[1]]);
-}
+  return yield* (yield* Git).bytes(root, ["cat-file", "blob", match[1]]);
+});
+export const indexBytes = gitMethod(indexBytesEffect);
 
-export async function gitDiff(root: string, path: string, scope?: GitScope, from?: string) {
+export const gitDiffEffect = Effect.fn("Git.gitDiff")(function* (
+  root: string,
+  path: string,
+  scope?: GitScope,
+  from?: string,
+) {
   if (scope === "staged")
-    return git(root, [...patchArgs, "--cached", "--", ...(from ? [from] : []), path]);
-  const status = await git(root, [...statusArgs, path]);
+    return yield* command(root, [...patchArgs, "--cached", "--", ...(from ? [from] : []), path]);
+  const status = yield* command(root, [...statusArgs, path]);
   if (!status.split("\0").some((row) => row && !row.startsWith("#"))) return "";
   if (status.includes("\0? ") || (!scope && status.startsWith("# branch.oid (initial)"))) {
     if (!existsSync(join(root, path))) return "";
-    return git(root, [...diffArgs, "--no-index", "--", "/dev/null", path], undefined, true);
+    return yield* command(root, [...diffArgs, "--no-index", "--", "/dev/null", path], undefined, true);
   }
-  return git(root, [...(scope ? patchArgs : [...diffArgs, "HEAD"]), "--", path]);
-}
+  return yield* command(root, [...(scope ? patchArgs : [...diffArgs, "HEAD"]), "--", path]);
+});
+export const gitDiff = gitMethod(gitDiffEffect);
 
 export type CommitChanges = {
   branch: string;
@@ -437,29 +521,30 @@ export type CommitChanges = {
  * What a commit message describes: the staged changes, or every change when nothing is staged.
  * Files are read one by one and by path, so a skipped file's contents never enter the patch.
  */
-export async function commitChanges(
+export const commitChangesEffect = Effect.fn("Git.commitChanges")(function* (
   root: string,
   validate: Validate,
   limit: number,
-): Promise<CommitChanges> {
-  const { branch, checkout } = await gitStatus(root, validate);
-  if (!checkout) throw Error("This folder is not a Git repository.");
+) {
+  const { branch, checkout } = yield* gitStatusEffect(root, validate);
+  if (!checkout) return yield* refused("git.validate", "This folder is not a Git repository.");
   const staged = checkout.staged.length > 0;
   const entries = staged ? checkout.staged : checkout.unstaged;
-  const described = await describeEntries(entries, limit, async ({ path, from, status }) => {
-    if (staged) return gitDiff(root, path, "staged", from);
+  const described = yield* describeEntriesEffect(entries, limit, ({ path, from, status }) => {
+    if (staged) return gitDiffEffect(root, path, "staged", from);
     return status === "?"
-      ? git(root, [...diffArgs, "--no-index", "--", "/dev/null", path], undefined, true)
-      : git(root, [...patchArgs, "--", path]);
+      ? command(root, [...diffArgs, "--no-index", "--", "/dev/null", path], undefined, true)
+      : command(root, [...patchArgs, "--", path]);
   });
   return { branch, ...described };
-}
+});
+export const commitChanges = gitMethod(commitChangesEffect);
 
 /** Reads the patch of each file on its own, and never of one that may hold secrets. */
-export async function describeEntries(
+export const describeEntriesEffect = Effect.fn("Git.describeEntries")(function* (
   entries: GitEntry[],
   limit: number,
-  read: (entry: GitEntry) => Promise<string>,
+  read: (entry: GitEntry) => Effect.Effect<string, WorkspaceError, Git>,
 ) {
   // A secrets file moved by hand shows as a deleted file and a new one, so with such a file
   // gone, any new file may hold what it held.
@@ -469,12 +554,12 @@ export async function describeEntries(
     looksSecret(entry.from ?? "") ||
     (moved && (entry.status === "?" || entry.status === "A"));
   const shown = entries.filter((entry) => !secret(entry) && !entry.unavailable);
-  const diff = (entry: GitEntry) => read(entry).catch(() => undefined);
+  const diff = (entry: GitEntry) => read(entry).pipe(Effect.orElseSucceed(() => undefined));
   const files: string[] = [];
   let patch = "";
   for (let i = 0; i < shown.length; i += 8) {
     const batch = shown.slice(i, i + 8);
-    const texts = patch.length < limit ? await Promise.all(batch.map(diff)) : [];
+    const texts = patch.length < limit ? yield* Effect.forEach(batch, diff, { concurrency: 8 }) : [];
     for (const [index, { path, from, status }] of batch.entries()) {
       const text = texts[index];
       const binary = !!text && /^(Binary files .* differ|GIT binary patch)$/m.test(text);
@@ -489,14 +574,19 @@ export async function describeEntries(
     }
   }
   return { files, patch, skipped: entries.filter(secret).map((entry) => entry.path) };
-}
+});
+export const describeEntries = gitMethod(
+  (entries: GitEntry[], limit: number, read: (entry: GitEntry) => Promise<string>) =>
+    describeEntriesEffect(entries, limit, (entry) => io("git.describe", () => read(entry))),
+);
 
 /** The subjects of the latest commits, as examples of how this repository writes them. */
-export async function recentSubjects(root: string) {
+export const recentSubjectsEffect = Effect.fn("Git.recentSubjects")(function* (root: string) {
   const log = ["log", "-n", "20", "--no-merges", "--no-show-signature", "--encoding=UTF-8"];
-  const text = await git(root, [...log, "--pretty=format:%s"]).catch(() => "");
+  const text = yield* command(root, [...log, "--pretty=format:%s"]).pipe(Effect.orElseSucceed(() => ""));
   return text.split("\n").filter(Boolean);
-}
+});
+export const recentSubjects = gitMethod(recentSubjectsEffect);
 
 export const pending = [
   "MERGE_HEAD",
@@ -508,21 +598,25 @@ export const pending = [
   "BISECT_LOG",
 ];
 
-export async function applyGitAction(root: string, action: GitAction, validate: Validate) {
-  const top = (await git(root, ["rev-parse", "--show-toplevel"])).trimEnd();
-  if (realpathSync(top) !== root || !existsSync(join(root, ".git")))
-    throw Error("Open the repository root first.");
-  const dir = (await git(root, ["rev-parse", "--absolute-git-dir"])).trimEnd();
+export const applyGitActionEffect = Effect.fn("Git.applyGitAction")(function* (
+  root: string,
+  action: GitAction,
+  validate: Validate,
+) {
+  const top = (yield* command(root, ["rev-parse", "--show-toplevel"])).trimEnd();
+  if ((yield* attempt("git.root", () => realpathSync(top))) !== root || !existsSync(join(root, ".git")))
+    return yield* refused("git.validate", "Open the repository root first.");
+  const dir = (yield* command(root, ["rev-parse", "--absolute-git-dir"])).trimEnd();
   if (pending.some((name) => existsSync(join(dir, name))))
-    throw Error("Finish the current Git operation first.");
-  const verify = async () => {
-    const { checkout } = await gitStatus(root, validate);
+    return yield* refused("git.validate", "Finish the current Git operation first.");
+  const verify = Effect.gen(function* () {
+    const { checkout } = yield* gitStatusEffect(root, validate);
     if (!checkout || checkout.revision !== action.revision)
-      throw Error("Git status changed. Review the files and try again.");
-    if (checkout.readOnly) throw Error(checkout.readOnly);
+      return yield* refused("git.validate", "Git status changed. Review the files and try again.");
+    if (checkout.readOnly) return yield* refused("git.validate", checkout.readOnly);
     return checkout;
-  };
-  const checkout = await verify();
+  });
+  const checkout = yield* verify;
   if (
     action.kind === "stageHunk" ||
     action.kind === "unstageHunk" ||
@@ -533,32 +627,39 @@ export async function applyGitAction(root: string, action: GitAction, validate: 
     const scope = reverse ? "staged" : "unstaged";
     const entry = checkout[scope].find((file) => file.path === action.path);
     if (!entry || entry.unavailable || entry.deleted || entry.status !== "M" || entry.from)
-      throw Error("Select a modified text file.");
-    const patch = textHunks(entry, await gitDiff(root, entry.path, scope));
-    if (!patch) throw Error("Hunk changed or unavailable. Review the file and try again.");
+      return yield* refused("git.validate", "Select a modified text file.");
+    const patch = textHunks(entry, yield* gitDiffEffect(root, entry.path, scope));
+    if (!patch)
+      return yield* refused(
+        "git.validate",
+        "Hunk changed or unavailable. Review the file and try again.",
+      );
     let verified: string;
     if ("hunks" in action) {
       if (
         (action.kind !== "stageLines" && action.kind !== "unstageLines") ||
         Object.keys(action).some((key) => !["kind", "path", "revision", "hunks"].includes(key))
       )
-        throw Error("Invalid hunk selection.");
-      verified = await selectedPatch(patch, scope, action.hunks);
+        return yield* refused("git.validate", "Invalid hunk selection.");
+      verified = yield* io("git.patch", () => selectedPatch(patch, scope, action.hunks));
     } else if (action.kind === "stageLines" || action.kind === "unstageLines") {
       const { hunk, hunkId, lines } = action;
-      verified = await selectedPatch(patch, scope, [{ hunk, hunkId, lines }]);
+      verified = yield* io("git.patch", () => selectedPatch(patch, scope, [{ hunk, hunkId, lines }]));
     } else {
       const hunk = patch.hunks[action.hunk];
       if (
         !Number.isSafeInteger(action.hunk) ||
         !hunk ||
-        (await hunkId(scope, patch.header, hunk)) !== action.hunkId
+        (yield* io("git.hunk", () => hunkId(scope, patch.header, hunk))) !== action.hunkId
       )
-        throw Error("Hunk changed or unavailable. Review the file and try again.");
+        return yield* refused(
+          "git.validate",
+          "Hunk changed or unavailable. Review the file and try again.",
+        );
       verified = patch.header + isolatedHunk(hunk, reverse);
     }
-    await verify();
-    await git(
+    yield* verify;
+    yield* command(
       root,
       ["apply", "--cached", "--whitespace=nowarn", ...(reverse ? ["--reverse"] : []), "-"],
       verified,
@@ -566,26 +667,29 @@ export async function applyGitAction(root: string, action: GitAction, validate: 
     return true;
   }
   if (action.kind === "commit") {
-    if (!checkout.staged.length) throw Error("Stage changes before committing.");
+    if (!checkout.staged.length)
+      return yield* refused("git.validate", "Stage changes before committing.");
     if (typeof action.message !== "string" || !action.message.trim() || action.message.includes("\0"))
-      throw Error("Enter a commit message.");
+      return yield* refused("git.validate", "Enter a commit message.");
     const { author, signOff, whitespace, todos } = action.options;
     const args = ["commit"];
     if (author?.trim()) {
       if (!/^[^<>\r\n\0]+\s+<[^<>\s\0]+>$/.test(author.trim()))
-        throw Error("Enter an author as Name <email>.");
+        return yield* refused("git.validate", "Enter an author as Name <email>.");
       args.push("--author=" + author.trim());
     }
     if (signOff === true) args.push("--signoff");
-    if (whitespace) await git(root, [...diffArgs, "--cached", "--check", "--"]);
+    if (whitespace) yield* command(root, [...diffArgs, "--cached", "--check", "--"]);
     if (
       todos &&
-      /^\+(?!\+\+ ).*\b(?:TODO|FIXME)\b/im.test(await git(root, [...diffArgs, "--cached", "-U0", "--"]))
+      /^\+(?!\+\+ ).*\b(?:TODO|FIXME)\b/im.test(
+        yield* command(root, [...diffArgs, "--cached", "-U0", "--"]),
+      )
     ) {
-      throw Error("The changes introduce a TODO or FIXME.");
+      return yield* refused("git.validate", "The changes introduce a TODO or FIXME.");
     }
-    if (whitespace || todos) await verify();
-    await git(root, [...args, "-F", "-"], action.message.trim());
+    if (whitespace || todos) yield* verify;
+    yield* command(root, [...args, "-F", "-"], action.message.trim());
     return true;
   }
   if (
@@ -593,7 +697,7 @@ export async function applyGitAction(root: string, action: GitAction, validate: 
     !Array.isArray(action.paths) ||
     !action.paths.length
   )
-    throw Error("Select changed files.");
+    return yield* refused("git.validate", "Select changed files.");
   const stage = action.kind === "stage";
   const entries = new Map(
     (stage ? checkout.unstaged : checkout.staged).map((entry) => [entry.path, entry]),
@@ -601,16 +705,20 @@ export async function applyGitAction(root: string, action: GitAction, validate: 
   const files = new Set<string>();
   for (const path of action.paths) {
     const entry = entries.get(path);
-    if (!entry || entry.unavailable) throw Error(entry?.unavailable || "Select changed files.");
+    if (!entry || entry.unavailable)
+      return yield* refused("git.validate", entry?.unavailable || "Select changed files.");
     files.add(path);
     if (entry.status === "R" && entry.from) files.add(entry.from);
   }
   const args = stage ? ["add"] : ["reset", "-q"];
   // Literal, NUL-delimited paths also work before the first commit and never reset working files.
-  await git(
+  yield* command(
     root,
     [...args, "--pathspec-from-file=-", "--pathspec-file-nul"],
     [...files].join("\0") + "\0",
   );
   return true;
-}
+});
+export const applyGitAction = gitMethod((...args: Parameters<typeof applyGitActionEffect>) =>
+  mutate(args[0], applyGitActionEffect(...args)),
+);

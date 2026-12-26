@@ -1,4 +1,6 @@
 // Labels follow T3 Code's scheduledTasksSettings.logic.
+import * as Effect from "effect/Effect";
+import { followVersions } from "../app/subscriptions";
 import type { AccountRef } from "@w-code/agents/accounts";
 import { heldAccess } from "@w-code/agents/providers";
 import { defaultModel, type Preferences } from "@w-code/preferences";
@@ -329,21 +331,19 @@ export type TaskEvents = ReturnType<Methods["taskEvents"]>;
  * Hands `on` what the host's scheduler reports for as long as `live` holds. A call that fails
  * is made again after `pause`, from the version the last answer had, so no run is missed.
  */
-export async function followTasks(
+export function followTasks(
   ask: (seen: number) => Promise<TaskEvents>,
   on: (events: TaskEvents) => void,
   pause: () => Promise<void>,
   live: () => boolean,
 ) {
-  for (let seen = 0; live();) {
-    try {
-      const events = await ask(seen);
-      if (!live()) return;
-      seen = events.version;
-      on(events);
-    } catch (error) {
-      if (error instanceof Error && error.message === tasksUnavailable) return;
-      await pause();
-    }
-  }
+  return Effect.runPromise(
+    followVersions(
+      (seen) => Effect.tryPromise({ try: () => ask(seen), catch: (error) => error }),
+      on,
+      (error) => error instanceof Error && error.message === tasksUnavailable,
+      Effect.promise(pause),
+      live,
+    ),
+  );
 }

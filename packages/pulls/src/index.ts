@@ -1,6 +1,6 @@
-import { github } from "@w-code/github";
+import { github, githubEffects, runGitHub } from "@w-code/github";
 import { restack } from "@w-code/workspace/restack";
-import { act } from "./githubActions";
+import { actEffect } from "./githubActions";
 import {
   createPull,
   pull,
@@ -37,8 +37,11 @@ export async function githubPulls(root: string): Promise<PullProvider> {
     commits: (ref) => pullCommits(client, ref),
     viewed: (ref) => viewedFiles(client, ref),
     reactions: async (_, ids) => readReactions(client, ids),
-    async act(ref, action) {
-      const opened = await act(client, ref, action, (stack) => restack(root, stack));
+    async act(ref, action, signal) {
+      const opened = await runGitHub(
+        actEffect(githubEffects(client), ref, action, (stack) => restack(root, stack)),
+        signal,
+      );
       return opened && { ...opened, ...at };
     },
     options: (search) => pullOptions(client, search),

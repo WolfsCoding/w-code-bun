@@ -7,21 +7,25 @@ import { draftOf, tip } from "@w-code/testing/ui";
 import { startHost } from "@w-code/server";
 import { runAgentWith } from "@w-code/agents";
 import { repoPath } from "@w-code/testing/repo";
+import { withCleanup } from "../cleanup";
 
-const project = await fixture();
-const host = startHost({
-  ...project,
-  assets: repoPath("dist"),
-  run: (input, emit) =>
-    runAgentWith(input, emit, [
-      process.execPath,
-      repoPath("packages/agents/src/fixtures/fake-cli.ts"),
-      input.provider,
-      input.prompt.endsWith("stop test") ? "hang" : "ok",
-    ]),
-});
-const browser = await chromium.launch();
-try {
+await withCleanup(async (defer) => {
+  const project = await fixture();
+  defer(() => rm(project.profile, { recursive: true, force: true }));
+  const host = startHost({
+    ...project,
+    assets: repoPath("dist"),
+    run: (input, emit) =>
+      runAgentWith(input, emit, [
+        process.execPath,
+        repoPath("packages/agents/src/fixtures/fake-cli.ts"),
+        input.provider,
+        input.prompt.endsWith("stop test") ? "hang" : "ok",
+      ]),
+  });
+  defer(() => host.close());
+  const browser = await chromium.launch();
+  defer(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1450, height: 850 } });
   const errors: string[] = [];
   page.on("pageerror", (error) => {
@@ -193,19 +197,12 @@ try {
     assets: repoPath("examples/frontend"),
     frontend: "local-test",
   });
-  try {
-    await page.goto(custom.url);
-    await page.getByRole("heading", { name: "orbit" }).waitFor();
-    await page.getByText("src/", { exact: true }).waitFor();
-  } finally {
-    custom.close();
-  }
+  defer(() => custom.close());
+  await page.goto(custom.url);
+  await page.getByRole("heading", { name: "orbit" }).waitFor();
+  await page.getByText("src/", { exact: true }).waitFor();
   assert.deepEqual(errors, []);
-  console.log(
-    "Workbench integration passed: buffer recovery, save, extension import, two providers, handoff, stop, fork, search and restore.",
-  );
-} finally {
-  await browser.close();
-  host.close();
-  await rm(project.profile, { recursive: true, force: true });
-}
+});
+console.log(
+  "Workbench integration passed: buffer recovery, save, extension import, two providers, handoff, stop, fork, search and restore.",
+);

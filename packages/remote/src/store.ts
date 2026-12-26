@@ -1,3 +1,4 @@
+import { Context, Data, Effect, Layer } from "effect";
 import type { Database } from "bun:sqlite";
 import { createHash, generateKeyPairSync, randomBytes } from "node:crypto";
 import { hostname } from "node:os";
@@ -38,6 +39,7 @@ export function cleanName(name: unknown, fallback: string) {
 }
 
 export class Refused extends Error {
+  readonly _tag = "Refused";
   constructor(
     readonly status: 401 | 403 | 404 | 429,
     message: string,
@@ -76,6 +78,49 @@ export type Settings = {
 type DeviceRow = { id: string; name: string; kind: string; created: number; seen: number };
 
 export type RemoteStore = ReturnType<typeof remoteStore>;
+
+export class RemoteError extends Data.TaggedError("RemoteError")<{ message: string }> {
+  static from(cause: unknown) {
+    return cause instanceof Refused || cause instanceof RemoteError
+      ? cause
+      : new RemoteError({ message: cause instanceof Error ? cause.message : "Bad request" });
+  }
+}
+export const attempt = <A>(run: () => A) => Effect.try({ try: run, catch: RemoteError.from });
+export const waitFor = <A>(run: (signal: AbortSignal) => Promise<A>) =>
+  Effect.tryPromise({ try: run, catch: RemoteError.from });
+
+/** A single SQLite identity, code budget and session set shared by all listeners on this host. */
+function pairedDevices(store: RemoteStore) {
+  return {
+    store,
+    code: attempt(store.createCode),
+    pair: (input: Parameters<RemoteStore["pair"]>[0], peer: string) =>
+      attempt(() => store.pair(input, peer)),
+    authenticate: (token: string | undefined) =>
+      attempt(() => {
+        const device = store.device(token);
+        if (!device) throw new Refused(401, "This device is not paired, or its access was revoked.");
+        return device;
+      }),
+    revoke: (id: string) => attempt(() => store.revoke(id)),
+    save: (patch: Partial<Settings>) => attempt(() => store.save(patch)),
+  };
+}
+
+export class PairedDevices extends Context.Service<PairedDevices, ReturnType<typeof pairedDevices>>()(
+  "@w-code/remote/PairedDevices",
+) {
+  static layer(db: Database, now?: () => number) {
+    return Layer.effect(
+      PairedDevices,
+      attempt(() => pairedDevices(remoteStore(db, now))),
+    );
+  }
+  static fromStore(store: RemoteStore) {
+    return Layer.succeed(PairedDevices, pairedDevices(store));
+  }
+}
 
 /** Codes, device sessions and the settings of the gateway. */
 export function remoteStore(db: Database, now: () => number = Date.now) {

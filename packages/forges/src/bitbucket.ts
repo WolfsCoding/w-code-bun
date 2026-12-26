@@ -1,3 +1,4 @@
+import { Effect } from "effect";
 import { mergeMethods, verdicts } from "@w-code/pulls/model";
 import { mergeChoice, offered } from "./actions";
 import { bitbucketActions, strategyOf } from "./bitbucketActions";
@@ -119,13 +120,17 @@ export function bitbucketPulls(context: ServiceContext): PullService {
   }
   /** Reads on until the end or the fifth page, and says whether there was more. */
   async function every<T>(at: string) {
-    const found: T[] = [];
-    for (let page = 1; page <= 5; page++) {
-      const { values, next } = await api.get<Page<T>>(at, { pagelen: LIMIT, page });
-      found.push(...values);
-      if (!next) return { found, more: false };
-    }
-    return { found, more: true };
+    return api.run(
+      Effect.gen(function* () {
+        const found: T[] = [];
+        for (let page = 1; page <= 5; page++) {
+          const { values, next } = yield* api.effects.get<Page<T>>(at, { pagelen: LIMIT, page });
+          found.push(...values);
+          if (!next) return { found, more: false };
+        }
+        return { found, more: true };
+      }),
+    );
   }
   /** Not every token may ask. Bitbucket itself then decides, when it is asked to merge. */
   async function writes() {

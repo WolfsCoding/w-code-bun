@@ -1,14 +1,24 @@
+import { Context, Effect, Layer } from "effect";
 import { get, type IncomingMessage } from "node:http";
 import type { Presence } from "./types";
 
 // Public descriptor only. No auth, cookies, redirect handling, proxy or caller-supplied path.
-export function readDescriptor(url: URL): Promise<unknown> {
+export function readDescriptor(url: URL, signal?: AbortSignal): Promise<unknown> {
   return new Promise((resolve, reject) => {
-    const req = get(url, { agent: false, signal: AbortSignal.timeout(4500) }, (res) => {
-      consumeDescriptor(res)
-        .then(resolve, reject)
-        .finally(() => res.destroy());
-    });
+    const req = get(
+      url,
+      {
+        agent: false,
+        signal: signal
+          ? AbortSignal.any([signal, AbortSignal.timeout(4500)])
+          : AbortSignal.timeout(4500),
+      },
+      (res) => {
+        consumeDescriptor(res)
+          .then(resolve, reject)
+          .finally(() => res.destroy());
+      },
+    );
     req.on("error", reject);
   });
 }
@@ -43,33 +53,46 @@ type Check =
   | { status: Extract<Presence, "offline" | "unsupported" | "changed"> };
 
 // Based on W Code remoteProtocol.describe and T3 ExecutionEnvironmentDescriptor v2.
-export async function describe(
-  route: string,
-  read: typeof readDescriptor,
-  expected?: Description,
-): Promise<Check> {
-  try {
-    for (const service of expected ? [expected.service] : (["w", "t3"] as const)) {
-      const data = await read(new URL("/.well-known/" + service + "/environment", route));
-      if (data === null) continue;
-      if (!data || typeof data !== "object") break;
-      const { environmentId, label, orchestrationProtocolVersion } = data as Record<string, unknown>;
-      if (
-        orchestrationProtocolVersion !== 2 ||
-        typeof environmentId !== "string" ||
-        !/^[\w-][\w.:%/-]{0,511}$/.test(environmentId) ||
-        environmentId.split("/").some((part) => !part || part === "." || part === "..") ||
-        typeof label !== "string" ||
-        !validLabel(label)
-      )
-        break;
-      if (expected && expected.environmentId !== environmentId) return { status: "changed" };
-      return { status: "online", data: { service, environmentId, label: label.trim() } };
-    }
-    return { status: "unsupported" };
-  } catch {
-    return { status: "offline" };
+export class HostDiscovery extends Context.Service<
+  HostDiscovery,
+  {
+    readonly describe: (route: string, expected?: Description) => Effect.Effect<Check>;
   }
+>()("@w-code/connect/HostDiscovery") {
+  static layer(read = readDescriptor) {
+    return Layer.succeed(HostDiscovery, { describe: probeWith(read) });
+  }
+}
+
+function probeWith(read: typeof readDescriptor) {
+  return (route: string, expected?: Description): Effect.Effect<Check> =>
+    Effect.gen(function* () {
+      for (const service of expected ? [expected.service] : (["w", "t3"] as const)) {
+        const data = yield* Effect.tryPromise({
+          try: (signal) => read(new URL("/.well-known/" + service + "/environment", route), signal),
+          catch: () => Error("Offline"),
+        });
+        if (data === null) continue;
+        if (!data || typeof data !== "object") break;
+        const { environmentId, label, orchestrationProtocolVersion } = data as Record<string, unknown>;
+        if (
+          orchestrationProtocolVersion !== 2 ||
+          typeof environmentId !== "string" ||
+          !/^[\w-][\w.:%/-]{0,511}$/.test(environmentId) ||
+          environmentId.split("/").some((part) => !part || part === "." || part === "..") ||
+          typeof label !== "string" ||
+          !validLabel(label)
+        )
+          break;
+        if (expected && expected.environmentId !== environmentId) return { status: "changed" } as const;
+        return { status: "online", data: { service, environmentId, label: label.trim() } } as const;
+      }
+      return { status: "unsupported" } as const;
+    }).pipe(Effect.catch(() => Effect.succeed({ status: "offline" } as const)));
+}
+
+export function describe(route: string, read: typeof readDescriptor, expected?: Description) {
+  return Effect.runPromise(probeWith(read)(route, expected));
 }
 
 export function validLabel(value: unknown): value is string {

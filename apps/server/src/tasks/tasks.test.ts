@@ -8,6 +8,10 @@ import { CONTINUE_PROMPT } from "@w-code/contracts/transcript";
 import type { TaskSettings } from "@w-code/tasks";
 import { noSecrets } from "../mcp/mcp";
 import { scheduledTasks } from "./tasks";
+import { forgejoPulls } from "@w-code/forges/forgejo";
+import { createApi } from "@w-code/forges/http";
+import { pullsOf } from "@w-code/forges/pulls";
+import { pullSource, type Source } from "./opened";
 
 const at = (iso: string) => Date.parse(iso);
 const MINUTE = 60000;
@@ -40,6 +44,7 @@ function session(db = new Database(":memory:"), time = start) {
     /** The issues of a project by their number, and why its service does not answer. */
     issues: new Map<number, { title: string; author: string }>(),
     unreachable: undefined as string | undefined,
+    source: undefined as Source | undefined,
     /** Issues the list does not show yet. */
     late: new Set<number>(),
     /** The provider check waits for this. */
@@ -56,6 +61,7 @@ function session(db = new Database(":memory:"), time = start) {
     resumable: new Set<string>(),
     /** Turns that are asked for hang before anything is saved, as when the app dies there. */
     stuck: false,
+    discarding: undefined as Promise<void> | undefined,
     /** The worktrees that were asked for. Each is made when the test calls its `make`. */
     places: [] as {
       base?: string;
@@ -114,24 +120,28 @@ function session(db = new Database(":memory:"), time = start) {
       return {
         root,
         release: () => void (place.state = "released"),
-        discard: async () => void (place.state = "discarded"),
+        discard: async () => {
+          await world.discarding;
+          place.state = "discarded";
+        },
       };
     },
     // Two to a page, like the fake services.
-    source: async () => ({
-      async list(after) {
-        if (world.unreachable) throw Error(world.unreachable);
-        const listed = [...world.issues.keys()].filter((number) => !world.late.has(number));
-        const at = Number(after);
-        const numbers = listed.sort((a, b) => b - a).slice(at, at + 2);
-        return { numbers, next: at + 2 < listed.length ? String(at + 2) : null };
+    source: async () =>
+      world.source ?? {
+        async list(after) {
+          if (world.unreachable) throw Error(world.unreachable);
+          const listed = [...world.issues.keys()].filter((number) => !world.late.has(number));
+          const at = Number(after);
+          const numbers = listed.sort((a, b) => b - a).slice(at, at + 2);
+          return { numbers, next: at + 2 < listed.length ? String(at + 2) : null };
+        },
+        async read(number) {
+          const issue = world.issues.get(number)!;
+          const about = { kind: "issue", name: "#" + number, title: issue.title } as const;
+          return { headers: {}, query: "", body: JSON.stringify({ number, ...issue }), about };
+        },
       },
-      async read(number) {
-        const issue = world.issues.get(number)!;
-        const about = { kind: "issue", name: "#" + number, title: issue.title } as const;
-        return { headers: {}, query: "", body: JSON.stringify({ number, ...issue }), about };
-      },
-    }),
     stop(thread) {
       world.stopped.push(thread);
       endings.get(thread)?.({ type: "error", value: "Stopped", stoppedByUser: true });
@@ -144,6 +154,7 @@ function session(db = new Database(":memory:"), time = start) {
     world,
     scheduler: tasks,
     ...tasks.methods,
+    journalClosed: (id: string) => endings.get(id)!({ type: "error", value: "W Code closed." }),
     /**
      * Moves the clock and lets the timer fire. It resolves once the scheduler reports a change
      * and `done` holds, or at once when `done` is false because nothing is expected to change.
@@ -799,6 +810,33 @@ test("a run gets its own worktree, and gives it back when it cannot start", asyn
   expect(s.world.started.length).toBe(1);
 });
 
+test("closing waits for a manual run's late worktree to be discarded", async () => {
+  const s = session();
+  const discard = Promise.withResolvers<void>();
+  s.world.discarding = discard.promise;
+  const {
+    tasks: [{ id }],
+  } = await s.saveTask(task({ start: { kind: "worktree" } }));
+  const running = s.runTask(id).catch(() => undefined);
+  await s.settled(() => s.world.places.length === 1);
+  const [place] = s.world.places;
+  // Creation has committed, but the worktree has not yet been handed back to the scheduler.
+  place.make();
+  const closing = s.scheduler.close();
+  expect(s.scheduler.close()).toBe(closing);
+  let closed = false;
+  void closing.then(() => {
+    closed = true;
+  });
+  await Bun.sleep(0);
+  expect(closed).toBeFalse();
+  discard.resolve();
+  await closing;
+  expect(place.state).toBe("discarded");
+  expect(s.world.started).toEqual([]);
+  await running;
+});
+
 test("one thread keeps the worktree of its first run, with a new session for each run", async () => {
   const s = session();
   await s.saveTask(task({ start: { kind: "worktree" }, thread: null, fresh: true }));
@@ -1035,6 +1073,24 @@ test("a run pauses after the step that works, goes on, and can end while it is p
   expect(s.world.stopped).toEqual([]);
 });
 
+test("closing fences journal completions immediately so a workflow can recover its thread", async () => {
+  const db = new Database(":memory:");
+  const first = session(db);
+  const { id } = (await first.saveTask(workflow({ schedule: { kind: "manual" } }))).tasks[0];
+  await first.runTask(id);
+  const thread = first.world.started[0].id;
+  const closing = first.scheduler.close();
+  first.journalClosed(thread);
+  expect(first.scheduler.close()).toBe(closing);
+  await closing;
+  expect(first.world.started).toHaveLength(1);
+  const second = session(db);
+  second.world.resumable.add(thread);
+  expect(second.scheduler.holds(thread)).toBe(true);
+  await second.settled(() => second.world.started.length === 1);
+  expect(second.world.started[0]).toMatchObject({ id: thread, userText: CONTINUE_PROMPT });
+});
+
 test("a run goes on after a restart, from its step or in the thread of the turn that was cut short", async () => {
   const db = new Database(":memory:");
   const steps = [{ ...review![0], retries: 1 }, review![1]];
@@ -1246,6 +1302,47 @@ test("a question can be answered while the step beside it works", async () => {
 const onIssues = (patch: Partial<TaskSettings> = {}) =>
   task({ prompt: "Triage {{body.title}}", schedule: { kind: "issues", perHour: 10 }, ...patch });
 const crash = { title: "Crash on start", author: "kim" };
+
+test("closing during a save interrupts Forgejo pagination and leaves the task unsaved on restart", async () => {
+  const db = new Database(":memory:");
+  const first = session(db);
+  const started = Promise.withResolvers<AbortSignal>();
+  const response = Promise.withResolvers<Response>();
+  const pages: string[] = [];
+  const site = "https://forge.invalid";
+  const api = createApi("Forgejo", site, {}, async (url, init) => {
+    pages.push(new URL(url).searchParams.get("page")!);
+    if (pages.length > 1) return Response.json([]);
+    started.resolve(init.signal!);
+    return response.promise;
+  });
+  const provider = pullsOf(
+    forgejoPulls({ api, site, host: "forge.invalid", login: "sam", repository: "sam/orbit" }),
+  );
+  first.world.source = pullSource(provider);
+  const settings = onIssues({ schedule: { kind: "pulls", perHour: 10 } });
+  const saving = first.saveTask(settings).then(
+    () => "saved",
+    () => "interrupted",
+  );
+  const signal = await started.promise;
+  let again: Promise<void> | undefined;
+  signal.addEventListener("abort", () => {
+    again = first.scheduler.close();
+  });
+  const closing = first.scheduler.close();
+  await closing;
+  expect(signal.aborted).toBe(true);
+  expect(again).toBe(closing);
+  response.resolve(Response.json([], { headers: { link: '<next>; rel="next"' } }));
+  await Bun.sleep(0);
+  expect(pages).toEqual(["1"]);
+  expect(await saving).toBe("interrupted");
+  const second = session(db);
+  expect((await second.tasks()).tasks).toEqual([]);
+  second.world.source = pullSource(provider);
+  expect((await second.saveTask(settings)).tasks).toHaveLength(1);
+});
 
 test("each issue opened after a task was saved starts one run", async () => {
   const s = session();

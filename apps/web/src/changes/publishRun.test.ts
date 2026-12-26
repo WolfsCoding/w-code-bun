@@ -1,6 +1,12 @@
 import { expect, test } from "bun:test";
 import type { Repo } from "@w-code/contracts";
-import { publish, type Work } from "./publishRun";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
+import * as TestClock from "effect/testing/TestClock";
+import { HostTransport } from "../app/transport";
+import { currentRun, publish, publishToHost, type Work } from "./publishRun";
 
 type Checkout = NonNullable<Repo["checkout"]>;
 const checkout: Checkout = {
@@ -69,6 +75,122 @@ async function run(
   };
 }
 const everything = { commit: true, push: true, pull: true };
+
+test("cancelling generation sends one host cancellation, keeps account overrides and prevents further steps", async () => {
+  const root = "/repo";
+  const started = Deferred.makeUnsafe<void>();
+  const calls: unknown[] = [];
+  let released = 0;
+  const layer = Layer.succeed(HostTransport, {
+    request(name, body) {
+      calls.push([name, JSON.parse(String(body))]);
+      if (name === "generateCommitMessage")
+        return Effect.gen(function* () {
+          yield* Deferred.succeed(started, undefined);
+          yield* Effect.never;
+          return Response.json(null);
+        }).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              released++;
+            }),
+          ),
+        );
+      return Effect.succeed(Response.json(true));
+    },
+  });
+  const work: Work = {
+    thread: { id: "thread", provider: "codex", account: "other" },
+    branch: "work",
+    checkout,
+    message: "",
+    options: {},
+    newBranch: false,
+    dirty: () => false,
+    refresh: async () => {},
+    keep() {},
+    committed() {},
+    link() {},
+  };
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const active = yield* Effect.forkChild(publishToHost(root, everything, work));
+      yield* Deferred.await(started);
+      expect(yield* publishToHost(root, everything, work)).toBeUndefined();
+      const stop = currentRun(root)!.cancel!;
+      stop();
+      stop();
+      const result = yield* Fiber.join(active);
+      expect(result?.active).toBe(false);
+      expect(result?.cancel).toBeUndefined();
+      expect(result?.problem).toBe("Stopped.");
+      expect(result?.steps[0].state).toBe("failed");
+    }).pipe(Effect.provide(layer)),
+  );
+  expect(calls).toEqual([
+    ["generateCommitMessage", [root, "thread", "codex", "other"]],
+    ["cancelCommitMessage", [root, "thread"]],
+  ]);
+  expect(released).toBe(1);
+});
+
+test("a missing cancel acknowledgment releases its request and unlocks the checkout after two seconds", async () => {
+  const root = "/stalled";
+  const started = Deferred.makeUnsafe<void>();
+  const cancelling = Deferred.makeUnsafe<AbortSignal>();
+  const layer = Layer.succeed(HostTransport, {
+    request(name, _body, _type, signal) {
+      if (name === "generateCommitMessage")
+        return Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never));
+      if (name === "cancelCommitMessage")
+        return Deferred.succeed(cancelling, signal!).pipe(Effect.andThen(Effect.never));
+      return Effect.die(new Error("Unexpected call " + name));
+    },
+  });
+  const work: Work = {
+    thread: { id: "thread", provider: "codex" },
+    branch: "work",
+    checkout,
+    message: "",
+    options: {},
+    newBranch: false,
+    dirty: () => false,
+    refresh: async () => {},
+    keep() {},
+    committed() {},
+    link() {},
+  };
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const active = yield* Effect.forkChild(publishToHost(root, everything, work));
+      yield* Deferred.await(started);
+      currentRun(root)!.cancel!();
+      const signal = yield* Deferred.await(cancelling);
+      yield* TestClock.adjust(1_999);
+      expect(signal.aborted).toBe(false);
+      yield* TestClock.adjust(1);
+      const result = yield* Fiber.join(active);
+      expect(signal.aborted).toBe(true);
+      expect(result?.problem).toBe("Stopped.");
+      expect(currentRun(root)?.active).toBe(false);
+      expect(currentRun(root)?.cancel).toBeUndefined();
+    }).pipe(Effect.provide(layer), Effect.provide(TestClock.layer())),
+  );
+});
+
+test("a failed final refresh leaves the completed steps available and unlocks the checkout", async () => {
+  const result = await run(
+    { push: true },
+    {},
+    {
+      refresh: async () => {
+        throw Error("offline");
+      },
+    },
+  );
+  expect(result.problem).toBe("offline");
+  expect(result.steps).toEqual(["done: Pushed work"]);
+});
 
 test("one press writes the message, commits, pushes and opens the pull request", async () => {
   const { calls, steps, problem, notes } = await run(everything);

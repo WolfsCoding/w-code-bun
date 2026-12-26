@@ -1,3 +1,4 @@
+import * as Effect from "effect/Effect";
 import { useSyncExternalStore } from "react";
 import { connectBrowser } from "../app/api";
 import type { BrowserEvent, BrowserProfile, BrowserRequest, ThreadBrowser } from "@w-code/browser/types";
@@ -26,32 +27,54 @@ function browserClient() {
   function send(message: BrowserRequest | Blob) {
     if (state.ready) socket!.send(message instanceof Blob ? message : JSON.stringify(message));
   }
-  function connect() {
-    socket = connectBrowser();
-    socket.onmessage = ({ data }) => {
-      if (typeof data !== "string") return onFrame ? onFrame(data) : send({ type: "ack" });
-      const event = JSON.parse(data) as BrowserEvent;
-      if (event.type === "ready") {
-        const { device, available, threads, profiles } = event;
-        set({ ready: true, device, available, threads, profiles });
-      }
-      if (event.type === "profiles") set({ ...state, profiles: event.profiles });
-      if (event.type === "thread")
-        set({ ...state, threads: { ...state.threads, [event.thread]: event.state } });
-      listeners.forEach((listen) => listen(event));
-    };
-    socket.onclose = ({ code }) => {
-      set({ ...state, ready: false });
-      // 1001 and 1008 are the host's own words: it stopped, or this window may not connect.
-      if (code !== 1001 && code !== 1008) setTimeout(connect, 1000);
-    };
+  function receive({ data }: MessageEvent<string | ArrayBuffer>) {
+    if (typeof data !== "string") return onFrame ? onFrame(data) : send({ type: "ack" });
+    const event = JSON.parse(data) as BrowserEvent;
+    if (event.type === "ready") {
+      const { device, available, threads, profiles } = event;
+      set({ ready: true, device, available, threads, profiles });
+    }
+    if (event.type === "profiles") set({ ...state, profiles: event.profiles });
+    if (event.type === "thread")
+      set({ ...state, threads: { ...state.threads, [event.thread]: event.state } });
+    listeners.forEach((listen) => listen(event));
   }
+  let disconnect: (() => void) | undefined;
+  const connect = Effect.gen(function* () {
+    while (true) {
+      const code = yield* Effect.acquireUseRelease(
+        Effect.sync(connectBrowser),
+        (ws) =>
+          Effect.callback<number>((resume) => {
+            socket = ws;
+            ws.onmessage = receive;
+            ws.onclose = ({ code }) => resume(Effect.succeed(code));
+          }),
+        (ws) =>
+          Effect.sync(() => {
+            ws.onopen = ws.onmessage = ws.onclose = null;
+            ws.close();
+            socket = undefined;
+            set({ ...state, ready: false });
+          }),
+      );
+      // The host stopped or refused this window.
+      if (code === 1001 || code === 1008) return;
+      yield* Effect.sleep(1000);
+    }
+  });
   return {
     send,
     subscribe(watch: () => void) {
-      if (!socket) connect();
       watchers.add(watch);
-      return () => void watchers.delete(watch);
+      disconnect ??= Effect.runCallback(connect);
+      return () => {
+        watchers.delete(watch);
+        if (!watchers.size) {
+          disconnect?.();
+          disconnect = undefined;
+        }
+      };
     },
     read: () => state,
     listen(listener: (event: BrowserEvent) => void) {

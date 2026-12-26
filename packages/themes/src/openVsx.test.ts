@@ -1,8 +1,10 @@
 import { afterEach, expect, test } from "bun:test";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import { openVsxFixture, pack, type Published } from "@w-code/testing/openVsxFixture";
 import { freeId, isCustomTheme, type ThemeEntry } from ".";
 import { maxThemeFile, parseTheme } from "./files";
-import { openVsx } from "./openVsx";
+import { downloadThemes, openVsx, RegistryError, searchThemes, ThemeRegistry } from "./openVsx";
 import { parseVsix } from "./vsix";
 
 let registry: ReturnType<typeof openVsxFixture> | undefined;
@@ -17,6 +19,44 @@ const night = {
 };
 const themes = [{ label: "Harbor Night", uiTheme: "vs-dark", path: "./themes/night.json" }];
 const harbor = { id: "harbor.theme-harbor", title: "Harbor", themes };
+
+test("a broken manifest does not hide other themes, but a failed checksum cancels the archive", async () => {
+  let released = false;
+  const layer = Layer.succeed(ThemeRegistry, {
+    origin: "https://registry.invalid",
+    read(path) {
+      if (path.includes("/search?"))
+        return Effect.succeed(
+          Buffer.from(
+            JSON.stringify({
+              extensions: ["broken", "working"].map((name) => ({
+                name,
+                namespace: "demo",
+                version: "1",
+              })),
+            }),
+          ),
+        );
+      if (path.endsWith(".vsix"))
+        return Effect.never.pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              released = true;
+            }),
+          ),
+        );
+      if (path.endsWith(".sha256") || path.includes("/broken/"))
+        return Effect.fail(new RegistryError("unavailable"));
+      return Effect.succeed(Buffer.from(JSON.stringify({ license: "MIT", contributes: { themes } })));
+    },
+  });
+  const found = await Effect.runPromise(searchThemes("demo", "rating").pipe(Effect.provide(layer)));
+  expect(found.map((item) => item.id)).toEqual(["demo.working"]);
+  await expect(
+    Effect.runPromise(downloadThemes("demo.working", "1").pipe(Effect.provide(layer))),
+  ).rejects.toThrow("unavailable");
+  expect(released).toBe(true);
+});
 
 test("a search lists open source color themes and leaves out the rest", async () => {
   const store = publish(

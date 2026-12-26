@@ -30,6 +30,18 @@ The repository is a Bun workspace with one lockfile. Each folder in `apps` and `
 | apps/web/scripts | Build, hot reload and translations. `web.ts` is the local browser entry point without the desktop shell |
 | scripts/checks in a workspace | Runs of the built app in a real browser or window. Most are in the workbench, one folder per area |
 
+## Effect services and lifetimes
+
+The [desktop shell](../apps/desktop/src/lifecycle.ts) gives each host a scope of its own. [`startHost`](../apps/server/src/index.ts) builds the host's layers synchronously, so the caller gets the URL at once. The [profile layer](../apps/server/src/host/profile.ts) takes the lock before it opens SQLite. Its finalizers run in reverse order, so the host checkpoints the database, closes it and then releases the lock. A failed start releases what it opened. Calls to `close()` share one promise.
+
+Give work to the scope that owns it. A turn belongs to the host. A page that disconnects ends its subscription and can follow the same turn again. On shutdown the host records the interruption in the journal before it stops the agent. For a resource use `Effect.acquireRelease` and for work that ends with its owner use `Effect.forkScoped` or `Effect.forkIn` with that owner's scope.
+
+Add an operation to the service that owns the data. In [the terminal](../apps/server/src/terminal/terminal.ts), `TerminalManager` is a `Context.Service`. Its `terminalLayer` gets the machine's `PtyAdapter` with `yield*` and registers the manager's cleanup. The named `Effect.fn("TerminalManager.start")` checks the request, opens a screen and starts the shell. Keep expected failures typed where they occur. The socket can show a `ShellError` to the user, but gives a generic reply for a `TerminalRequestError`. Keep pure calculations as ordinary functions.
+
+Compose operations with `yield*`. Run the resulting Effect in the HTTP handler, native callback or UI adapter that needs the result. The [workbench](../apps/web/src/app/api.ts) shares one `ManagedRuntime` for the page's transport. Its `call` and `callIn` return promises to the UI. On the [phone](../apps/mobile/src/core/session.ts), each `openSession` builds a runtime for its gateway and disposes it when the session ends.
+
+Test the service with a layer for the part outside the app. [The shutdown tests](../apps/server/src/integration/resourceShutdown.test.ts) supply a fake `PtyAdapter` and check that the second shell still closes if stopping the first fails. [The host tests](../apps/server/src/integration/hostLifecycle.test.ts) use a temporary profile and check that a failed start releases the lock and a reconnect never starts a second turn. Run both with `bun test ./apps/server/src/integration/`.
+
 ## Projects, threads and workspaces
 
 One built-in window and one host serve every project. A project is `{ id, root, name }`, and its id is the canonical path its folder had when it was added. `changeProjectFolder()` changes only the root, so what is saved for a project stays with it. Never use an id as a path. Every thread names its `project`, and optionally a `worktree`, the root of a Git worktree of that project. The thread's workspace root is `worktree ?? project.root`. The workbench can have no thread selected (`State.current` is `null`), and then no workspace panel is mounted for the selection. The chat then holds a thread that is not in the state yet. Its first change adds and selects it.

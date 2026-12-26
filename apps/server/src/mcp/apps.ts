@@ -1,8 +1,9 @@
+import { Effect, Exit, RcMap, Scope } from "effect";
 import { redactor, type ServersForTurn } from "@w-code/agents/mcp";
 import type { ToolCall } from "@w-code/agents/toolCalls";
 import type { ReadyServer } from "@w-code/mcp";
 import { appPage, appUri, callableByApp, claudeName } from "@w-code/mcp/app";
-import { connectServer, type Connection } from "@w-code/mcp/client";
+import { McpClient, mcpClientLayer, type McpSession } from "@w-code/mcp/client";
 import type { AppLink, AppView } from "@w-code/contracts/frame";
 import type { FrameStore } from "../pages/frames";
 
@@ -14,7 +15,11 @@ type Tool = {
   annotations?: { title?: string; readOnlyHint?: boolean };
   _meta?: unknown;
 };
-type Entry = { ready: Promise<Connection>; tools?: Promise<Tool[]>; idle?: Timer; users: number };
+type Entry = {
+  connection: McpSession;
+  tools: Effect.Effect<Tool[], Error>;
+  reset: Effect.Effect<void>;
+};
 
 const maxCall = 5 * 1024 * 1024;
 const minute = 60_000;
@@ -31,77 +36,65 @@ export function mcpApps(
   frames: FrameStore,
   serversOf: (project: string | undefined) => Promise<ServersForTurn | undefined>,
 ) {
-  const entries = new Map<string, Entry>();
   const withoutApps = new Set<string>();
   const keyOf = (server: ReadyServer, root: string) => JSON.stringify([server.transport, root]);
-
-  function drop(key: string, entry: Entry) {
-    if (entries.get(key) === entry) entries.delete(key);
-    clearTimeout(entry.idle);
-    entry.ready.then(
-      (connection) => connection.close(),
-      () => {},
-    );
-  }
-  const isOpen = (entry: Entry) =>
-    entry.ready.then(
-      (connection) => connection.isOpen(),
-      () => false,
-    );
-  async function using<T>(server: ReadyServer, root: string, work: (entry: Entry) => Promise<T>) {
-    const key = keyOf(server, root);
-    let entry = entries.get(key);
-    // It can have stopped since its last use.
-    if (entry && !(await isOpen(entry))) {
-      drop(key, entry);
-      entry = entries.get(key);
-    }
-    if (!entry) {
-      entry = { ready: connectServer(server, root, AbortSignal.timeout(15_000)), users: 0 };
-      entries.set(key, entry);
-    }
-    clearTimeout(entry.idle);
-    entry.users++;
-    try {
-      await entry.ready;
-      return await work(entry);
-    } finally {
-      entry.users--;
-      if (!(await isOpen(entry))) drop(key, entry);
-      else if (!entry.users && entries.get(key) === entry) {
-        entry.idle = setTimeout(drop, 5 * minute, key, entry);
-        entry.idle.unref();
-      }
-    }
-  }
-  async function listTools(entry: Entry) {
-    const connection = await entry.ready;
+  const scope = Scope.makeUnsafe();
+  const shutdown = new AbortController();
+  const listTools = Effect.fn("McpApps.listTools")(function* (connection: McpSession) {
     const tools: Tool[] = [];
     let cursor: unknown;
     for (let page = 0; page < 20; page++) {
       const params = cursor ? { cursor } : {};
-      const answer = await connection.request("tools/list", params, AbortSignal.timeout(15_000));
+      const answer = yield* connection.request("tools/list", params).pipe(Effect.timeout(15_000));
       if (Array.isArray(answer.tools)) tools.push(...(answer.tools as Tool[]));
       cursor = answer.nextCursor;
       if (!cursor) break;
     }
     return tools;
+  });
+  // Each borrower holds a reference until its operation finishes. A cancelled lookup cannot
+  // tear down the session of a second app using the same server and checkout.
+  const pool = Effect.runSync(
+    Effect.gen(function* () {
+      const client = yield* McpClient;
+      return yield* RcMap.make({
+        idleTimeToLive: 5 * minute,
+        lookup: Effect.fn("McpApps.connect")(function* (key: string) {
+          const [transport, root]: [ReadyServer["transport"], string] = JSON.parse(key);
+          const connection = yield* client
+            .connect({ name: "app", transport }, root)
+            .pipe(Effect.timeout(15_000));
+          const [tools, reset] = yield* Effect.cachedInvalidateWithTTL(listTools(connection), Infinity);
+          return { connection, tools, reset };
+        }),
+      });
+    }).pipe(Scope.provide(scope), Effect.provide(mcpClientLayer)),
+  );
+
+  function using<A>(server: ReadyServer, root: string, work: (entry: Entry) => Effect.Effect<A, Error>) {
+    const key = keyOf(server, root);
+    const get = RcMap.get(pool, key).pipe(Effect.tapError(() => RcMap.invalidate(pool, key)));
+    return Effect.scoped(
+      Effect.gen(function* () {
+        let entry = yield* get;
+        if (!entry.connection.isOpen()) {
+          yield* RcMap.invalidate(pool, key);
+          entry = yield* get;
+        }
+        return yield* work(entry);
+      }),
+    );
   }
-  async function toolOf(entry: Entry, name: string) {
-    const find = async () =>
-      (await (entry.tools ??= listTools(entry))).find(
-        (tool) => tool.name === name || claudeName(tool.name) === name,
-      );
-    try {
-      const found = await find();
-      if (found) return found;
-      entry.tools = undefined;
-      return await find();
-    } catch (error) {
-      entry.tools = undefined;
-      throw error;
-    }
-  }
+  const toolOf = Effect.fn("McpApps.toolOf")(function* (entry: Entry, name: string) {
+    const find = entry.tools.pipe(
+      Effect.map((tools) => tools.find((tool) => tool.name === name || claudeName(tool.name) === name)),
+      Effect.tapError(() => entry.reset),
+    );
+    const found = yield* find;
+    if (found) return found;
+    yield* entry.reset;
+    return yield* find;
+  });
 
   function stored(id: unknown) {
     const app = typeof id === "string" ? frames.app<StoredApp>(id) : undefined;
@@ -109,7 +102,10 @@ export function mcpApps(
     return app;
   }
   /** Works with an app's server as it is set up now, and lets no secret of it out. */
-  async function withServer<T>(id: unknown, work: (entry: Entry) => Promise<T>): Promise<T> {
+  async function withServer<T>(
+    id: unknown,
+    work: (entry: Entry) => Effect.Effect<T, Error>,
+  ): Promise<T> {
     const app = stored(id);
     const mcp = await serversOf(app.project);
     const server = mcp?.servers.find((item) => item.name === app.server);
@@ -117,7 +113,13 @@ export function mcpApps(
       throw Error(`${app.server} is not set up as it was when this app was opened.`);
     const clean = redactor({ servers: mcp.servers });
     try {
-      return JSON.parse(clean(JSON.stringify(await using(server, app.root, work))));
+      return JSON.parse(
+        clean(
+          JSON.stringify(
+            await Effect.runPromise(using(server, app.root, work), { signal: shutdown.signal }),
+          ),
+        ),
+      );
     } catch (error) {
       throw Error(clean(error instanceof Error ? error.message : String(error)));
     }
@@ -136,20 +138,22 @@ export function mcpApps(
       const key = keyOf(server, root);
       if (withoutApps.has(key)) return;
       stopped.throwIfAborted();
-      const signal = AbortSignal.any([stopped, AbortSignal.timeout(20_000)]);
-      const work = using(server, root, async (entry) => {
-        const tool = await toolOf(entry, call.tool);
-        if (!(await entry.tools)?.some(({ _meta }) => appUri(_meta))) withoutApps.add(key);
-        const uri = appUri(tool?._meta);
-        if (!tool || !uri) return;
-        const { contents } = await (await entry.ready).request("resources/read", { uri }, signal);
-        const page = appPage(contents, uri);
-        return page && { ...page, title: tool.title || tool.annotations?.title || tool.name };
+      const signal = AbortSignal.any([stopped, shutdown.signal, AbortSignal.timeout(20_000)]);
+      const work = using(server, root, (entry) =>
+        Effect.gen(function* () {
+          const tool = yield* toolOf(entry, call.tool);
+          if (!(yield* entry.tools).some(({ _meta }) => appUri(_meta))) withoutApps.add(key);
+          const uri = appUri(tool?._meta);
+          if (!tool || !uri) return;
+          const { contents } = yield* entry.connection.request("resources/read", { uri });
+          const page = appPage(contents, uri);
+          return page && { ...page, title: tool.title || tool.annotations?.title || tool.name };
+        }),
+      );
+      const page = await Effect.runPromise(work, { signal }).catch((failure) => {
+        signal.throwIfAborted();
+        throw failure;
       });
-      // A turn that stops does not wait for the server.
-      const gone = Promise.withResolvers<never>();
-      signal.addEventListener("abort", () => gone.reject(signal.reason), { once: true });
-      const page = await Promise.race([work, gone.promise]);
       signal.throwIfAborted();
       if (!page) return;
       const { html, title, csp, border } = page;
@@ -169,25 +173,30 @@ export function mcpApps(
     },
     async callAppTool(id: string, name: string, input: object, allowed: boolean) {
       if (typeof name !== "string" || !input || typeof input !== "object") throw Error("Invalid call");
-      return withServer(id, async (entry): Promise<{ result: object } | { ask: string }> => {
-        const tool = await toolOf(entry, name);
-        if (tool?.name !== name || !callableByApp(tool._meta))
-          throw Error("This app cannot call that tool.");
-        if (tool.annotations?.readOnlyHint !== true && allowed !== true)
-          return { ask: tool.title || tool.annotations?.title || name };
-        const params = { name, arguments: input };
-        const signal = AbortSignal.timeout(5 * minute);
-        return { result: await (await entry.ready).request("tools/call", params, signal) };
-      });
+      return withServer<{ result: object } | { ask: string }>(id, (entry) =>
+        Effect.gen(function* () {
+          const tool = yield* toolOf(entry, name);
+          if (tool?.name !== name || !callableByApp(tool._meta))
+            return yield* Effect.fail(Error("This app cannot call that tool."));
+          if (tool.annotations?.readOnlyHint !== true && allowed !== true)
+            return { ask: tool.title || tool.annotations?.title || name };
+          const params = { name, arguments: input };
+          const result = yield* entry.connection
+            .request("tools/call", params)
+            .pipe(Effect.timeout(5 * minute));
+          return { result };
+        }),
+      );
     },
     async readAppResource(id: string, uri: string): Promise<object> {
       if (typeof uri !== "string") throw Error("Invalid address");
-      return withServer(id, async (entry) =>
-        (await entry.ready).request("resources/read", { uri }, AbortSignal.timeout(minute)),
+      return withServer(id, (entry) =>
+        entry.connection.request("resources/read", { uri }).pipe(Effect.timeout(minute)),
       );
     },
     close() {
-      for (const [key, entry] of entries) drop(key, entry);
+      shutdown.abort();
+      return Effect.runPromise(Scope.close(scope, Exit.void));
     },
   };
 }

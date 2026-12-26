@@ -29,3 +29,23 @@ test("writes go to the issues of the checkout's own repository, after a check", 
   expect(writer.comment(0, "x")).rejects.toThrow("Invalid issue number.");
   expect(sent).toHaveLength(3);
 });
+
+test("a failed repository lookup prevents every issue write", async () => {
+  let sent = 0;
+  const writer = issueWriter(
+    "/orbit",
+    async () => {
+      throw Error("not a repository");
+    },
+    async () => {
+      sent++;
+      throw Error("unexpected write");
+    },
+  );
+  await expect(writer.setState(1, "closed")).rejects.toMatchObject({
+    _tag: "IssueError",
+    operation: "connect",
+    message: "not a repository",
+  });
+  expect(sent).toBe(0);
+});

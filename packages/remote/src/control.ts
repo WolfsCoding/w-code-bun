@@ -1,3 +1,4 @@
+import { Context, Data, Effect, Layer } from "effect";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ProviderLimits, UsageRecord } from "@w-code/contracts";
@@ -69,33 +70,68 @@ export function announceHost(profile: string, port: number, commands: Commands) 
   };
 }
 
-export class NoHost extends Error {
-  constructor() {
-    super("W Code is not running with this profile. Start it with: w-code start");
+export class NoHost extends Data.TaggedError("NoHost") {
+  override get message() {
+    return "W Code is not running with this profile. Start it with: w-code start";
   }
 }
+export class ControlError extends Data.TaggedError("ControlError")<{ message: string }> {}
+
+type HostRequest = (url: string, init: RequestInit) => Promise<Response>;
+
+function forProfile(profile: string, request: HostRequest = fetch) {
+  return function call<M extends keyof ControlMethods>(
+    method: M,
+    ...args: Parameters<ControlMethods[M]>
+  ): Effect.Effect<ReturnType<ControlMethods[M]>, NoHost | ControlError> {
+    return Effect.gen(function* () {
+      const host = yield* Effect.try({
+        try: () => JSON.parse(readFileSync(fileOf(profile), "utf8")) as HostFile,
+        catch: () => new NoHost(),
+      });
+      // Fetch resolves at headers. Keep cancellation attached until the body is read.
+      const signal = yield* Effect.abortSignal;
+      const response = yield* Effect.tryPromise({
+        try: () =>
+          request(`http://127.0.0.1:${host.port}/control/${method}`, {
+            method: "POST",
+            headers: { authorization: "Bearer " + host.token },
+            body: JSON.stringify(args),
+            signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)]),
+          }),
+        catch: (cause) =>
+          cause instanceof DOMException && cause.name === "TimeoutError"
+            ? new ControlError({ message: "W Code did not answer in time." })
+            : new NoHost(),
+      });
+      // A stale host file may point at a port since taken by another program.
+      if (response.status === 403 || response.status === 404) return yield* Effect.fail(new NoHost());
+      const readError = () => new ControlError({ message: "Could not read the host's reply." });
+      if (!response.ok) {
+        const message = yield* Effect.tryPromise({ try: () => response.text(), catch: readError });
+        return yield* Effect.fail(new ControlError({ message }));
+      }
+      return yield* Effect.tryPromise({
+        try: () => response.json() as Promise<ReturnType<ControlMethods[M]>>,
+        catch: readError,
+      });
+    }).pipe(Effect.scoped);
+  };
+}
+
+export class HostControl extends Context.Service<HostControl, ReturnType<typeof forProfile>>()(
+  "@w-code/remote/HostControl",
+) {
+  static layer(profile: string, request?: HostRequest) {
+    return Layer.succeed(HostControl, forProfile(profile, request));
+  }
+}
+
 /** Calls the host that runs on this profile. */
-export async function control<M extends keyof ControlMethods>(
+export function control<M extends keyof ControlMethods>(
   profile: string,
   method: M,
   ...args: Parameters<ControlMethods[M]>
-): Promise<ReturnType<ControlMethods[M]>> {
-  let response: Response;
-  try {
-    const host = JSON.parse(readFileSync(fileOf(profile), "utf8")) as HostFile;
-    response = await fetch(`http://127.0.0.1:${host.port}/control/${method}`, {
-      method: "POST",
-      headers: { authorization: "Bearer " + host.token },
-      body: JSON.stringify(args),
-      signal: AbortSignal.timeout(60_000),
-    });
-  } catch (error) {
-    if (error instanceof DOMException && error.name === "TimeoutError")
-      throw Error("W Code did not answer in time.");
-    throw new NoHost();
-  }
-  // A host that crashed leaves its file, and another program can have its port by now.
-  if (response.status === 403 || response.status === 404) throw new NoHost();
-  if (!response.ok) throw Error(await response.text());
-  return response.json();
+) {
+  return Effect.runPromise(forProfile(profile)(method, ...args));
 }

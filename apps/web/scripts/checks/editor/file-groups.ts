@@ -8,6 +8,7 @@ import { groupPath } from "../../../src/explorer/arrange";
 import { fixture } from "@w-code/testing/fixture";
 import { dismiss } from "@w-code/testing/ui";
 import { startHost } from "@w-code/server";
+import { withCleanup } from "../cleanup";
 import { repoPath } from "@w-code/testing/repo";
 
 // Nested files and file groups in the Explorer, in two projects. Run after build:web. Pass a
@@ -40,35 +41,43 @@ for (const args of [
     JSON.stringify({ ...state, wordWrap: false }),
   ]);
 }
-const host = startHost({ ...project, assets: repoPath("dist") });
-const browser = await chromium.launch();
-const page = await browser.newPage({ viewport: { width: 1550, height: 824 } });
-const errors: string[] = [];
-page.on("pageerror", (e) => {
-  if (e.message !== "Canceled") errors.push(e.message);
-});
-page.setDefaultTimeout(4000);
-const tree = page.locator(".explorer:visible");
-const row = (path: string) => tree.locator(`[data-item-path="${path}"]`).first();
-const gone = (path: string) => row(path).waitFor({ state: "hidden" });
-const arrow = (path: string) => row(path).locator("[data-icon-name='file-tree-icon-chevron']").click();
-const item = (name: string) => page.getByRole("menuitem", { name, exact: true });
-const preview = (name: string) => page.locator(".tab[data-preview]").getByText(name, { exact: true });
-const field = page.getByLabel("Group name");
-const config = groupPath("", "Config");
-const setup = groupPath("", "Setup");
-async function pick(path: string, name: string) {
-  await row(path).click({ button: "right" });
-  await item(name).click();
-}
-async function capture(name: string) {
-  if (!shots) return;
-  await page.mouse.move(840, 500);
-  await page.evaluate(() => document.fonts.ready);
-  await page.waitForTimeout(200);
-  await page.screenshot({ path: join(shots, name + ".png") });
-}
-try {
+await withCleanup(async (defer) => {
+  defer(() => rm(project.profile, { recursive: true, force: true, maxRetries: 3 }));
+  const host = startHost({ ...project, assets: repoPath("dist") });
+  defer(() => host.close());
+  const browser = await chromium.launch();
+  defer(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1550, height: 824 } });
+  const errors: string[] = [];
+  page.on("pageerror", (e) => {
+    if (e.message !== "Canceled") errors.push(e.message);
+  });
+  page.setDefaultTimeout(4000);
+  const tree = page.locator(".explorer:visible");
+  const row = (path: string) => tree.locator(`[data-item-path="${path}"]`).first();
+  const gone = (path: string) => row(path).waitFor({ state: "hidden" });
+  const arrow = (path: string) => row(path).locator("[data-icon-name='file-tree-icon-chevron']").click();
+  const item = (name: string) => page.getByRole("menuitem", { name, exact: true });
+  const preview = (name: string) => page.locator(".tab[data-preview]").getByText(name, { exact: true });
+  const field = page.getByLabel("Group name");
+  const config = groupPath("", "Config");
+  const setup = groupPath("", "Setup");
+  async function pick(path: string, name: string) {
+    await row(path).click({ button: "right" });
+    await item(name).click();
+  }
+  async function capture(name: string) {
+    if (!shots) return;
+    await page.mouse.move(840, 500);
+    await page.evaluate(() => document.fonts.ready);
+    await page.waitForTimeout(200);
+    await page.screenshot({ path: join(shots, name + ".png") });
+  }
+  defer(async (failed) => {
+    if (!failed) return;
+    console.error(errors, await tree.innerText({ timeout: 500 }).catch(() => "No tree"));
+    await capture("failure");
+  });
   await page.goto(host.url);
   await page.locator(".we-source").getByText("searchProjects", { exact: true }).first().waitFor();
   await page.keyboard.press("Control+Shift+E");
@@ -245,12 +254,4 @@ try {
   await capture("flat");
   assert.deepEqual(errors, []);
   console.log("File nesting and groups passed");
-} catch (e) {
-  console.error(errors, await tree.innerText({ timeout: 500 }).catch(() => "No tree"));
-  await capture("failure");
-  throw e;
-} finally {
-  await browser.close();
-  host.close();
-  await rm(project.profile, { recursive: true, force: true, maxRetries: 3 });
-}
+});

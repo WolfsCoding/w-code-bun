@@ -1,3 +1,4 @@
+import { Context, Effect, Layer } from "effect";
 import type { Launch, TokenUsage } from "@w-code/agents";
 import type { AccountRef } from "@w-code/agents/accounts";
 import { isProvider, providerNames } from "@w-code/agents/providers";
@@ -38,7 +39,7 @@ const timeouts: Record<TextKind, number> = {
 type Spent = { kind: TextKind; thread: string; provider: TextProvider; model: string };
 
 /** The one-shot model calls of this host. They never touch a thread's session or its turns. */
-export function textWriter(
+function makeWriter(
   generate: typeof generateText,
   spent: (call: Spent, usage: TokenUsage) => void,
   launch?: (account: AccountRef) => Promise<Launch>,
@@ -48,60 +49,106 @@ export function textWriter(
   function cancel(kind: TextKind, about: string) {
     const key = kind + ":" + about;
     const call = running.get(key);
-    call?.abort();
-    return running.delete(key);
+    if (!call) return false;
+    running.delete(key);
+    call.abort();
+    return true;
   }
-  /** One text of a kind is in the making. The latest request wins. */
-  async function once<T>(kind: TextKind, about: string, task: (signal: AbortSignal) => Promise<T>) {
-    cancel(kind, about);
-    const stop = new AbortController();
-    const key = kind + ":" + about;
-    running.set(key, stop);
-    try {
-      return await task(stop.signal);
-    } finally {
-      if (running.get(key) === stop) running.delete(key);
-    }
-  }
-  return {
-    async write<Key extends string>(request: Job<Key>) {
+  const attempt = <A>(work: () => A | Promise<A>) =>
+    Effect.tryPromise({
+      try: async () => work(),
+      catch: (cause) => (cause instanceof Error ? cause : Error(String(cause))),
+    });
+
+  function write<Key extends string>(request: Job<Key>) {
+    return Effect.gen(function* () {
       const { kind, thread, about = thread, settings, prompt, keys, schemas, ...job } = request;
-      if (typeof thread !== "string" || !isProvider(job.provider)) throw new TextError("Unknown thread");
+      if (typeof thread !== "string" || !isProvider(job.provider))
+        return yield* Effect.fail(new TextError("Unknown thread"));
       const { textProvider: chosen } = settings;
       const what = { keys, schemas, timeout: timeouts[kind] };
-      // A review guide needs an agent, and a generator that was removed leaves the thread's provider.
-      if (kind !== "guide" && isTextApi(chosen) && apis?.has(chosen))
-        return once(kind, about, async (signal) => {
-          const text = await prompt();
-          signal.throwIfAborted();
-          return apis.write(chosen, { ...what, prompt: text, signal });
-        });
+      const api = kind !== "guide" && isTextApi(chosen) && apis?.has(chosen) ? chosen : undefined;
       const own = chosen === "thread" || isTextApi(chosen);
       const provider = own ? job.provider : chosen;
-      // Another provider would get the text without the user having chosen it.
-      if (!isTextProvider(provider))
-        throw new TextError(
-          `${providerNames[provider]} can't write this. Choose Codex or Claude Code under Settings → Threads.`,
+      if (!api && !isTextProvider(provider))
+        return yield* Effect.fail(
+          new TextError(
+            `${providerNames[provider]} can't write this. Choose Codex or Claude Code under Settings → Threads.`,
+          ),
         );
-      const model =
-        settings[provider === "codex" ? "codexTextModel" : "claudeTextModel"] || textModels[provider];
-      return once(kind, about, async (signal) => {
-        const how = await launch?.({ provider, account: own ? job.account : undefined });
-        const text = await prompt();
-        signal.throwIfAborted();
-        return generate(
-          {
-            ...{ ...what, provider, model, prompt: text, signal },
-            spent: (usage) => spent({ kind, thread, provider, model: usage.model ?? model }, usage),
-          },
-          how,
+
+      // Register before the first suspension. A newer request may cancel even a pending prompt.
+      cancel(kind, about);
+      const key = kind + ":" + about;
+      const stop = new AbortController();
+      const { signal } = stop;
+      running.set(key, stop);
+      const cancelled = Effect.callback<never, Error>((resume) => {
+        const abort = () => resume(Effect.fail(signal.reason));
+        if (signal.aborted) return abort();
+        signal.addEventListener("abort", abort, { once: true });
+        return Effect.sync(() => signal.removeEventListener("abort", abort));
+      });
+      const work = Effect.gen(function* () {
+        if (api && apis) {
+          const text = yield* attempt(prompt);
+          return yield* attempt(() => apis.write(api, { ...what, prompt: text, signal }));
+        }
+        if (!isTextProvider(provider)) return yield* Effect.fail(new TextError("Unknown provider"));
+        const model =
+          settings[provider === "codex" ? "codexTextModel" : "claudeTextModel"] || textModels[provider];
+        const how = yield* attempt(() => launch?.({ provider, account: own ? job.account : undefined }));
+        const text = yield* attempt(prompt);
+        return yield* attempt(() =>
+          generate(
+            {
+              ...what,
+              provider,
+              model,
+              prompt: text,
+              signal,
+              spent: (usage) => spent({ kind, thread, provider, model: usage.model ?? model }, usage),
+            },
+            how,
+          ),
         );
       });
-    },
+      return yield* Effect.raceFirst(work, cancelled).pipe(
+        Effect.onInterrupt(() => Effect.sync(() => stop.abort())),
+        Effect.ensuring(
+          Effect.sync(() => {
+            if (running.get(key) === stop) running.delete(key);
+          }),
+        ),
+      );
+    });
+  }
+  return {
+    write,
     cancel,
     close() {
       for (const call of running.values()) call.abort();
       running.clear();
     },
+  };
+}
+
+export class TextWriter extends Context.Service<TextWriter, ReturnType<typeof makeWriter>>()(
+  "w-code/TextWriter",
+) {}
+export const textWriterLayer = (...args: Parameters<typeof makeWriter>) =>
+  Layer.effect(
+    TextWriter,
+    Effect.acquireRelease(
+      Effect.sync(() => makeWriter(...args)),
+      (writer) => Effect.sync(writer.close),
+    ),
+  );
+
+export function textWriter(...args: Parameters<typeof makeWriter>) {
+  const writer = makeWriter(...args);
+  return {
+    ...writer,
+    write: <Key extends string>(request: Job<Key>) => Effect.runPromise(writer.write(request)),
   };
 }

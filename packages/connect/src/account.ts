@@ -1,3 +1,4 @@
+import { Effect } from "effect";
 import type { AccountView, ConnectSnapshot } from "./types";
 import { validLabel } from "./descriptor";
 
@@ -15,7 +16,7 @@ export type AccountSource = {
 export type RelayReader = {
   name: string;
   current: () => boolean;
-  environments: () => Promise<
+  environments: (signal?: AbortSignal) => Promise<
     {
       environmentId: string;
       label: string;
@@ -23,7 +24,7 @@ export type RelayReader = {
       endpoint: { providerKind: string };
     }[]
   >;
-  devices: () => Promise<
+  devices: (signal?: AbortSignal) => Promise<
     {
       label: string;
       platform: string;
@@ -31,7 +32,9 @@ export type RelayReader = {
       liveActivities: { enabled: boolean };
     }[]
   >;
-  requests: () => Promise<{ reported: { hostName: string }; status: string; expiresAt: string }[]>;
+  requests: (
+    signal?: AbortSignal,
+  ) => Promise<{ reported: { hostName: string }; status: string; expiresAt: string }[]>;
 };
 
 function label(text: string) {
@@ -45,38 +48,50 @@ export function current(reader?: RelayReader) {
     return false;
   }
 }
-export async function accountView(reader: RelayReader): Promise<AccountView> {
-  try {
-    const [environments, devices, requests] = await Promise.all([
-      reader.environments(),
-      reader.devices(),
-      reader.requests(),
-    ]);
-    if (!current(reader)) return { phase: "signedOut" };
-    if (new Set(environments.map((item) => item.environmentId)).size !== environments.length)
-      throw Error();
-    return {
-      phase: "ready",
-      name: label(reader.name),
-      registrations: environments.map(({ label: name, linkedAt, endpoint }) => ({
-        label: label(name),
-        linkedAt: new Date(linkedAt).toISOString(),
-        managed: endpoint.providerKind === "cloudflare_tunnel",
-      })),
-      devices: devices.map((item) => ({
-        label: label(item.label),
-        platform: item.platform === "android" ? "Android" : "iOS",
-        push: item.notifications.enabled === true,
-        live: item.liveActivities.enabled === true,
-      })),
-      requests: requests
-        .filter(
-          (item) =>
-            ["pending", "approved"].includes(item.status) && Date.parse(item.expiresAt) > Date.now(),
-        )
-        .map((item) => ({ label: label(item.reported.hostName), approved: item.status === "approved" })),
-    };
-  } catch {
-    return { phase: "error" };
-  }
+export function readAccount(reader: RelayReader): Effect.Effect<AccountView> {
+  return Effect.all(
+    [
+      Effect.tryPromise((signal) => reader.environments(signal)),
+      Effect.tryPromise((signal) => reader.devices(signal)),
+      Effect.tryPromise((signal) => reader.requests(signal)),
+    ],
+    { concurrency: "unbounded" },
+  ).pipe(
+    Effect.flatMap(([environments, devices, requests]) =>
+      Effect.try((): AccountView => {
+        if (!current(reader)) return { phase: "signedOut" };
+        if (new Set(environments.map((item) => item.environmentId)).size !== environments.length)
+          throw Error();
+        return {
+          phase: "ready",
+          name: label(reader.name),
+          registrations: environments.map(({ label: name, linkedAt, endpoint }) => ({
+            label: label(name),
+            linkedAt: new Date(linkedAt).toISOString(),
+            managed: endpoint.providerKind === "cloudflare_tunnel",
+          })),
+          devices: devices.map((item) => ({
+            label: label(item.label),
+            platform: item.platform === "android" ? "Android" : "iOS",
+            push: item.notifications.enabled === true,
+            live: item.liveActivities.enabled === true,
+          })),
+          requests: requests
+            .filter(
+              (item) =>
+                ["pending", "approved"].includes(item.status) && Date.parse(item.expiresAt) > Date.now(),
+            )
+            .map((item) => ({
+              label: label(item.reported.hostName),
+              approved: item.status === "approved",
+            })),
+        };
+      }),
+    ),
+    Effect.catch(() => Effect.succeed({ phase: "error" } as const)),
+  );
+}
+
+export function accountView(reader: RelayReader) {
+  return Effect.runPromise(readAccount(reader));
 }

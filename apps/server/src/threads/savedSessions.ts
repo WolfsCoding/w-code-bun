@@ -1,3 +1,7 @@
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import { asyncMethod, persistAsync, persist, PersistenceError } from "./persistence";
 // The parsing rules follow T3 Code's AgentSessionScanner. Everything here only reads.
 import { realpathSync } from "node:fs";
 import { open, readdir, stat } from "node:fs/promises";
@@ -7,6 +11,7 @@ import { claudeStep, type ToolStep } from "@w-code/agents/activity";
 import { codexUsage } from "@w-code/agents/usage";
 import type { Message, Project, SavedConversation, SavedSession, TokenUsage } from "@w-code/contracts";
 import { appendReplyText, appendSteer, titleSeed } from "@w-code/contracts/transcript";
+import * as Worktrees from "@w-code/workspace/worktrees";
 
 type Provider = SavedSession["provider"];
 export type SessionHomes = Record<Provider, string>;
@@ -70,30 +75,46 @@ const names = {
   codex: RegExp(`^rollout-.*-(${uuid})(?:_(${uuid}))?\\.jsonl(?:\\.zst)?$`, "i"),
 };
 
-async function sessionFiles(provider: Provider, folder: string, depth: number): Promise<SessionFile[]> {
-  const entries = await readdir(folder, { withFileTypes: true }).catch(() => []);
-  const found = await Promise.all(
-    entries.map(async (entry): Promise<SessionFile[]> => {
-      const path = join(folder, entry.name);
-      if (entry.isDirectory()) return depth ? sessionFiles(provider, path, depth - 1) : [];
-      const [, id, part] = (!depth && entry.isFile() && names[provider].exec(entry.name)) || [];
-      if (!id) return [];
-      const details = await stat(path).catch(() => undefined);
-      return details ? [{ provider, id, part, path, updated: Math.round(details.mtimeMs) }] : [];
-    }),
+// The recursive directory walk shares the provider's files span.
+const sessionFiles = Effect.fnUntraced(function* (
+  provider: Provider,
+  folder: string,
+  depth: number,
+): Effect.fn.Return<SessionFile[]> {
+  const entries = yield* persistAsync("sessions.list", () =>
+    readdir(folder, { withFileTypes: true }),
+  ).pipe(Effect.orElseSucceed(() => []));
+  const found = yield* Effect.forEach(
+    entries,
+    (entry) =>
+      Effect.gen(function* () {
+        const path = join(folder, entry.name);
+        if (entry.isDirectory()) return depth ? yield* sessionFiles(provider, path, depth - 1) : [];
+        const [, id, part] = (!depth && entry.isFile() && names[provider].exec(entry.name)) || [];
+        if (!id) return [];
+        const details = yield* persistAsync("sessions.stat", () => stat(path)).pipe(
+          Effect.orElseSucceed(() => undefined),
+        );
+        return details ? [{ provider, id, part, path, updated: Math.round(details.mtimeMs) }] : [];
+      }),
+    { concurrency: depth ? 2 : 8 },
   );
   return found.flat();
-}
+});
 
 /** The newest first. The names of Codex's files sort in the order it made them. */
-async function allFiles(provider: Provider, home: string, archived = false) {
-  const files = await (provider === "claude"
+const allFiles = Effect.fn("SavedSessions.files")(function* (
+  provider: Provider,
+  home: string,
+  archived = false,
+) {
+  const files = yield* provider === "claude"
     ? sessionFiles(provider, join(home, "projects"), 1)
-    : sessionFiles(provider, join(home, "sessions"), 3));
+    : sessionFiles(provider, join(home, "sessions"), 3);
   if (archived && provider === "codex")
-    files.push(...(await sessionFiles(provider, join(home, "archived_sessions"), 0)));
+    files.push(...(yield* sessionFiles(provider, join(home, "archived_sessions"), 0)));
   return files.sort((a, b) => b.updated - a.updated || (a.path < b.path ? 1 : -1));
-}
+});
 
 function parse<T>(text: string): T[] {
   return text.split("\n").flatMap((line) => {
@@ -106,28 +127,37 @@ function parse<T>(text: string): T[] {
   });
 }
 
-async function contents(path: string) {
-  if ((await stat(path)).size > LARGEST) throw Error("This conversation is too large to import.");
-  const bytes = await Bun.file(path).bytes();
-  return path.endsWith(".zst") ? Bun.zstdDecompress(bytes) : Buffer.from(bytes.buffer);
-}
+const invalid = (message: string) =>
+  Effect.fail(new PersistenceError({ operation: "sessions.read", cause: Error(message) }));
+
+const contents = Effect.fn("SavedSessions.contents")(function* (path: string) {
+  const { size } = yield* persistAsync("sessions.stat", () => stat(path));
+  if (size > LARGEST) return yield* invalid("This conversation is too large to import.");
+  const bytes = yield* persistAsync("sessions.read", () => Bun.file(path).bytes());
+  return path.endsWith(".zst")
+    ? yield* persistAsync("sessions.decompress", () => Bun.zstdDecompress(bytes))
+    : Buffer.from(bytes.buffer);
+});
 
 /** The start of a file, and its end when `tail` asks for it. Lines cut in half do not parse. */
-async function ends(path: string, head: number, tail: number) {
-  if (path.endsWith(".zst")) return (await contents(path)).toString("utf8", 0, head);
-  const file = await open(path, "r");
-  try {
-    const { size } = await file.stat();
-    const read = async (length: number, position: number) => {
-      const { buffer, bytesRead } = await file.read(Buffer.alloc(length), 0, length, position);
-      return buffer.toString("utf8", 0, bytesRead);
-    };
-    const start = await read(Math.min(head, size), 0);
-    const from = Math.max(head, size - tail);
-    return tail && from < size ? start + "\n" + (await read(size - from, from)) : start;
-  } finally {
-    await file.close();
-  }
+function ends(path: string, head: number, tail: number) {
+  if (path.endsWith(".zst")) return Effect.map(contents(path), (data) => data.toString("utf8", 0, head));
+  return Effect.acquireUseRelease(
+    persistAsync("sessions.open", () => open(path, "r")),
+    (file) =>
+      Effect.gen(function* () {
+        const { size } = yield* persistAsync("sessions.stat", () => file.stat());
+        const read = (length: number, position: number) =>
+          persistAsync("sessions.read", async () => {
+            const { buffer, bytesRead } = await file.read(Buffer.alloc(length), 0, length, position);
+            return buffer.toString("utf8", 0, bytesRead);
+          });
+        const start = yield* read(Math.min(head, size), 0);
+        const from = Math.max(head, size - tail);
+        return tail && from < size ? start + "\n" + (yield* read(size - from, from)) : start;
+      }),
+    (file) => persistAsync("sessions.close", () => file.close()),
+  );
 }
 
 const words = (content: string | { text?: string }[] | undefined) =>
@@ -347,110 +377,143 @@ function codexConversation(records: CodexRecord[]) {
 }
 
 /** Reads the conversations Claude Code and Codex keep in their own folders. */
-export function savedSessions(homes: SessionHomes) {
-  async function codexNames() {
+export function makeSavedSessions(homes: SessionHomes) {
+  const codexNames = Effect.fn("SavedSessions.names")(function* () {
     const path = join(homes.codex, "session_index.jsonl");
-    const text = await Bun.file(path)
-      .text()
-      .catch(() => "");
+    const text = yield* persistAsync("sessions.names", () => Bun.file(path).text()).pipe(
+      Effect.orElseSucceed(() => ""),
+    );
     const entries = parse<{ id?: string; thread_name?: string }>(text);
     return new Map(
       entries.flatMap(({ id, thread_name }) =>
-        id && thread_name?.trim() ? [[id, thread_name.trim()]] : [],
+        typeof id === "string" && id && typeof thread_name === "string" && thread_name.trim()
+          ? [[id, thread_name.trim()]]
+          : [],
       ),
     );
-  }
-  async function describe(file: SessionFile, renamed: Map<string, string>) {
+  });
+  const describe = Effect.fn("SavedSessions.describe")(function* (
+    file: SessionFile,
+    renamed: Map<string, string>,
+  ) {
     // Instructions and tools can fill the start of a file, so a second read goes further.
     for (const head of [HEAD, HEAD * 16]) {
-      const text = await ends(file.path, head, file.provider === "claude" ? TAIL : 0);
-      let folder: string | undefined;
-      let title: string | undefined;
-      if (file.provider === "claude") {
-        const records = parse<ClaudeRecord>(text);
-        if (records.some((record) => record.isSidechain)) return;
-        folder = records.find((record) => record.cwd)?.cwd;
-        const prompt = records
-          .filter(isClaudePrompt)
-          .map((record) => claudePrompt(record.message?.content));
-        title =
-          records.findLast((record) => record.customTitle)?.customTitle ??
-          records.findLast((record) => record.aiTitle)?.aiTitle ??
-          prompt.find(Boolean);
-      } else {
-        const records = parse<CodexRecord>(text);
-        const meta = records.find((record) => record.type === "session_meta")?.payload;
-        if (meta?.source && typeof meta.source === "object" && "subagent" in meta.source) return;
-        folder = meta?.cwd;
-        title = renamed.get(file.id) ?? records.map(codexPrompt).find(Boolean);
-      }
-      if (folder && isAbsolute(folder) && title)
-        return {
-          provider: file.provider,
-          id: file.id,
-          title: titleSeed(title),
-          folder,
-          updated: file.updated,
-        };
+      const text = yield* ends(file.path, head, file.provider === "claude" ? TAIL : 0);
+      const session = yield* persist("sessions.describe", () => {
+        let folder: string | undefined;
+        let title: string | undefined;
+        if (file.provider === "claude") {
+          const records = parse<ClaudeRecord>(text);
+          if (records.some((record) => record.isSidechain)) return null;
+          folder = records.find((record) => record.cwd)?.cwd;
+          const prompt = records
+            .filter(isClaudePrompt)
+            .map((record) => claudePrompt(record.message?.content));
+          title =
+            records.findLast((record) => record.customTitle)?.customTitle ??
+            records.findLast((record) => record.aiTitle)?.aiTitle ??
+            prompt.find(Boolean);
+        } else {
+          const records = parse<CodexRecord>(text);
+          const meta = records.find((record) => record.type === "session_meta")?.payload;
+          if (meta?.source && typeof meta.source === "object" && "subagent" in meta.source) return null;
+          folder = meta?.cwd;
+          title = renamed.get(file.id) ?? records.map(codexPrompt).find(Boolean);
+        }
+        if (folder && isAbsolute(folder) && title)
+          return {
+            provider: file.provider,
+            id: file.id,
+            title: titleSeed(title),
+            folder,
+            updated: file.updated,
+          };
+      });
+      if (session === null) return;
+      if (session) return session;
     }
-  }
+  });
   /** A session that Codex branched off or rewound points at the start in another file. */
-  async function codexRecords(
+  const codexRecords = Effect.fn("SavedSessions.codexRecords")(function* (
     file: SessionFile | undefined,
     files: SessionFile[],
     end?: number,
     depth = 0,
-  ) {
-    if (!file || depth > 20) throw Error("Part of this conversation is missing.");
-    const data = await contents(file.path);
+  ): Effect.fn.Return<CodexRecord[], PersistenceError> {
+    if (!file || depth > 20) return yield* invalid("Part of this conversation is missing.");
+    const data = yield* contents(file.path);
     const records = parse<CodexRecord>(data.toString("utf8", 0, end ?? data.length));
     const base = records.find((record) => record.type === "session_meta")?.payload?.history_base;
     if (!base?.thread_id) return records;
-    const before: CodexRecord[] = await codexRecords(
+    const before: CodexRecord[] = yield* codexRecords(
       files.find(({ id, part = id }) => part === base.thread_id),
       files,
       base.end_byte_offset,
       depth + 1,
     );
     return [...before, ...records];
-  }
+  });
   return {
     /** The newest conversations, without the sessions in `known`. */
-    async list(known: Set<string>): Promise<SavedSession[]> {
-      const renamed = await codexNames();
-      const lists = await Promise.all(
-        (["claude", "codex"] as const).map(async (provider) => {
-          const newest = new Map<string, SessionFile>();
-          for (const file of await allFiles(provider, homes[provider])) {
-            const { updated } = newest.get(file.id) ?? file;
-            // The start of a rewound session is in its first file.
-            if (!newest.has(file.id) || !file.part) newest.set(file.id, { ...file, updated });
-          }
-          const files = [...newest.values()].filter((file) => !known.has(file.id)).slice(0, LISTED);
-          const found: SavedSession[] = [];
-          async function next() {
-            for (let file = files.shift(); file; file = files.shift()) {
-              const session = await describe(file, renamed).catch(() => undefined);
-              if (session) found.push(session);
+    list: Effect.fn("SavedSessions.list")(function* (
+      known: Set<string>,
+    ): Effect.fn.Return<SavedSession[], PersistenceError> {
+      const renamed = yield* codexNames();
+      const lists = yield* Effect.forEach(
+        ["claude", "codex"] as const,
+        (provider) =>
+          Effect.gen(function* () {
+            const newest = new Map<string, SessionFile>();
+            for (const file of yield* allFiles(provider, homes[provider])) {
+              const { updated } = newest.get(file.id) ?? file;
+              // The start of a rewound session is in its first file.
+              if (!newest.has(file.id) || !file.part) newest.set(file.id, { ...file, updated });
             }
-          }
-          await Promise.all(Array.from({ length: 8 }, next));
-          return found;
-        }),
+            const files = [...newest.values()].filter((file) => !known.has(file.id)).slice(0, LISTED);
+            const found = yield* Effect.forEach(
+              files,
+              (file) => describe(file, renamed).pipe(Effect.orElseSucceed(() => undefined)),
+              { concurrency: 8 },
+            );
+            return found.filter((session) => session !== undefined);
+          }),
+        { concurrency: 2 },
       );
       return lists.flat().sort((a, b) => b.updated - a.updated);
-    },
-    async read(provider: Provider, id: string): Promise<SavedConversation & { total?: TokenUsage }> {
-      const files = await allFiles(provider, homes[provider], true);
+    }),
+    read: Effect.fn("SavedSessions.read")(function* (
+      provider: Provider,
+      id: string,
+    ): Effect.fn.Return<SavedConversation & { total?: TokenUsage }, PersistenceError> {
+      const files = yield* allFiles(provider, homes[provider], true);
       const file = files.find((file) => file.id === id);
-      if (!file) throw Error("This conversation is no longer saved.");
+      if (!file) return yield* invalid("This conversation is no longer saved.");
       const conversation =
         provider === "claude"
-          ? claudeConversation(parse<ClaudeRecord>((await contents(file.path)).toString()))
-          : codexConversation(await codexRecords(file, files));
-      if (!conversation.messages.length) throw Error("This conversation has no messages.");
+          ? yield* Effect.flatMap(contents(file.path), (data) =>
+              persist("sessions.claude", () => claudeConversation(parse<ClaudeRecord>(data.toString()))),
+            )
+          : yield* Effect.flatMap(codexRecords(file, files), (records) =>
+              persist("sessions.codex", () => codexConversation(records)),
+            );
+      if (!conversation.messages.length) return yield* invalid("This conversation has no messages.");
       return conversation;
-    },
+    }),
+  };
+}
+
+export class SavedSessions extends Context.Service<
+  SavedSessions,
+  ReturnType<typeof makeSavedSessions>
+>()("w-code/SavedSessions") {
+  static layer = (homes: SessionHomes) => Layer.sync(SavedSessions, () => makeSavedSessions(homes));
+}
+
+export function savedSessions(homes: SessionHomes) {
+  const sessions = makeSavedSessions(homes);
+  return {
+    list: asyncMethod(sessions.list),
+    read: asyncMethod(sessions.read),
   };
 }
 
@@ -458,32 +521,33 @@ export function savedSessions(homes: SessionHomes) {
  * Where each conversation continues: the listed project or worktree that is its folder. Folders
  * are compared as the disk names them, since a CLI records the path it was started with.
  */
-export async function locate(
+const locateWith = Effect.fn("SavedSessions.locate")(function* (
   sessions: SavedSession[],
   projects: Project[],
-  worktreesOf: (root: string) => Promise<string[]>,
-): Promise<SavedSession[]> {
-  const real = async (path: string) => {
-    try {
-      const root = realpathSync.native(path);
-      return (await stat(root)).isDirectory() ? root : undefined;
-    } catch {
-      return undefined;
-    }
-  };
+  worktreesOf: (root: string) => Effect.Effect<string[], unknown>,
+): Effect.fn.Return<SavedSession[]> {
   const homes = new Map<string, NonNullable<SavedSession["home"]>>();
-  await Promise.all(
-    projects.map(async (project) => {
-      for (const worktree of await worktreesOf(project.root).catch(() => []))
-        if (!homes.has(worktree)) homes.set(worktree, { project: project.id, worktree });
-    }),
+  yield* Effect.forEach(
+    projects,
+    (project) =>
+      Effect.gen(function* () {
+        const trees = yield* worktreesOf(project.root).pipe(Effect.orElseSucceed(() => []));
+        for (const worktree of trees)
+          if (!homes.has(worktree)) homes.set(worktree, { project: project.id, worktree });
+      }),
+    { concurrency: "unbounded", discard: true },
   );
   for (const project of projects) homes.set(project.root, { project: project.id });
   const folders = new Map(
-    await Promise.all(
-      [...new Set(sessions.map((session) => session.folder))].map(
-        async (folder) => [folder, await real(folder)] as const,
-      ),
+    yield* Effect.forEach(
+      new Set(sessions.map((session) => session.folder)),
+      (folder) =>
+        Effect.gen(function* () {
+          const root = yield* persist("sessions.realpath", () => realpathSync.native(folder));
+          const info = yield* persistAsync("sessions.folder", () => stat(root));
+          return [folder, info.isDirectory() ? root : undefined] as const;
+        }).pipe(Effect.orElseSucceed(() => [folder, undefined] as const)),
+      { concurrency: "unbounded" },
     ),
   );
   return sessions.map((session) => {
@@ -491,4 +555,20 @@ export async function locate(
     if (!folder) return { ...session, missing: true };
     return { ...session, folder, home: homes.get(folder) };
   });
-}
+});
+
+export const locateEffect = (sessions: SavedSession[], projects: Project[]) =>
+  Effect.flatMap(Worktrees.Worktrees, (trees) =>
+    locateWith(sessions, projects, (root) =>
+      Effect.map(trees.checkouts(root), (entries) =>
+        entries.filter((entry) => !entry.unavailable).map((entry) => entry.path),
+      ),
+    ),
+  );
+
+export const locate = asyncMethod(
+  (sessions: SavedSession[], projects: Project[], worktreesOf: (root: string) => Promise<string[]>) =>
+    locateWith(sessions, projects, (root) =>
+      persistAsync("sessions.worktrees", () => worktreesOf(root)),
+    ),
+);

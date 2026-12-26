@@ -1,8 +1,9 @@
+import { Effect } from "effect";
 import { tmpdir } from "node:os";
 import { commandLine, envOf, toLaunch, type Launch } from "./launch";
 import type { UsageWindow } from "./limits";
 import { list, record, text } from "./logs/values";
-import { stopProcess } from "./process";
+import { AgentCli, agentCliLayer } from "./process";
 
 const windowKinds: Record<string, { label: string; minutes: number }> = {
   "5h": { label: "Session", minutes: 5 * 60 },
@@ -42,38 +43,33 @@ export function antigravityWindows(output: string): UsageWindow[] | undefined {
   });
 }
 
-export async function antigravityLimits(how: string[] | Launch, signal?: AbortSignal) {
-  signal?.throwIfAborted();
+export const antigravityLimitsEffect = Effect.fn("UsageLimits.antigravity")(function* (
+  how: string[] | Launch,
+) {
+  const cli = yield* AgentCli;
   const launch = toLaunch(how);
-  const child = Bun.spawn(commandLine(launch, ["usage", "--json"]), {
+  const {
+    stdout: output,
+    stderr: problem,
+    code,
+  } = yield* cli.capture(commandLine(launch, ["usage", "--json"]), {
     cwd: tmpdir(),
     env: { ...envOf(launch), AGY_CLI_DISABLE_AUTO_UPDATE: "true" },
-    stdin: "ignore",
-    stdout: "pipe",
-    stderr: "pipe",
+    timeout: 30000,
   });
-  const stop = () => stopProcess(child);
-  const timer = setTimeout(stop, 30000);
-  signal?.addEventListener("abort", stop, { once: true });
-  try {
-    const [output, problem, code] = await Promise.all([
-      new Response(child.stdout).text(),
-      new Response(child.stderr).text(),
-      child.exited,
-    ]);
-    if (code !== 0) {
-      if (/please sign in/i.test(problem))
-        return { error: "Sign in with Google under Settings → Providers to see its limits." };
-      if (/unexpected argument "usage"/.test(problem))
-        return { error: "Update Antigravity to 1.5.22 or newer to see its limits." };
-      throw Error("No limits");
-    }
-    const windows = antigravityWindows(output);
-    if (!windows) throw Error("No limits");
-    return { windows };
-  } finally {
-    clearTimeout(timer);
-    signal?.removeEventListener("abort", stop);
-    stop();
+  if (code !== 0) {
+    if (/please sign in/i.test(problem))
+      return { error: "Sign in with Google under Settings → Providers to see its limits." };
+    if (/unexpected argument "usage"/.test(problem))
+      return { error: "Update Antigravity to 1.5.22 or newer to see its limits." };
+    return yield* Effect.fail(Error("No limits"));
   }
+  const windows = antigravityWindows(output);
+  if (!windows) return yield* Effect.fail(Error("No limits"));
+  return { windows };
+});
+
+export async function antigravityLimits(how: string[] | Launch, signal?: AbortSignal) {
+  signal?.throwIfAborted();
+  return Effect.runPromise(antigravityLimitsEffect(how).pipe(Effect.provide(agentCliLayer)), { signal });
 }

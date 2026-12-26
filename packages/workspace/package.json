@@ -17,6 +17,7 @@
     "@w-code/contracts": "workspace:*",
     "@w-code/pulls": "workspace:*",
     "diff": "catalog:",
+    "effect": "catalog:",
     "ignore": "7"
   },
   "devDependencies": {

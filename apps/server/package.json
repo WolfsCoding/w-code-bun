@@ -37,6 +37,7 @@
     "@w-code/workspace": "workspace:*",
     "@xterm/addon-serialize": "0.14.0",
     "@xterm/headless": "catalog:",
+    "effect": "catalog:",
     "uqr": "catalog:"
   },
   "devDependencies": {

@@ -1,3 +1,5 @@
+import { Context, Effect, Exit, Layer } from "effect";
+import { attempt, io, refused, workspaceMethod, type WorkspaceError } from "./effects";
 import { existsSync, statSync } from "node:fs";
 import { lstat, mkdir, readdir, realpath, rename, rmdir } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -5,7 +7,7 @@ import type { WorktreeLoss, WorktreeRemoval } from "@w-code/contracts/worktree";
 import { pending } from "./git";
 import { deleteTree, readTree, type Tree } from "./removeTree";
 import { requireRepository } from "./repositories";
-import { checkoutGit, checkouts, git, repository, same } from "./worktrees";
+import { Worktrees, checkouts, git, same } from "./worktrees";
 
 /** Whether `path` is `folder` or lies in it. */
 export function inside(folder: string, path: string) {
@@ -158,15 +160,15 @@ type Reviewed = { loss: WorktreeLoss; tree: Tree; main: string; linked: Linked[]
  * Everything that removing the worktree at `path` would delete. `unsaved` names its files with
  * unsaved editor text, which `text` stands for in the fingerprint.
  */
-export async function inspectWorktree(
+const inspect = Effect.fn("WorktreeRemoval.inspect")(function* (
   root: string,
   path: string,
   unsaved: { files: string[]; text: string } = { files: [], text: "" },
-): Promise<Reviewed> {
-  const common = await repository(root);
-  const trees = await checkouts(root);
+) {
+  const common = yield* Worktrees.live.repository(root);
+  const trees = yield* Worktrees.live.checkouts(root);
   const entry = trees.find((tree) => same(tree.path, path));
-  if (!entry) throw Error("This folder is not a worktree of the project.");
+  if (!entry) return yield* refused("worktree.inspect", "This folder is not a worktree of the project.");
   const loss: WorktreeLoss = {
     path,
     branch: entry.branch,
@@ -183,7 +185,7 @@ export async function inspectWorktree(
   };
   const main = trees[0].path;
   const tree: Tree = { files: [], repositories: [], digest: "" };
-  const blocked = (reason: string) => ({
+  const blocked = (reason: string): Reviewed => ({
     loss: { ...loss, blocked: reason },
     ...{ tree, main, linked: [] },
   });
@@ -193,15 +195,18 @@ export async function inspectWorktree(
   if (trees.some((tree) => tree !== entry && inside(path, tree.path)))
     return blocked("Another worktree is inside this one. Remove that one first.");
   // The folder has to be the checkout Git lists, and not a link or a copy with the same .git.
-  if (!same(await repository(path), common) || !(await lstat(join(path, ".git"))).isFile())
+  if (
+    !same(yield* Worktrees.live.repository(path), common) ||
+    !(yield* io("worktree.stat", () => lstat(join(path, ".git")))).isFile()
+  )
     return blocked("The folder no longer belongs to this repository.");
-  const admin = resolve((await git(path, "rev-parse", "--absolute-git-dir")).trim());
+  const admin = resolve((yield* Worktrees.live.git(path, "rev-parse", "--absolute-git-dir")).trim());
   if (!same(dirname(admin), join(common, "worktrees")))
     return blocked("The folder no longer belongs to this repository.");
   if (pending.some((name) => existsSync(join(admin, name))))
     return blocked("Git is in the middle of a merge, rebase or similar here. Finish or abort it first.");
 
-  const status = await git(
+  const status = yield* Worktrees.live.git(
     path,
     "status",
     "--porcelain=v1",
@@ -211,10 +216,12 @@ export async function inspectWorktree(
     "--ignored=matching",
     "--ignore-submodules=none",
   );
-  const read = await readTree(path);
-  const linked = (
-    await Promise.all(read.repositories.map((folder) => linkedRepository(path, folder)))
-  ).filter((item) => item !== undefined);
+  const read = yield* io("worktree.readTree", () => readTree(path));
+  const linked = (yield* Effect.forEach(
+    read.repositories,
+    (folder) => io("worktree.linked", () => linkedRepository(path, folder)),
+    { concurrency: 4 },
+  )).filter((item) => item !== undefined);
   // What is in one of these is told apart from the files of the worktree's own repository.
   const isLinked = (file: string) => linked.some((item) => (file + "/").startsWith(item.path + "/"));
   for (const row of records(status)) {
@@ -235,12 +242,16 @@ export async function inspectWorktree(
       });
     } else loss.changes.push({ path: file, status: kind.trim() });
   }
-  for (const file of await hiddenChanges(path))
+  for (const file of yield* io("worktree.hidden", () => hiddenChanges(path)))
     if (!loss.changes.some((change) => change.path === file))
       loss.changes.push({ path: file, status: "M" });
-  loss.repositories = await repositoriesIn(path, admin, read, linked);
+  loss.repositories = yield* io("worktree.repositories", () =>
+    repositoriesIn(path, admin, read, linked),
+  );
   const others = entry.branch ? ["--exclude=" + entry.branch, "--branches"] : ["--branches"];
-  const only = await commitsOf(path, entry.head, "--not", ...others, "--tags", "--remotes");
+  const only = yield* io("worktree.commits", () =>
+    commitsOf(path, entry.head, "--not", ...others, "--tags", "--remotes"),
+  );
   loss.commits = only.commits;
   loss.commitCount = only.total;
   loss.activity = read.files.reduce((latest, file) => Math.max(latest, file.modified), 0);
@@ -249,80 +260,102 @@ export async function inspectWorktree(
     .update(JSON.stringify([facts, status, read.digest, unsaved.text]))
     .digest("hex");
   return { loss, tree: read, main, linked };
-}
+});
+export const inspectWorktree = workspaceMethod(inspect);
 
 /** Another program can hold the folder for a moment, such as a virus scanner. */
-async function move(from: string, to: string) {
+const move = Effect.fn("WorktreeRemoval.move")(function* (from: string, to: string) {
   for (let attempt = 1; ; attempt++) {
-    try {
-      return await rename(from, to);
-    } catch (error) {
-      if (attempt === 5) throw error;
-      await Bun.sleep(100 * attempt);
-    }
+    const moved = yield* Effect.exit(io("worktree.rename", () => rename(from, to)));
+    if (Exit.isSuccess(moved)) return;
+    if (attempt === 5) return yield* Effect.failCause(moved.cause);
+    yield* Effect.sleep(100 * attempt);
   }
-}
+});
 
 /**
  * Removes a reviewed worktree. The folder is first moved aside in one step, which Windows
  * refuses while a program uses anything in it, and compared again there. Until Git has let go of
  * the worktree everything is put back on a failure. Returns what could not be cleaned up.
  */
-export async function removeWorktree(
+const remove = Effect.fn("WorktreeRemoval.remove")(function* (
   { loss, tree, main, linked }: Reviewed,
   { fingerprint, deleteBranch }: WorktreeRemoval,
   /** Told where the folder went before it moves, so a crash cannot lose it. */
   setAside: (aside: string) => void,
 ) {
   const { path, branch, head } = loss;
-  if (loss.blocked) throw Error(loss.blocked);
+  if (loss.blocked) return yield* refused("worktree.remove", loss.blocked);
   if (loss.fingerprint !== fingerprint)
-    throw Error("This worktree has changed since you reviewed it. Check what would be lost again.");
-  const aside = path + ".removing-" + crypto.randomUUID().slice(0, 8);
-  setAside(aside);
-  try {
-    await move(path, aside);
-  } catch {
-    throw Error(
-      "The folder is in use by another program, so nothing was removed. Close what uses it and try again.",
+    return yield* refused(
+      "worktree.remove",
+      "This worktree has changed since you reviewed it. Check what would be lost again.",
     );
-  }
-  try {
-    const [moved, entry] = await Promise.all([
-      readTree(aside),
-      checkouts(main).then((trees) => trees.find((item) => same(item.path, path))),
-    ]);
-    if (moved.digest !== tree.digest || entry?.head !== head || entry.branch !== branch)
-      throw Error("Something wrote to this worktree while it was being removed. It was put back.");
-    // The folder is gone from its place, so Git only drops its record of it.
-    await git(main, "worktree", "remove", "--force", "--", path);
-  } catch (error) {
-    await move(aside, path).catch(() => {
-      throw Error("The worktree could not be put back. Its files are in " + aside);
-    });
-    throw error;
-  }
+  const aside = path + ".removing-" + crypto.randomUUID().slice(0, 8);
+  yield* attempt("worktree.recordAside", () => setAside(aside));
+  const trees = Worktrees.live;
+  // Until Git drops the record, failure must put the original folder back.
+  const removal = yield* Effect.acquireUseRelease(
+    move(path, aside).pipe(
+      Effect.catch(() =>
+        refused(
+          "worktree.move",
+          "The folder is in use by another program, so nothing was removed. Close what uses it and try again.",
+        ),
+      ),
+    ),
+    () =>
+      Effect.gen(function* () {
+        const [moved, entries] = yield* Effect.all(
+          [io("worktree.review", () => readTree(aside)), trees.checkouts(main)],
+          { concurrency: 2 },
+        );
+        const entry = entries.find((item) => same(item.path, path));
+        if (moved.digest !== tree.digest || entry?.head !== head || entry.branch !== branch)
+          return yield* refused(
+            "worktree.review",
+            "Something wrote to this worktree while it was being removed. It was put back.",
+          );
+        yield* trees.git(main, "worktree", "remove", "--force", "--", path);
+      }).pipe(Effect.exit),
+    (_, exit) =>
+      Exit.isSuccess(exit) && Exit.isSuccess(exit.value)
+        ? Effect.void
+        : move(aside, path).pipe(
+            Effect.catch(() =>
+              refused(
+                "worktree.rollback",
+                "The worktree could not be put back. Its files are in " + aside,
+              ),
+            ),
+          ),
+  );
+  // A rollback failure must report where the files actually are, ahead of the original failure.
+  if (Exit.isFailure(removal)) return yield* Effect.failCause(removal.cause);
   const problems: string[] = [];
-  for (const item of linked)
-    await git(item.home, "worktree", "remove", "--force", "--", join(path, item.path)).catch(() => {
+  for (const item of linked) {
+    if (
+      !(yield* Effect.isSuccess(
+        trees.git(item.home, "worktree", "remove", "--force", "--", join(path, item.path)),
+      ))
+    )
       problems.push(`Git still lists the worktree of ${item.path}. Run git worktree prune there.`);
-    });
-  // Before the branch, as Git needs room for a file to delete that and a full disk has none until now.
-  await deleteTree(aside).catch(() => {
+  }
+  // Release disk space before asking Git to lock and delete a branch.
+  if (!(yield* Effect.isSuccess(io("worktree.delete", () => deleteTree(aside)))))
     problems.push("Some files could not be deleted. They are in " + aside);
-  });
-  if (deleteBranch && branch)
-    try {
-      const tip = await git(main, "rev-parse", "--verify", "refs/heads/" + branch);
-      if (tip.trim() !== head) throw Error();
-      await git(main, "branch", "-D", "--", branch);
-    } catch {
+  if (deleteBranch && branch) {
+    const tip = yield* trees
+      .git(main, "rev-parse", "--verify", "refs/heads/" + branch)
+      .pipe(Effect.orElseSucceed(() => ""));
+    if (tip.trim() !== head || !(yield* Effect.isSuccess(trees.git(main, "branch", "-D", "--", branch))))
       problems.push("The branch " + branch + " was kept.");
-    }
-  // The folder W Code made for this project's worktrees goes with the last one.
-  if (dirname(path).endsWith(".wc-worktrees")) await rmdir(dirname(path)).catch(() => {});
+  }
+  if (dirname(path).endsWith(".wc-worktrees"))
+    yield* Effect.ignore(io("worktree.rmdir", () => rmdir(dirname(path))));
   return problems.join(" ") || undefined;
-}
+}, Effect.uninterruptible);
+export const removeWorktree = workspaceMethod(remove);
 
 /** The ignored `node_modules` folders of a worktree, which its package manager can install again. */
 export const installedPackages = ({ loss, tree }: Reviewed) =>
@@ -337,41 +370,75 @@ export const installedPackages = ({ loss, tree }: Reviewed) =>
 
 const packagesAside = (root: string) => root + ".packages";
 /** Finishes what `deletePackages` did not get to. */
-export const sweepPackages = async (root: string) =>
-  existsSync(packagesAside(root)) && deleteTree(packagesAside(root));
+const sweep = (root: string) =>
+  Effect.suspend((): Effect.Effect<void | false, WorkspaceError> =>
+    existsSync(packagesAside(root))
+      ? io("worktree.sweep", () => deleteTree(packagesAside(root)))
+      : Effect.succeed(false as const),
+  );
+export const sweepPackages = workspaceMethod(sweep);
 /** Each folder moves aside in one step first, so one that a program uses stays whole. */
-export async function deletePackages(root: string, folders: string[]) {
+const free = Effect.fn("WorktreeRemoval.free")(function* (root: string, folders: string[]) {
   for (const folder of folders) {
-    await sweepPackages(root);
-    await move(join(root, folder), packagesAside(root));
+    yield* sweep(root);
+    yield* move(join(root, folder), packagesAside(root));
   }
-  await sweepPackages(root);
-}
+  yield* sweep(root);
+}, Effect.uninterruptible);
+export const deletePackages = workspaceMethod(free);
 
 /** Finishes a removal that ended with the app. Until Git let go, the folder goes back. */
-export async function finishRemoval(root: string, path: string, aside: string) {
+const finish = Effect.fn("WorktreeRemoval.finish")(function* (
+  root: string,
+  path: string,
+  aside: string,
+) {
   if (!existsSync(aside) || existsSync(path)) return;
-  if ((await checkouts(root)).some((tree) => same(tree.path, path))) await move(aside, path);
-  else await deleteTree(aside);
-}
+  if ((yield* Worktrees.live.checkouts(root)).some((tree) => same(tree.path, path)))
+    yield* move(aside, path);
+  else yield* io("worktree.delete", () => deleteTree(aside));
+}, Effect.uninterruptible);
+export const finishRemoval = workspaceMethod(finish);
 
 /** Makes a removed worktree again, at the same path and from the same branch. */
-export async function restoreWorktree(root: string, path: string, branch: string, head: string) {
-  await repository(root);
-  if (existsSync(path)) throw Error("There is a folder at " + path + " already.");
+const restore = Effect.fn("WorktreeRemoval.restore")(function* (
+  root: string,
+  path: string,
+  branch: string,
+  head: string,
+) {
+  const trees = Worktrees.live;
+  yield* trees.repository(root);
+  if (existsSync(path))
+    return yield* refused("worktree.restore", "There is a folder at " + path + " already.");
   const parent = dirname(path);
-  await mkdir(parent, { recursive: true });
-  if (!same(await realpath(parent), parent)) throw Error("Worktree directory must not be a link.");
+  yield* io("worktree.mkdir", () => mkdir(parent, { recursive: true }));
+  if (!same(yield* io("worktree.realpath", () => realpath(parent)), parent))
+    return yield* refused("worktree.restore", "Worktree directory must not be a link.");
   const exists =
     branch &&
-    (await git(root, "rev-parse", "--verify", "--quiet", "refs/heads/" + branch).catch(() => ""));
+    (yield* trees
+      .git(root, "rev-parse", "--verify", "--quiet", "refs/heads/" + branch)
+      .pipe(Effect.orElseSucceed(() => "")));
   const target = exists ? [branch] : [head];
   const how = exists ? [] : branch ? ["-b", branch] : ["--detach"];
-  try {
-    await checkoutGit(root, "worktree", "add", ...how, "--", path, ...target);
-  } catch (error) {
-    const reason = String((error as { stderr?: string }).stderr ?? "").trim();
-    throw Error("The worktree could not be restored. " + reason.replace(/^.*fatal: /s, ""));
-  }
-  return realpath(path);
+  yield* trees.checkout(root, "worktree", "add", ...how, "--", path, ...target).pipe(
+    Effect.catch(({ cause }) => {
+      const reason = String((cause as { stderr?: string }).stderr ?? "").trim();
+      return refused(
+        "worktree.restore",
+        "The worktree could not be restored. " + reason.replace(/^.*fatal: /s, ""),
+      );
+    }),
+  );
+  return yield* io("worktree.realpath", () => realpath(path));
+});
+export const restoreWorktree = workspaceMethod(restore);
+
+const operations = { inspect, remove, sweep, free, finish, restore };
+export class WorktreeRemovalService extends Context.Service<WorktreeRemovalService, typeof operations>()(
+  "w-code/WorktreeRemoval",
+) {
+  static layer = Layer.succeed(WorktreeRemovalService, operations);
+  static live = operations;
 }

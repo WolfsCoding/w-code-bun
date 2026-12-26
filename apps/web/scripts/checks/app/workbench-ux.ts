@@ -4,13 +4,17 @@ import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium } from "playwright";
 import { startHost } from "@w-code/server";
+import { withCleanup } from "../cleanup";
 import { fixture } from "@w-code/testing/fixture";
 import { repoPath } from "@w-code/testing/repo";
 
 const project = await fixture();
-const host = startHost({ ...project, assets: repoPath("dist") });
-const browser = await chromium.launch();
-try {
+await withCleanup(async (defer) => {
+  defer(() => rm(project.profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }));
+  const host = startHost({ ...project, assets: repoPath("dist") });
+  defer(() => host.close());
+  const browser = await chromium.launch();
+  defer(() => browser.close());
   const page = await browser.newPage({
     viewport: { width: 1550, height: 824 },
     reducedMotion: "reduce",
@@ -224,8 +228,4 @@ try {
   assert(await page.locator(".compose-tools").evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
   assert.deepEqual(errors, []);
   console.log("Workbench UX passed. Compact editor width", width);
-} finally {
-  await browser.close();
-  host.close();
-  await rm(project.profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
-}
+});

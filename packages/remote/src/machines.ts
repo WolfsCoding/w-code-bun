@@ -1,3 +1,4 @@
+import { Context, Effect, Exit, Fiber, FiberSet, Layer, Scope } from "effect";
 import type { Database } from "bun:sqlite";
 import type { SecretStore } from "@w-code/connect/secrets";
 import type { Exec } from "./network";
@@ -6,7 +7,7 @@ import {
   sshProblem,
   sshShell,
   sshTarget,
-  startThere,
+  startThereEffect,
   wslAwake,
   wslDistros,
   wslShell,
@@ -14,17 +15,18 @@ import {
   type Hold,
   type Runtime,
 } from "./reach";
-import { portForwards } from "./ports";
-import { cleanName } from "./store";
+import { PortForwards } from "./ports";
+import { attempt, cleanName, RemoteError, waitFor, type Refused } from "./store";
 import type { LocalServer } from "@w-code/browser/types";
 import type { HostDescriptor, Machine, MachineAction, MachineReply, PairReply } from "./types";
-import { readRelayLink, relayForward } from "./viaRelay";
+import { readRelayLink, relayForwardEffect } from "./viaRelay";
 
 type Row = Omit<Machine, "connected">;
 export type MachineDeps = {
   /** This host, which the other one lists as a device. */
   own: { id: string; label: () => string };
   run: Exec;
+  request?: (url: string, init: RequestInit) => Promise<Response>;
   hold: Hold;
   /** Where the session with a machine is kept. Never in the database. */
   secrets: (id: string) => SecretStore;
@@ -33,6 +35,8 @@ export type MachineDeps = {
   open?: (url: string, title: string) => void;
 };
 type Way = { address: string; held?: Held };
+type Opening = { id?: string; cancelled: boolean };
+type Connection = { id: string; address: string };
 
 function freePort() {
   const socket = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
@@ -40,28 +44,44 @@ function freePort() {
   socket.stop(true);
   return port;
 }
-async function describe(address: string): Promise<HostDescriptor> {
-  const response = await fetch(address + "/.well-known/w-code-bun", {
-    redirect: "error",
-    signal: AbortSignal.timeout(8000),
-  });
-  const { id, label, key, protocol } = (await response.json()) as Partial<HostDescriptor>;
-  if (protocol !== 1 || typeof id !== "string" || !/^[\w-]{1,64}$/.test(id) || typeof key !== "string")
-    throw Error("That address does not answer as W Code.");
-  return { id, label: cleanName(label, "W Code"), key, protocol };
-}
-const unreachable = () => Error("Could not reach that machine. Check that W Code runs there.");
+const problemOf = (message: string) => new RemoteError({ message });
+const unreachable = () => problemOf("Could not reach that machine. Check that W Code runs there.");
 
 /** The other machines this host's owner uses, and the ways to them that are open now. */
-export function machineStore(db: Database, deps: MachineDeps) {
-  const { own, run, hold } = deps;
+const makeMachines = Effect.fn("MachineDirectory.make")(function* (db: Database, deps: MachineDeps) {
+  const { own, run, hold, request = fetch } = deps;
+  const lifetime = yield* Effect.scope;
+
+  // The caller's request scope covers both fetch and the later JSON or text read.
+  const send = (address: string, init: RequestInit, timeout?: number) =>
+    Effect.flatMap(Effect.abortSignal, (signal) =>
+      waitFor(() =>
+        request(address, {
+          ...init,
+          signal: timeout ? AbortSignal.any([signal, AbortSignal.timeout(timeout)]) : signal,
+        }),
+      ),
+    );
+  const describe = Effect.fn("MachineDirectory.describe")(function* (address: string) {
+    const response = yield* send(address + "/.well-known/w-code-bun", { redirect: "error" }, 8000);
+    const { id, label, key, protocol } = (yield* waitFor(() =>
+      response.json(),
+    )) as Partial<HostDescriptor>;
+    if (protocol !== 1 || typeof id !== "string" || !/^[\w-]{1,64}$/.test(id) || typeof key !== "string")
+      return yield* Effect.fail(problemOf("That address does not answer as W Code."));
+    return { id, label: cleanName(label, "W Code"), key, protocol } satisfies HostDescriptor;
+  }, Effect.scoped);
   db.exec(`CREATE TABLE IF NOT EXISTS remoteMachines(
     id TEXT PRIMARY KEY, label TEXT NOT NULL, kind TEXT NOT NULL, target TEXT NOT NULL)`);
   const rows = db.query<Row, []>("SELECT id,label,kind,target FROM remoteMachines ORDER BY rowid");
   const save = db.query("INSERT OR REPLACE INTO remoteMachines VALUES(?,?,?,?)");
   const drop = db.query("DELETE FROM remoteMachines WHERE id=?");
   const ways = new Map<string, Way>();
-  const opening = new Map<string, Promise<{ id: string; address: string }>>();
+  const opening = new Map<
+    string,
+    { requestedId?: string; attempt: Opening; fiber: Fiber.Fiber<Connection, RemoteError | Refused> }
+  >();
+  const forgetting = new Set<string>();
   let closed = false;
 
   function find(id: string) {
@@ -70,73 +90,121 @@ export function machineStore(db: Database, deps: MachineDeps) {
     return row;
   }
   function disconnect(id: string) {
-    ways.get(id)?.held?.stop();
+    const way = ways.get(id);
     ways.delete(id);
+    way?.held?.stop();
   }
+  const cancelOpening = Effect.fn("MachineDirectory.cancelOpening")(function* (id: string) {
+    const pending = [];
+    for (const { requestedId, attempt, fiber } of opening.values()) {
+      if (requestedId !== id && attempt.id !== id) continue;
+      attempt.cancelled = true;
+      pending.push(fiber);
+    }
+    yield* Fiber.interruptAll(pending);
+    return pending.length > 0;
+  });
+  // Ownership passes to ways only after setup succeeds. An interrupted or superseded
+  // attempt must release its own forward, never the one that replaced it.
+  const finish = (attempt: Opening, held: Held, exit: Exit.Exit<Connection, unknown>) =>
+    Effect.sync(() => {
+      if (Exit.isFailure(exit) || closed || attempt.cancelled) return held.stop();
+      const { id, address } = exit.value;
+      disconnect(id);
+      ways.set(id, { address, held });
+    });
   /** Swaps a code for a session, which the other host lists under this computer's name. */
-  async function pair(
+  const pair = Effect.fn("MachineDirectory.pair")(function* (
     address: string,
     code: string,
     host: HostDescriptor,
     kind: Machine["kind"],
     target: string,
   ) {
-    if (host.id === own.id) throw Error("That is this computer.");
-    const response = await fetch(address + "/pair", {
+    if (host.id === own.id) return yield* Effect.fail(problemOf("That is this computer."));
+    const response = yield* send(address + "/pair", {
       method: "POST",
       redirect: "error",
       body: JSON.stringify({ code, name: own.label(), kind: "machine" }),
     });
-    if (!response.ok) throw Error((await response.text()) || "That machine refused the code.");
-    const { token } = (await response.json()) as PairReply;
-    await deps.secrets(host.id).set(token);
-    save.run(host.id, host.label, kind, target);
-  }
+    if (!response.ok)
+      return yield* Effect.fail(
+        problemOf((yield* waitFor(() => response.text())) || "That machine refused the code."),
+      );
+    const { token } = (yield* waitFor(() => response.json())) as PairReply;
+    // Forget waits for this local commit before deleting the credential and row.
+    yield* Effect.uninterruptible(
+      Effect.gen(function* () {
+        yield* waitFor(() => deps.secrets(host.id).set(token));
+        yield* attempt(() => save.run(host.id, host.label, kind, target));
+      }),
+    );
+  }, Effect.scoped);
   /** Whether the machine still takes the saved session. */
-  async function accepted(address: string, id: string) {
-    const token = await deps.secrets(id).get();
+  const accepted = Effect.fn("MachineDirectory.accepted")(function* (address: string, id: string) {
+    const token = yield* waitFor(() => deps.secrets(id).get());
     if (!token) return false;
-    const response = await fetch(address + "/session", {
+    const response = yield* send(address + "/session", {
       method: "POST",
       redirect: "error",
       headers: { authorization: "Bearer " + token },
     });
     return response.ok;
-  }
+  }, Effect.scoped);
 
-  async function connectDirect({ id, target }: Row) {
-    const host = await describe(target).catch(() => {
-      throw unreachable();
-    });
-    // The session only goes to the machine it is from.
-    if (host.id !== id)
-      throw Error("Another W Code answers at this address now. Remove it and pair again.");
-    if (!(await accepted(target, id)))
-      throw Error("That machine ended this computer's access. Pair again with a new code.");
-    return { id, address: target };
-  }
-  /** Through a relay. With a code it pairs, and without one it uses the saved session. */
-  async function connectRelayed(target: string, id?: string, code?: string) {
-    const [relay, key] = target.split("#");
-    const held = await relayForward(relay, key);
-    const address = "http://127.0.0.1:" + held.port;
-    try {
-      const host = await describe(address).catch(() => {
-        throw Error("Could not reach that machine through the relay. Check that W Code runs there.");
-      });
-      if (id && host.id !== id) throw Error("Another W Code answers there now. Pair again.");
-      if (code) await pair(address, code, host, "relay", target);
-      else if (!(await accepted(address, host.id)))
-        throw Error("That machine ended this computer's access. Pair again with a new code.");
-      if (closed) throw Error("W Code is closing.");
-      disconnect(host.id);
-      ways.set(host.id, { address, held });
-      return { id: host.id, address };
-    } catch (error) {
-      held.stop();
-      throw error;
+  const connectDirect = Effect.fn("MachineDirectory.direct")(function* (
+    target: string,
+    pending: Opening,
+    code?: string,
+  ) {
+    const host = yield* describe(target).pipe(Effect.mapError(unreachable));
+    if (code) {
+      pending.id = host.id;
+      yield* pair(target, code, host, "direct", target);
+      return { id: host.id, address: target };
     }
-  }
+    // The session only goes to the machine it is from.
+    if (host.id !== pending.id)
+      return yield* Effect.fail(
+        problemOf("Another W Code answers at this address now. Remove it and pair again."),
+      );
+    if (!(yield* accepted(target, host.id)))
+      return yield* Effect.fail(
+        problemOf("That machine ended this computer's access. Pair again with a new code."),
+      );
+    return { id: host.id, address: target };
+  });
+  /** Through a relay. With a code it pairs, and without one it uses the saved session. */
+  const connectRelayed = Effect.fn("MachineDirectory.relay")(function* (
+    target: string,
+    pending: Opening,
+    code?: string,
+  ) {
+    const [relay, key] = target.split("#");
+    return yield* Effect.acquireUseRelease(
+      relayForwardEffect(relay, key),
+      (held) =>
+        Effect.gen(function* () {
+          const address = "http://127.0.0.1:" + held.port;
+          const host = yield* describe(address).pipe(
+            Effect.mapError(() =>
+              problemOf("Could not reach that machine through the relay. Check that W Code runs there."),
+            ),
+          );
+          if (!code && pending.id && host.id !== pending.id)
+            return yield* Effect.fail(problemOf("Another W Code answers there now. Pair again."));
+          pending.id = host.id;
+          if (code) yield* pair(address, code, host, "relay", target);
+          else if (!(yield* accepted(address, host.id)))
+            return yield* Effect.fail(
+              problemOf("That machine ended this computer's access. Pair again with a new code."),
+            );
+          if (closed) return yield* Effect.fail(problemOf("W Code is closing."));
+          return { id: host.id, address };
+        }),
+      (held, exit) => finish(pending, held, exit),
+    );
+  });
   function shellOf(kind: "ssh" | "wsl", target: string) {
     return {
       shell: kind === "ssh" ? sshShell(run, target) : wslShell(run, target),
@@ -147,97 +215,128 @@ export function machineStore(db: Database, deps: MachineDeps) {
     };
   }
   /** SSH and WSL: starts the host over there and opens a way to its gateway. */
-  async function connectThrough(kind: "ssh" | "wsl", target: string) {
+  const connectThrough = Effect.fn("MachineDirectory.forward")(function* (
+    kind: "ssh" | "wsl",
+    target: string,
+    pending: Opening,
+  ) {
     const { shell, problem } = shellOf(kind, target);
-    const runtime = await deps.runtime();
+    const runtime = yield* waitFor(deps.runtime);
     const known = rows.all().find((row) => row.kind === kind && row.target === target);
-    const session = known && (await deps.secrets(known.id).get());
+    const session = known && (yield* waitFor(() => deps.secrets(known.id).get()));
     const port = kind === "wsl" ? freePort() : undefined;
-    let there = await startThere(shell, runtime, { pair: !session, port, problem });
-    if (there.id === own.id) throw Error("That is this computer.");
+    let there = yield* startThereEffect(shell, runtime, { pair: !session, port, problem });
+    if (there.id === own.id) return yield* Effect.fail(problemOf("That is this computer."));
+    pending.id = there.id;
     const old = ways.get(there.id);
     if (old) disconnect(there.id);
     const local = kind === "ssh" ? freePort() : there.port;
     const address = "http://127.0.0.1:" + local;
-    const held = kind === "ssh" ? sshForward(hold, target, local, there.port) : wslAwake(hold, target);
-    let ended: string | undefined;
-    void held.exited.then((stderr) => {
-      ended = stderr;
-      if (ways.get(there.id)?.held === held) ways.delete(there.id);
-    });
-    try {
-      let host: HostDescriptor | undefined;
-      for (const end = Date.now() + 20_000; !host && ended === undefined && !closed;) {
-        host = await describe(address).catch(() => undefined);
-        if (host || Date.now() > end) break;
-        await Bun.sleep(100);
-      }
-      if (ended !== undefined) throw Error(problem(ended));
-      if (!host) throw unreachable();
-      if (host.id !== there.id)
-        throw Error(`Another program on this computer uses port ${local}. Close it and try again.`);
-      if (!session || !(await accepted(address, host.id))) {
-        if (!there.code) there = await startThere(shell, runtime, { pair: true, problem });
-        if (!there.code) throw Error("The other machine gave no code.");
-        await pair(address, there.code, host, kind, target);
-      }
-      if (closed) throw Error("W Code is closing.");
-      ways.set(host.id, { address, held });
-      return { id: host.id, address };
-    } catch (error) {
-      held.stop();
-      throw error;
-    }
-  }
-  function connect(row: Pick<Row, "kind" | "target"> & { id?: string }) {
-    const way = row.id && ways.get(row.id);
-    if (way) return Promise.resolve({ id: row.id!, address: way.address });
-    const key = row.kind + " " + row.target;
-    let promise = opening.get(key);
-    if (!promise) {
-      promise = (
-        row.kind === "direct"
-          ? connectDirect(find(row.id!))
-          : row.kind === "relay"
-            ? connectRelayed(row.target, row.id)
-            : connectThrough(row.kind, row.target)
-      ).finally(() => opening.delete(key));
-      opening.set(key, promise);
-    }
-    return promise;
-  }
-
-  /** Calls a method of another machine. It opens the way there first. */
-  async function ask(id: string, method: string, args: unknown[]): Promise<unknown> {
-    const { address } = await connect(find(id));
-    const token = await deps.secrets(id).get();
-    const response = await fetch(address + "/api/" + method, {
-      method: "POST",
-      redirect: "error",
-      headers: { authorization: "Bearer " + token },
-      body: JSON.stringify(args),
-      signal: AbortSignal.timeout(300_000),
-    }).catch(() => {
-      throw Error("The connection to that machine ended. Try again.");
-    });
-    if (response.ok) return response.json();
-    const problem = await response.text();
-    throw Error(
-      problem === "Unknown method"
-        ? "Update W Code on that machine first."
-        : problem || "That machine refused.",
+    return yield* Effect.acquireUseRelease(
+      attempt(() =>
+        kind === "ssh" ? sshForward(hold, target, local, there.port) : wslAwake(hold, target),
+      ),
+      (held) =>
+        Effect.gen(function* () {
+          let ended: string | undefined;
+          void held.exited.then((stderr) => {
+            ended = stderr;
+            if (ways.get(there.id)?.held === held) ways.delete(there.id);
+          });
+          let host: HostDescriptor | undefined;
+          for (const end = Date.now() + 20_000; !host && ended === undefined && !closed;) {
+            host = yield* describe(address).pipe(Effect.catch(() => Effect.succeed(undefined)));
+            if (host || Date.now() > end) break;
+            yield* Effect.sleep(100);
+          }
+          if (ended !== undefined) return yield* Effect.fail(problemOf(problem(ended)));
+          if (!host) return yield* Effect.fail(unreachable());
+          if (host.id !== there.id)
+            return yield* Effect.fail(
+              problemOf(`Another program on this computer uses port ${local}. Close it and try again.`),
+            );
+          if (!session || !(yield* accepted(address, host.id))) {
+            if (!there.code) there = yield* startThereEffect(shell, runtime, { pair: true, problem });
+            if (!there.code) return yield* Effect.fail(problemOf("The other machine gave no code."));
+            yield* pair(address, there.code, host, kind, target);
+          }
+          if (closed) return yield* Effect.fail(problemOf("W Code is closing."));
+          if (ended !== undefined) return yield* Effect.fail(problemOf(problem(ended)));
+          return { id: host.id, address };
+        }),
+      (held, exit) => finish(pending, held, exit),
     );
-  }
-  const forwards = portForwards(async (id) => {
-    const { address } = await connect(find(id));
-    const token = await deps.secrets(id).get();
-    if (!token) throw Error("Pair with that machine again.");
+  });
+  const connect = Effect.fn("MachineDirectory.connect")(function* (
+    row: Pick<Row, "kind" | "target"> & { id?: string },
+    options: { code?: string; signOut?: boolean } = {},
+  ) {
+    if (closed) return yield* Effect.fail(problemOf("W Code is closing."));
+    const id = row.id ?? rows.all().find((it) => it.kind === row.kind && it.target === row.target)?.id;
+    if (id && forgetting.has(id) && !options.signOut)
+      return yield* Effect.fail(problemOf("This machine is being removed."));
+    const way = row.id && ways.get(row.id);
+    if (way) return { id: row.id!, address: way.address };
+    // Pairing spends a code and cannot share an ordinary reconnect.
+    const key = options.code ? crypto.randomUUID() : row.kind + " " + row.target;
+    const pending = opening.get(key);
+    if (pending) return yield* Fiber.join(pending.fiber);
+    const current: Opening = { id, cancelled: false };
+    const open =
+      row.kind === "direct"
+        ? connectDirect(row.target, current, options.code)
+        : row.kind === "relay"
+          ? connectRelayed(row.target, current, options.code)
+          : connectThrough(row.kind, row.target, current);
+    const fiber = yield* Effect.forkIn(open, lifetime);
+    opening.set(key, { requestedId: id, attempt: current, fiber });
+    fiber.addObserver(() => {
+      if (opening.get(key)?.fiber === fiber) opening.delete(key);
+    });
+    return yield* Fiber.join(fiber);
+  });
+
+  const wayTo = Effect.fn("MachineDirectory.wayTo")(function* (id: string) {
+    const { address } = yield* connect(yield* attempt(() => find(id)));
+    const token = yield* waitFor(() => deps.secrets(id).get());
+    if (!token) return yield* Effect.fail(problemOf("Pair with that machine again."));
     return { address, token };
   });
-  const serversOf = (id: string) => ask(id, "devServers", []) as Promise<LocalServer[] | null>;
+  const ask = Effect.fn("MachineDirectory.ask")(function* (id: string, method: string, args: unknown[]) {
+    const { address, token } = yield* wayTo(id);
+    const response = yield* send(
+      address + "/api/" + method,
+      {
+        method: "POST",
+        redirect: "error",
+        headers: { authorization: "Bearer " + token },
+        body: JSON.stringify(args),
+      },
+      300_000,
+    ).pipe(Effect.mapError(() => problemOf("The connection to that machine ended. Try again.")));
+    if (response.ok) return yield* waitFor(() => response.json() as Promise<unknown>);
+    const problem = yield* waitFor(() => response.text());
+    return yield* Effect.fail(
+      problemOf(
+        problem === "Unknown method"
+          ? "Update W Code on that machine first."
+          : problem || "That machine refused.",
+      ),
+    );
+  }, Effect.scoped);
+  const forwards = Context.get(yield* Layer.build(PortForwards.layer(wayTo)), PortForwards);
+  const serversOf = (id: string) =>
+    ask(id, "devServers", []).pipe(Effect.map((value) => value as LocalServer[] | null));
+  yield* Effect.addFinalizer(() =>
+    Effect.gen(function* () {
+      closed = true;
+      yield* forwards.end();
+      for (const id of [...ways.keys()]) disconnect(id);
+    }),
+  );
 
   return {
-    async machines(action: MachineAction): Promise<MachineReply> {
+    machines: Effect.fn("MachineDirectory.request")(function* (action: MachineAction) {
       let url: string | undefined;
       let show: { id: string; address: string } | undefined;
       let servers: LocalServer[] | null | undefined;
@@ -245,91 +344,115 @@ export function machineStore(db: Database, deps: MachineDeps) {
         case "list":
           break;
         case "add": {
-          const relayed = readRelayLink(action.link);
+          const relayed = yield* attempt(() => readRelayLink(action.link));
           if (relayed) {
-            await connectRelayed(relayed.relay + "#" + relayed.host, undefined, relayed.code);
+            yield* connect(
+              { kind: "relay", target: relayed.relay + "#" + relayed.host },
+              { code: relayed.code },
+            );
             break;
           }
           let link: URL;
           try {
             link = new URL(action.link.trim());
           } catch {
-            throw Error("Paste the whole pairing link, from http:// to the end of the code.");
+            return yield* Effect.fail(
+              problemOf("Paste the whole pairing link, from http:// to the end of the code."),
+            );
           }
           const code = decodeURIComponent(link.hash.slice(1));
           if (!/^https?:$/.test(link.protocol) || link.pathname !== "/pair" || !code)
-            throw Error("Paste the whole pairing link, from http:// to the end of the code.");
-          const host = await describe(link.origin).catch(() => {
-            throw unreachable();
-          });
-          await pair(link.origin, code, host, "direct", link.origin);
+            return yield* Effect.fail(
+              problemOf("Paste the whole pairing link, from http:// to the end of the code."),
+            );
+          yield* connect({ kind: "direct", target: link.origin }, { code });
           break;
         }
         case "ssh":
-          sshTarget(action.target);
-          show = await connect({ kind: "ssh", target: action.target.trim() });
+          yield* attempt(() => sshTarget(action.target));
+          show = yield* connect({ kind: "ssh", target: action.target.trim() });
           break;
         case "wsl":
-          if (!(await wslDistros(run)).includes(action.distro)) throw Error("No such WSL distribution.");
-          show = await connect({ kind: "wsl", target: action.distro });
+          if (!(yield* waitFor(() => wslDistros(run))).includes(action.distro))
+            return yield* Effect.fail(problemOf("No such WSL distribution."));
+          show = yield* connect({ kind: "wsl", target: action.distro });
           break;
         case "open":
-          show = await connect(find(action.id));
+          show = yield* connect(yield* attempt(() => find(action.id)));
           break;
         case "disconnect":
-          forwards.end(action.id);
+          yield* cancelOpening(action.id);
+          yield* forwards.end(action.id);
           disconnect(action.id);
           break;
         case "servers":
-          servers = await serversOf(action.id);
+          servers = yield* serversOf(action.id);
           break;
         case "shareServers": {
-          const { kind, target } = find(action.id);
-          if (kind !== "ssh" && kind !== "wsl") throw Error("Turn this on at that machine.");
+          const { kind, target } = yield* attempt(() => find(action.id));
+          if (kind !== "ssh" && kind !== "wsl")
+            return yield* Effect.fail(problemOf("Turn this on at that machine."));
           const { shell, problem } = shellOf(kind, target);
-          await startThere(shell, await deps.runtime(), { pair: false, devServers: true, problem });
-          servers = await serversOf(action.id);
+          const runtime = yield* waitFor(deps.runtime);
+          yield* startThereEffect(shell, runtime, { pair: false, devServers: true, problem });
+          servers = yield* serversOf(action.id);
           break;
         }
         case "forward":
-          find(action.id);
-          if (!(await serversOf(action.id))) throw Error("That machine does not share its dev servers.");
-          await forwards.start(action.id, action.port);
+          yield* attempt(() => find(action.id));
+          if (!(yield* serversOf(action.id)))
+            return yield* Effect.fail(problemOf("That machine does not share its dev servers."));
+          yield* forwards.start(action.id, action.port);
           break;
         case "stopForward":
-          forwards.stop(action.id, action.port);
+          yield* forwards.stop(action.id, action.port);
           break;
         case "forget": {
-          const row = find(action.id);
-          const secret = deps.secrets(row.id);
-          const token = await secret.get();
-          // Best effort: a machine that is off keeps this computer in its list until it expires.
-          const address =
-            row.kind === "direct"
-              ? row.target
-              : row.kind === "relay"
-                ? await connect(row).then(
-                    (way) => way.address,
-                    () => undefined,
-                  )
-                : ways.get(row.id)?.address;
-          if (address && token)
-            await fetch(address + "/sign-out", {
-              method: "POST",
-              headers: { authorization: "Bearer " + token },
-              signal: AbortSignal.timeout(5000),
-            }).catch(() => {});
-          forwards.end(row.id);
-          await secret.delete();
-          drop.run(row.id);
-          disconnect(row.id);
+          const row = yield* attempt(() => find(action.id));
+          if (forgetting.has(row.id))
+            return yield* Effect.fail(problemOf("This machine is being removed."));
+          forgetting.add(row.id);
+          yield* Effect.gen(function* () {
+            const cancelled = yield* cancelOpening(row.id);
+            const secret = deps.secrets(row.id);
+            const token = yield* waitFor(() => secret.get());
+            // Best effort: a machine that is off keeps this computer in its list until it expires.
+            const address =
+              row.kind === "direct"
+                ? row.target
+                : row.kind === "relay" && !cancelled
+                  ? yield* connect(row, { signOut: true }).pipe(
+                      Effect.map((way) => way.address),
+                      Effect.catch(() => Effect.succeed(undefined)),
+                    )
+                  : ways.get(row.id)?.address;
+            if (address && token)
+              yield* send(
+                address + "/sign-out",
+                {
+                  method: "POST",
+                  headers: { authorization: "Bearer " + token },
+                },
+                5000,
+              ).pipe(Effect.scoped, Effect.ignore);
+            yield* forwards.end(row.id);
+            yield* waitFor(() => secret.delete());
+            drop.run(row.id);
+            disconnect(row.id);
+          }).pipe(
+            Effect.ensuring(
+              Effect.sync(() => {
+                forgetting.delete(row.id);
+              }),
+            ),
+          );
           break;
         }
         default:
-          throw Error("Unknown request");
+          return yield* Effect.fail(problemOf("Unknown request"));
       }
       if (show) {
-        const token = await deps.secrets(show.id).get();
+        const token = yield* waitFor(() => deps.secrets(show!.id).get());
         url = show.address + "/#" + token;
         if (deps.open) {
           deps.open(url, find(show.id).label + " · W Code Bun");
@@ -338,18 +461,39 @@ export function machineStore(db: Database, deps: MachineDeps) {
       }
       return {
         machines: rows.all().map((row) => ({ ...row, connected: ways.has(row.id) })),
-        distros: await wslDistros(run),
+        distros: yield* waitFor(() => wslDistros(run)),
         forwards: forwards.list(),
         ...(servers !== undefined ? { servers } : {}),
         ...(url ? { url } : {}),
-      };
-    },
+      } satisfies MachineReply;
+    }),
     label: (id: string) => find(id).label,
     ask,
-    close() {
-      closed = true;
-      forwards.end();
-      for (const id of [...ways.keys()]) disconnect(id);
+  };
+});
+
+export class MachineDirectory extends Context.Service<
+  MachineDirectory,
+  Effect.Success<ReturnType<typeof makeMachines>>
+>()("@w-code/remote/MachineDirectory") {
+  static layer(db: Database, deps: MachineDeps) {
+    return Layer.effect(MachineDirectory, makeMachines(db, deps));
+  }
+}
+
+export function machineStore(db: Database, deps: MachineDeps) {
+  const scope = Scope.makeUnsafe();
+  const service = Context.get(
+    Effect.runSync(Layer.buildWithScope(MachineDirectory.layer(db, deps), scope)),
+    MachineDirectory,
+  );
+  const run = Effect.runSync(FiberSet.makeRuntimePromise().pipe(Scope.provide(scope)));
+  return {
+    machines: (action: MachineAction): Promise<MachineReply> => run(service.machines(action)),
+    label: service.label,
+    ask: (id: string, method: string, args: unknown[]) => run(service.ask(id, method, args)),
+    close: () => {
+      void Effect.runPromise(Scope.close(scope, Exit.void));
     },
   };
 }

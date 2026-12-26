@@ -1,7 +1,10 @@
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
 /** The host does not answer right now. The page keeps trying to reach it. */
 export class Disconnected extends Error {
+  readonly _tag = "Disconnected";
   constructor() {
     super("Lost the connection to W Code. Try again once it is back.");
   }
@@ -29,70 +32,86 @@ export const retryNow = () => retry?.();
 /** Tells that a request got no answer. The socket is then checked with a new one. */
 export const noAnswer = () => lose?.();
 
-/** Keeps the one socket that says whether the host answers. `open` makes a new one each time. */
-export function keepConnected(open: () => WebSocket, closed: (code: number) => boolean) {
-  let socket: WebSocket;
-  let timer: number | undefined;
-  let wait = FIRST_WAIT;
-  function connect() {
-    clearTimeout(timer);
-    socket = open();
-    socket.addEventListener("open", opened);
-    socket.addEventListener("close", ended);
-  }
-  function leave() {
-    clearTimeout(timer);
-    socket.removeEventListener("open", opened);
-    socket.removeEventListener("close", ended);
-    socket.close();
-  }
-  function opened() {
-    wait = FIRST_WAIT;
-    setOutage(undefined);
-  }
-  function ended({ code }: CloseEvent) {
-    if (!closed(code)) failed();
-  }
-  function failed() {
-    leave();
-    setOutage(outage ? { ...outage, tries: outage.tries + 1 } : { since: Date.now(), tries: 0 });
-    timer = window.setTimeout(connect, wait);
-    wait = Math.min(wait * 2, LONGEST_WAIT);
-  }
-  lose = () => {
-    if (!outage) failed();
-  };
-  retry = () => {
-    if (!outage) return;
-    leave();
-    connect();
-  };
+/** One live socket per attempt. A retry or a lost heartbeat closes its entire scope. */
+export function keepConnected(
+  open: () => WebSocket,
+  closed: (code: number) => boolean,
+  watch?: (socket: WebSocket) => Effect.Effect<void>,
+  events: EventTarget = window,
+) {
+  const monitor = Effect.gen(function* () {
+    let wait = FIRST_WAIT;
+    while (true) {
+      const wake = yield* Deferred.make<"lost" | "retry" | "stop">();
+      const finish = (reason: "lost" | "retry" | "stop") => {
+        Deferred.doneUnsafe(wake, Effect.succeed(reason));
+      };
+      lose = () => {
+        if (!outage) finish("lost");
+      };
+      retry = () => {
+        if (outage) finish("retry");
+      };
+      const result = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const socket = yield* Effect.try(open).pipe(Effect.orElseSucceed(() => undefined));
+          if (!socket) return "lost" as const;
+          const opened = () => {
+            wait = FIRST_WAIT;
+            setOutage(undefined);
+          };
+          const ended = ({ code }: CloseEvent) => finish(closed(code) ? "stop" : "lost");
+          socket.addEventListener("open", opened);
+          socket.addEventListener("close", ended);
+          yield* Effect.addFinalizer(() =>
+            Effect.sync(() => {
+              socket.removeEventListener("open", opened);
+              socket.removeEventListener("close", ended);
+              socket.onopen = socket.onmessage = null;
+              socket.close();
+            }),
+          );
+          if (watch) yield* Effect.forkScoped(watch(socket));
+          return yield* Deferred.await(wake);
+        }),
+      );
+      if (result === "stop") return;
+      if (result === "retry") continue;
+      const now = yield* Deferred.make<void>();
+      retry = () => {
+        Deferred.doneUnsafe(now, Effect.void);
+      };
+      setOutage(outage ? { ...outage, tries: outage.tries + 1 } : { since: Date.now(), tries: 0 });
+      yield* Deferred.await(now).pipe(Effect.timeoutOption(wait));
+      wait = Math.min(wait * 2, LONGEST_WAIT);
+    }
+  });
   // Without a network this computer's own host still answers, and only that one.
   const network = () => {
     if (!["127.0.0.1", "localhost"].includes(location.hostname)) noAnswer();
   };
-  window.addEventListener("offline", network);
-  window.addEventListener("online", retryNow);
-  connect();
+  events.addEventListener("offline", network);
+  events.addEventListener("online", retryNow);
+  const stop = Effect.runCallback(monitor);
   return () => {
-    leave();
-    window.removeEventListener("offline", network);
-    window.removeEventListener("online", retryNow);
+    stop();
+    events.removeEventListener("offline", network);
+    events.removeEventListener("online", retryNow);
     retry = lose = undefined;
   };
 }
 
-/** Resolves once the host answers. */
-export function connected() {
-  return new Promise<void>((resolve) => {
-    if (!outage) return resolve();
-    const stop = subscribe(() => {
-      if (outage) return;
-      stop();
-      resolve();
-    });
+/** Waiting fibers unsubscribe on both reconnection and interruption. */
+export const whenConnected = Effect.callback<void>((resume) => {
+  if (!outage) return resume(Effect.void);
+  const stop = subscribe(() => {
+    if (outage) return;
+    stop();
+    resume(Effect.void);
   });
-}
+  return Effect.sync(stop);
+});
+export const connected = () => Effect.runPromise(whenConnected);
 /** Aborts when the connection is lost. A stream can hang on a dead connection for minutes. */
 export function untilLost() {
   const lost = new AbortController();
@@ -108,8 +127,9 @@ export function useOutage(grace = 2000) {
   useEffect(() => {
     show(false);
     if (since === undefined) return;
-    const timer = setTimeout(() => show(true), since + grace - Date.now());
-    return () => clearTimeout(timer);
+    return Effect.runCallback(
+      Effect.sleep(Math.max(0, since + grace - Date.now())).pipe(Effect.map(() => show(true))),
+    );
   }, [since, grace]);
   return shown ? now : undefined;
 }

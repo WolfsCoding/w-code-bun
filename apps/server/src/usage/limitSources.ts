@@ -1,3 +1,4 @@
+import { Effect } from "effect";
 import type { Database } from "bun:sqlite";
 import { readLimitSource, SourceError, sourceUrl } from "@w-code/agents/limitSources";
 import type { LimitSource, LimitSourceInput, SourceLimits } from "@w-code/contracts";
@@ -75,25 +76,39 @@ export function limitSources(db: Database, secrets: McpSecrets, signal: AbortSig
       return list();
     },
     read: () =>
-      Promise.all(
-        stored().map(async ({ id, kind, label, url, secret }): Promise<SourceLimits> => {
-          const answer = (async () => {
-            const token = secret
-              ? await secrets(secret)
-                  .get()
-                  .catch(() => null)
-              : "";
-            if (token === null)
-              throw new SourceError(
+      Effect.runPromise(
+        Effect.forEach(
+          stored(),
+          ({ id, kind, label, url, secret }) => {
+            const missing = () =>
+              new SourceError(
                 "Its token is not in this computer's credential store. Edit the source to enter it again.",
               );
-            return readLimitSource({ kind, url }, token, signal);
-          })();
-          const reading = await answer.catch((error) => ({
-            error: error instanceof SourceError ? error.message : "It could not be read.",
-          }));
-          return { id, kind, label, checkedAt: Date.now(), ...reading };
-        }),
+            const read = Effect.gen(function* () {
+              const token = secret
+                ? yield* Effect.tryPromise({ try: () => secrets(secret).get(), catch: missing })
+                : "";
+              if (token === null) return yield* Effect.fail(missing());
+              return yield* Effect.tryPromise({
+                try: (interrupted) =>
+                  readLimitSource({ kind, url }, token, AbortSignal.any([signal, interrupted])),
+                catch: (cause) =>
+                  cause instanceof SourceError ? cause : new SourceError("It could not be read."),
+              });
+            });
+            return read.pipe(
+              Effect.catch((error) => Effect.succeed({ error: error.message })),
+              Effect.map((reading): SourceLimits => ({
+                id,
+                kind,
+                label,
+                checkedAt: Date.now(),
+                ...reading,
+              })),
+            );
+          },
+          { concurrency: "unbounded" },
+        ),
       ),
   };
 }

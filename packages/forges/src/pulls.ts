@@ -1,4 +1,5 @@
-import type { Branch, PullProvider } from "@w-code/pulls/provider";
+import { proposals } from "@w-code/pulls/proposal";
+import type { PullProvider } from "@w-code/pulls/provider";
 import type {
   PullDetail,
   PullFile,
@@ -70,7 +71,7 @@ export type PullService = {
   openFor(branch: string): Promise<Pick<PullLink, "number" | "title" | "draft"> | undefined>;
   create(request: NewRequest): Promise<number>;
   /** Runs one of the writes that `can` listed. Left out where nothing can be changed from here. */
-  act?(number: number, action: ServiceAction): Promise<unknown>;
+  act?(number: number, action: ServiceAction, signal?: AbortSignal): Promise<unknown>;
   options?(search: string): Promise<PullOptions>;
   url(number: number): string;
 };
@@ -213,55 +214,23 @@ export function pullsOf(service: PullService): PullProvider {
       if (!Number.isInteger(page) || page < 1 || page > 100) throw Error("Invalid file page.");
       return (await service.files(number, page)).map((file) => ({ ...count(file.patch), ...file }));
     },
-    async act(ref, action) {
+    async act(ref, action, signal) {
       const number = numberOf(ref);
       if (!service.act) throw Error(`Open the pull request on ${service.service} to change it.`);
-      await service.act(number, readAction(action));
+      await service.act(number, readAction(action), signal);
     },
-    // The text comes from the commits alone, so nothing from the chat reaches the service.
-    async draft(work: Branch, base) {
-      const [bases, main] = await Promise.all([work.remoteBranches(), service.defaultBranch()]);
-      const target = base ?? (bases.includes(main) ? main : bases[0]);
-      if (!target)
-        throw Error("Fetch origin first. It has no branches here to open a pull request against.");
-      const { commits, ...compared } = await work.comparison(target);
-      const { branch } = compared;
-      const open = branch ? await service.openFor(branch) : undefined;
-      return {
-        ...compared,
-        repository,
-        base: target,
-        bases,
-        commits: commits.length,
-        title: commits[0]?.subject ?? "",
-        body:
-          commits.length > 1
-            ? commits.map(({ subject }) => "- " + subject).join("\n")
-            : (commits[0]?.body ?? ""),
-        existing: open && link(open, branch),
-      };
-    },
-    async create(work, pull) {
-      const { head, branch, base, title, body, draft } = pull;
-      if (
-        [head, branch, base, title, body].some((value) => typeof value !== "string") ||
-        typeof draft !== "boolean" ||
-        title.length > 256 ||
-        body.length > 65536
-      )
-        throw Error("Invalid pull request.");
-      if (!title.trim()) throw Error("Enter a title.");
-      if (branch === base) throw Error("Choose a branch other than " + base + ".");
-      if (!(await work.comparison(base)).commits.length)
-        throw Error("There are no commits to propose. Commit your changes first.");
-      await work.push(head, branch);
-      const request = { title: title.trim(), body: body.trim(), head: branch, base, draft };
-      const number = await service.create(request);
-      if (!Number.isSafeInteger(number) || number < 1)
-        throw Error(
-          `${service.service} gave no pull request number. Check ${service.service} before you retry.`,
-        );
-      return link({ number, title: request.title, draft }, branch);
-    },
+    ...proposals({
+      name: service.service,
+      repository,
+      defaultBranch: () => service.defaultBranch(),
+      async openFor(branch) {
+        const open = await service.openFor(branch);
+        return open && link(open, branch);
+      },
+      async create(request) {
+        const number = await service.create(request);
+        return link({ number, title: request.title, draft: request.draft }, request.head);
+      },
+    }),
   };
 }

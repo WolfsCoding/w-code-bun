@@ -1,3 +1,10 @@
+import * as Context from "effect/Context";
+import * as Data from "effect/Data";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Layer from "effect/Layer";
+import * as Scope from "effect/Scope";
 import { spawn, type ChildProcess } from "node:child_process";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -66,7 +73,14 @@ export function startHelper(folder: string, receive: (message: Message) => void,
   child.once("exit", lost);
   child.stdin!.on("error", lost);
   createInterface({ input: child.stdout! }).on("line", (line) => {
-    if (open) receive(JSON.parse(line) as Message);
+    if (!open) return;
+    let message: Message;
+    try {
+      message = JSON.parse(line) as Message;
+    } catch {
+      return lost();
+    }
+    receive(message);
   });
   return {
     pid: child.pid,
@@ -80,27 +94,43 @@ export type GlobalShortcuts = {
   unregister: (accelerator: string) => unknown;
 };
 
-/** SnapShots on Windows. Pictures stay in memory until the page takes them. */
-export function windowsSnapShots(options: {
+export type SnapShotOptions = {
   folder: string;
   shortcuts: GlobalShortcuts;
   /** The handle of the window that gets the SnapShot, to bring it to the front. */
   window: () => number | undefined;
-}): SnapShotHost {
-  const { shortcuts } = options;
-  let helper: ReturnType<typeof startHelper> | undefined;
+  start?: typeof startHelper;
+};
+
+export class SnapShotError extends Data.TaggedError("SnapShotError")<{
+  cause: unknown;
+  message: string;
+}> {}
+
+const native = <A>(run: () => A) =>
+  Effect.try({
+    try: run,
+    catch: (cause) =>
+      new SnapShotError({ cause, message: cause instanceof Error ? cause.message : String(cause) }),
+  });
+
+/** A helper survives shortcut edits. Each set of registered keys has a shorter lifetime. */
+export const makeWindowsSnapShots = Effect.fn("snapshots.open")(function* (options: SnapShotOptions) {
+  const { shortcuts, start = startHelper } = options;
+  const owner = yield* Effect.scope;
+  let active: { helper: ReturnType<typeof startHelper>; scope: Scope.Closeable } | undefined;
+  let bindings: Scope.Closeable | undefined;
   let current: SnapShotPreferences | undefined;
   let paused = false;
-  let registered: string[] = [];
   let taken: SnapShot[] = [];
   let problem = "";
   let version = 1;
-  let wake = Promise.withResolvers<void>();
+  let wake = Deferred.makeUnsafe<void>();
   let closed = false;
   function changed() {
     version++;
-    wake.resolve();
-    wake = Promise.withResolvers();
+    Deferred.doneUnsafe(wake, Effect.void);
+    wake = Deferred.makeUnsafe();
   }
   function report(next: string) {
     problem = next;
@@ -127,69 +157,137 @@ export function windowsSnapShots(options: {
     problem = "";
     changed();
     const window = options.window();
-    if (window) helper?.send({ action: "activate", window });
+    if (window) active?.helper.send({ action: "activate", window });
   }
-  function apply() {
-    for (const key of registered) shortcuts.unregister(key);
-    registered = [];
+
+  yield* Effect.addFinalizer(() =>
+    Effect.sync(() => {
+      closed = true;
+      active = current = bindings = undefined;
+      if (problem) report("");
+      Deferred.doneUnsafe(wake, Effect.void);
+    }),
+  );
+
+  const stop = Effect.gen(function* () {
+    const session = active;
+    active = bindings = undefined;
+    if (session) yield* Scope.close(session.scope, Exit.void);
+  });
+  const open = Effect.gen(function* () {
+    const scope = yield* Scope.fork(owner);
+    const helper = yield* native(() =>
+      start(
+        options.folder,
+        (message) => {
+          if (active?.scope === scope) receive(message);
+        },
+        () => {
+          if (active?.scope !== scope) return;
+          Effect.runSync(stop);
+          report("SnapShots stopped working. Turn them off and on again.");
+        },
+      ),
+    ).pipe(Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))));
+    yield* Scope.addFinalizer(scope, Effect.sync(helper.stop));
+    return (active = { helper, scope });
+  });
+
+  const apply = Effect.gen(function* () {
+    if (bindings) yield* Scope.close(bindings, Exit.void);
+    bindings = undefined;
     if (!current?.snapShots) {
-      helper?.stop();
-      helper = undefined;
-      return problem && report("");
+      yield* stop;
+      if (problem) report("");
+      return;
     }
-    helper ??= startHelper(options.folder, receive, () => {
-      helper = undefined;
-      for (const key of registered.splice(0)) shortcuts.unregister(key);
-      report("SnapShots stopped working. Turn them off and on again.");
-    });
-    const keys = paused ? [] : [current.snapShotKey, current.snapShotRegionKey];
-    helper.send({
-      action: "configure",
-      pair: (!paused && keyPairs[current.snapShotKey]?.code) || 0,
-      text: current.snapShotText,
-      flash: current.snapShotFlash,
-      sound: current.snapShotSound,
-    });
-    const refused = keys.filter((key, index) => {
+    const { helper, scope } = active ?? (yield* open);
+    const preferences = current;
+    const keys = paused ? [] : [preferences.snapShotKey, preferences.snapShotRegionKey];
+    yield* native(() =>
+      helper.send({
+        action: "configure",
+        pair: (!paused && keyPairs[preferences.snapShotKey]?.code) || 0,
+        text: preferences.snapShotText,
+        flash: preferences.snapShotFlash,
+        sound: preferences.snapShotSound,
+      }),
+    );
+    const keysScope = yield* Scope.fork(scope);
+    bindings = keysScope;
+    const refused: string[] = [];
+    for (const [index, key] of keys.entries()) {
       const chord = accelerator(key);
-      if (!chord) return false;
-      const ok = shortcuts.register(chord, () => helper?.send({ action: index ? "region" : "window" }));
-      if (ok) registered.push(chord);
-      return !ok;
-    });
+      if (!chord) continue;
+      const ok = yield* native(() =>
+        shortcuts.register(chord, () => {
+          if (bindings === keysScope) helper.send({ action: index ? "region" : "window" });
+        }),
+      );
+      if (ok)
+        yield* Scope.addFinalizer(
+          keysScope,
+          Effect.sync(() => shortcuts.unregister(chord)),
+        );
+      else refused.push(key);
+    }
     const next = refused.length
       ? refused.join(" and ") + " cannot be used. Another app has it, or Windows does not allow it."
       : "";
     if (next !== problem) report(next);
-  }
+  }).pipe(
+    Effect.onError(() =>
+      Effect.andThen(
+        stop,
+        Effect.sync(() => {
+          current = undefined;
+        }),
+      ),
+    ),
+  );
+
+  const configure = Effect.fn("snapshots.configure")(function* (preferences: SnapShotPreferences) {
+    if (closed) return;
+    const next = Object.fromEntries(
+      snapShotKeys.map((key) => [key, preferences[key]]),
+    ) as SnapShotPreferences;
+    if (Bun.deepEquals(next, current)) return;
+    const sound = current?.snapShots && next.snapShotSound !== current.snapShotSound;
+    current = next;
+    yield* apply;
+    if (sound) yield* native(() => active?.helper.send({ action: "play", sound: next.snapShotSound }));
+  });
+  const pause = Effect.fn("snapshots.pause")(function* (on: boolean) {
+    if (closed || paused === on) return;
+    paused = on;
+    yield* apply;
+  });
+  const next = Effect.fn("snapshots.next")(function* (seen: number) {
+    // A freshly loaded page cannot still be recording a shortcut.
+    if (!seen) yield* pause(false);
+    while (!closed && seen >= version) yield* Deferred.await(wake);
+    taken = taken.filter((shot) => shot.id > seen);
+    return { version, taken, problem };
+  });
+  return { configure, pause, next };
+});
+
+export class WindowsSnapShots extends Context.Service<
+  WindowsSnapShots,
+  Effect.Success<ReturnType<typeof makeWindowsSnapShots>>
+>()("@w-code/snapshots/WindowsSnapShots") {
+  static layer = (options: SnapShotOptions) =>
+    Layer.effect(WindowsSnapShots, makeWindowsSnapShots(options));
+}
+
+/** The host owns the lifetime of this adapter and closes it synchronously. */
+export function windowsSnapShots(options: SnapShotOptions): SnapShotHost {
+  const scope = Scope.makeUnsafe();
+  const service = Effect.runSync(Scope.provide(makeWindowsSnapShots(options), scope));
   return {
-    configure(preferences) {
-      const next = Object.fromEntries(
-        snapShotKeys.map((key) => [key, preferences[key]]),
-      ) as SnapShotPreferences;
-      if (Bun.deepEquals(next, current)) return;
-      const sound = current?.snapShots && next.snapShotSound !== current.snapShotSound;
-      current = next;
-      apply();
-      if (sound) helper?.send({ action: "play", sound: next.snapShotSound });
-    },
-    pause(on) {
-      if (paused === on) return;
-      paused = on;
-      apply();
-    },
-    async next(seen) {
-      // A page that has seen nothing was just loaded, and so it is not recording a shortcut.
-      if (!seen) this.pause(false);
-      while (!closed && seen >= version) await wake.promise;
-      taken = taken.filter((shot) => shot.id > seen);
-      return { version, taken, problem };
-    },
-    close() {
-      closed = true;
-      wake.resolve();
-      current = undefined;
-      apply();
-    },
+    configure: (preferences) => Effect.runSync(service.configure(preferences)),
+    pause: (on) => Effect.runSync(service.pause(on)),
+    next: (seen) => Effect.runPromise(service.next(seen)),
+    close: () => Effect.runSync(Scope.close(scope, Exit.void)),
   };
 }

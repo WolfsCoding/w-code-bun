@@ -282,16 +282,20 @@ export function android(host: Host) {
   let server: { adb: string; ours: boolean } | undefined;
   let emulator: string | undefined;
 
-  async function startServer(adb: string) {
+  async function startServer(adb: string, keep: () => boolean) {
     if (server) return;
     const ours = !(await adbRuns());
-    server = { adb, ours };
-    if (!ours) return;
-    const output = await run([adb, "start-server"], { timeout: 30000 });
-    if (output.code) {
-      server = undefined;
-      throw Error(reason(output, "adb did not start."));
+    if (!keep()) return;
+    if (ours) {
+      const output = await run([adb, "start-server"], { timeout: 30000 });
+      if (output.code) throw Error(reason(output, "adb did not start."));
+      // The place can close while adb is starting. Its pending look joins this cleanup.
+      if (!keep()) {
+        await run([adb, "kill-server"], { leaving: true });
+        return;
+      }
     }
+    server = { adb, ours };
   }
   function drive(adb: string, serial: string, emulator: boolean) {
     let found = drivers.get(serial);
@@ -342,14 +346,16 @@ export function android(host: Host) {
     };
   }
   return {
-    async list({ adb, ...tools }: Tools): Promise<Listing> {
+    async list({ adb, ...tools }: Tools, keep = () => true): Promise<Listing> {
       emulator = tools.emulator;
       if (!adb) return { devices: [], missing: noTools };
-      await startServer(adb);
+      await startServer(adb, keep);
+      if (!keep()) return { devices: [] };
       const [listed, avds] = await Promise.all([
         need(run, [adb, "devices", "-l"]),
         emulator ? run([emulator, "-list-avds"]).then(({ stdout }) => stdout.toString()) : "",
       ]);
+      if (!keep()) return { devices: [] };
       const devices = await Promise.all(
         [
           ...listed.toString().matchAll(/^(\S+)\s+(device|offline|unauthorized|authorizing)\b(.*)$/gm),
@@ -387,9 +393,10 @@ export function android(host: Host) {
     async close() {
       const last = server;
       server = undefined;
-      for (const { close } of drivers.values()) close?.();
+      const ends = [...drivers.values()].map(({ close }) => close?.());
       drivers.clear();
-      if (last?.ours) await run([last.adb, "kill-server"], { leaving: true });
+      if (last?.ours) ends.push(run([last.adb, "kill-server"], { leaving: true }));
+      await Promise.allSettled(ends);
     },
   };
 }

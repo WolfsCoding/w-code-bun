@@ -1,12 +1,20 @@
+import * as Cache from "effect/Cache";
+import * as Cause from "effect/Cause";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Schema from "effect/Schema";
+import * as Scope from "effect/Scope";
 import { homedir } from "node:os";
 import { agents, findCli, type Launch } from "@w-code/agents";
 import { accountName, refOf, type Account, type AccountRef } from "@w-code/agents/accounts";
 import type { CliAction, CliInfo, CliRun } from "@w-code/agents/clis";
 import { redactor, startOfSecret } from "@w-code/agents/mcp";
-import { commandFor, outputOf, stopProcess, withEnv } from "@w-code/agents/process";
+import { captureCli, commandFor, withEnv } from "@w-code/agents/process";
 import { providerInfo, type Provider } from "@w-code/agents/providers";
 import type { accountStore } from "./accounts";
-import type { AgentRegistry } from "./registry";
+import { registryPublicError, type AgentRegistry } from "./registry";
+import { runSetupProcess, setupMethod } from "./setupEffects";
 
 // Every host of this process starts the same CLIs, so they share what is in use.
 const turns = new Set<{ provider: Provider; id: string }>();
@@ -36,80 +44,143 @@ export const plainOutput = (raw: string) =>
     .replace(/[^\n]*\r(?=[^\n])/g, "")
     .replaceAll("\r", "");
 
-type Work = (signal: AbortSignal, print: (text: string) => void) => Promise<void>;
+class CliProblem extends Schema.TaggedError<CliProblem>()("CliProblem", {
+  stage: Schema.Literals(["command", "busy", "exit", "verify", "stop", "timeout"]),
+  message: Schema.String,
+}) {}
+
+class SetupIOError extends Schema.TaggedError<SetupIOError>()("SetupIOError", {
+  operation: Schema.Literals([
+    "account",
+    "launch",
+    "find",
+    "install",
+    "signIn",
+    "signIns",
+    "latest",
+    "status",
+  ]),
+  cause: Schema.Defect(),
+}) {
+  override get message() {
+    return `CLI setup failed during ${this.operation}.`;
+  }
+}
+
+// Preserve messages supplied by the existing account, provider and injected registry APIs.
+export const cliPublicError = (error: unknown) =>
+  error instanceof SetupIOError && error.cause instanceof Error
+    ? error.cause
+    : registryPublicError(error);
+const external = <A>(operation: SetupIOError["operation"], work: (signal: AbortSignal) => Promise<A>) =>
+  Effect.tryPromise({ try: work, catch: (cause) => new SetupIOError({ operation, cause }) });
+
+/** An injected installer or sign-in still owns its process until the Promise settles. */
+const externalWork = (operation: "install" | "signIn", work: (signal: AbortSignal) => Promise<void>) =>
+  Effect.callback<void, SetupIOError>((resume, signal) => {
+    const done = Promise.try(() => work(signal)).then(
+      () => resume(Effect.void),
+      (cause) => resume(Effect.fail(new SetupIOError({ operation, cause }))),
+    );
+    return Effect.promise(() => done);
+  });
+
+type Print = (text: string) => void;
+type RegistryFailure = Effect.Error<ReturnType<AgentRegistry["install"]["effect"]>>;
+type Work = (print: Print) => Effect.Effect<void, RegistryFailure | SetupIOError>;
 /** A command, or what the host does itself for an agent that has no commands Settings knows. */
 type Step = CliAction & { launch: Launch } & ({ argv: string[] } | { work: Work });
 const typed = (argv: string[]) => argv.map((part) => (/\s/.test(part) ? `"${part}"` : part)).join(" ");
 
-/**
- * Installs, updates and signs in to the CLIs with their own commands. Each one runs only when the
- * user starts it, by the exact text Settings showed.
- */
-export function cliTools({
-  accounts,
-  registry,
-  source = (url) => url,
-  changed,
-}: {
+type Options = {
   accounts: ReturnType<typeof accountStore>;
   /** Installs the agents that are from the ACP Registry. */
-  registry?: Pick<AgentRegistry, "find" | "install" | "installed">;
+  registry?: {
+    installed: AgentRegistry["installed"];
+    find: Injected<AgentRegistry["find"]>;
+    install: Injected<AgentRegistry["install"]>;
+  };
   /** Where installers and version numbers come from. The vendor's address unless a test has its own. */
   source?: (url: string) => string;
   /** Called after a command that may have changed what the provider offers. */
   changed: (provider: Provider) => void;
-}) {
+};
+
+type Injected<F extends { effect: unknown } & ((...args: never[]) => unknown)> = ((
+  ...args: Parameters<F>
+) => ReturnType<F>) &
+  Partial<Pick<F, "effect">>;
+
+const ask = Effect.fn("CliTools.ask")(function* (
+  { command: [binary, ...prefix], env }: Launch,
+  args: string[],
+) {
+  const {
+    stdout: out,
+    stderr,
+    code,
+  } = yield* captureCli(commandFor(binary, [...prefix, ...args]), {
+    env: withEnv(env),
+    timeout: 15000,
+  });
+  return { out, all: out + stderr, code };
+});
+
+const make = Effect.fn("CliTools.open")(function* ({
+  accounts,
+  registry,
+  source = (url) => url,
+  changed,
+}: Options) {
+  const scope = yield* Scope.make();
   const closed = new AbortController();
   let run: (Omit<CliRun, "version"> & { stop: () => void; answer: (text: string) => void }) | undefined;
   let version = 0;
-  const waiters = new Set<() => void>();
+  let update = Deferred.makeUnsafe<void>();
   function tell() {
     version++;
-    for (const answer of waiters) answer();
-    waiters.clear();
+    Deferred.doneUnsafe(update, Effect.void);
+    update = Deferred.makeUnsafe();
   }
 
-  async function ask({ command: [binary, ...prefix], env }: Launch, args: string[]) {
-    const signal = AbortSignal.any([closed.signal, AbortSignal.timeout(15000)]);
-    const child = Bun.spawn(commandFor(binary, [...prefix, ...args]), {
-      env: withEnv(env),
-      stdin: "ignore",
-      stdout: "pipe",
-      stderr: "pipe",
+  const accountById = (id: string) =>
+    Effect.try({
+      try: () => accounts.byId(id),
+      catch: (cause) => new SetupIOError({ operation: "account", cause }),
     });
-    const stop = () => stopProcess(child);
-    signal.addEventListener("abort", stop, { once: true });
-    const [out, error, code] = await Promise.all([
-      new Response(child.stdout).text(),
-      new Response(child.stderr).text(),
-      child.exited,
-    ]);
-    signal.removeEventListener("abort", stop);
-    signal.throwIfAborted();
-    return { out, all: out + error, code };
-  }
-  const releases = new Map<Provider, { time: number; version: Promise<string | undefined> }>();
-  function latest(provider: Provider) {
-    const release = agents[provider].cli.latest;
-    const known = releases.get(provider);
-    if (known && Date.now() - known.time < HOUR) return known.version;
-    const version = release
-      ? fetch(source(release.url), {
-          signal: AbortSignal.any([closed.signal, AbortSignal.timeout(10000)]),
-        })
-          .then(async (response) =>
-            response.ok ? semver.exec(release.read(await response.text()))?.[0] : undefined,
-          )
-          .catch(() => undefined)
-      : Promise.resolve(undefined);
-    releases.set(provider, { time: Date.now(), version });
-    return version;
-  }
+  const launchFor = (account: Account) => external("launch", () => accounts.launch(refOf(account)));
+  const findAgent = Effect.fn("CliTools.findAgent")(function* (id: string) {
+    if (registry?.find.effect) return yield* registry.find.effect(id);
+    return yield* external("find", () => registry!.find(id));
+  });
+
+  const latest = Effect.fn("CliTools.latest")(
+    function* (provider: Provider) {
+      const release = agents[provider].cli.latest;
+      if (!release) return;
+      const signal = yield* Effect.abortSignal;
+      const response = yield* external("latest", () => fetch(source(release.url), { signal }));
+      if (!response.ok) return;
+      const body = yield* external("latest", () => response.text());
+      return yield* Effect.try({
+        try: () => semver.exec(release.read(body))?.[0],
+        catch: (cause) => new SetupIOError({ operation: "latest", cause }),
+      });
+    },
+    Effect.scoped,
+    Effect.timeout(10_000),
+    Effect.orElseSucceed(() => undefined),
+  );
+  const releases = yield* Cache.make({
+    lookup: latest,
+    capacity: Object.keys(agents).length,
+    timeToLive: HOUR,
+  });
 
   /** The newest version for an agent of the ACP Registry, unless it is installed. */
-  async function agentStep({ registry: id, name, binary }: Account): Promise<Step[]> {
+  const agentStep = Effect.fn("CliTools.agentStep")(function* ({ registry: id, name, binary }: Account) {
     if (!id || binary || !registry) return [];
-    const agent = await registry.find(id).catch(() => undefined);
+    const agent = yield* findAgent(id).pipe(Effect.orElseSucceed(() => undefined));
     const current = registry.installed(id);
     if (!agent || agent.version === current?.version) return [];
     const { download } = agent;
@@ -123,39 +194,49 @@ export function cliTools({
             : `Download ${download.url}`,
         source: "the ACP Registry",
         launch: { command: [] },
-        work: (signal, print) => registry.install(id, signal, print),
+        work: (print) =>
+          registry.install.effect?.(id, print) ??
+          externalWork("install", (signal) => registry.install(id, signal, print)),
       },
-    ];
-  }
+    ] satisfies Step[];
+  });
+
   /** The sign-ins an added agent names when it is asked. */
-  async function ownSignIns({ provider }: Account, launch: Launch): Promise<Step[]> {
+  const ownSignIns = Effect.fn("CliTools.ownSignIns")(function* ({ provider }: Account, launch: Launch) {
     const { signIns, signIn } = agents[provider];
     if (!signIns || !signIn) return [];
-    const signal = AbortSignal.any([closed.signal, AbortSignal.timeout(15000)]);
-    const offered = await signIns(launch, signal).catch(() => []);
-    return offered.map(({ id, name }) => ({
+    const offered = yield* external("signIns", (signal) => signIns(launch, signal)).pipe(
+      Effect.timeout(15_000),
+      Effect.orElseSucceed(() => []),
+    );
+    return offered.map(({ id, name }): Step => ({
       kind: "signIn",
       label: name,
       command: `${typed([...launch.command, ...(launch.args ?? [])])} → authenticate ${id}`,
       source: "the agent",
       launch,
-      async work(signal, print) {
-        print("The agent opens its sign-in, most often in your browser.\n");
-        await signIn(launch, id, signal, print);
-      },
+      work: (print) =>
+        externalWork("signIn", (signal) => {
+          print("The agent opens its sign-in, most often in your browser.\n");
+          return signIn(launch, id, signal, print);
+        }),
     }));
-  }
+  });
 
-  async function steps(account: Account): Promise<Step[]> {
+  const steps = Effect.fn("CliTools.steps")(function* (
+    account: Account,
+  ): Effect.fn.Return<Step[], SetupIOError> {
     const { provider, binary } = account;
     const { cli } = agents[provider];
     const { homeVariable } = providerInfo[provider];
-    const launch = await accounts.launch(refOf(account)).catch((error: Error) => {
-      // Only a missing CLI can be installed. Any other trouble is the user's to know.
-      if (binary || findCli(provider)) throw error;
-    });
+    // Only a missing CLI can be installed. Any other trouble is the user's to know.
+    const launch = yield* launchFor(account).pipe(
+      Effect.catch((error) =>
+        binary || findCli(provider) ? Effect.fail(error) : Effect.succeed(undefined),
+      ),
+    );
     if (providerInfo[provider].custom)
-      return [...(await agentStep(account)), ...(launch ? await ownSignIns(account, launch) : [])];
+      return [...(yield* agentStep(account)), ...(launch ? yield* ownSignIns(account, launch) : [])];
     if (!launch) {
       if (!cli.install) return [];
       const url = source(cli.install.url);
@@ -198,7 +279,7 @@ export function cliTools({
       ...cli.signIn.map(({ label, args }) => step("signIn", label, args, `the ${name} CLI`)),
       ...(cli.signOut ? [step("signOut", "Sign out", cli.signOut, `the ${name} CLI`)] : []),
     ];
-  }
+  });
   /** Whether it replaces a program that other accounts and running turns use. */
   const replaces = ({ registry }: Account, kind: CliAction["kind"]) =>
     !registry && (kind === "install" || kind === "update");
@@ -209,173 +290,217 @@ export function cliTools({
     const all = replaces(account, kind);
     return [...turns].some((turn) => turn.provider === provider && (all || turn.id === id));
   }
-  function requireIdle(account: Account, kind: CliAction["kind"]) {
-    if (run?.status === "running") throw Error(`Wait for "${run.label}" to finish, or stop it.`);
+  function busy(account: Account, kind: CliAction["kind"]) {
+    if (run?.status === "running") return `Wait for "${run.label}" to finish, or stop it.`;
     if (inUse(account, kind))
-      throw Error(
-        replaces(account, kind)
-          ? `Stop the running threads of ${providerInfo[account.provider].name} first.`
-          : `Stop the running threads of ${accountName(account)} first.`,
-      );
+      return replaces(account, kind)
+        ? `Stop the running threads of ${providerInfo[account.provider].name} first.`
+        : `Stop the running threads of ${accountName(account)} first.`;
   }
-  async function status(account: Account): Promise<Pick<CliInfo, "signedIn" | "user">> {
-    const { status } = agents[account.provider].cli;
-    if (!status) return {};
-    try {
-      const launch = await accounts.launch(refOf(account));
-      const { out, all, code } = await ask(launch, status.args);
-      return status.read(out.trim() || all, code);
-    } catch {
-      return {};
-    }
-  }
-
-  return {
-    async info(id: string): Promise<CliInfo> {
-      const account = accounts.byId(id);
-      if (!account.enabled) return { actions: [] };
-      const found = await steps(account);
-      const actions = found.map(({ kind, label, command, line, source, folder }): CliAction => ({
-        ...{ kind, label, command, source },
-        ...(line && { line }),
-        ...(folder && { folder }),
-      }));
-      const agent = account.registry && !account.binary && registry?.installed(account.registry);
-      if (agent) {
-        const update = actions.some(({ kind }) => kind === "update");
-        const latest = update ? (await registry!.find(account.registry!)).version : undefined;
-        return { version: agent.version, ...(latest && { latest }), actions };
-      }
-      const program = found.find((step) => "argv" in step && step.kind !== "install")?.launch;
-      if (!program) return { actions };
-      const [current, newest, signIn] = await Promise.all([
-        ask(program, ["--version"]).then(
-          ({ all }) => semver.exec(all)?.[0],
-          () => undefined,
-        ),
-        latest(account.provider),
-        status(account),
-      ]);
-      return {
-        ...signIn,
-        ...(current && { version: current }),
-        ...(current && newest && isNewer(current, newest) && { latest: newest }),
-        actions,
-      };
+  const status = Effect.fn("CliTools.status")(
+    function* (account: Account) {
+      const { status } = agents[account.provider].cli;
+      if (!status) return {};
+      const launch = yield* launchFor(account);
+      const { out, all, code } = yield* ask(launch, status.args);
+      return yield* Effect.try({
+        try: () => status.read(out.trim() || all, code),
+        catch: (cause) => new SetupIOError({ operation: "status", cause }),
+      });
     },
-    /** Starts what `info` listed under this exact command. */
-    async start(id: string, command: string) {
-      const account = accounts.byId(id);
-      const step = (await steps(account)).find((item) => item.command === command);
-      if (!step) throw Error("This command changed. Close the dialog and look at it again.");
-      const { kind, launch, label } = step;
-      closed.signal.throwIfAborted();
-      requireIdle(account, kind);
-      const { provider } = account;
-      const { name } = providerInfo[provider];
-      const shared = replaces(account, kind);
-      if (shared) changing.add(provider);
-      const hidden = { secrets: [...(launch.secrets ?? [])] };
-      const stop = new AbortController();
-      const signal = AbortSignal.any([closed.signal, stop.signal, AbortSignal.timeout(TIME_LIMIT)]);
-      let raw = "";
-      const current: NonNullable<typeof run> = {
-        account: id,
-        label,
-        status: "running",
-        input: "argv" in step && !shared,
-        output: "",
-        stop: () => stop.abort(),
-        answer: () => {},
-      };
-      run = current;
-      const show = (last: boolean) => {
-        const text = redactor(hidden)(plainOutput(raw));
-        current.output = last ? text : text.slice(0, startOfSecret(text, hidden));
-        tell();
-      };
-      const print = (text: string) => {
-        raw = (raw + text).slice(-MAX_OUTPUT);
-        show(false);
-      };
-      async function spawned(argv: string[]) {
-        const child = Bun.spawn(argv, {
-          cwd: homedir(),
-          env: withEnv(launch.env),
-          // An installer or updater that asks something would wait forever.
-          stdin: shared ? "ignore" : "pipe",
-          stdout: "pipe",
-          stderr: "pipe",
+    Effect.orElseSucceed((): Pick<CliInfo, "signedIn" | "user"> => ({})),
+  );
+
+  const info = Effect.fn("CliTools.info")(function* (
+    id: string,
+  ): Effect.fn.Return<CliInfo, SetupIOError | Effect.Error<ReturnType<typeof findAgent>>> {
+    const account = yield* accountById(id);
+    if (!account.enabled) return { actions: [] };
+    const found = yield* steps(account);
+    const actions = found.map(({ kind, label, command, line, source, folder }): CliAction => ({
+      ...{ kind, label, command, source },
+      ...(line && { line }),
+      ...(folder && { folder }),
+    }));
+    const agent = account.registry && !account.binary && registry?.installed(account.registry);
+    if (agent) {
+      const update = actions.some(({ kind }) => kind === "update");
+      const latest = update ? (yield* findAgent(account.registry!)).version : undefined;
+      return { version: agent.version, ...(latest && { latest }), actions };
+    }
+    const program = found.find((step) => "argv" in step && step.kind !== "install")?.launch;
+    if (!program) return { actions };
+    const [current, newest, signIn] = yield* Effect.all(
+      [
+        ask(program, ["--version"]).pipe(
+          Effect.map(({ all }) => semver.exec(all)?.[0]),
+          Effect.orElseSucceed(() => undefined),
+        ),
+        Cache.get(releases, account.provider),
+        status(account),
+      ],
+      { concurrency: "unbounded" },
+    );
+    return {
+      ...signIn,
+      ...(current && { version: current }),
+      ...(current && newest && isNewer(current, newest) && { latest: newest }),
+      actions,
+    };
+  });
+
+  /** Starts what `info` listed under this exact command. */
+  const start = Effect.fn("CliTools.start")(function* (id: string, command: string) {
+    const account = yield* accountById(id);
+    const step = (yield* steps(account)).find((item) => item.command === command);
+    if (!step)
+      return yield* new CliProblem({
+        stage: "command",
+        message: "This command changed. Close the dialog and look at it again.",
+      });
+    const { kind, launch, label } = step;
+    if (closed.signal.aborted) return yield* Effect.interrupt;
+    const problem = busy(account, kind);
+    if (problem) return yield* new CliProblem({ stage: "busy", message: problem });
+    const { provider } = account;
+    const { name } = providerInfo[provider];
+    const shared = replaces(account, kind);
+    const hidden = { secrets: [...(launch.secrets ?? [])] };
+    const stop = Deferred.makeUnsafe<never, CliProblem>();
+    let raw = "";
+    const current: NonNullable<typeof run> = {
+      account: id,
+      label,
+      status: "running",
+      input: "argv" in step && !shared,
+      output: "",
+      stop: () => {
+        Deferred.doneUnsafe(stop, Effect.fail(new CliProblem({ stage: "stop", message: "Stopped." })));
+      },
+      answer: () => {},
+    };
+    const show = (last: boolean) => {
+      const text = redactor(hidden)(plainOutput(raw));
+      current.output = last ? text : text.slice(0, startOfSecret(text, hidden));
+      tell();
+    };
+    const print = (text: string) => {
+      raw = (raw + text).slice(-MAX_OUTPUT);
+      show(false);
+    };
+
+    const execute = Effect.fn("CliTools.execute")(function* (step: Step) {
+      if ("work" in step) return yield* step.work(print);
+      const code = yield* runSetupProcess(step.argv, {
+        cwd: homedir(),
+        env: withEnv(launch.env),
+        output: print,
+        // An installer or updater that asks something would wait forever.
+        input: shared
+          ? undefined
+          : (write) => {
+              current.answer = (text) => {
+                // A CLI can echo a one-time code.
+                hidden.secrets.push(text);
+                write(text);
+              };
+            },
+      });
+      if (code) return yield* new CliProblem({ stage: "exit", message: `It ended with code ${code}.` });
+    });
+
+    const work = Effect.gen(function* () {
+      yield* execute(step).pipe(
+        Effect.timeoutOrElse({
+          duration: TIME_LIMIT,
+          orElse: () =>
+            Effect.fail(
+              new CliProblem({
+                stage: "timeout",
+                message: "It took longer than 15 minutes and was stopped.",
+              }),
+            ),
+        }),
+      );
+      current.answer = () => {};
+      if (shared && kind === "install" && !findCli(provider))
+        return yield* new CliProblem({
+          stage: "verify",
+          message: `It ended, but ${name} was not found afterwards.`,
         });
-        const end = () => stopProcess(child);
-        signal.addEventListener("abort", end, { once: true });
-        current.answer = (text) => {
-          // What the user pastes can be a one-time code, so a CLI that repeats it is not shown.
-          hidden.secrets.push(text);
-          child.stdin?.write(text + "\n");
-          void child.stdin?.flush();
-        };
-        const follow = async (stream: ReadableStream<Uint8Array<ArrayBuffer>>) => {
-          const decoder = new TextDecoder();
-          for await (const chunk of outputOf(child, stream))
-            print(decoder.decode(chunk, { stream: true }));
-        };
-        try {
-          await Promise.all([follow(child.stdout), follow(child.stderr)]);
-          const code = await child.exited;
-          if (code && !signal.aborted) throw Error(`It ended with code ${code}.`);
-        } finally {
-          signal.removeEventListener("abort", end);
-        }
-      }
-      async function work(step: Step) {
-        try {
-          await ("work" in step ? step.work(signal, print) : spawned(step.argv));
-        } catch (error) {
-          if (!signal.aborted) throw error;
-        }
-        if (stop.signal.aborted) throw Error("Stopped.");
-        if (signal.aborted) throw Error("It took longer than 15 minutes and was stopped.");
-        if (shared && kind === "install" && !findCli(provider))
-          throw Error(`It ended, but ${name} was not found afterwards.`);
-        if (kind === "signIn" && (await status(account)).signedIn === false)
-          throw Error(`It ended, but ${name} is still not signed in.`);
-      }
-      void work(step)
-        .then(
-          () => {
-            current.status = "done";
-          },
-          (error: Error) => {
-            current.status = "failed";
-            current.problem = error.message;
-          },
-        )
-        .finally(() => {
+      if (kind === "signIn" && (yield* status(account)).signedIn === false)
+        return yield* new CliProblem({
+          stage: "verify",
+          message: `It ended, but ${name} is still not signed in.`,
+        });
+    }).pipe(
+      Effect.raceFirst(Deferred.await(stop)),
+      Effect.onExit((exit) =>
+        Effect.sync(() => {
           current.answer = () => {};
           if (shared) changing.delete(provider);
+          if (Exit.isSuccess(exit)) current.status = "done";
+          else {
+            current.status = "failed";
+            const error = cliPublicError(Cause.squash(exit.cause));
+            current.problem = error instanceof Error ? error.message : "Stopped.";
+          }
           if (closed.signal.aborted) return;
           changed(provider);
           show(true);
-        });
-      tell();
-    },
-    /** The last command, once something about it changed after version `seen`. */
-    async watch(seen: number): Promise<CliRun | null> {
-      if (version <= seen && run?.status === "running")
-        await new Promise<void>((resolve) => waiters.add(resolve));
-      if (!run) return null;
-      const { stop: _, answer: __, ...shown } = run;
-      return { ...shown, version };
-    },
+        }),
+      ),
+    );
+    // Claim the provider and register its cleanup before another start can observe it.
+    if (shared) changing.add(provider);
+    run = current;
+    yield* Effect.forkIn(work, scope, { startImmediately: true });
+    tell();
+  });
+
+  /** The last command, once something about it changed after version `seen`. */
+  const watch = Effect.fn("CliTools.watch")(function* (seen: number) {
+    if (version <= seen && run?.status === "running" && !closed.signal.aborted)
+      yield* Deferred.await(update);
+    if (!run) return null;
+    const { stop: _, answer: __, ...shown } = run;
+    return { ...shown, version };
+  });
+  return {
+    info,
+    start,
+    watch,
+    closed,
+    scope,
+    tell,
     answer(text: string) {
       if (/[\0-\x1f\x7f]/.test(text) || text.length > 4096) throw Error("Enter one line.");
       run?.answer(text);
     },
     stop: () => run?.stop(),
+  };
+});
+
+/** Promise and synchronous callbacks used by Settings. */
+export function cliTools(options: Options) {
+  const cli = Effect.runSync(make(options));
+  const boundary = { signal: cli.closed.signal, error: cliPublicError };
+  let closing: Promise<void> | undefined;
+  return {
+    info: setupMethod(cli.info, boundary),
+    start: setupMethod(cli.start, boundary),
+    watch: setupMethod(cli.watch),
+    answer: cli.answer,
+    stop: cli.stop,
     close() {
-      closed.abort();
-      tell();
+      if (closing) return closing;
+      // Aborting a command can re-enter close through an injected cleanup callback.
+      const done = Promise.withResolvers<void>();
+      closing = done.promise;
+      cli.closed.abort();
+      void Effect.runPromise(Scope.close(cli.scope, Exit.void)).then(done.resolve, done.reject);
+      cli.tell();
+      return closing;
     },
   };
 }

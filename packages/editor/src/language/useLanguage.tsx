@@ -10,6 +10,7 @@ import {
   type PointerEvent,
   type RefObject,
 } from "react";
+import * as Effect from "effect/Effect";
 import { commandOf } from "@w-code/preferences/keys";
 import { replace, type Change } from "../commands";
 import { suggestions } from "../completion";
@@ -144,25 +145,25 @@ export function useLanguage(
       setChecked((current) => (current.problems.length ? { ...current, problems: [] } : current));
       return;
     }
-    let timeout: number | undefined;
-    let running: AbortController | undefined;
-    // Every edit aborts the check before it, so an answer always belongs to the current text.
+    const check = service.check;
+    let cancel: (() => void) | undefined;
     function schedule() {
-      running?.abort();
-      const controller = (running = new AbortController());
-      window.clearTimeout(timeout);
-      timeout = window.setTimeout(async () => {
-        const found = await service?.check?.(doc, controller.signal);
-        if (!controller.signal.aborted && found)
-          setChecked((current) => ({ ...current, problems: found }));
-      }, 450);
+      cancel?.();
+      cancel = Effect.runCallback(
+        Effect.sleep(450).pipe(
+          Effect.andThen(Effect.tryPromise((signal) => check(doc, signal))),
+          Effect.map((found) => {
+            if (found) setChecked((current) => ({ ...current, problems: found }));
+          }),
+          Effect.ignore,
+        ),
+      );
     }
     schedule();
     const remove = onProjectChange(schedule);
     return () => {
       remove();
-      window.clearTimeout(timeout);
-      running?.abort();
+      cancel?.();
     };
   }, [service, doc]);
   const marks = useMemo<Mark[]>(
@@ -364,17 +365,17 @@ export function useLanguage(
   const [help, setHelp] = useState<SignatureHelp | null>(null);
   useEffect(() => {
     if (!helping || !service?.signature) return;
-    const controller = new AbortController();
-    const timeout = window.setTimeout(async () => {
-      const value = await service.signature?.(doc, selection.end, undefined, controller.signal);
-      if (controller.signal.aborted) return;
-      setHelp(value ?? null);
-      if (!value) setHelping(false);
-    }, 40);
-    return () => {
-      window.clearTimeout(timeout);
-      controller.abort();
-    };
+    const signature = service.signature;
+    return Effect.runCallback(
+      Effect.sleep(40).pipe(
+        Effect.andThen(Effect.tryPromise((signal) => signature(doc, selection.end, undefined, signal))),
+        Effect.orElseSucceed(() => undefined),
+        Effect.map((value) => {
+          setHelp(value ?? null);
+          if (!value) setHelping(false);
+        }),
+      ),
+    );
   }, [helping, service, doc, text, selection.end]);
 
   const acting = useRef<AbortController | null>(null);

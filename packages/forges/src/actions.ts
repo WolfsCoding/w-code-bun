@@ -1,3 +1,5 @@
+import { Data, Effect } from "effect";
+import { providerCall, runProvider } from "./operation";
 import {
   mergeMethods,
   verdicts,
@@ -129,14 +131,48 @@ export function edited(
   };
 }
 
+export class ForgeActionError extends Data.TaggedError("ForgeActionError")<{ message: string }> {}
+export const actionError = (reason: unknown) =>
+  new ForgeActionError({ message: reason instanceof Error ? reason.message : String(reason) });
+
 /**
  * Sends a review to a service that does not take it as one piece. An approval goes last, so that a
  * review that was cut short approves nothing. When a part is refused, the reason says what is there
  * already: `first` names what was sent before.
  */
-export async function sendReview(
+export function reviewEffect<R>(
   service: string,
   { body, comments, verdict }: Kind<"review">,
+  send: {
+    line(comment: LineComment, at: number): Effect.Effect<unknown, Error, R>;
+    summary(body: string): Effect.Effect<unknown, Error, R>;
+    verdict(verdict: Exclude<ReviewVerdict, "comment">): Effect.Effect<unknown, Error, R>;
+  },
+  first?: string,
+) {
+  return Effect.gen(function* () {
+    let sent = first && first + " is";
+    const partial = (error: Error) =>
+      sent
+        ? actionError(
+            `${sent} on ${service} already. Remove what is there before you send the rest. ${error.message}`,
+          )
+        : error;
+    for (const [at, comment] of comments.entries()) {
+      yield* send.line(comment, at).pipe(Effect.mapError(partial));
+      sent = at ? `${at + 1} of your line comments are` : "1 of your line comments is";
+    }
+    if (body) {
+      yield* send.summary(body).pipe(Effect.mapError(partial));
+      sent = comments.length ? "Your line comments and your summary are" : "Your summary is";
+    }
+    if (verdict !== "comment") yield* send.verdict(verdict).pipe(Effect.mapError(partial));
+  });
+}
+
+export function sendReview(
+  service: string,
+  action: Kind<"review">,
   send: {
     line(comment: LineComment, at: number): Promise<unknown>;
     summary(body: string): Promise<unknown>;
@@ -144,23 +180,20 @@ export async function sendReview(
   },
   first?: string,
 ) {
-  let sent = first && first + " is";
-  try {
-    for (const [at, comment] of comments.entries()) {
-      await send.line(comment, at);
-      sent = at ? `${at + 1} of your line comments are` : "1 of your line comments is";
-    }
-    if (body) {
-      await send.summary(body);
-      sent = comments.length ? "Your line comments and your summary are" : "Your summary is";
-    }
-    if (verdict !== "comment") await send.verdict(verdict);
-  } catch (error) {
-    if (!sent) throw error;
-    throw Error(
-      `${sent} on ${service} already. Remove what is there before you send the rest. ${(error as Error).message}`,
-    );
-  }
+  const part = (work: () => Promise<unknown>) =>
+    providerCall(work, (cause) => (cause instanceof Error ? cause : actionError(cause)));
+  return runProvider(
+    reviewEffect(
+      service,
+      action,
+      {
+        line: (comment, at) => part(() => send.line(comment, at)),
+        summary: (body) => part(() => send.summary(body)),
+        verdict: (verdict) => part(() => send.verdict(verdict)),
+      },
+      first,
+    ),
+  );
 }
 
 /** The methods a pull request offers, with the one that goes first. */

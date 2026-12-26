@@ -9,7 +9,10 @@ import {
 } from "@w-code/agents/accounts";
 import { cliProviders, providerNames } from "@w-code/agents/providers";
 import type { Info } from "@w-code/contracts";
-import { call } from "../app/api";
+import * as Effect from "effect/Effect";
+import * as Semaphore from "effect/Semaphore";
+import { runtime } from "../app/api";
+import { callEffect, HostError } from "../app/transport";
 import { forgetModels } from "../chat/useModels";
 
 type Found = Pick<Info, "providers" | "accounts">;
@@ -36,35 +39,44 @@ export function setAccounts(list: ShownAccount[]) {
 }
 export const showAccounts = (found: Found) => setAccounts(listAccounts(found));
 /** Looks for the CLIs again. */
-export async function checkAccounts() {
-  const [providers, accounts] = await Promise.all([call("checkProviders"), call("accounts")]);
-  showAccounts({ providers, accounts });
-}
+export const checkAccountsEffect = Effect.all(
+  {
+    providers: callEffect("checkProviders"),
+    accounts: callEffect("accounts"),
+  },
+  { concurrency: "unbounded" },
+).pipe(Effect.map(showAccounts));
+export const checkAccounts = () => runtime.runPromise(checkAccountsEffect);
 
-// Each save starts from what the one before it left, so two quick changes both stay.
-let saves: Promise<unknown> = Promise.resolve();
-function inTurn<Result>(work: () => Promise<Result>) {
-  const done = saves.then(work);
-  saves = done.catch(() => {});
-  return done;
-}
+// Read the latest account only after the previous edit has been acknowledged.
+const saves = Semaphore.makeUnsafe(1);
 const looks: (keyof AccountInput)[] = ["name", "color"];
 export const changeAccount = (id: string, patch: Partial<AccountInput>) =>
-  inTurn(async () => {
-    const account = accounts.find((item) => item.id === id);
-    if (!account) throw Error("This account no longer exists.");
-    const { installed: _, ready: __, ...saved } = account;
-    await call("saveAccount", { ...saved, ...patch });
-    if (Object.keys(patch).some((key) => !looks.includes(key as keyof AccountInput))) forgetModels(id);
-    await checkAccounts();
-  });
+  runtime.runPromise(
+    saves.withPermit(
+      Effect.gen(function* () {
+        const account = accounts.find((item) => item.id === id);
+        if (!account) return yield* Effect.fail(new HostError("This account no longer exists."));
+        const { installed: _, ready: __, ...saved } = account;
+        yield* callEffect("saveAccount", { ...saved, ...patch });
+        if (Object.keys(patch).some((key) => !looks.includes(key as keyof AccountInput)))
+          forgetModels(id);
+        yield* checkAccountsEffect;
+      }),
+    ),
+  );
 /** Resolves with the ID the host gave the account. */
 export const addAccount = (input: AccountInput) =>
-  inTurn(async () => {
-    const entries = await call("saveAccount", input);
-    await checkAccounts();
-    return entries.find(({ provider, name }) => provider === input.provider && name === input.name)!.id;
-  });
+  runtime.runPromise(
+    saves.withPermit(
+      Effect.gen(function* () {
+        const entries = yield* callEffect("saveAccount", input);
+        yield* checkAccountsEffect;
+        return entries.find(({ provider, name }) => provider === input.provider && name === input.name)!
+          .id;
+      }),
+    ),
+  );
 export function useAccounts() {
   return useSyncExternalStore(
     (notify) => {

@@ -1,3 +1,4 @@
+import { Effect } from "effect";
 import { structuredPatch } from "diff";
 import { mergeMethods, verdicts, type PullDetail, type PullFile } from "@w-code/pulls/model";
 import { mergeChoice, offered } from "./actions";
@@ -192,31 +193,31 @@ export function azureReads({ api, repository }: ServiceContext) {
   const [project = "", name = ""] = repository.split("/");
   const root = path`/${project}/_apis/git/repositories/${name}`;
   const pulls = root + "/pullrequests";
-  const lastIteration = async (number: number) =>
-    (await api.get<List<Iteration>>(pulls + path`/${number}` + "/iterations", version)).value?.toSorted(
-      (a, b) => b.id - a.id,
-    )[0];
-  const changes = (number: number, iteration: number, top: number, skip: number) =>
-    api.get<{ changeEntries?: Change[] }>(
+  const latest = (number: number) =>
+    api.effects
+      .get<List<Iteration>>(pulls + path`/${number}` + "/iterations", version)
+      .pipe(Effect.map(({ value }) => value?.toSorted((a, b) => b.id - a.id)[0]));
+  const lastIteration = (number: number) => api.run(latest(number));
+  const diff = (number: number, iteration: number, top: number, skip: number) =>
+    api.effects.get<{ changeEntries?: Change[] }>(
       pulls + path`/${number}/iterations/${iteration}` + "/changes",
       { ...version, $top: top, $skip: skip },
     );
+  const changes = (...args: Parameters<typeof diff>) => api.run(diff(...args));
   /** The policies of the base branch. `evaluations` is null when this account may not read them. */
-  async function rulesOf({ pullRequestId, repository }: Pull) {
-    const evaluations = await api
+  const policies = Effect.fn("azure.policies")(function* ({ pullRequestId, repository }: Pull) {
+    const evaluations = yield* api.effects
       .get<List<Evaluation>>(path`/${project}/_apis/policy/evaluations`, {
         "api-version": "7.1-preview.1",
         artifactId: `vstfs:///CodeReview/CodeReviewId/${repository.project.id}/${pullRequestId}`,
       })
-      .then(
-        ({ value = [] }) =>
+      .pipe(
+        Effect.map(({ value = [] }) =>
           value.filter(
             ({ configuration }) => configuration.isEnabled !== false && !configuration.isDeleted,
           ),
-        (error) => {
-          if (isRefused(error)) return null;
-          throw error;
-        },
+        ),
+        Effect.catch((error) => (isRefused(error) ? Effect.succeed(null) : Effect.fail(error))),
       );
     const blocking = (evaluations ?? []).filter(({ configuration }) => configuration.isBlocking);
     const limits = blocking.filter(
@@ -236,8 +237,18 @@ export function azureReads({ api, repository }: ServiceContext) {
             settings?.displayName || context?.buildDefinitionName || type.displayName || "a policy",
         ),
     };
-  }
-  return { project, name, root, pulls, lastIteration, changes, rulesOf };
+  });
+  const rulesOf = (item: Pull) => api.run(policies(item));
+  return {
+    project,
+    name,
+    root,
+    pulls,
+    lastIteration,
+    changes,
+    rulesOf,
+    effects: { latest, diff, policies },
+  };
 }
 
 export function azurePulls(context: ServiceContext): PullService {
@@ -269,8 +280,12 @@ export function azurePulls(context: ServiceContext): PullService {
       conflicts: state === "open" && item.mergeStatus === "conflicts",
     };
   }
-  const page = async (skip: number, query: Record<string, string | undefined>) =>
-    (await api.get<List<Pull>>(pulls, { ...version, ...query, $top: PAGE, $skip: skip })).value ?? [];
+  const pageEffect = (skip: number, query: Record<string, string | undefined>) =>
+    Effect.map(
+      api.effects.get<List<Pull>>(pulls, { ...version, ...query, $top: PAGE, $skip: skip }),
+      (data) => data.value ?? [],
+    );
+  const page = (...args: Parameters<typeof pageEffect>) => api.run(pageEffect(...args));
   /** Azure does not say what an account may do. It gives its reason when it refuses. */
   function offers(item: Pull, rules: Awaited<ReturnType<typeof rulesOf>>) {
     const open = item.status === "active";
@@ -337,14 +352,18 @@ export function azurePulls(context: ServiceContext): PullService {
           item.labels?.some(({ name }) => name.toLowerCase() === label.toLowerCase()),
         );
       // Azure cannot search titles, so a search reads a few pages at once.
-      for (let at = skip, read = 1; ; at += PAGE, read++) {
-        const found = await page(at, query);
-        const rows = found.filter(wanted).map(row);
-        const more = found.length === PAGE;
-        if (!rows.length && more && read < 5) continue;
-        const exact = !skip && !more && read === 1;
-        return { rows, total: exact ? rows.length : null, next: more ? String(at + PAGE) : null };
-      }
+      return api.run(
+        Effect.gen(function* () {
+          for (let at = skip, read = 1; ; at += PAGE, read++) {
+            const found = yield* pageEffect(at, query);
+            const rows = found.filter(wanted).map(row);
+            const more = found.length === PAGE;
+            if (!rows.length && more && read < 5) continue;
+            const exact = !skip && !more && read === 1;
+            return { rows, total: exact ? rows.length : null, next: more ? String(at + PAGE) : null };
+          }
+        }),
+      );
     },
     async detail(number) {
       const pull = pulls + path`/${number}`;

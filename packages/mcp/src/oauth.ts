@@ -1,3 +1,4 @@
+import { Clock, Context, Deferred, Effect, Exit, Layer } from "effect";
 // Host only. The MCP authorization flow, after T3 Code's McpClientOAuth.ts. See licenses/t3code.txt.
 import { createHash, randomBytes } from "node:crypto";
 
@@ -39,7 +40,9 @@ async function send(url: string, init?: RequestInit) {
     ...init,
     headers: { accept: "application/json", ...init?.headers },
     redirect: "manual",
-    signal: AbortSignal.timeout(15000),
+    signal: init?.signal
+      ? AbortSignal.any([init.signal, AbortSignal.timeout(15000)])
+      : AbortSignal.timeout(15000),
   });
   let body: Json | undefined;
   const decoder = new TextDecoder();
@@ -56,14 +59,14 @@ async function send(url: string, init?: RequestInit) {
   }
   return { status: response.status, challenge: response.headers.get("www-authenticate"), body };
 }
-const metadata = (url: string) =>
-  send(url).then(
+const metadata = (url: string, signal: AbortSignal) =>
+  send(url, { signal }).then(
     ({ status, body }) => (status === 200 ? body : undefined),
     () => undefined,
   );
 
 /** RFC 9728 names the provider of a server, and RFC 8414 the provider's endpoints. */
-async function discover(address: string) {
+async function discover(address: string, signal: AbortSignal) {
   const server = checked(address);
   if (!server) throw Error("Only an https:// server can be signed in to.");
   // A server elsewhere must not point the sign-in at a port of this computer.
@@ -73,14 +76,15 @@ async function discover(address: string) {
   };
   const path = server.pathname === "/" ? "" : server.pathname;
   const known = server.origin + "/.well-known/oauth-protected-resource";
-  let about = (await metadata(known + path)) ?? (path ? await metadata(known) : undefined);
+  let about =
+    (await metadata(known + path, signal)) ?? (path ? await metadata(known, signal) : undefined);
   if (!about) {
     // Some servers name the document only when they refuse a request.
-    const asked = await send(address).catch(() => {
+    const asked = await send(address, { signal }).catch(() => {
       throw Error("The server did not answer.");
     });
     const named = safe(/resource_metadata="([^"]+)"/i.exec(asked.challenge ?? "")?.[1]);
-    if (named?.origin === server.origin) about = await metadata(named.href);
+    if (named?.origin === server.origin) about = await metadata(named.href, signal);
   }
   // A document about another server says nothing about this one.
   const resource = text(about?.resource);
@@ -98,9 +102,9 @@ async function discover(address: string) {
   if (!issuer) throw Error("The server names no provider that can be signed in to safely.");
   const at = issuer.pathname === "/" ? "" : trimmed(issuer.pathname);
   const provider =
-    (await metadata(issuer.origin + "/.well-known/oauth-authorization-server" + at)) ??
-    (await metadata(issuer.origin + "/.well-known/openid-configuration" + at)) ??
-    (at ? await metadata(issuer.origin + at + "/.well-known/openid-configuration") : undefined);
+    (await metadata(issuer.origin + "/.well-known/oauth-authorization-server" + at, signal)) ??
+    (await metadata(issuer.origin + "/.well-known/openid-configuration" + at, signal)) ??
+    (at ? await metadata(issuer.origin + at + "/.well-known/openid-configuration", signal) : undefined);
   const authorize = safe(provider?.authorization_endpoint);
   const token = safe(provider?.token_endpoint);
   // The document has to name the provider it was read from, or another could stand in for it.
@@ -132,6 +136,7 @@ async function tokens(
   fields: Record<string, string>,
   client: { id: string; secret?: string },
   basic?: boolean,
+  signal?: AbortSignal,
 ) {
   const form = new URLSearchParams(fields);
   const headers: Record<string, string> = { "content-type": "application/x-www-form-urlencoded" };
@@ -146,6 +151,7 @@ async function tokens(
     method: "POST",
     headers,
     body: form.toString(),
+    signal,
   }).catch(() => {
     throw Error("The provider did not answer.");
   });
@@ -188,12 +194,16 @@ const page = (title: string, detail: string) =>
   );
 
 const lifetime = 10 * 60 * 1000;
-/**
- * Starts a sign-in. The user approves it at `url` in a browser, which then calls back to a port
- * on this computer that is open for this sign-in only. `done` settles once it is over.
- */
-export async function startSignIn(address: string, client?: OAuthClient, time = lifetime) {
-  const found = await discover(address);
+const asError = (cause: unknown) => (cause instanceof Error ? cause : Error(String(cause)));
+
+/** Keep the loopback listener open only for this exchange, including registration and token lookup. */
+const authorizeClient = Effect.fn("McpOAuth.authorize")(function* (
+  address: string,
+  client: OAuthClient | undefined,
+  time: number,
+  ready: (url: string) => void,
+) {
+  const found = yield* Effect.tryPromise({ try: (signal) => discover(address, signal), catch: asError });
   const { issuer, authorize, token, scopes } = found;
   if (client) {
     // The server alone must not decide who gets the secret the user entered.
@@ -203,102 +213,78 @@ export async function startSignIn(address: string, client?: OAuthClient, time = 
       (trusted !== undefined && trimmed(trusted) !== known) ||
       (client.secret && token.origin !== issuer.origin && client.issuer === undefined)
     )
-      throw Error(
-        `The server signs in at ${known}. Enter that as the provider in its settings if you trust it.`,
+      return yield* Effect.fail(
+        Error(
+          `The server signs in at ${known}. Enter that as the provider in its settings if you trust it.`,
+        ),
       );
   }
   const state = randomBytes(16).toString("base64url");
   const verifier = randomBytes(32).toString("base64url");
-  const over = Promise.withResolvers<Grant>();
-  // Whoever waits for it hears of a failure. Nobody has to wait.
-  over.promise.catch(() => {});
-  let used = false;
+
+  const callback = yield* Deferred.make<URL>();
+  const response = Promise.withResolvers<Response>();
   let party: { id: string; secret?: string } | undefined;
-  const listener = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    async fetch(request) {
-      const url = new URL(request.url);
-      if (request.method !== "GET" || url.pathname !== "/callback" || !party)
-        return new Response(null, { status: 404 });
-      if (used || url.searchParams.get("state") !== state)
-        return new Response("This link does not belong to a sign-in that is waiting.", { status: 400 });
-      used = true;
-      try {
-        const named = url.searchParams.get("iss");
-        if (named !== null && trimmed(named) !== trimmed(issuer.origin + issuer.pathname))
-          throw Error("The answer came from another provider.");
-        const code = url.searchParams.get("code");
-        if (!code)
-          throw Error(
-            url.searchParams.get("error") === "access_denied"
-              ? "The sign-in was declined."
-              : "The provider did not finish the sign-in.",
-          );
-        const granted = await tokens(
-          token.href,
-          {
-            ...{ grant_type: "authorization_code", code, redirect_uri: redirect },
-            ...{ code_verifier: verifier, resource: found.resource },
+  const listener = yield* Effect.acquireRelease(
+    Effect.try({
+      try: () =>
+        Bun.serve({
+          hostname: "127.0.0.1",
+          port: 0,
+          fetch(request) {
+            const url = new URL(request.url);
+            if (request.method !== "GET" || url.pathname !== "/callback" || !party)
+              return new Response(null, { status: 404 });
+            if (
+              url.searchParams.get("state") !== state ||
+              !Deferred.doneUnsafe(callback, Exit.succeed(url))
+            )
+              return new Response("This link does not belong to a sign-in that is waiting.", {
+                status: 400,
+              });
+            return response.promise;
           },
-          party,
-          found.basic,
-        );
-        over.resolve({
-          ...granted,
-          ...{ token: token.href, client: party.id, resource: found.resource },
-          ...(!client && party.secret ? { issued: party.secret } : {}),
-          ...(found.basic ? { basic: true } : {}),
-        });
-        return page("You are signed in", "You can close this tab and go back to W Code Bun.");
-      } catch (error) {
-        const reason = error instanceof Error ? error.message : String(error);
-        over.reject(error);
-        return page("You are not signed in", reason + " Go back to W Code Bun to try again.");
-      } finally {
-        end();
-      }
-    },
-  });
-  const timer = setTimeout(() => cancel("The sign-in took too long. Start it again."), time);
-  function end() {
-    clearTimeout(timer);
-    // The answer in progress still reaches the browser.
-    void listener.stop();
-  }
-  function cancel(reason = "The sign-in was cancelled.") {
-    used = true;
-    over.reject(Error(reason));
-    end();
-  }
-  const redirect = `http://127.0.0.1:${listener.port}/callback`;
-  try {
-    if (client) party = { id: client.id, secret: client.secret };
-    else {
-      if (!found.register)
-        throw Error(
-          "The server only takes clients you register with its provider. Enter the client's ID in its settings.",
-        );
-      const { body } = await send(found.register.href, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          client_name: "W Code Bun",
-          redirect_uris: [redirect],
-          grant_types: ["authorization_code", "refresh_token"],
-          response_types: ["code"],
-          token_endpoint_auth_method: "none",
         }),
-      }).catch(() => {
-        throw Error("The provider did not answer.");
-      });
-      const id = text(body?.client_id);
-      if (!id) throw Error("The provider did not register W Code Bun as a client.");
-      party = { id, secret: text(body?.client_secret) };
-    }
-  } catch (error) {
-    cancel();
-    throw error;
+      catch: asError,
+    }),
+    (listener) =>
+      Effect.sync(() => {
+        // Let an in-flight browser response flush even on cancellation.
+        response.resolve(page("You are not signed in", "Go back to W Code Bun to try again."));
+        void listener.stop();
+      }),
+  );
+  // Registration consumes part of the lifetime of the loopback listener.
+  const deadline = (yield* Clock.currentTimeMillis) + time;
+  const redirect = `http://127.0.0.1:${listener.port}/callback`;
+  if (client) party = { id: client.id, secret: client.secret };
+  else {
+    if (!found.register)
+      return yield* Effect.fail(
+        Error(
+          "The server only takes clients you register with its provider. Enter the client's ID in its settings.",
+        ),
+      );
+    const endpoint = found.register.href;
+    const { body } = yield* Effect.tryPromise({
+      try: (signal) =>
+        send(endpoint, {
+          signal,
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            client_name: "W Code Bun",
+            redirect_uris: [redirect],
+            grant_types: ["authorization_code", "refresh_token"],
+            response_types: ["code"],
+            token_endpoint_auth_method: "none",
+          }),
+        }),
+      catch: () => Error("The provider did not answer."),
+    });
+    const id = text(body?.client_id);
+    if (!id) return yield* Effect.fail(Error("The provider did not register W Code Bun as a client."));
+    party = { id, secret: text(body?.client_secret) };
   }
   const url = new URL(authorize);
   const challenge = createHash("sha256").update(verifier).digest("base64url");
@@ -310,6 +296,95 @@ export async function startSignIn(address: string, client?: OAuthClient, time = 
     ...(url.hostname.endsWith(".google.com") ? { access_type: "offline", prompt: "consent" } : {}),
   }))
     url.searchParams.set(name, value);
-  return { url: url.href, done: over.promise, cancel };
+
+  ready(url.href);
+  const registered = party;
+  const exchange = Effect.gen(function* () {
+    const back = yield* Deferred.await(callback);
+    const named = back.searchParams.get("iss");
+    if (named !== null && trimmed(named) !== trimmed(issuer.origin + issuer.pathname))
+      return yield* Effect.fail(Error("The answer came from another provider."));
+    const code = back.searchParams.get("code");
+    if (!code)
+      return yield* Effect.fail(
+        Error(
+          back.searchParams.get("error") === "access_denied"
+            ? "The sign-in was declined."
+            : "The provider did not finish the sign-in.",
+        ),
+      );
+    const granted = yield* Effect.tryPromise({
+      try: (signal) =>
+        tokens(
+          token.href,
+          {
+            grant_type: "authorization_code",
+            code,
+            redirect_uri: redirect,
+            code_verifier: verifier,
+            resource: found.resource,
+          },
+          registered,
+          found.basic,
+          signal,
+        ),
+      catch: asError,
+    });
+    const grant: Grant = {
+      ...granted,
+      token: token.href,
+      client: registered.id,
+      resource: found.resource,
+      ...(!client && registered.secret ? { issued: registered.secret } : {}),
+      ...(found.basic ? { basic: true } : {}),
+    };
+    return grant;
+  });
+  return yield* exchange.pipe(
+    Effect.timeoutOrElse({
+      duration: Math.max(0, deadline - (yield* Clock.currentTimeMillis)),
+      orElse: () => Effect.fail(Error("The sign-in took too long. Start it again.")),
+    }),
+    Effect.tap(() =>
+      Effect.sync(() =>
+        response.resolve(page("You are signed in", "You can close this tab and go back to W Code Bun.")),
+      ),
+    ),
+    Effect.tapError((error) =>
+      Effect.sync(() =>
+        response.resolve(
+          page("You are not signed in", error.message + " Go back to W Code Bun to try again."),
+        ),
+      ),
+    ),
+  );
+});
+
+export class McpOAuth extends Context.Service<McpOAuth, { authorize: typeof authorizeClient }>()(
+  "w-code/McpOAuth",
+) {}
+export const mcpOAuthLayer = Layer.succeed(McpOAuth, { authorize: authorizeClient });
+
+/** Resolves once the authorization URL is ready. The same fiber owns the callback until done. */
+export async function startSignIn(
+  address: string,
+  client?: OAuthClient,
+  time = lifetime,
+  shutdown?: AbortSignal,
+) {
+  const ready = Promise.withResolvers<string>();
+  const stop = new AbortController();
+  const cancel = (reason = "The sign-in was cancelled.") => stop.abort(Error(reason));
+  const signal = shutdown ? AbortSignal.any([shutdown, stop.signal]) : stop.signal;
+  const session = Effect.flatMap(McpOAuth, (oauth) =>
+    oauth.authorize(address, client, time, ready.resolve),
+  );
+  const done = Effect.runPromise(session.pipe(Effect.scoped, Effect.provide(mcpOAuthLayer)), {
+    signal,
+  }).catch((cause) => {
+    throw signal.aborted ? signal.reason : cause;
+  });
+  void done.catch(ready.reject);
+  return { url: await ready.promise, done, cancel };
 }
 export type SignIn = Awaited<ReturnType<typeof startSignIn>>;

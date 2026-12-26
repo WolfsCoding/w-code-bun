@@ -1,8 +1,19 @@
+import * as Data from "effect/Data";
+import * as Effect from "effect/Effect";
+import * as ManagedRuntime from "effect/ManagedRuntime";
+import * as Scope from "effect/Scope";
 import type { IssueRef } from "@w-code/issues/types";
 import type { PullRef } from "@w-code/pulls/model";
 import type { AlertMode } from "@w-code/remote/types";
 import type { About } from "./about";
-import { computerStore, pair, signOut, type Computer, type Vault } from "./computers";
+import {
+  computerLayer,
+  PairedComputers,
+  pairEffect,
+  signOutEffect,
+  type Computer,
+  type Vault,
+} from "./computers";
 import type { PairingLink } from "./link";
 import { reach, type Platform } from "./net";
 import { openSession, type Session, type View } from "./session";
@@ -15,7 +26,7 @@ export type Alerts = {
   /** Asks the user where the system wants that, and answers with this app's push address. */
   address: () => Promise<string>;
   /** Tells about every alert the user taps, also about the one that started the app. */
-  onTap: (open: (alert: AlertData) => void) => void;
+  onTap: (open: (alert: AlertData) => void) => void | (() => void);
   /** Alerts this one says are on screen already are not shown. */
   hideWhile: (isShown: (alert: AlertData) => boolean) => void;
   dismiss: (is: (alert: AlertData) => boolean) => Promise<void>;
@@ -53,10 +64,19 @@ export type PhoneView = {
 /** A computer with what it shows right now. */
 export type Open = { session: Session; view: View };
 
+class AlertError extends Data.TaggedError("AlertError")<{ cause: unknown }> {
+  override get message() {
+    return this.cause instanceof Error ? this.cause.message : "Could not update alerts.";
+  }
+}
+const notify = <A>(work: () => Promise<A>) =>
+  Effect.tryPromise({ try: work, catch: (cause) => new AlertError({ cause }) });
+
 /** The app without its interface: the paired computers, the open one, and where the user is. */
 export function openPhone(deps: { vault: Vault; platform: Platform; alerts: Alerts; name: string }) {
   const { platform, alerts } = deps;
-  const store = computerStore(deps.vault);
+  const runtime = ManagedRuntime.make(computerLayer(deps.vault));
+  let closed = false;
   const watchers = new Set<() => void>();
   let view: PhoneView = {
     loaded: false,
@@ -95,7 +115,17 @@ export function openPhone(deps: { vault: Vault; platform: Platform; alerts: Aler
   function begin(computer: Computer) {
     const { id } = computer;
     const session = openSession(computer, reach(computer, platform), {
-      ended: () => void ended(computer),
+      ended: () => {
+        runtime.runFork(
+          ended(computer).pipe(
+            Effect.catch(() =>
+              Effect.sync(() => {
+                show({ notice: "This phone's secure storage could not be updated." });
+              }),
+            ),
+          ),
+        );
+      },
     });
     let asked = false;
     session.watch(() => {
@@ -103,21 +133,24 @@ export function openPhone(deps: { vault: Vault; platform: Platform; alerts: Aler
       if (asked || session.get().phase !== "ready") return;
       asked = true;
       // The push address can change, for instance after a restore.
-      if (find(id)?.alerts) void askForAlerts(session).catch(() => {});
+      if (find(id)?.alerts) runtime.runFork(askForAlerts(session).pipe(Effect.ignore));
     });
     return session;
   }
   /** Asks a computer for alerts, and learns whether it sends any. */
-  async function askForAlerts(session: Session) {
-    const token = await alerts.address();
-    const { mode } = await session.call("phoneAlerts", { type: "on", token });
+  const askForAlerts = Effect.fn("Phone.askForAlerts")(function* (session: Session) {
+    const token = yield* notify(() => alerts.address());
+    const { mode } = yield* notify(() => session.call("phoneAlerts", { type: "on", token }));
     const { id } = session.computer;
     if (sessionOf(id) === session) show({ alertModes: { ...view.alertModes, [id]: mode } });
-  }
+  });
+  const dismiss = (matches: (alert: AlertData) => boolean) =>
+    notify(() => alerts.dismiss(matches)).pipe(Effect.ignore);
   /** Takes everything about a computer off this phone. */
-  async function forget(computer: Computer) {
-    const computers = await store.remove(computer.id);
-    await alerts.dismiss(({ host }) => host === computer.id).catch(() => {});
+  const forget = Effect.fn("Phone.forget")(function* (computer: Computer) {
+    const store = yield* PairedComputers;
+    const computers = yield* store.remove(computer.id);
+    yield* dismiss(({ host }) => host === computer.id);
     const { [computer.id]: _, ...alertModes } = view.alertModes;
     const wasOpen = view.stack.some((route) => "host" in route && route.host === computer.id);
     show({
@@ -126,36 +159,100 @@ export function openPhone(deps: { vault: Vault; platform: Platform; alerts: Aler
       ...((wasOpen || !computers.length) && { stack: [{ name: "threads" }] }),
     });
     connect(computers);
-  }
-  async function ended(computer: Computer) {
-    await forget(computer);
+  });
+  const ended = Effect.fn("Phone.ended")(function* (computer: Computer) {
+    yield* forget(computer);
     show({ notice: computer.label + " ended this phone's access. Pair again to use it." });
-  }
+  });
 
   // A tap can start the app, before the storage was read.
   let tapped: AlertData | undefined;
   function openAlert(alert: AlertData) {
+    if (closed) return;
     if (!view.loaded) {
       tapped = alert;
       return;
     }
     if (!find(alert.host)) return;
     show({ stack: [{ name: "threads" }, { name: "thread", host: alert.host, id: alert.thread }] });
-    void alerts.dismiss(({ thread }) => thread === alert.thread).catch(() => {});
+    runtime.runFork(dismiss(({ thread }) => thread === alert.thread));
   }
-  alerts.onTap(openAlert);
+  const untap = alerts.onTap(openAlert);
+  Effect.runSync(
+    Scope.addFinalizer(
+      runtime.scope,
+      Effect.sync(() => {
+        untap?.();
+        for (const session of view.sessions) session.close();
+        watchers.clear();
+        lists.clear();
+      }),
+    ),
+  );
   alerts.hideWhile(({ host, thread }) => {
     const top = view.stack.at(-1);
-    return top?.name === "thread" && top.host === host && top.id === thread;
+    return !closed && top?.name === "thread" && top.host === host && top.id === thread;
   });
-  const loading = store.list().then(
-    (computers) => {
-      connect(computers);
-      show({ loaded: true });
-      if (tapped) openAlert(tapped);
-    },
-    () => show({ loaded: true, notice: "This phone's secure storage could not be read." }),
-  );
+  const loading = runtime
+    .runPromiseExit(
+      PairedComputers.use((store) => store.list()).pipe(
+        Effect.match({
+          onSuccess(computers) {
+            connect(computers);
+            show({ loaded: true });
+            if (tapped) openAlert(tapped);
+          },
+          onFailure: () =>
+            show({ loaded: true, notice: "This phone's secure storage could not be read." }),
+        }),
+      ),
+    )
+    .then(() => {});
+  const add = Effect.fn("Phone.add")(function* (link: PairingLink) {
+    const store = yield* PairedComputers;
+    const computer = yield* pairEffect(link, deps.name, platform);
+    const before = find(computer.id);
+    const computers = yield* store.save({ ...computer, alerts: before?.alerts });
+    sessionOf(computer.id)?.close();
+    show({
+      sessions: view.sessions.filter((session) => session.computer.id !== computer.id),
+      notice: "",
+      stack: [{ name: "threads" }],
+    });
+    connect(computers);
+    // The computer would go on listing the session this one replaces.
+    if (before) yield* signOutEffect(before, platform).pipe(Effect.ignore);
+  });
+  const signOut = Effect.fn("Phone.signOut")(function* (id: string) {
+    const computer = find(id);
+    if (!computer) return;
+    // Or it would report the end of its access as news.
+    sessionOf(id)?.close();
+    const isTold = yield* signOutEffect(computer, platform).pipe(
+      Effect.match({
+        onSuccess: ({ status }) => status === 200 || status === 204 || status === 401,
+        onFailure: () => false,
+      }),
+    );
+    yield* forget(computer);
+    if (!isTold)
+      show({
+        notice: `${computer.label} could not be reached. Remove this phone there too, under Sharing & access.`,
+      });
+  });
+  const setAlerts = Effect.fn("Phone.setAlerts")(function* (id: string, on: boolean) {
+    const session = sessionOf(id);
+    const computer = find(id);
+    if (!session || !computer) return;
+    if (on) yield* askForAlerts(session);
+    else {
+      yield* notify(() => session.call("phoneAlerts", { type: "off" }));
+      const { [id]: _, ...alertModes } = view.alertModes;
+      show({ alertModes });
+    }
+    const store = yield* PairedComputers;
+    show({ computers: yield* store.save({ ...computer, alerts: on }) });
+  });
 
   return {
     get: () => view,
@@ -176,8 +273,7 @@ export function openPhone(deps: { vault: Vault; platform: Platform; alerts: Aler
     show: (only?: string) => show({ only, stack: [{ name: "threads" }] }),
     go(route: Route) {
       show({ stack: [...view.stack, route] });
-      if (route.name === "thread")
-        void alerts.dismiss(({ thread }) => thread === route.id).catch(() => {});
+      if (route.name === "thread") runtime.runFork(dismiss(({ thread }) => thread === route.id));
     },
     /** Puts a screen in place of the one on top. */
     swap: (route: Route) => show({ stack: [...view.stack.slice(0, -1), route] }),
@@ -188,51 +284,16 @@ export function openPhone(deps: { vault: Vault; platform: Platform; alerts: Aler
       return true;
     },
     clearNotice: () => show({ notice: "" }),
-    async add(link: PairingLink) {
-      const computer = await pair(link, deps.name, platform);
-      const before = find(computer.id);
-      const computers = await store.save({ ...computer, alerts: before?.alerts });
-      sessionOf(computer.id)?.close();
-      show({
-        sessions: view.sessions.filter((session) => session.computer.id !== computer.id),
-        notice: "",
-        stack: [{ name: "threads" }],
-      });
-      connect(computers);
-      // The computer would go on listing the session this one replaces.
-      if (before) await signOut(before, platform).catch(() => {});
-    },
-    async signOut(id: string) {
-      const computer = find(id);
-      if (!computer) return;
-      // Or it would report the end of its access as news.
-      sessionOf(id)?.close();
-      const isTold = await signOut(computer, platform).then(
-        ({ status }) => status === 200 || status === 204 || status === 401,
-        () => false,
-      );
-      await forget(computer);
-      if (!isTold)
-        show({
-          notice: `${computer.label} could not be reached. Remove this phone there too, under Sharing & access.`,
-        });
-    },
-    /** Turns alerts from a computer on or off. */
-    async setAlerts(id: string, on: boolean) {
-      const session = sessionOf(id);
-      const computer = find(id);
-      if (!session || !computer) return;
-      if (on) await askForAlerts(session);
-      else {
-        await session.call("phoneAlerts", { type: "off" });
-        const { [id]: _, ...alertModes } = view.alertModes;
-        show({ alertModes });
-      }
-      show({ computers: await store.save({ ...computer, alerts: on }) });
-    },
+    add: (link: PairingLink) => runtime.runPromise(add(link)),
+    signOut: (id: string) => runtime.runPromise(signOut(id)),
+    setAlerts: (id: string, on: boolean) => runtime.runPromise(setAlerts(id, on)),
     pause: () => view.sessions.forEach((session) => session.pause()),
     resume: () => view.sessions.forEach((session) => session.resume()),
-    close: () => view.sessions.forEach((session) => session.close()),
+    close() {
+      if (closed) return;
+      closed = true;
+      void runtime.dispose();
+    },
   };
 }
 export type Phone = ReturnType<typeof openPhone>;

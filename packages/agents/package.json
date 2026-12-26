@@ -15,7 +15,8 @@
     "@w-code/preferences": "workspace:*",
     "@w-code/contracts": "workspace:*",
     "@w-code/workspace": "workspace:*",
-    "diff": "catalog:"
+    "diff": "catalog:",
+    "effect": "catalog:"
   },
   "devDependencies": {
     "@types/bun": "catalog:",

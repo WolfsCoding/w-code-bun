@@ -1,4 +1,5 @@
 // Tool behavior and wording follow T3 Code's pull request toolkit. See NOTICE.md.
+import * as Effect from "effect/Effect";
 import type { Thread } from "@w-code/contracts";
 import {
   linkOf,
@@ -15,6 +16,8 @@ import {
 import type { PullProvider } from "@w-code/pulls/provider";
 import { failures, startWatch } from "@w-code/pulls/watch";
 import { agentTool, type AgentTool, type Caller } from "./agentServer";
+import { io, turnOperation } from "../threads/threadEffects";
+import { threadTool } from "./threadTool";
 import { notDelegate, reach, type Reach } from "./reach";
 
 type Deps = Reach & { pulls: (root: string) => Promise<PullProvider> };
@@ -256,11 +259,14 @@ export function pullTools(deps: Deps): AgentTool[] {
   }
   const NO_FAILURE = "No check failed on this commit.";
 
-  async function resolve(pulls: string[], caller: Caller) {
-    const service = await deps.pulls(caller.root);
+  const edit = turnOperation("edit pull request links", edits.edit);
+  const provider = (caller: Caller) =>
+    io("open the pull request provider", () => deps.pulls(caller.root));
+  const resolve = Effect.fn("PullTools.resolve")(function* (pulls: string[], caller: Caller) {
+    const service = yield* provider(caller);
     const refs = pulls.map((text) => ({ text, ref: pullReference(text, service.scope) }));
     return { service, refs };
-  }
+  });
 
   return [
     agentTool({
@@ -395,48 +401,54 @@ export function pullTools(deps: Deps): AgentTool[] {
         checks: await rerun(runs, check !== undefined),
       }),
     }),
-    agentTool({
+    threadTool({
       name: "link_pull_requests",
       description:
         "Link pull requests to this thread, so the user sees their status on it. One you create is linked already.",
       effect: "app",
       fields: { pulls: pullsField },
       required: ["pulls"],
-      async run({ pulls }, caller) {
-        const { service, refs } = await resolve(pulls, caller);
-        const found = await service.links(refs.flatMap(({ ref }) => ref ?? []));
+      *run({ pulls }, caller, signal) {
+        const { service, refs } = yield* resolve(pulls, caller);
+        const found = yield* io("read pull request links", () =>
+          service.links(refs.flatMap(({ ref }) => ref ?? [])),
+        );
         const failed = refs.flatMap(({ text, ref }) => {
           if (!ref) return { pull: text, reason: "This is no address of a pull request." };
           if (found.some((link) => samePull(link, ref))) return [];
           return { pull: text, reason: `${service.scope.repository} has no pull request like this.` };
         });
-        if (found.length) await edits.edit(caller.thread, (thread) => linked(thread, found));
+        if (found.length) yield* edit(caller.thread, (thread) => linked(thread, found), signal);
         return { linked: found.map((link) => link.url), ...(failed.length ? { failed } : {}) };
       },
     }),
-    agentTool({
+    threadTool({
       name: "unlink_pull_requests",
       description:
         "Take pull requests off this thread. They stay as they are, and a watch on them ends.",
       effect: "app",
       fields: { pulls: pullsField },
       required: ["pulls"],
-      async run({ pulls }, caller) {
-        const refs = (await resolve(pulls, caller)).refs.flatMap(({ ref }) => ref ?? []);
+      *run({ pulls }, caller, signal) {
+        const refs = (yield* resolve(pulls, caller)).refs.flatMap(({ ref }) => ref ?? []);
         let gone: string[] = [];
-        await edits.edit(caller.thread, (thread) => {
-          const [drop, keep] = [true, false].map((wanted) =>
-            (thread.pullRequests ?? []).filter(
-              (link) => refs.some((ref) => samePull(ref, link)) === wanted,
-            ),
-          );
-          gone = drop.map((link) => link.url);
-          return gone.length ? { pullRequests: keep, ...unwatched(thread, drop) } : {};
-        });
+        yield* edit(
+          caller.thread,
+          (thread) => {
+            const [drop, keep] = [true, false].map((wanted) =>
+              (thread.pullRequests ?? []).filter(
+                (link) => refs.some((ref) => samePull(ref, link)) === wanted,
+              ),
+            );
+            gone = drop.map((link) => link.url);
+            return gone.length ? { pullRequests: keep, ...unwatched(thread, drop) } : {};
+          },
+          signal,
+        );
         return { unlinked: gone };
       },
     }),
-    agentTool({
+    threadTool({
       name: "watch_pull_request",
       description:
         "Watch a pull request of your repository: W Code continues this thread when its checks finish, someone comments, or it is merged or closed. Use it instead of waiting or polling, then end your turn.",
@@ -444,15 +456,22 @@ export function pullTools(deps: Deps): AgentTool[] {
       fields: { number: target.number },
       required: ["number"],
       offered: notDelegate,
-      async run({ number }, caller) {
-        const { item } = await open({ number }, caller);
+      *run({ number }, caller, signal) {
+        const service = yield* provider(caller);
+        const item = yield* io("read a pull request", () =>
+          service.detail({ ...service.scope, number }),
+        );
         if (item.state !== "open")
           return `#${number} is already ${item.state}, so there is nothing to watch.`;
         const watch = startWatch(item);
-        await edits.edit(caller.thread, (thread) => ({
-          ...linked(thread, [linkOf(item)]),
-          watching: [...(unwatched(thread, [item]).watching ?? []), watch],
-        }));
+        yield* edit(
+          caller.thread,
+          (thread) => ({
+            ...linked(thread, [linkOf(item)]),
+            watching: [...(unwatched(thread, [item]).watching ?? []), watch],
+          }),
+          signal,
+        );
         return {
           watching: item.url,
           sha: item.sha,
@@ -465,20 +484,24 @@ export function pullTools(deps: Deps): AgentTool[] {
         };
       },
     }),
-    agentTool({
+    threadTool({
       name: "unwatch_pull_request",
       description: "Stop watching a pull request in this thread. Do it before you hand the work back.",
       effect: "app",
       fields: { number: target.number },
       required: ["number"],
       offered: notDelegate,
-      async run({ number }, caller) {
-        const { scope } = await deps.pulls(caller.root);
+      *run({ number }, caller, signal) {
+        const { scope } = yield* provider(caller);
         let was = false;
-        await edits.edit(caller.thread, (thread) => {
-          was = !!thread.watching?.some((watch) => samePull(watch, { ...scope, number }));
-          return was ? unwatched(thread, [{ ...scope, number }]) : {};
-        });
+        yield* edit(
+          caller.thread,
+          (thread) => {
+            was = !!thread.watching?.some((watch) => samePull(watch, { ...scope, number }));
+            return was ? unwatched(thread, [{ ...scope, number }]) : {};
+          },
+          signal,
+        );
         return was ? `Stopped watching #${number}.` : `#${number} was not watched.`;
       },
     }),

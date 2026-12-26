@@ -1,3 +1,4 @@
+import { Effect } from "effect";
 import { adfToMarkdown, keepsAsMarkdown, markdownToAdf } from "./adf";
 import { path, ServiceError, type Api } from "./http";
 import type { IssueStatus } from "@w-code/issues/types";
@@ -94,26 +95,30 @@ function texts({ field, ...item }: Item) {
 }
 
 /** Reads numbered pages, up to a limit. */
-async function paged<T>(read: (startAt: number) => Promise<T[]>, pages = 5) {
-  const items: T[] = [];
-  for (let page = 0; page < pages; page++) {
-    const found = await read(page * PAGE);
-    items.push(...found);
-    if (found.length < PAGE) return { items, more: false };
-  }
-  return { items, more: true };
+function paged<T, E, R>(read: (startAt: number) => Effect.Effect<T[], E, R>, pages = 5) {
+  return Effect.gen(function* () {
+    const items: T[] = [];
+    for (let page = 0; page < pages; page++) {
+      const found = yield* read(page * PAGE);
+      items.push(...found);
+      if (found.length < PAGE) return { items, more: false };
+    }
+    return { items, more: true };
+  });
 }
 
 export async function jiraProjects(api: Api) {
-  const { items } = await paged(
-    async (startAt) =>
-      (
-        await api.get<{ values: { key: string; name: string }[] }>("/project/search", {
+  const { items } = await api.run(
+    paged((startAt) =>
+      Effect.map(
+        api.effects.get<{ values: { key: string; name: string }[] }>("/project/search", {
           startAt,
           maxResults: PAGE,
           orderBy: "name",
-        })
-      ).values,
+        }),
+        (result) => result.values,
+      ),
+    ),
   );
   return items.map(({ key, name }) => ({ repository: key, name }));
 }
@@ -244,18 +249,26 @@ export function jiraIssues({ api, site, host, repository }: ServiceContext): Iss
       return { comments: found, older };
     },
     async options() {
-      const [labels, people] = await Promise.all([
-        paged(async (startAt) => {
-          return (await api.get<{ values: string[] }>("/label", { startAt, maxResults: PAGE })).values;
-        }),
-        paged((startAt) =>
-          api.get<NonNullable<User>[]>("/user/assignable/search", {
-            project,
-            startAt,
-            maxResults: PAGE,
-          }),
+      const [labels, people] = await api.run(
+        Effect.all(
+          [
+            paged((startAt) =>
+              Effect.map(
+                api.effects.get<{ values: string[] }>("/label", { startAt, maxResults: PAGE }),
+                (result) => result.values,
+              ),
+            ),
+            paged((startAt) =>
+              api.effects.get<NonNullable<User>[]>("/user/assignable/search", {
+                project,
+                startAt,
+                maxResults: PAGE,
+              }),
+            ),
+          ],
+          { concurrency: "unbounded" },
         ),
-      ]);
+      );
       return {
         labels: labels.items.map((name) => ({ name, color: "" })),
         assignees: [...new Set(people.items.map(by))].sort(),

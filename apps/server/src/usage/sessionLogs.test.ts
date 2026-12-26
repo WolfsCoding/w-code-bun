@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
+import { Effect, Fiber } from "effect";
 import { appendFile, mkdir, mkdtemp, readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,7 +14,7 @@ import {
 import type { LogFolders } from "@w-code/agents/sessionLogs";
 import type { LoggedUsage } from "@w-code/contracts";
 import { startHost, type HostOptions } from "..";
-import { sessionLogs } from "./sessionLogs";
+import { SessionLogs, sessionLogs, sessionLogsLayer } from "./sessionLogs";
 import { usageLedger } from "./usage";
 
 const now = Date.now();
@@ -65,6 +66,30 @@ test("the logs add up to what the fixture's numbers do by hand, in every part", 
     new Set(["term-1", "term-2", "cx-1", "cx-2", "cx-3"]),
   );
   expect(logged.sessions.find((session) => session.id === "cx-1")?.folder).toBe(orbit);
+});
+
+test("interrupting one usage poll leaves the shared scan available to the next poll", async () => {
+  const folders = await empty();
+  await Bun.write(folders.file, lines(claudeMessage("s", orbit, now, "1", { fresh: 10, output: 1 })));
+  usageLedger(db);
+  let scans = 0;
+  const layer = sessionLogsLayer(db, () => {
+    scans++;
+    return folders;
+  });
+  const read = Effect.gen(function* () {
+    const logs = yield* SessionLogs;
+    const first = yield* Effect.forkChild(logs.readEffect(60000), { startImmediately: true });
+    const next = yield* Effect.forkChild(logs.readEffect(60000), { startImmediately: true });
+    yield* Fiber.interrupt(first);
+    expect(yield* Fiber.join(next)).toMatchObject({ failed: 0, done: true });
+    expect(total(yield* logs.usageEffect)).toBe(11);
+    return logs;
+  });
+  const closed = await Effect.runPromise(read.pipe(Effect.provide(layer)));
+  expect(scans).toBe(1);
+  await expect(closed.read(0)).rejects.toThrow();
+  expect(scans).toBe(1);
 });
 
 test("logs are only read, and a second read only takes in what was added", async () => {

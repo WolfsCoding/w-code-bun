@@ -1,5 +1,7 @@
 // Speaks to serve-sim, which films an iOS simulator and takes touches and keys for it. The messages
 // and the turning of a wide screen follow T3 Code's stream.ts. See NOTICE.md.
+import { Effect, Exit, Fiber, Scope } from "effect";
+import { deviceIO, DeviceStreamError, inDeviceScope, streamError } from "./session";
 import type { DeviceKey, Orientation, TouchPhase } from ".";
 import { need, type Machine, type Viewer } from "./run";
 
@@ -70,33 +72,45 @@ function turnsOf({ width, height, orientation }: Screen) {
 
 /** serve-sim for one simulator. It starts with the first use and stays until `close`. */
 export function serveSim(machine: Machine, program: string, udid: string) {
+  const owner = Scope.makeUnsafe();
+  let closing: Promise<void> | undefined;
   /** Whether W Code started it. One that ran before belongs to someone else and stays. */
   let ours = false;
-  const ask = async (args: string[]) => {
-    const said = (await need(machine.run, [program, ...args, udid], { timeout: 60000 })).toString();
+  // The owner closes in reverse order, after the last in-flight connection has settled.
+  Effect.runSync(
+    Scope.addFinalizer(
+      owner,
+      Effect.suspend(() =>
+        ours
+          ? deviceIO(() => machine.run([program, "--kill", udid], { leaving: true })).pipe(Effect.ignore)
+          : Effect.void,
+      ),
+    ),
+  );
+  const ask = async (command: "--list" | "--detach") => {
+    const said = (
+      await need(machine.run, [program, command, "-q", udid], { timeout: 60000 })
+    ).toString();
+    if (command === "--detach") ours = true;
     return JSON.parse(said.slice(said.indexOf("{"))) as {
       running?: boolean;
       port?: number;
       streamUrl?: string;
     };
   };
-  /** It ends by itself with the simulator, so each connection asks where it is now. */
-  async function find() {
-    let found = await ask(["--list", "-q"]);
-    if (!found.running) {
-      ours = true;
-      found = await ask(["--detach", "-q"]);
-    }
+  const connect = Effect.fn("ServeSim.connect")(function* (scope: Scope.Closeable) {
+    // Let an issued command finish, with an interruption point before starting the helper.
+    let found = yield* deviceIO(() => ask("--list")).pipe(Effect.uninterruptible);
+    if (!found.running) found = yield* deviceIO(() => ask("--detach")).pipe(Effect.uninterruptible);
     if (!found.port || !found.streamUrl)
-      throw Error("serve-sim gave an unknown answer. Update it: npm install -g serve-sim");
-    return { port: found.port, path: new URL(found.streamUrl).pathname.split("/helper/")[0] };
-  }
-
-  async function open() {
-    const { port, path } = await find();
-    const way = await machine.forward(port);
-    const at = `127.0.0.1:${way.port}${path}`;
-    const film = (signal: AbortSignal) => fetch(`http://${at}/helper/${udid}/stream.avcc`, { signal });
+      return yield* new DeviceStreamError({
+        message: "serve-sim gave an unknown answer. Update it: npm install -g serve-sim",
+      });
+    const { port, streamUrl } = found;
+    const path = yield* Effect.try({
+      try: () => new URL(streamUrl).pathname.split("/helper/")[0],
+      catch: streamError,
+    });
     const ended = Promise.withResolvers<void>();
     const sized = Promise.withResolvers<void>();
     const viewers = new Map<Viewer, () => void>();
@@ -106,18 +120,41 @@ export function serveSim(machine: Machine, program: string, udid: string) {
     let closed = false;
     let pressed: { x: number; y: number } | undefined;
 
+    sized.promise.catch(() => {});
+    const playbackScope = yield* Scope.fork(scope);
+    // Close the socket and forwarding before notifying viewers and pending inputs.
+    yield* Scope.addFinalizer(
+      scope,
+      Effect.sync(() => {
+        for (const [viewer, leave] of viewers) {
+          leave();
+          viewer.ended();
+        }
+        viewers.clear();
+        for (const answer of answers.values()) answer({ ok: false });
+        sized.reject(Error("serve-sim ended the connection."));
+        ended.resolve();
+      }),
+    );
+    const way = yield* Effect.acquireRelease(
+      deviceIO(() => machine.forward(port)),
+      (way) => Effect.sync(way.stop),
+    ).pipe(Scope.provide(scope));
+    const at = `127.0.0.1:${way.port}${path}`;
+    const film = (signal: AbortSignal) => fetch(`http://${at}/helper/${udid}/stream.avcc`, { signal });
     // It knows the screen and takes input only once it has filmed.
-    const first = new AbortController();
-    try {
-      const filming = await film(first.signal);
-      if (!filming.ok) throw Error("serve-sim cannot film this simulator.");
-      await filming.body!.getReader().read();
-    } catch (error) {
-      first.abort();
-      way.stop();
-      throw error;
-    }
-    const socket = new WebSocket(`ws://${at}/helper/${udid}/ws`);
+    const first = yield* Effect.acquireRelease(
+      Effect.sync(() => new AbortController()),
+      (first) => Effect.sync(() => first.abort()),
+    );
+    const filming = yield* deviceIO(() => film(first.signal));
+    if (!filming.ok || !filming.body)
+      return yield* new DeviceStreamError({ message: "serve-sim cannot film this simulator." });
+    yield* deviceIO(() => filming.body!.getReader().read());
+    const socket = yield* Effect.try({
+      try: () => new WebSocket(`ws://${at}/helper/${udid}/ws`),
+      catch: streamError,
+    });
     socket.binaryType = "arraybuffer";
     socket.onmessage = ({ data }) => {
       if (!(data instanceof ArrayBuffer)) return;
@@ -135,20 +172,20 @@ export function serveSim(machine: Machine, program: string, udid: string) {
       viewer.chunk("turns", Uint8Array.of(turnsOf(screen)));
     }
     function close() {
-      if (closed) return;
-      if (pressed && socket.readyState === WebSocket.OPEN) send("touch", { type: "end", ...pressed });
-      closed = true;
-      socket.close();
-      way.stop();
-      for (const [viewer, leave] of viewers) {
-        leave();
-        viewer.ended();
-      }
-      viewers.clear();
-      for (const answer of answers.values()) answer({ ok: false });
-      sized.reject(Error("serve-sim ended the connection."));
-      ended.resolve();
+      Effect.runFork(Scope.close(scope, Exit.void));
     }
+    yield* Scope.addFinalizer(
+      scope,
+      Effect.sync(() => {
+        try {
+          if (pressed && socket.readyState === WebSocket.OPEN)
+            send("touch", { type: "end", ...pressed });
+        } finally {
+          closed = true;
+          socket.close();
+        }
+      }),
+    );
     function send(tag: "touch" | "button" | "key" | "orientation", message: object) {
       if (closed) throw Error("The connection to the simulator ended. Try again.");
       socket.send(Buffer.concat([Buffer.of(tags[tag]), Buffer.from(JSON.stringify(message))]));
@@ -158,13 +195,18 @@ export function serveSim(machine: Machine, program: string, udid: string) {
       const ack = ++count;
       const answer = Promise.withResolvers<{ ok: boolean; error?: string }>();
       answers.set(ack, answer.resolve);
-      const late = setTimeout(() => answer.resolve({ ok: false, error: "It did not answer." }), 5000);
       try {
         send(tag, { ...message, ack });
-        const { ok, error } = await answer.promise;
+        const { ok, error } = await Effect.runPromise(
+          Effect.promise(() => answer.promise).pipe(
+            Effect.timeoutOrElse({
+              duration: 5000,
+              orElse: () => Effect.succeed({ ok: false, error: "It did not answer." }),
+            }),
+          ),
+        );
         if (!ok) throw Error("The simulator did not take the input. " + (error ?? ""));
       } finally {
-        clearTimeout(late);
         answers.delete(ack);
       }
     }
@@ -175,13 +217,12 @@ export function serveSim(machine: Machine, program: string, udid: string) {
       if (held) await deliver("key", { type: "up", usage: held });
     }
 
-    const late = setTimeout(close, 15000);
-    try {
-      await sized.promise;
-    } finally {
-      clearTimeout(late);
-      first.abort();
-    }
+    yield* deviceIO(() => sized.promise).pipe(
+      Effect.timeoutOrElse({
+        duration: 15000,
+        orElse: () => Effect.fail(new DeviceStreamError({ message: "serve-sim ended the connection." })),
+      }),
+    );
     return {
       ended: ended.promise,
       close,
@@ -221,26 +262,56 @@ export function serveSim(machine: Machine, program: string, udid: string) {
       rotate: (to: Orientation) => send("orientation", { orientation: sides[to] }),
       watch(viewer: Viewer) {
         if (closed) throw Error("The connection to the simulator ended. Try again.");
-        const stop = new AbortController();
+        // Each viewer has its own HTTP response and can leave independently.
+        const playback = Effect.runSync(
+          Effect.forkIn(
+            play(viewer, film).pipe(
+              Effect.ignore,
+              Effect.ensuring(
+                Effect.sync(() => {
+                  if (viewers.delete(viewer)) viewer.ended();
+                }),
+              ),
+            ),
+            playbackScope,
+          ),
+        );
         const leave = () => {
           viewers.delete(viewer);
-          stop.abort();
+          Effect.runFork(Fiber.interrupt(playback));
         };
         viewers.set(viewer, leave);
         turn(viewer);
-        void play(viewer, film(stop.signal))
-          .catch(() => {})
-          .then(() => {
-            if (viewers.delete(viewer)) viewer.ended();
-          });
         return leave;
       },
     };
+  }, Effect.scoped);
+  function open() {
+    const scope = Scope.forkUnsafe(owner);
+    return Effect.runPromise(
+      connect(scope).pipe(
+        Effect.onError(() => Scope.close(scope, Exit.void)),
+        inDeviceScope(owner),
+      ),
+    );
   }
-  async function play(viewer: Viewer, film: Promise<Response>) {
+  const play = Effect.fn("ServeSim.play")(function* (
+    viewer: Viewer,
+    film: (signal: AbortSignal) => Promise<Response>,
+  ) {
+    const stop = yield* Effect.acquireRelease(
+      Effect.sync(() => new AbortController()),
+      (stop) => Effect.sync(() => stop.abort()),
+    );
+    const response = yield* deviceIO(() => film(stop.signal));
+    if (!response.ok || !response.body)
+      return yield* new DeviceStreamError({ message: "serve-sim cannot film this simulator." });
+    const reader = response.body.getReader();
     let left: Buffer = Buffer.alloc(0);
     let settings: ReturnType<typeof readSettings> | undefined;
-    for await (const piece of (await film).body!) {
+    while (true) {
+      const { done, value: piece } = yield* deviceIO(() => reader.read());
+      if (done) return;
       left = Buffer.concat([left, piece]);
       while (left.length >= 5) {
         const end = 4 + left.readUInt32BE();
@@ -255,9 +326,9 @@ export function serveSim(machine: Machine, program: string, udid: string) {
         left = left.subarray(end);
       }
     }
-  }
+  }, Effect.scoped);
   return {
     open,
-    close: () => (ours ? machine.run([program, "--kill", udid], { leaving: true }) : undefined),
+    close: () => (closing ??= Effect.runPromise(Scope.close(owner, Exit.void))),
   };
 }

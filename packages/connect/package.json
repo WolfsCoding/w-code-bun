@@ -10,6 +10,9 @@
     "check": "bun --bun tsc --noEmit",
     "test": "bun test"
   },
+  "dependencies": {
+    "effect": "catalog:"
+  },
   "devDependencies": {
     "@types/bun": "catalog:",
     "typescript": "catalog:"

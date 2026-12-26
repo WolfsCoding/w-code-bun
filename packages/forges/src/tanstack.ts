@@ -1,3 +1,4 @@
+import { Effect } from "effect";
 import { runState, together, webUrl } from "./checks";
 import { path, ServiceError, utc, type Api } from "./http";
 import type { ServiceContext } from ".";
@@ -87,26 +88,34 @@ async function search<T extends Item>(
   after: string | null,
   wanted: (item: T) => boolean,
 ) {
-  for (let cursor = after ?? undefined, read = 1; ; read++) {
-    const { items, next } = await api.get<Page<T>>(at, { ...query, cursor });
-    const rows = items.filter((item) => visible(item) && wanted(item));
-    if (rows.length || !next || read === 5) return { rows, next };
-    cursor = next;
-  }
+  return api.run(
+    Effect.gen(function* () {
+      for (let cursor = after ?? undefined, read = 1; ; read++) {
+        const { items, next }: Page<T> = yield* api.effects.get<Page<T>>(at, { ...query, cursor });
+        const rows = items.filter((item) => visible(item) && wanted(item));
+        if (rows.length || !next || read === 5) return { rows, next };
+        cursor = next;
+      }
+    }),
+  );
 }
 
 /** The conversation from its start, which is the only way the service gives it. */
 async function conversation(api: Api, at: string) {
-  const first = await api.get<Conversation>(at);
-  const timeline = [...first.timeline];
-  let { next } = first;
-  for (let read = 1; next && read < 10; read++) {
-    const more: Conversation = await api.get(at, { cursor: next });
-    timeline.push(...more.timeline);
-    next = more.next;
-  }
-  const said = timeline.filter((entry) => "id" in entry).filter(visible);
-  return { ...first, said, happened: timeline.filter((entry) => "event" in entry), partial: !!next };
+  return api.run(
+    Effect.gen(function* () {
+      const first = yield* api.effects.get<Conversation>(at);
+      const timeline = [...first.timeline];
+      let { next } = first;
+      for (let read = 1; next && read < 10; read++) {
+        const more = yield* api.effects.get<Conversation>(at, { cursor: next });
+        timeline.push(...more.timeline);
+        next = more.next;
+      }
+      const said = timeline.filter((entry) => "id" in entry).filter(visible);
+      return { ...first, said, happened: timeline.filter((entry) => "event" in entry), partial: !!next };
+    }),
+  );
 }
 
 export function tanstackPulls({ api, site, host, repository, login }: ServiceContext): PullService {

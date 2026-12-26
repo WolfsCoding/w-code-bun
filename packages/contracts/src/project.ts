@@ -1,4 +1,7 @@
 import type { SharedPreferences } from "@w-code/preferences";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import { HyphenatedName, NonBlankString } from "./baseSchemas";
 import { previewAddress } from "./preview";
 
 export const projectColors = [
@@ -151,71 +154,97 @@ export function firstEmoji(text: string) {
   return emoji ? glyph : undefined;
 }
 
+const line = (limit: number) =>
+  NonBlankString.check(
+    Schema.isMaxLength(limit),
+    Schema.makeFilter((text) => !/\p{Cc}/u.test(text)),
+  );
+const Preview = Schema.Trim.check(
+  Schema.isMaxLength(2048),
+  Schema.makeFilter((url) => !url || !!previewAddress(url)),
+);
+const decodeAction = Schema.decodeUnknownOption(
+  Schema.Struct({
+    id: line(64),
+    name: line(100),
+    command: line(4096),
+    icon: Schema.Literals(actionIcons),
+    shortcut: Schema.optional(line(40)),
+    runOnWorktreeCreate: Schema.optional(Schema.Boolean),
+    async: Schema.optional(Schema.Boolean),
+    runOnSettle: Schema.optional(Schema.Boolean),
+    stopOnSettle: Schema.optional(Schema.Boolean),
+    previewUrl: Schema.optional(Preview),
+    autoOpenPreview: Schema.optional(Schema.Boolean),
+  }),
+);
+
 /** `value` as actions the host may save, or undefined when one of them is not valid. */
 export function parseProjectActions(value: unknown): ProjectAction[] | undefined {
   if (!Array.isArray(value) || value.length > 100) return;
-  const line = (text: unknown, limit: number): text is string =>
-    typeof text === "string" && !!text.trim() && text.length <= limit && !/\p{Cc}/u.test(text);
   const actions: ProjectAction[] = [];
+  const ids = new Set<string>();
   for (const item of value) {
-    if (!item || typeof item !== "object") return;
-    const { id, name, command, icon, shortcut } = item as Record<string, unknown>;
-    if (!line(id, 64) || !line(name, 100) || !line(command, 4096)) return;
-    if (!actionIcons.includes(icon as ActionIcon) || actions.some((other) => other.id === id)) return;
-    if (shortcut !== undefined && !line(shortcut, 40)) return;
-    const options = parseActionOptions(item);
-    if (!options) return;
-    const action = { id, name: name.trim(), command: command.trim(), icon: icon as ActionIcon };
-    actions.push({ ...action, ...(shortcut !== undefined && { shortcut }), ...options });
+    const decoded = decodeAction(item);
+    if (Option.isNone(decoded)) return;
+    const {
+      id,
+      name,
+      command,
+      icon,
+      shortcut,
+      runOnWorktreeCreate,
+      async: wait,
+      runOnSettle,
+      stopOnSettle,
+      previewUrl,
+      autoOpenPreview,
+    } = decoded.value;
+    if (ids.has(id)) return;
+    ids.add(id);
+    // Keep only deviations from the defaults. Approval never comes from the caller.
+    actions.push({
+      id,
+      name: name.trim(),
+      command: command.trim(),
+      icon,
+      ...(shortcut !== undefined && { shortcut }),
+      ...(runOnWorktreeCreate && { runOnWorktreeCreate, ...(wait === false && { async: wait }) }),
+      ...(runOnSettle && { runOnSettle }),
+      ...(stopOnSettle && { stopOnSettle }),
+      ...(previewUrl && { previewUrl, ...(autoOpenPreview && { autoOpenPreview }) }),
+    });
   }
   return actions;
 }
 
-type ActionOptions = Omit<ProjectAction, "id" | "name" | "command" | "icon" | "shortcut" | "allowed">;
-/** When an action runs by itself and what it previews. Only what differs from the default is kept. */
-function parseActionOptions(item: object): ActionOptions | undefined {
-  const { runOnWorktreeCreate, runOnSettle, stopOnSettle, previewUrl, autoOpenPreview } = item as Record<
-    string,
-    unknown
-  >;
-  const wait = "async" in item ? item.async : undefined;
-  const switches = [runOnWorktreeCreate, runOnSettle, stopOnSettle, autoOpenPreview, wait];
-  if (switches.some((value) => value !== undefined && typeof value !== "boolean")) return;
-  const preview = typeof previewUrl === "string" ? previewUrl.trim() : previewUrl;
-  if (preview !== undefined && preview !== "")
-    if (typeof preview !== "string" || preview.length > 2048 || !previewAddress(preview)) return;
-  return {
-    ...(runOnWorktreeCreate === true && { runOnWorktreeCreate, ...(wait === false && { async: wait }) }),
-    ...(runOnSettle === true && { runOnSettle }),
-    ...(stopOnSettle === true && { stopOnSettle }),
-    ...(preview && { previewUrl: preview, ...(autoOpenPreview === true && { autoOpenPreview }) }),
-  };
-}
-
-const isColor = (value: unknown): value is ProjectColor => projectColors.includes(value as ProjectColor);
+const Color = Schema.Literals(projectColors);
+const decodeIcon = Schema.decodeUnknownOption(
+  Schema.Union([
+    Schema.Struct({ kind: Schema.Literal("glyph"), name: HyphenatedName, color: Color }),
+    Schema.Struct({
+      kind: Schema.Literal("emoji"),
+      emoji: Schema.String.check(Schema.makeFilter((emoji) => firstEmoji(emoji) === emoji)),
+    }),
+    Schema.Struct({ kind: Schema.Literal("monogram"), text: Schema.String, color: Color }),
+    Schema.Struct({
+      kind: Schema.Literal("file"),
+      path: Schema.NonEmptyString.check(
+        Schema.isMaxLength(1024),
+        Schema.makeFilter((path) => !!imageType(path)),
+      ),
+    }),
+  ]),
+);
 
 /** `value` as an icon the host may save, or undefined when it is not one. */
 export function parseProjectIcon(value: unknown): ProjectIcon | undefined {
-  if (!value || typeof value !== "object") return;
-  const icon = value as Record<string, unknown>;
-  if (icon.kind === "glyph") {
-    const { name, color } = icon;
-    if (typeof name !== "string" || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name) || name.length > 64) return;
-    return isColor(color) ? { kind: "glyph", name, color } : undefined;
-  }
-  if (icon.kind === "emoji") {
-    const emoji = typeof icon.emoji === "string" ? firstEmoji(icon.emoji) : undefined;
-    return emoji && emoji === icon.emoji ? { kind: "emoji", emoji } : undefined;
-  }
-  if (icon.kind === "monogram") {
-    const text = typeof icon.text === "string" ? monogramText(icon.text) : undefined;
-    return text && isColor(icon.color) ? { kind: "monogram", text, color: icon.color } : undefined;
-  }
-  if (icon.kind === "file") {
-    const { path } = icon;
-    if (typeof path !== "string" || !path || path.length > 1024 || !imageType(path)) return;
-    return { kind: "file", path };
-  }
+  const decoded = decodeIcon(value);
+  if (Option.isNone(decoded)) return;
+  const icon = decoded.value;
+  if (icon.kind !== "monogram") return icon;
+  const text = monogramText(icon.text);
+  return text ? { ...icon, text } : undefined;
 }
 
 /** The file in a project's folder that shares its actions with everyone who opens the project. */
@@ -234,26 +263,29 @@ export type ProjectConfig = {
 };
 
 const threadStarts = { local: "checkout", worktree: "worktree" } as const;
-const submoduleModes = ["none", "top-level", "recursive"] as const;
+const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
+const isConfig = Schema.is(Schema.Record(Schema.String, Schema.Unknown));
+const isScripts = Schema.is(Schema.Array(Schema.Unknown).check(Schema.isMaxLength(50)));
+const isFolders = Schema.is(Schema.Array(Schema.String).check(Schema.isMaxLength(200)));
+const isPath = Schema.is(line(1024));
+const isStart = Schema.is(Schema.Literals(["local", "worktree"]));
+const isSubmodules = Schema.is(Schema.Literals(["none", "top-level", "recursive"]));
 
 /** Reads the text of `w.json`. The first mistake in it is thrown and nothing of it is used. */
 export function parseProjectConfig(text: string): ProjectConfig {
-  let config: unknown;
-  try {
-    config = JSON.parse(text.replace(/^\uFEFF/, ""));
-  } catch {
-    throw Error("is not valid JSON.");
-  }
-  if (!config || typeof config !== "object" || Array.isArray(config)) throw Error("holds no settings.");
+  if (typeof text !== "string") throw Error("is not valid JSON.");
+  const config = decodeJson(text.replace(/^\uFEFF/, ""));
+  if (Option.isNone(config)) throw Error("is not valid JSON.");
+  if (!isConfig(config.value)) throw Error("holds no settings.");
   const {
     scripts = [],
     ignoreRepositories = [],
     iconPath,
     worktreeSparsePatternsPath: sparse,
     defaultThreadEnvMode: start,
-    worktreeSubmodules,
-  } = config as Record<string, unknown>;
-  if (!Array.isArray(scripts) || scripts.length > 50) throw Error("needs a list of up to 50 scripts.");
+    worktreeSubmodules: submodules,
+  } = config.value;
+  if (!isScripts(scripts)) throw Error("needs a list of up to 50 scripts.");
   const names = new Set<string>();
   const actions = scripts.map((script: unknown, index) => {
     const item = { icon: "play", ...(script as Record<string, unknown> | null) };
@@ -270,25 +302,17 @@ export function parseProjectConfig(text: string): ProjectConfig {
     names.add(name);
     return action;
   });
-  if (
-    !Array.isArray(ignoreRepositories) ||
-    ignoreRepositories.length > 200 ||
-    !ignoreRepositories.every((path) => typeof path === "string")
-  )
-    throw Error("needs a list of folders in ignoreRepositories.");
+  if (!isFolders(ignoreRepositories)) throw Error("needs a list of folders in ignoreRepositories.");
   const ignored = ignoreRepositories.map((path) =>
     path.replaceAll("\\", "/").replace(/^\.\//, "").replace(/\/+$/, ""),
   );
-  const isPath = (path: unknown): path is string =>
-    typeof path === "string" && !!path.trim() && path.length <= 1024 && !/\p{Cc}/u.test(path);
   if (iconPath !== undefined && !(isPath(iconPath) && imageType(iconPath)))
     throw Error("needs the path of an image in iconPath.");
   if (sparse !== undefined && !isPath(sparse))
     throw Error("needs the path of a file in worktreeSparsePatternsPath.");
-  if (start !== undefined && start !== "local" && start !== "worktree")
+  if (start !== undefined && !isStart(start))
     throw Error('needs "local" or "worktree" in defaultThreadEnvMode.');
-  const submodules = submoduleModes.find((mode) => mode === worktreeSubmodules);
-  if (worktreeSubmodules !== undefined && !submodules)
+  if (submodules !== undefined && !isSubmodules(submodules))
     throw Error('needs "none", "top-level" or "recursive" in worktreeSubmodules.');
   const settings: SharedPreferences = {
     ...(start && { threadStart: threadStarts[start] }),

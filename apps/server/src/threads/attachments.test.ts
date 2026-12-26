@@ -40,6 +40,21 @@ test("a file arrives in parts, and a part that does not follow the last one is r
   await expect(write("../" + upload, "a.txt", 0, "x")).rejects.toThrow("Invalid attachment");
 });
 
+test("only one concurrent retry can append at a given offset", async () => {
+  const upload = crypto.randomUUID();
+  const path = await write(upload, "part", 0, "A");
+  const results = await Promise.allSettled([
+    write(upload, "part", 1, "B"),
+    write(upload, "part", 1, "B"),
+  ]);
+  expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+  expect(String(results.find((result) => result.status === "rejected")?.reason)).toContain(
+    "interrupted",
+  );
+  await write(upload, "part", 2, "C");
+  expect(readFileSync(path, "utf8")).toBe("ABC");
+});
+
 test("a copy lies in the profile whatever its name says", async () => {
   const path = await write(crypto.randomUUID(), "../../start: me?.txt", 0, "x");
   expect(basename(path)).toBe("start_ me_.txt");

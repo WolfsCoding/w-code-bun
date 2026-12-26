@@ -1,3 +1,5 @@
+import * as Effect from "effect/Effect";
+import { scriptWorker, WorkerFailure } from "./language/worker";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { unchangedEdges, type Selection } from "./model";
 import workerSource from "./regex.worker.js" with { type: "text" };
@@ -119,33 +121,35 @@ export function useMatches(text: string, search: Search | null, scope?: Selectio
       return;
     }
     // A user expression can backtrack indefinitely. Cancel on edit, close or timeout.
-    const current = request;
-    const url = URL.createObjectURL(new Blob([workerSource], { type: "text/javascript" }));
-    let worker: Worker | undefined;
-    let stopped = false;
-    function stop() {
-      if (stopped) return;
-      stopped = true;
-      clearTimeout(timer);
-      worker?.terminate();
-      URL.revokeObjectURL(url);
-    }
-    function finish(result: Result) {
-      if (stopped) return;
-      stop();
-      setResponse({ request: current, result });
-    }
-    const timer = setTimeout(() => finish({ matches: [], error: "Regular expression timed out" }), 1500);
-    const failed = () => finish({ matches: [], error: "Regular expression search unavailable" });
-    try {
-      worker = new Worker(url, { name: "W Code Find" });
-      worker.onmessage = (e) => finish(e.data);
-      worker.onerror = failed;
-      worker.postMessage({ ...request, text: request.text.slice(request.start, request.end) });
-    } catch {
-      failed();
-    }
-    return stop;
+    const search = Effect.acquireUseRelease(
+      scriptWorker(workerSource, "W Code Find"),
+      (worker) =>
+        Effect.callback<Result, WorkerFailure>((resume) => {
+          worker.onmessage = (event) => resume(Effect.succeed(event.data));
+          worker.onerror = (error) => resume(Effect.fail(new WorkerFailure(error)));
+          try {
+            worker.postMessage({ ...request, text: request.text.slice(request.start, request.end) });
+          } catch (error) {
+            resume(Effect.fail(new WorkerFailure(error)));
+          }
+        }),
+      (worker) => Effect.sync(() => worker.terminate()),
+    );
+    return Effect.runCallback(
+      search.pipe(
+        Effect.timeout(1500),
+        Effect.catch((error) =>
+          Effect.succeed<Result>({
+            matches: [],
+            error:
+              error instanceof WorkerFailure
+                ? "Regular expression search unavailable"
+                : "Regular expression timed out",
+          }),
+        ),
+        Effect.map((result) => setResponse({ request, result })),
+      ),
+    );
   }, [request]);
   // Rebase from the last painted edit, even when several edits in different
   // parts of the document land before the next worker can finish.

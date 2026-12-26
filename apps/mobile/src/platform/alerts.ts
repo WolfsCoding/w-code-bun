@@ -35,7 +35,8 @@ export const alerts: Alerts = {
       tell(first);
       Notifications.clearLastNotificationResponse();
     }
-    Notifications.addNotificationResponseReceivedListener(tell);
+    const subscription = Notifications.addNotificationResponseReceivedListener(tell);
+    return () => subscription.remove();
   },
   hideWhile(isShown) {
     Notifications.setNotificationHandler({

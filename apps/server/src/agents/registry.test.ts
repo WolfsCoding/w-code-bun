@@ -40,7 +40,7 @@ beforeEach(async () => {
   open();
 });
 afterEach(async () => {
-  clis.close();
+  await clis.close();
   registry.close();
   db.close();
   source.stop();
@@ -154,4 +154,38 @@ test("an edited account keeps its agent, and a program of the user's goes before
   // Only the host makes an account from an agent.
   const made = { ...entry, id: undefined, name: "Other", registry: "parrot" };
   expect(await failureOf(accounts.save(made))).toContain("Enter the command");
+});
+
+test("concurrent registry lookups share a failed request and retry on the next lookup", async () => {
+  registry.close();
+  let attempts = 0;
+  registry = agentRegistry({
+    root,
+    accounts,
+    allowed: () => true,
+    source: (url) => source.redirect(++attempts === 1 ? "https://missing" : url),
+  });
+  const errors = await Promise.all([failureOf(registry.list()), failureOf(registry.find("parrot"))]);
+  expect(errors[0]).toContain("answered with 404");
+  expect(errors[1]).toBe(errors[0]);
+  expect(attempts).toBe(1);
+  expect((await registry.find("parrot")).version).toBe("1.0.0");
+  expect(attempts).toBe(2);
+});
+
+test("cancelling a download cleans the new version before releasing the install lock", async () => {
+  await registry.add("parrot");
+  const before = registry.installed("parrot");
+  const directory = join(root, "parrot");
+  const kept = await readdir(directory);
+  const stop = new AbortController();
+  const install = registry.install("parrot", stop.signal, (line) => {
+    if (line.startsWith("\r")) stop.abort();
+  });
+  await expect(install).rejects.toMatchObject({ name: "AbortError" });
+  expect(stop.signal.aborted).toBeTrue();
+  expect(await readdir(directory)).toEqual(kept);
+  expect(registry.installed("parrot")).toEqual(before);
+  await registry.install("parrot", new AbortController().signal);
+  expect(registry.installed("parrot")!.path).not.toBe(before!.path);
 });

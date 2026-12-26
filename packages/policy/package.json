@@ -14,7 +14,8 @@
     "@w-code/agents": "workspace:*",
     "@w-code/contracts": "workspace:*",
     "@w-code/preferences": "workspace:*",
-    "@w-code/themes": "workspace:*"
+    "@w-code/themes": "workspace:*",
+    "effect": "catalog:"
   },
   "devDependencies": {
     "@types/bun": "catalog:",

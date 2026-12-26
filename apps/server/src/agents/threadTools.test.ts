@@ -1,8 +1,11 @@
 import { expect, test } from "bun:test";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Scope from "effect/Scope";
 import { snoozeForever } from "@w-code/preferences/snooze";
 import type { Project, State, Thread } from "@w-code/contracts";
 import { threadEdits } from "../threads/threadEdits";
-import type { AgentTool, Caller } from "./agentServer";
+import { agentServer, type AgentTool, type Caller } from "./agentServer";
 import { threadTools } from "./threadTools";
 
 const thread = (id: string, patch: Partial<Thread> = {}): Thread => ({
@@ -20,12 +23,22 @@ const answered = (turnId: string, text = "Done"): Thread["messages"] => [
 ];
 
 function setup(...threads: Thread[]) {
+  const scope = Scope.makeUnsafe();
   let state = { threads: [thread("mine", { sessionId: "s" }), ...threads] } as State;
   const running = new Set(["mine"]);
   const started: [string, string | undefined, string][] = [];
   const cancelled: string[] = [];
+  let pendingSave: PromiseWithResolvers<void> | undefined;
   const edits = threadEdits({
-    store: { read: () => state, write: (next) => void (state = next), open: () => [] },
+    store: {
+      read() {
+        if (!pendingSave) return state;
+        pendingSave.resolve();
+        return { ...state, threads: [] };
+      },
+      write: (next) => void (state = next),
+      open: () => [],
+    },
     reload() {},
     unsaved: () => [],
     delivered() {},
@@ -33,6 +46,7 @@ function setup(...threads: Thread[]) {
   const changed = Promise.withResolvers<void>();
   const tools = new Map<string, AgentTool>(
     threadTools({
+      scope,
       edits,
       read: async () => state.threads,
       projects: () => [{ id: "p", root: "/p", name: "P" }] as Project[],
@@ -65,6 +79,17 @@ function setup(...threads: Thread[]) {
     edits.ended(id, { turn, outcome });
   }
   return {
+    close: () => Effect.runPromise(Scope.close(scope, Exit.void)),
+    holdPersistence() {
+      pendingSave = Promise.withResolvers<void>();
+      return {
+        waiting: pendingSave.promise,
+        resume() {
+          pendingSave = undefined;
+          edits.persisted();
+        },
+      };
+    },
     find,
     save,
     finish,
@@ -83,6 +108,57 @@ function setup(...threads: Thread[]) {
 }
 /** Lets promises that are already settled run their course. */
 const settled = () => new Promise((resolve) => setImmediate(resolve));
+
+test("a cancelled MCP rename cannot commit when the page finally saves", async () => {
+  const { tools, holdPersistence, find, close } = setup();
+  const server = agentServer();
+  server.register(tools.get("rename_thread")!);
+  const controller = new AbortController();
+  const page = holdPersistence();
+  const request = new Request("http://localhost/mcp", {
+    method: "POST",
+    body: JSON.stringify({
+      id: 1,
+      method: "tools/call",
+      params: { name: "rename_thread", arguments: { title: "Cancelled" } },
+    }),
+  });
+  const response = await server.fetch(request, { ...caller, signal: controller.signal });
+  await page.waiting;
+  controller.abort(Error("Stopped during save"));
+  const answer = await response.text();
+  expect(answer).toContain("Stopped during save");
+  expect(answer).toContain('"isError":true');
+  page.resume();
+  await settled();
+  expect(find("mine").title).toBe("mine");
+  await close();
+});
+
+test("direct tool aborts prevent immediate edits and follow-ups while the page is saving", async () => {
+  for (const [name, args] of [
+    ["organize_thread", { thread: "other", action: "pin" }],
+    ["group_threads", { threads: ["other", "mine"], group: "Group" }],
+    ["set_thread_model", { thread: "other", model: "sonnet" }],
+    ["move_thread_to_worktree", { thread: "other", branch: "new", next: "Continue" }],
+  ] as const) {
+    const original = thread("other");
+    const { tools, holdPersistence, find, started, close } = setup(original);
+    const page = holdPersistence();
+    const stop = new AbortController();
+    const pending = tools.get(name)!.run(args, caller, stop.signal);
+    await page.waiting;
+    const reason = Error("Aborted " + name);
+    stop.abort(reason);
+    await expect(pending).rejects.toBe(reason);
+    page.resume();
+    await settled();
+    expect(find("other")).toEqual(original);
+    expect(find("mine").group).toBeUndefined();
+    expect(started).toEqual([]);
+    await close();
+  }
+});
 
 test("no tool reaches a thread that may do more, and none is offered to a delegate", async () => {
   const { call, tools, find } = setup(thread("wide", { access: "full-access" }));
@@ -127,6 +203,19 @@ test("the own thread settles only after its turn completed and was saved", async
   save("mine", { messages: answered("1") });
   await settled();
   expect(find("mine").settled).toBe(true);
+});
+
+test("closing the host interrupts pending after-turn edits", async () => {
+  const { call, close, finish, save, find, started } = setup();
+  await call("organize_thread", { action: "archive" });
+  await call("move_thread_to_worktree", { branch: "new", next: "Follow up" });
+  await close();
+  finish("mine", "1", "completed");
+  save("mine", { messages: answered("1") });
+  await settled();
+  expect(find("mine").archivedAt).toBeUndefined();
+  expect(find("mine").worktree).toBeUndefined();
+  expect(started).toEqual([]);
 });
 
 test("a failed turn, a waiting message or a later call leaves the own thread active", async () => {
@@ -185,6 +274,23 @@ test("waiting returns the answer once the thread is done", async () => {
   finish("other", "7", "completed");
   expect(await waiting).toMatchObject({ state: "idle", turn: "completed", answer: "All green" });
   expect(await call("wait_for_thread", { thread: "other" })).toMatchObject({ answer: "All green" });
+});
+
+test("disconnecting one Effect waiter leaves the turn and another subscriber alone", async () => {
+  const { tools, running, cancelled, finish, save, call } = setup(thread("other"));
+  running.add("other");
+  const first = new AbortController();
+  const wait = tools.get("wait_for_thread")!.run.effect!;
+  const pending = Effect.runPromise(wait({ thread: "other" }, caller, first.signal));
+  const other = call("wait_for_thread", { thread: "other" });
+  await settled();
+  const reason = Error("Disconnected");
+  first.abort(reason);
+  await expect(pending).rejects.toBe(reason);
+  expect(cancelled).toEqual([]);
+  save("other", { messages: answered("7") });
+  finish("other", "7", "completed");
+  expect(await other).toMatchObject({ state: "idle", answer: "Done" });
 });
 
 test("stopping asks more for another folder and leaves tasks to cancel_task", async () => {

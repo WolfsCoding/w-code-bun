@@ -3,15 +3,19 @@ import { join } from "node:path";
 import { rm } from "node:fs/promises";
 import { chromium } from "playwright";
 import { startHost } from "@w-code/server";
+import { withCleanup } from "../cleanup";
 import { fixture } from "@w-code/testing/fixture";
 import { choose } from "@w-code/testing/ui";
 import { repoPath } from "@w-code/testing/repo";
 
 // Run after build:web. Changes shortcuts on the Hotkeys page and presses them in the workbench.
 const project = await fixture();
-const host = startHost({ ...project, assets: repoPath("dist"), terminal: true });
-const browser = await chromium.launch();
-try {
+await withCleanup(async (defer) => {
+  defer(() => rm(project.profile, { recursive: true, force: true }));
+  const host = startHost({ ...project, assets: repoPath("dist"), terminal: true });
+  defer(() => host.close());
+  const browser = await chromium.launch();
+  defer(() => browser.close());
   const context = await browser.newContext({
     viewport: { width: 1550, height: 900 },
     colorScheme: "dark",
@@ -208,8 +212,4 @@ try {
   assert.equal(overflow, false, "Rows fit a narrow window");
   assert.deepEqual(errors, []);
   console.log("Hotkeys: search, recording, conditions, extra shortcuts, removal and reset passed.");
-} finally {
-  await browser.close();
-  host.close();
-  await rm(project.profile, { recursive: true, force: true });
-}
+});

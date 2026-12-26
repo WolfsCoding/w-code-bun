@@ -1,3 +1,4 @@
+import { Effect } from "effect";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -196,66 +197,95 @@ export function failure(provider: Provider, detail: string) {
 }
 export const limit = (line: string) => (line.length > 200 ? line.slice(0, 200) + "…" : line);
 
-/** Asks a provider's CLI once for a few short text fields. It keeps no session and has no tools. */
-export async function generateTextWith<Key extends string>(
+const io = <A>(work: () => Promise<A>) =>
+  Effect.tryPromise({
+    try: work,
+    catch: (cause) => (cause instanceof Error ? cause : Error(String(cause))),
+  });
+
+/** The process must release its working directory before the temporary files are removed. */
+export function generateTextEffect<Key extends string>(
   request: TextRequest<Key>,
   how: string[] | Launch,
-): Promise<Record<Key, string>> {
-  const { provider, keys, schemas, signal } = request;
-  const { args: _, ...launch } = toLaunch(how);
-  if (!launch.command.length) throw new TextError(`${names[provider]} is not installed.`);
-  const redact = redactor(launch);
-  signal.throwIfAborted();
-  const dir = await mkdtemp(join(tmpdir(), "wcb-text-"));
-  try {
-    const files = { instructions: join(dir, "instructions.md"), schema: join(dir, "schema.json") };
-    const cwd = join(dir, "empty");
-    await Promise.all([
-      mkdir(cwd),
-      writeFile(files.instructions, ROLE),
-      writeFile(files.schema, schemaOf(keys, schemas)),
-    ]);
-    const args = textArgs(request, files);
-    signal.throwIfAborted();
-    const child = Bun.spawn(commandLine(launch, args), {
-      cwd,
-      env: { ...envOf(launch), CLAUDE_CODE_DISABLE_CLAUDE_MDS: "1" },
-      stdin: new TextEncoder().encode(request.prompt),
-      stdout: "pipe",
-      stderr: "pipe",
-      maxBuffer: 4 * 1024 * 1024,
-    });
-    const stop = () => stopProcess(child);
-    let late = false;
-    const timer = setTimeout(() => {
-      late = true;
-      stop();
-    }, request.timeout);
-    signal.addEventListener("abort", stop, { once: true });
-    try {
-      const [output, problems, exitCode] = await Promise.all([
-        new Response(child.stdout).text(),
-        new Response(child.stderr).text(),
-        child.exited,
-      ]);
+) {
+  return Effect.scoped(
+    Effect.gen(function* () {
+      const { provider, keys, schemas, signal } = request;
+      const { args: _, ...launch } = toLaunch(how);
+      if (!launch.command.length)
+        return yield* Effect.fail(new TextError(`${names[provider]} is not installed.`));
+      const redact = redactor(launch);
+      if (signal.aborted) return yield* Effect.fail(signal.reason as Error);
+      const dir = yield* Effect.acquireRelease(
+        io(() => mkdtemp(join(tmpdir(), "wcb-text-"))),
+        (dir) => Effect.ignore(io(() => rm(dir, { recursive: true, force: true, maxRetries: 5 }))),
+      );
+      const files = { instructions: join(dir, "instructions.md"), schema: join(dir, "schema.json") };
+      const cwd = join(dir, "empty");
+      yield* Effect.all(
+        [
+          io(() => mkdir(cwd)),
+          io(() => writeFile(files.instructions, ROLE)),
+          io(() => writeFile(files.schema, schemaOf(keys, schemas))),
+        ],
+        { concurrency: "unbounded" },
+      ).pipe(Effect.uninterruptible);
+      const child = yield* Effect.acquireRelease(
+        Effect.try({
+          try: () => {
+            const args = textArgs(request, files);
+            signal.throwIfAborted();
+            return Bun.spawn(commandLine(launch, args), {
+              cwd,
+              env: { ...envOf(launch), CLAUDE_CODE_DISABLE_CLAUDE_MDS: "1" },
+              stdin: new TextEncoder().encode(request.prompt),
+              stdout: "pipe",
+              stderr: "pipe",
+              maxBuffer: 4 * 1024 * 1024,
+            });
+          },
+          catch: (cause) => (cause instanceof Error ? cause : Error(String(cause))),
+        }),
+        (child) => Effect.promise(() => stopProcess(child)),
+      );
+      const stop = () => stopProcess(child);
+      signal.addEventListener("abort", stop, { once: true });
+      yield* Effect.addFinalizer(() => Effect.sync(() => signal.removeEventListener("abort", stop)));
+      // Drain both streams after a timeout so any usage already reported is still counted.
+      let late = false;
+      yield* Effect.forkScoped(
+        Effect.sleep(request.timeout).pipe(
+          Effect.andThen(
+            Effect.sync(() => {
+              late = true;
+              void stop();
+            }),
+          ),
+        ),
+      );
+      const [output, problems, exitCode] = yield* Effect.all(
+        [
+          io(() => new Response(child.stdout).text()),
+          io(() => new Response(child.stderr).text()),
+          io(() => child.exited),
+        ],
+        { concurrency: "unbounded" },
+      );
       const answer = readAnswer(provider, output);
       if (answer.usage) request.spent?.(answer.usage);
-      signal.throwIfAborted();
-      if (late) throw new TextError(`${names[provider]} took too long to answer.`);
+      if (signal.aborted) return yield* Effect.fail(signal.reason as Error);
+      if (late) return yield* Effect.fail(new TextError(`${names[provider]} took too long to answer.`));
       if (answer.error || exitCode !== 0)
-        throw new TextError(failure(provider, redact(answer.error ?? problems)));
+        return yield* Effect.fail(new TextError(failure(provider, redact(answer.error ?? problems))));
       const fields = readFields(answer.value, keys, schemas);
-      if (!fields) throw new TextError(`${names[provider]} gave no usable answer.`);
+      if (!fields) return yield* Effect.fail(new TextError(`${names[provider]} gave no usable answer.`));
       return fields;
-    } finally {
-      clearTimeout(timer);
-      signal.removeEventListener("abort", stop);
-      stop();
-    }
-  } finally {
-    // Windows can hold the folder of a process that was just stopped. The system clears it later.
-    await rm(dir, { recursive: true, force: true, maxRetries: 5 }).catch(() => {});
-  }
+    }),
+  );
+}
+
+export function generateTextWith<Key extends string>(request: TextRequest<Key>, how: string[] | Launch) {
+  return Effect.runPromise(generateTextEffect(request, how));
 }
 
 export function generateText<Key extends string>(request: TextRequest<Key>, launch?: Launch) {

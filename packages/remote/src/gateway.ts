@@ -1,9 +1,11 @@
+import { Context, Effect, Exit, Fiber, FiberSet, Layer, Scope, Semaphore } from "effect";
+import type { GuestShare } from "./guests";
 import type { ServerWebSocket } from "bun";
 import type { Socket } from "node:net";
 import { addresses, isOwnHost, mayConnect, ownNames } from "./network";
 import { UnknownPage } from "@w-code/contracts/sync";
-import { dialLocal, servePort, tunnelPort, type ServedPort } from "./ports";
-import { Refused, type RemoteStore } from "./store";
+import { dialLocalEffect, servePort, tunnelPort, type ServedPort } from "./ports";
+import { attempt, PairedDevices, Refused, RemoteError, waitFor, type RemoteStore } from "./store";
 import type { Device, Endpoint, HostDescriptor, NetworkMode, PairReply } from "./types";
 
 /** Every socket names the session it was opened with, so that revoking it closes the socket. */
@@ -81,12 +83,21 @@ export async function smallJson(request: Request, limit?: number): Promise<Recor
  * needed, and on the network only in the mode the user chose. See "Remote access" in
  * docs/architecture.md for the rules.
  */
-export function createGateway(deps: GatewayDeps) {
-  const { store, bind = everywhere as NonNullable<GatewayDeps["bind"]> } = deps;
+const makeGateway = Effect.fn("Gateway.make")(function* (
+  deps: Omit<GatewayDeps, "store">,
+  guests?: GuestShare["Service"],
+) {
+  const devices = yield* PairedDevices;
+  const { store } = devices;
+  const { bind = everywhere as NonNullable<GatewayDeps["bind"]> } = deps;
+  const lifetime = yield* Effect.scope;
+  const changes = yield* Semaphore.make(1);
   let servers: Bun.Server<SocketData>[] = [];
+  let closed = false;
+  let changing = false;
   let mode: NetworkMode = "off";
   let problem: string | undefined;
-  let retry: Timer | undefined;
+  let retry: Fiber.Fiber<void> | undefined;
   const sockets = new Map<string, Set<ServerWebSocket<SocketData>>>();
   const streams = new Map<string, Set<() => void>>();
 
@@ -129,91 +140,95 @@ export function createGateway(deps: GatewayDeps) {
     });
     return new Response(body, { headers: response.headers });
   }
-  const signedIn = (token: string | undefined) => {
-    const device = store.device(token);
-    if (!device) throw new Refused(401, "This device is not paired, or its access was revoked.");
-    return device;
-  };
-
-  async function openPort(request: Request, port: number, accept: Upgrade) {
+  const openPort = Effect.fn("Gateway.openPort")(function* (
+    request: Request,
+    port: number,
+    accept: Upgrade,
+  ) {
     const allowed = () => {
       if (!store.settings().devServers)
         throw new Refused(403, "That computer does not share its dev servers.");
     };
-    allowed();
+    yield* attempt(allowed);
     if ([...deps.ownPorts(), ...servers.map((server) => server.port)].includes(port))
-      throw new Refused(403, "This is W Code's own port.");
-    const socket = await dialLocal(port, deps.loopback);
-    if (!socket) throw new Refused(404, "Nothing listens on this port.");
-    try {
-      allowed();
-      if (accept(request, { local: { socket } }, { "sec-websocket-protocol": protocolHeader })) return;
-    } catch (error) {
-      socket.destroy();
-      throw error;
-    }
-    socket.destroy();
-    return new Response(null, { status: 400 });
-  }
-
-  async function handle(
+      return yield* Effect.fail(new Refused(403, "This is W Code's own port."));
+    const socket = yield* dialLocalEffect(port, deps.loopback);
+    if (!socket) return yield* Effect.fail(new Refused(404, "Nothing listens on this port."));
+    return yield* attempt(() => {
+      let accepted = false;
+      try {
+        allowed();
+        accepted = accept(request, { local: { socket } }, { "sec-websocket-protocol": protocolHeader });
+        if (!accepted) return new Response(null, { status: 400 });
+      } finally {
+        if (!accepted) socket.destroy();
+      }
+    });
+  });
+  const handle = Effect.fn("Gateway.request")(function* (
     request: Request,
     server: Bun.Server<SocketData>,
-  ): Promise<Response | undefined> {
+  ) {
     const peer = server.requestIP(request)?.address ?? "";
     if (!mayConnect(mode, peer)) return new Response(null, { status: 403 });
     const host = request.headers.get("host") ?? "";
     if (!isOwnHost(host, ownNames(deps.tailnetName()))) return new Response(null, { status: 403 });
     const path = new URL(request.url).pathname;
-    try {
-      const outside = deps.outside?.(request, path, peer);
-      if (outside) {
-        server.timeout(request, 0);
-        return await outside;
-      }
-      if (request.headers.get("upgrade")?.toLowerCase() === "websocket") {
-        if (isForeign(request, host)) throw new Refused(403, "Wrong origin");
-        const device = signedIn(socketToken(request));
-        const accept: Upgrade = (request, data, headers) =>
-          server.upgrade(request, { data: { ...data, device: device.id }, headers });
-        const port = tunnelPort(path);
-        if (port) return await openPort(request, port, accept);
-        if (deps.upgrade(request, path, device, accept)) return;
-        return new Response(null, { status: 404 });
-      }
-      if (request.method === "GET") {
-        if (path !== "/.well-known/w-code-bun") return await deps.asset(path, host, request);
-        const { id, label, publicKey: key } = store;
-        return Response.json({ id, label, key, protocol: 1 } satisfies HostDescriptor);
-      }
-      if (request.method !== "POST" || isForeign(request, host)) throw new Refused(403, "Wrong origin");
-      if (path === "/pair") {
-        const reply = store.pair(await smallJson(request), peer);
-        return Response.json({
-          ...reply,
-          host: { id: store.id, label: store.label },
-        } satisfies PairReply);
-      }
-      const guest = deps.guest?.(request, path, peer);
-      if (guest) return await guest;
-      const device = signedIn(/^Bearer (.+)$/.exec(request.headers.get("authorization") ?? "")?.[1]);
-      if (path === "/session")
-        return Response.json({
-          device,
-          host: { id: store.id, label: store.label },
-        } satisfies Omit<PairReply, "token">);
-      if (path === "/sign-out") {
-        store.revoke(device.id);
-        disconnect(device.id);
-        return Response.json(true);
-      }
-      if (!path.startsWith("/api/")) return new Response(null, { status: 404 });
+    const outside = deps.outside?.(request, path, peer);
+    if (outside) {
       server.timeout(request, 0);
-      return tracked(await deps.call(path.slice(5), request, device), device);
-    } catch (error) {
-      return refusal(error);
+      return yield* waitFor(() => outside);
     }
-  }
+    if (request.headers.get("upgrade")?.toLowerCase() === "websocket") {
+      if (isForeign(request, host)) return yield* Effect.fail(new Refused(403, "Wrong origin"));
+      const device = yield* devices.authenticate(socketToken(request));
+      const accept: Upgrade = (request, data, headers) =>
+        server.upgrade(request, { data: { ...data, device: device.id }, headers });
+      const port = tunnelPort(path);
+      if (port) return yield* openPort(request, port, accept);
+      if (deps.upgrade(request, path, device, accept)) return;
+      return new Response(null, { status: 404 });
+    }
+    if (request.method === "GET") {
+      if (path !== "/.well-known/w-code-bun")
+        return yield* waitFor(() => deps.asset(path, host, request));
+      const { id, label, publicKey: key } = store;
+      return Response.json({ id, label, key, protocol: 1 } satisfies HostDescriptor);
+    }
+    if (request.method !== "POST" || isForeign(request, host))
+      return yield* Effect.fail(new Refused(403, "Wrong origin"));
+    if (path === "/pair") {
+      const body = yield* waitFor(() => smallJson(request));
+      const reply = yield* devices.pair(body, peer);
+      return Response.json({
+        ...reply,
+        host: { id: store.id, label: store.label },
+      } satisfies PairReply);
+    }
+    if (guests && path.startsWith("/guest/")) return yield* guests.answer(request, path, peer);
+    const guest = deps.guest?.(request, path, peer);
+    if (guest) return yield* waitFor(() => guest);
+    const device = yield* devices.authenticate(
+      /^Bearer (.+)$/.exec(request.headers.get("authorization") ?? "")?.[1],
+    );
+    if (path === "/session")
+      return Response.json({
+        device,
+        host: { id: store.id, label: store.label },
+      } satisfies Omit<PairReply, "token">);
+    if (path === "/sign-out") {
+      yield* devices.revoke(device.id);
+      disconnect(device.id);
+      return Response.json(true);
+    }
+    if (!path.startsWith("/api/")) return new Response(null, { status: 404 });
+    server.timeout(request, 0);
+    const response = yield* Effect.tryPromise({
+      try: () => deps.call(path.slice(5), request, device),
+      catch: (cause) => (cause instanceof UnknownPage ? cause : RemoteError.from(cause)),
+    });
+    return tracked(response, device);
+  });
   function disconnect(device: string) {
     for (const end of [...(streams.get(device) ?? [])]) end();
     for (const socket of [...(sockets.get(device) ?? [])]) socket.close(4001, "Access revoked");
@@ -252,16 +267,31 @@ export function createGateway(deps: GatewayDeps) {
           else local.socket.destroy();
         },
       },
-      fetch: handle,
+      fetch: (request, server) => run(handle(request, server)).catch(refusal),
     });
   }
-  function stop() {
-    clearTimeout(retry);
+  const stop = Effect.gen(function* () {
+    if (retry) yield* Fiber.interrupt(retry);
+    retry = undefined;
     const stopping = servers;
     servers = [];
-    return Promise.all(stopping.map((server) => server.stop(true)));
-  }
+    for (const open of streams.values()) for (const end of [...open]) end();
+    streams.clear();
+    yield* Effect.forEach(stopping, (server) => Effect.promise(() => server.stop(true)), {
+      concurrency: "unbounded",
+      discard: true,
+    });
+  });
+  yield* Effect.addFinalizer(() => changes.withPermit(stop));
+  const run = yield* FiberSet.makeRuntimePromise();
+  // Fence synchronous ensure calls before waiting for requests or a rebind to drain.
+  yield* Effect.addFinalizer(() =>
+    Effect.sync(() => {
+      closed = true;
+    }),
+  );
   function open(next: NetworkMode) {
+    if (closed) throw new RemoteError({ message: "W Code is closing." });
     mode = next;
     problem = undefined;
     // A port of its own the first time, then the same one, so paired devices find it again.
@@ -280,9 +310,9 @@ export function createGateway(deps: GatewayDeps) {
       problem = `Port ${saved} is used by another program. Close it, or change the port with: w-code network --port <number>`;
       // SSH and the relay ask for the port each time, so they do without the saved one.
       server = listen("127.0.0.1", 0);
-    } else if (!saved) store.save({ port: server.port! });
+    }
     servers = [server];
-    if (next === "tailnet") joinTailnet();
+    if (!saved && !problem) store.save({ port: server.port! });
   }
   /** Tailscale can start after the host, for example at sign-in. */
   function joinTailnet() {
@@ -291,12 +321,12 @@ export function createGateway(deps: GatewayDeps) {
       if (!tailnet) throw Error();
       servers.push(listen(tailnet, servers[0].port!));
       problem = undefined;
+      return true;
     } catch {
       problem = tailnet
         ? "The Tailscale address could not be opened on this port."
         : "Tailscale is not connected. Access starts once it is.";
-      retry = setTimeout(joinTailnet, 30_000);
-      retry.unref();
+      return false;
     }
   }
   return {
@@ -311,18 +341,42 @@ export function createGateway(deps: GatewayDeps) {
     },
     /** Starts the loopback listener when none runs. SSH, WSL, Tailscale Serve and the relay use it. */
     ensure() {
+      if (closed || changing) throw new RemoteError({ message: "The gateway is stopping." });
       if (!servers.length) open("off");
       return servers[0].port!;
     },
     /** Opens the gateway the way `next` says. "off" keeps loopback only while something needs it. */
-    async set(next: NetworkMode, needed: boolean) {
-      await stop();
-      if (next !== "off" || needed) open(next);
-      else {
-        mode = "off";
-        problem = undefined;
-      }
-    },
+    set: (next: NetworkMode, needed: boolean) =>
+      changes.withPermit(
+        Effect.gen(function* () {
+          if (closed) return;
+          changing = true;
+          yield* Effect.uninterruptible(stop);
+          if (closed) return;
+          if (next === "off" && !needed) {
+            mode = "off";
+            problem = undefined;
+            return;
+          }
+          yield* attempt(() => open(next));
+          if (next === "tailnet" && !joinTailnet()) {
+            retry = yield* Effect.forkIn(
+              Effect.gen(function* () {
+                do {
+                  yield* Effect.sleep(30_000);
+                } while (!joinTailnet());
+              }),
+              lifetime,
+            );
+          }
+        }).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              changing = false;
+            }),
+          ),
+        ),
+      ),
     endpoints(tailnetName: string | undefined, serve: boolean): Endpoint[] {
       if (!servers.length || mode === "off")
         return serve && tailnetName ? [{ url: "https://" + tailnetName, kind: "https" }] : [];
@@ -350,7 +404,35 @@ export function createGateway(deps: GatewayDeps) {
         else if (local || service === "browser") socket.close(1008, "Turned off");
       }
     },
-    stop,
+  };
+});
+
+export class GatewayService extends Context.Service<
+  GatewayService,
+  Effect.Success<ReturnType<typeof makeGateway>>
+>()("@w-code/remote/Gateway") {
+  static layer(deps: Omit<GatewayDeps, "store">, guests?: GuestShare["Service"]) {
+    return Layer.effect(GatewayService, makeGateway(deps, guests));
+  }
+}
+
+export function createGateway({ store, ...deps }: GatewayDeps) {
+  const lifetime = Scope.makeUnsafe();
+  const layer = GatewayService.layer(deps).pipe(Layer.provide(PairedDevices.fromStore(store)));
+  const gateway = Context.get(Effect.runSync(Layer.buildWithScope(layer, lifetime)), GatewayService);
+  return {
+    ...gateway,
+    get running() {
+      return gateway.running;
+    },
+    get port() {
+      return gateway.port;
+    },
+    get problem() {
+      return gateway.problem;
+    },
+    set: (next: NetworkMode, needed: boolean) => Effect.runPromise(gateway.set(next, needed)),
+    stop: () => Effect.runPromise(Scope.close(lifetime, Exit.void)),
   };
 }
 export type Gateway = ReturnType<typeof createGateway>;

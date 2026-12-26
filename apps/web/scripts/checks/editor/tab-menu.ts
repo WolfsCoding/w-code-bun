@@ -5,15 +5,19 @@ import { chromium } from "playwright";
 import { fixture } from "@w-code/testing/fixture";
 import { tip } from "@w-code/testing/ui";
 import { startHost } from "@w-code/server";
+import { withCleanup } from "../cleanup";
 import { repoPath } from "@w-code/testing/repo";
 
 // Run after build:web. Uses an isolated Orbit workspace and a disposable database.
 const project = await fixture();
 const file = (name: string) => join(project.root, "src", name);
 for (const name of ["a.ts", "b.ts", "c.ts"]) await Bun.write(file(name), `// ${name}\n`);
-const host = startHost({ ...project, assets: repoPath("dist") });
-const browser = await chromium.launch();
-try {
+await withCleanup(async (defer) => {
+  defer(() => rm(project.profile, { recursive: true, force: true }));
+  const host = startHost({ ...project, assets: repoPath("dist") });
+  defer(() => host.close());
+  const browser = await chromium.launch();
+  defer(() => browser.close());
   const context = await browser.newContext({
     viewport: { width: 1550, height: 824 },
     reducedMotion: "reduce",
@@ -139,8 +143,4 @@ try {
   console.log(
     "Tab menu passed: place under the clicked tab, copy, close right, others, saved and all, pins, one question for unsaved files, and split.",
   );
-} finally {
-  await browser.close();
-  host.close();
-  await rm(project.profile, { recursive: true, force: true });
-}
+});

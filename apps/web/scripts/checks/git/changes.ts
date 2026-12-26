@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { fixture } from "@w-code/testing/fixture";
 import { dismiss, tip } from "@w-code/testing/ui";
 import { startHost } from "@w-code/server";
+import { withCleanup } from "../cleanup";
 import { generateTextWith } from "@w-code/agents/textGeneration";
 import { repoPath } from "@w-code/testing/repo";
 
@@ -31,13 +32,16 @@ for (const [key, value] of Object.entries({
 }))
   git("config", key, value);
 const fake = repoPath("packages/agents/src/fixtures/fake-cli.ts");
-const host = startHost({
-  ...project,
-  assets: repoPath("dist"),
-  generate: (request) => generateTextWith(request, [process.execPath, fake, request.provider, "text"]),
-});
-const browser = await chromium.launch();
-try {
+await withCleanup(async (defer) => {
+  defer(() => rm(profile, { recursive: true, force: true }));
+  const host = startHost({
+    ...project,
+    assets: repoPath("dist"),
+    generate: (request) => generateTextWith(request, [process.execPath, fake, request.provider, "text"]),
+  });
+  defer(() => host.close());
+  const browser = await chromium.launch();
+  defer(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1550, height: 824 } });
   const failures: string[] = [];
   page.on("pageerror", (e) => {
@@ -242,8 +246,4 @@ try {
   console.log(
     "Changes UI passed: groups, checkboxes, scoped previews, index updates, commit, refresh, dirty buffers.",
   );
-} finally {
-  await browser.close();
-  host.close();
-  await rm(profile, { recursive: true, force: true });
-}
+});

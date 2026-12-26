@@ -1,3 +1,5 @@
+import { Effect, Exit, Scope } from "effect";
+import { taskError, taskIO, type TaskScope } from "./runtime";
 import type { Database } from "bun:sqlite";
 import { randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import type { TaskWebhook } from "@w-code/tasks";
@@ -20,17 +22,27 @@ const answer = ({ status, message, retryAfter }: Answer, headers: Record<string,
     },
   );
 /** The body, or undefined when it is longer than allowed. */
-async function readBody(request: Request) {
+const readBody = Effect.fn("webhook.body")(function* (request: Request) {
   if (Number(request.headers.get("content-length")) > maxWebhookBody) return;
+  if (!request.body) return Buffer.alloc(0);
+  const reader = yield* Effect.acquireRelease(
+    Effect.try({ try: () => request.body!.getReader(), catch: (cause) => taskError("body", cause) }),
+    (reader) =>
+      taskIO("cancel", () => reader.cancel()).pipe(
+        Effect.ignore,
+        Effect.ensuring(Effect.sync(() => reader.releaseLock())),
+      ),
+  );
   const chunks: Uint8Array[] = [];
   let size = 0;
-  for await (const chunk of request.body ?? []) {
-    size += chunk.byteLength;
+  while (true) {
+    const chunk = yield* taskIO("body", () => reader.read());
+    if (chunk.done) return Buffer.concat(chunks);
+    size += chunk.value.byteLength;
     if (size > maxWebhookBody) return;
-    chunks.push(chunk);
+    chunks.push(chunk.value);
   }
-  return Buffer.concat(chunks);
-}
+}, Effect.scoped);
 const same = (a: string, b: string) =>
   a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
@@ -47,6 +59,7 @@ export function webhooks(
   secrets: McpSecrets,
   signatureOf: (task: string) => WebhookSignature | undefined,
   deliver: (task: string, request: WebhookRequest, unsigned?: string) => Answer,
+  jobs: TaskScope,
 ) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS taskWebhooks(task TEXT PRIMARY KEY, secret TEXT NOT NULL);
@@ -67,29 +80,31 @@ export function webhooks(
   const renew = (task: string) => save.run(task, randomBytes(32).toString("base64url"));
   const windows = new Map<string, { since: number; count: number }>();
   const signing = (key: string) => secrets("webhook-" + key);
-  const forget = (key?: string | null) =>
-    void (
-      key &&
-      signing(key)
-        .delete()
-        .catch(() => {})
-    );
+  const removeSecret = (key: string) =>
+    taskIO("remove secret", () => signing(key).delete()).pipe(Effect.ignore);
+  function forget(key?: string | null) {
+    if (key) jobs.fork(Effect.uninterruptible(removeSecret(key)));
+  }
   /** What is wrong with the signature of a request. */
-  async function unsigned(task: string, headers: Record<string, string>, body: Uint8Array) {
+  const unsigned = Effect.fn("webhook.verify")(function* (
+    task: string,
+    headers: Record<string, string>,
+    body: Uint8Array,
+  ) {
     const signature = signatureOf(task);
     if (!signature) return;
     const key = row.get(task)?.signing;
     const secret = key
-      ? await signing(key)
-          .get()
-          .catch(() => null)
+      ? yield* taskIO("signing secret", () => signing(key).get()).pipe(
+          Effect.catch(() => Effect.succeed(null)),
+        )
       : null;
     if (!secret) return "The signing secret of this task is gone. Enter it again.";
     return signed(signature, secret, headers, body) ? undefined : "The signature is missing or wrong.";
-  }
+  });
 
   /** Answers one request, wherever it came from. The secret in its path is what lets it in. */
-  async function handle(request: Request): Promise<Response> {
+  const receive = Effect.fn("webhook.receive")(function* (request: Request) {
     const url = new URL(request.url);
     const [, root, task, secret, ...rest] = url.pathname.split("/");
     const known = root === "hooks" && task && secret && !rest.length ? row.get(task)?.secret : undefined;
@@ -106,30 +121,45 @@ export function webhooks(
         message: "Too many requests.",
         retryAfter: Math.ceil((window.since + 60000 - time) / 1000),
       });
-    const body = await readBody(request);
+    const body = yield* readBody(request);
     if (body === undefined) return answer({ status: 413, message: "The body is longer than 1 MiB." });
     const headers = Object.fromEntries(request.headers);
-    const problem = await unsigned(task, headers, body);
+    const problem = yield* unsigned(task, headers, body);
     // The secret can be replaced while a slow body arrives.
     if (row.get(task)?.secret !== known) return answer({ status: 404, message: "Not found." });
     const text = new TextDecoder().decode(body);
     return answer(deliver(task, { headers, query: url.search.slice(1), body: text }, problem));
-  }
+  });
+  let closed = false;
+  const handle = (request: Request) =>
+    closed
+      ? Promise.resolve(answer({ status: 404, message: "Not found." }))
+      : jobs.run(receive(request), request.signal);
 
+  let listener = Scope.makeUnsafe();
+  const stopping = new Set<Promise<void>>();
   let server: ReturnType<typeof Bun.serve> | undefined;
   let note: string | undefined;
   function listen() {
+    if (closed) return;
     const saved = portRow.get()?.port;
     // Below the ports systems hand out on their own, so the address is still free next time.
     const pick = () => randomInt(20000, 30000);
     for (const port of [saved ?? pick(), pick(), pick(), pick()])
       try {
-        server = Bun.serve({
-          hostname: "127.0.0.1",
-          port,
-          maxRequestBodySize: maxWebhookBody,
-          fetch: handle,
-        });
+        server = Effect.runSync(
+          Effect.acquireRelease(
+            Effect.sync(() =>
+              Bun.serve({
+                hostname: "127.0.0.1",
+                port,
+                maxRequestBodySize: maxWebhookBody,
+                fetch: handle,
+              }),
+            ),
+            (server) => Effect.promise(() => server.stop(true)),
+          ).pipe(Scope.provide(listener)),
+        );
         break;
       } catch {}
     if (!server) return;
@@ -139,10 +169,21 @@ export function webhooks(
         ? undefined
         : `Another program uses port ${saved}, so this address only works until W Code restarts.`;
   }
+  function stop() {
+    const done = Effect.runPromise(Scope.close(listener, Exit.void));
+    stopping.add(done);
+    void done.then(
+      () => stopping.delete(done),
+      () => stopping.delete(done),
+    );
+    if (!closed) listener = Scope.makeUnsafe();
+    server = undefined;
+  }
   return {
     handle,
     /** Gives these tasks a webhook, and takes it from all others. */
     sync(tasks: string[]) {
+      if (closed) return;
       const had = new Map(rows.all().map((item) => [item.task, item.signing]));
       for (const task of tasks) if (!had.delete(task)) renew(task);
       for (const [task, key] of had) {
@@ -151,24 +192,31 @@ export function webhooks(
         forget(key);
       }
       if (tasks.length && !server) listen();
-      if (!tasks.length) this.close();
+      if (!tasks.length && server) stop();
     },
     signs: (task: string) => !!row.get(task)?.signing,
     /** Puts a signing secret into the credential store. Returns what `sign` gives to a task. */
-    async keep(secret: unknown) {
+    keep: Effect.fn("webhook.keep")(function* (secret: unknown) {
       const value = typeof secret === "string" ? secret.trim() : "";
-      if (!value || value.length > maxSigningSecret) throw Error("Enter the signing secret.");
+      if (!value || value.length > maxSigningSecret)
+        return yield* Effect.fail(taskError("validate", "Enter the signing secret."));
       const key = crypto.randomUUID();
-      await signing(key).set(value);
-      return key;
-    },
+      // Hand ownership to SQLite only once sign has recorded the key.
+      return yield* Effect.acquireRelease(
+        taskIO("secret", () => signing(key).set(value)).pipe(Effect.as({ key, saved: false })),
+        (entry) => (entry.saved ? Effect.void : removeSecret(key)),
+      );
+    }),
     /** Gives a task the signing secret kept as `key` in place of the one it had, or none. */
-    sign(task: string, key: string | null) {
-      forget(row.get(task)?.signing);
-      saveSigning.run(key, task);
+    sign(task: string, entry: { key: string; saved: boolean } | null) {
+      const previous = row.get(task)?.signing;
+      const { changes } = saveSigning.run(entry?.key ?? null, task);
+      if (entry) entry.saved = changes > 0;
+      forget(previous);
     },
     /** Where senders reach a task. An address from outside this computer would be made here. */
     address(task: string, replace = false): TaskWebhook {
+      if (closed) throw Error("The webhook listener is closed.");
       if (!row.get(task)) throw Error("This task has no webhook.");
       if (!server) listen();
       if (!server) throw Error("W Code could not open a port for webhooks.");
@@ -176,9 +224,10 @@ export function webhooks(
       const url = `http://127.0.0.1:${server.port}/hooks/${task}/${row.get(task)!.secret}`;
       return { url, ...(note && { note }) };
     },
-    close() {
-      void server?.stop();
-      server = undefined;
+    async close() {
+      closed = true;
+      if (server) stop();
+      await Promise.all(stopping);
     },
   };
 }

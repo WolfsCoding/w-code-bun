@@ -1,6 +1,8 @@
+import { commandLayer } from "@w-code/forges/command";
 import { expect, test } from "bun:test";
-import type { GitHub } from "@w-code/github";
-import { linkStack, mergeStack, readStack, rebaseStack } from "./githubStack";
+import { Effect, Fiber } from "effect";
+import { githubEffects, type GitHub } from "@w-code/github";
+import { linkStack, mergeStack, mergeStackEffect, readStack, rebaseStack } from "./githubStack";
 
 const sha = (number: number) => String(number).repeat(40).slice(0, 40);
 const raw = (number: number, patch = {}) => ({
@@ -141,4 +143,30 @@ test("stacking follows the base branches down and joins a stack that is there", 
   const alone = github({ "pulls/3": based(3, "release"), [headed("release")]: [] });
   await expect(linkStack(alone.client, 3)).rejects.toThrow("No open pull request merges release");
   expect([...taken.writes, ...alone.writes]).toEqual([]);
+});
+
+test("interrupting a pending stack merge stops polling and never repeats the write", async () => {
+  const { client, writes } = github(
+    { "stacks?2": stack(raw(1), raw(2)) },
+    { status: "pending", details: { uuid: "pending" } },
+  );
+  const waiting = Promise.withResolvers<void>();
+  const pause = Promise.withResolvers<void>();
+  const reads: string[] = [];
+  const original = client.get;
+  client.get = <T>(path: string, query?: Record<string, string>) => {
+    reads.push(path);
+    return original<T>(path, query);
+  };
+  const mergeWork = mergeStackEffect(githubEffects(client), 2, { ...merge, heads: heads(1, 2) }, () => {
+    waiting.resolve();
+    return pause.promise;
+  });
+  const fiber = Effect.runFork(mergeWork.pipe(Effect.provide(commandLayer)));
+  await waiting.promise;
+  await Effect.runPromise(Fiber.interrupt(fiber));
+  pause.resolve();
+  await Promise.resolve();
+  expect(reads).toEqual(["stacks"]);
+  expect(writes).toHaveLength(1);
 });

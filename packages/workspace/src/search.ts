@@ -1,8 +1,10 @@
+import { Effect, Fiber, type Scope } from "effect";
+import { attempt, type WorkspaceError } from "./effects";
 import ignore from "ignore";
 import type { Workspace } from ".";
 import type { SearchOptions, SearchResults } from "@w-code/contracts/search";
 import { createTextSearch } from "./searchText";
-import { ignoredPaths } from "./git";
+import { ignoredPathsEffect } from "./git";
 
 const excludedFolders = new Set([
   "node_modules",
@@ -38,19 +40,20 @@ function decision(rules: Rules, path: string) {
   }
 }
 
-export async function searchContents(
-  ws: Workspace,
+export const searchEffect = Effect.fn("Workspace.search")(function* (
+  ws: Pick<Workspace["effects"], "read" | "list">,
   root: string,
   options: SearchOptions,
-  signal?: AbortSignal,
   legacy = false,
 ) {
   const results: SearchResults = { groups: [], truncated: false };
   if (!options.query.trim()) return results;
-  const { scan } = createTextSearch(options, results, legacy);
+  const { scan, include, exclude } = yield* attempt("search.compile", () => ({
+    ...createTextSearch(options, results, legacy),
+    include: patterns(options.include),
+    exclude: patterns(options.exclude),
+  }));
   const bufferPaths = new Set(options.bufferPaths);
-  const include = patterns(options.include);
-  const exclude = patterns(options.exclude);
   const scope = options.paths && new Set(options.paths);
   function parents(paths?: Set<string>) {
     const folders = new Set<string>();
@@ -64,16 +67,14 @@ export async function searchContents(
   const bufferFolders = parents(bufferPaths);
   let diskFull = false;
   const useIgnore = options.useIgnore !== false;
-  signal?.throwIfAborted();
   const ignored = useIgnore
-    ? await ignoredPaths(root).catch(() => new Set<string>())
+    ? yield* ignoredPathsEffect(root).pipe(Effect.orElseSucceed(() => new Set<string>()))
     : new Set<string>();
-  const reading: { path: string; file: Promise<{ text: string; version: string } | null> }[] = [];
+  const reading: { path: string; file: Fiber.Fiber<{ text: string; version: string } | null> }[] = [];
   /** Scans the file that has waited longest. True when there is nothing left to look for. */
-  async function scanNext() {
+  const scanNext = Effect.gen(function* () {
     const { path, file } = reading.shift()!;
-    const read = await file;
-    signal?.throwIfAborted();
+    const read = yield* Fiber.join(file);
     if (!read) return false;
     if (bufferPaths.delete(path)) {
       (results.bufferPaths ??= []).push(path);
@@ -82,14 +83,18 @@ export async function searchContents(
     if (diskFull || !scan(path, read.text, read.version)) return false;
     diskFull = results.truncated = true;
     return !bufferPaths.size;
-  }
-  async function visit(dir: string, git: Rules, local: Rules, included: boolean): Promise<boolean> {
-    signal?.throwIfAborted();
-    const entries = await ws.list(dir);
+  });
+  const visit = Effect.fnUntraced(function* (
+    dir: string,
+    git: Rules,
+    local: Rules,
+    included: boolean,
+  ): Effect.fn.Return<boolean, WorkspaceError, Scope.Scope> {
+    const entries = yield* ws.list(dir);
     if (useIgnore) {
       for (const entry of entries) {
         if (entry.name !== ".gitignore" && entry.name !== ".ignore") continue;
-        const file = await ws.read(entry.path).catch(() => null);
+        const file = yield* ws.read(entry.path).pipe(Effect.orElseSucceed(() => null));
         if (!file) continue;
         const rule = {
           offset: dir ? dir.length + 1 : 0,
@@ -100,7 +105,6 @@ export async function searchContents(
       }
     }
     for (const { path, name, directory } of entries) {
-      signal?.throwIfAborted();
       if (scope && !(directory ? folders : scope).has(path)) continue;
       // Reaching the disk cap must not hide an open file later in the tree.
       if (diskFull && !(directory ? bufferFolders : bufferPaths).has(path)) continue;
@@ -117,21 +121,47 @@ export async function searchContents(
         continue;
       if (directory) {
         if (
-          await visit(path, git, local, inScope).catch((error) => {
-            if (signal?.aborted || (error.code !== "EACCES" && error.code !== "ENOENT")) throw error;
-            return false;
-          })
+          yield* visit(path, git, local, inScope).pipe(
+            Effect.catch((failure) => {
+              const code = (failure.cause as NodeJS.ErrnoException)?.code;
+              return code === "EACCES" || code === "ENOENT"
+                ? Effect.succeed(false)
+                : Effect.fail(failure);
+            }),
+          )
         )
           return true;
         continue;
       }
-      reading.push({ path, file: ws.read(path).catch(() => null) });
-      if (reading.length === READ_AHEAD && (await scanNext())) return true;
+      // Keep scan order deterministic. The parent interrupts outstanding reads on early return.
+      const file = yield* Effect.forkScoped(ws.read(path).pipe(Effect.orElseSucceed(() => null)), {
+        startImmediately: true,
+      });
+      reading.push({ path, file });
+      if (reading.length === READ_AHEAD && (yield* scanNext)) return true;
     }
     return false;
-  }
-  let done = await visit("", [], [], !options.include?.trim());
-  while (!done && reading.length) done = await scanNext();
+  });
+  let done = yield* visit("", [], [], !options.include?.trim());
+  while (!done && reading.length) done = yield* scanNext;
   if (done) results.truncated = true;
   return results;
+}, Effect.scoped);
+
+export async function searchContents(
+  ws: Workspace,
+  root: string,
+  options: SearchOptions,
+  signal?: AbortSignal,
+  legacy = false,
+) {
+  try {
+    return await Effect.runPromise(
+      searchEffect(ws.effects, root, options, legacy).pipe(Effect.mapError((error) => error.cause)),
+      { signal },
+    );
+  } catch (error) {
+    signal?.throwIfAborted();
+    throw error;
+  }
 }

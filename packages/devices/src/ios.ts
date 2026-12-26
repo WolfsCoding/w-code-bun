@@ -79,8 +79,7 @@ function driver(machine: Machine, udid: string, program?: string): Driver {
   return {
     ...(live && { watch: live.watch }),
     close() {
-      live?.close();
-      return helper?.close();
+      return Promise.allSettled([live?.close(), helper?.close()]);
     },
     screenshot: () => simctl("io", "screenshot", "--type=png", "-"),
     act,
@@ -123,7 +122,7 @@ export function ios(machine: Machine) {
       }).catch(() => undefined);
       if (!output || output.code)
         return { devices: [], missing: "Install Xcode and open it once, then refresh." };
-      if (helper !== program) void close();
+      if (helper !== program) await close();
       program = helper;
       const runtimes = JSON.parse(output.stdout.toString()).devices as Record<string, Simulator[]>;
       const devices = Object.entries(runtimes).flatMap(([runtime, simulators]) => {

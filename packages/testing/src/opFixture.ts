@@ -1,5 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import * as Schema from "effect/Schema";
+
+const decodeArgs = Schema.decodeUnknownSync(Schema.mutable(Schema.Array(Schema.String)));
 
 /** A stand-in for the 1Password CLI that knows only `items` and notes how it was called. */
 export async function fakeOp(dir: string, items: Record<string, string>) {
@@ -27,7 +30,7 @@ process.stdout.write(items[path]);
         ? readFileSync(log, "utf8")
             .trim()
             .split("\n")
-            .map((line) => JSON.parse(line))
+            .map((line) => decodeArgs(JSON.parse(line)))
         : [],
   };
 }

@@ -5,6 +5,7 @@ import {
   imageType,
   monogramText,
   parseProjectActions,
+  parseProjectConfig,
   parseProjectIcon,
   type ProjectAction,
 } from "./project";
@@ -80,6 +81,95 @@ test("an image type comes from the file extension", () => {
   expect(imageType("logo.svg")).toBe("image/svg+xml");
   expect(imageType("logo")).toBeUndefined();
   expect(imageType("notes.md")).toBeUndefined();
+});
+
+test("action limits apply to original lines and trimmed previews, and approvals are never imported", () => {
+  const action = {
+    id: " a ",
+    name: " Run ",
+    command: " run ",
+    icon: "play",
+    shortcut: " F5 ",
+    previewUrl: " https://example.com ",
+    runOnSettle: undefined,
+    allowed: true,
+    extra: null,
+  };
+  expect(parseProjectActions([action])).toStrictEqual([
+    {
+      id: " a ",
+      name: "Run",
+      command: "run",
+      icon: "play",
+      shortcut: " F5 ",
+      previewUrl: "https://example.com",
+    },
+  ]);
+  for (const [field, limit] of [
+    ["id", 64],
+    ["name", 100],
+    ["command", 4096],
+    ["shortcut", 40],
+  ] as const) {
+    const text = "a".repeat(limit);
+    expect(parseProjectActions([{ ...action, [field]: text }])?.[0][field]).toBe(text);
+    expect(parseProjectActions([{ ...action, [field]: " " + text }])).toBeUndefined();
+  }
+  const url = "https://example.com/".padEnd(2048, "a");
+  expect(parseProjectActions([{ ...action, previewUrl: " " + url }])?.[0].previewUrl).toBe(url);
+  expect(parseProjectActions([{ ...action, previewUrl: url + "a" }])).toBeUndefined();
+  for (const field of ["async", "shortcut", "previewUrl", "runOnWorktreeCreate", "autoOpenPreview"])
+    expect(parseProjectActions([{ ...action, [field]: null }])).toBeUndefined();
+  const list = Array.from({ length: 101 }, (_, index) => ({ ...action, id: String(index) }));
+  expect(parseProjectActions(list.slice(1))).toHaveLength(100);
+  expect(parseProjectActions(list)).toBeUndefined();
+});
+
+test("w.json accepts a BOM, defaults the icon, and ignores untrusted script fields", () => {
+  const config = {
+    scripts: [{ name: " Test ", command: " bun test ", shortcut: 1, id: "caller", allowed: true }],
+    ignoreRepositories: [".\\nested\\repo///"],
+    defaultThreadEnvMode: "local",
+    worktreeSubmodules: "top-level",
+    iconPath: "icon.PNG",
+    worktreeSparsePatternsPath: "patterns",
+    futureOption: true,
+  };
+  expect(parseProjectConfig("\uFEFF" + JSON.stringify(config))).toStrictEqual({
+    actions: [{ name: "Test", command: "bun test", id: "w.json/Test", icon: "play" }],
+    ignored: ["nested/repo"],
+    icon: "icon.PNG",
+    sparsePatterns: "patterns",
+    settings: { threadStart: "checkout", worktreeSubmodules: "top-level" },
+  });
+  expect(parseProjectConfig("{}")).toStrictEqual({ actions: [], ignored: [] });
+});
+
+test("w.json reports the first error in the original order, including ignored script fields", () => {
+  const script = { name: "Run", command: "echo" };
+  for (const [input, message] of [
+    ["{", "is not valid JSON."],
+    ["null", "holds no settings."],
+    ["[]", "holds no settings."],
+    [{ scripts: Array(51).fill(null) }, "needs a list of up to 50 scripts."],
+    [{ scripts: [null], iconPath: 2 }, "has a mistake in script 1."],
+    [
+      { scripts: [script, { ...script, name: " Run" }] },
+      "has a mistake in script 2 (Run). Another script has the same name.",
+    ],
+    [
+      { scripts: [{ ...script, extra: "\u200b" }] },
+      "has a mistake in script 1 (Run). It holds invisible characters.",
+    ],
+    [{ ignoreRepositories: [null], iconPath: 1 }, "needs a list of folders in ignoreRepositories."],
+    [{ iconPath: "readme" }, "needs the path of an image in iconPath."],
+    [{ worktreeSparsePatternsPath: " \t" }, "needs the path of a file in worktreeSparsePatternsPath."],
+    [{ defaultThreadEnvMode: "checkout" }, 'needs "local" or "worktree" in defaultThreadEnvMode.'],
+    [{ worktreeSubmodules: false }, 'needs "none", "top-level" or "recursive" in worktreeSubmodules.'],
+  ] as const) {
+    const text = typeof input === "string" ? input : JSON.stringify(input);
+    expect(() => parseProjectConfig(text)).toThrow(new Error(message));
+  }
 });
 
 test("an action keeps when it runs by itself and what it previews, and nothing that is off", () => {

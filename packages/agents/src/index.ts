@@ -1,3 +1,4 @@
+import { Context, Data, Effect, Layer } from "effect";
 import { delimiter } from "node:path";
 import { acp, antigravity, fx, grok, kiro, opencode } from "./acpAgents";
 import { endKept, stopKept } from "./acp";
@@ -42,55 +43,137 @@ export const agents: Record<Provider, AgentProvider> = {
   acp,
 };
 
-/** `how` is the command of the CLI alone, or the launch of an account. */
-export async function runAgentWith(input: RunInput, emit: Emit, how: string[] | Launch): Promise<void> {
-  const launch = toLaunch(how);
-  const { name, modes } = providerInfo[input.provider];
-  if (!launch.command.length) throw new Error(`${name} is not installed.`);
-  if (!modes.includes(input.access))
-    throw Error(`${name} cannot hold its agent to this permission mode. Pick another one.`);
-  const { secrets } = launch;
-  const hidden = { servers: input.mcp?.servers, secrets, typed: input.mcp?.secrets };
-  const redact = redactor(hidden);
-  const clean = <T>(value: T): T => JSON.parse(redact(JSON.stringify(value)));
-  /** Works through a turn without letting a secret out. */
-  async function turn<T extends Pick<RunInput, "signal" | "ask">>(
-    input: T,
+export class ProviderError extends Data.TaggedError("ProviderError")<{
+  provider: Provider;
+  message: string;
+}> {}
+
+const makeRun = (providers: Record<Provider, AgentProvider>, cleanupMs: number) =>
+  Effect.fn("AgentRunner.run")(function* (
+    input: RunInput,
     emit: Emit,
-    run: (input: T, emit: Emit) => Promise<void>,
+    how: string[] | Launch = onPath(input.provider),
   ) {
-    const events =
-      launch.secrets?.length || servers ? redactEvents(hidden, emit) : { send: emit, end() {} };
-    try {
-      input.signal.throwIfAborted();
-      await run({ ...input, ask: input.ask && redactAsk(hidden, input.ask) }, events.send);
-    } catch (error) {
-      if (input.signal.aborted) throw new Error("Aborted");
-      throw new Error(redact(error instanceof Error ? error.message : String(error)));
-    } finally {
-      events.end();
+    const fail = (message: string) => new ProviderError({ provider: input.provider, message });
+    const launch = toLaunch(how);
+    const { name, modes } = providerInfo[input.provider];
+    if (!launch.command.length) return yield* Effect.fail(fail(`${name} is not installed.`));
+    if (!modes.includes(input.access))
+      return yield* Effect.fail(
+        fail(`${name} cannot hold its agent to this permission mode. Pick another one.`),
+      );
+    const { secrets } = launch;
+    const hidden = { servers: input.mcp?.servers, secrets, typed: input.mcp?.secrets };
+    const redact = redactor(hidden);
+    const clean = <T>(value: T): T => JSON.parse(redact(JSON.stringify(value)));
+    let active = input.signal;
+    let accepting = true;
+    let registered = false;
+    const live = () => registered && !active.aborted;
+    /** Works through a turn without letting a secret out. */
+    function turn<T extends Pick<RunInput, "signal" | "ask">>(
+      input: T,
+      emit: Emit,
+      run: (input: T, emit: Emit) => Promise<void>,
+    ) {
+      return Effect.callback<void, ProviderError>((resume, interrupted) => {
+        const events =
+          launch.secrets?.length || servers ? redactEvents(hidden, emit) : { send: emit, end() {} };
+        const closing = new AbortController();
+        const signal = AbortSignal.any([input.signal, closing.signal]);
+        active = signal;
+        const stop = () => closing.abort("closing");
+        interrupted.addEventListener("abort", stop, { once: true });
+        const work = Promise.try(() => {
+          signal.throwIfAborted();
+          return run({ ...input, signal, ask: input.ask && redactAsk(hidden, input.ask) }, (event) => {
+            if (!interrupted.aborted) events.send(event);
+          });
+        })
+          .finally(() => {
+            accepting = false;
+            interrupted.removeEventListener("abort", stop);
+            if (!interrupted.aborted) events.end();
+          })
+          .then(
+            () => resume(Effect.void),
+            (error) =>
+              resume(
+                Effect.fail(
+                  fail(
+                    signal.aborted
+                      ? "Aborted"
+                      : redact(error instanceof Error ? error.message : String(error)),
+                  ),
+                ),
+              ),
+          );
+        // A stalled adapter must not hold shutdown open. Late failures stay observed by work.
+        return Effect.promise(() => work).pipe(Effect.timeoutOption(cleanupMs), Effect.asVoid);
+      });
     }
-  }
-  const { mcp: servers, background } = input;
-  const mcp =
-    servers &&
-    ({
-      ...servers,
-      report: (reports) => servers.report(clean(reports)),
-    } satisfies RunInput["mcp"]);
-  const kept: Background | undefined = background && {
-    ...background,
-    changed: (commands) => background.changed(clean(commands)),
-    woke: (news) => background.woke(redact(news)),
-    opened: (process) =>
-      background.opened({
-        ...process,
-        run: (next, emit) => turn(next, emit, process.run),
-        output: async (id) => redact(await process.output(id)),
-      }),
-  };
-  await turn({ ...input, mcp, background: kept }, emit, (input, emit) =>
-    agents[input.provider].run(input, emit, launch),
+    const { mcp: servers, background } = input;
+    const mcp =
+      servers &&
+      ({
+        ...servers,
+        report: (reports) => {
+          if (!active.aborted) servers.report(clean(reports));
+        },
+      } satisfies RunInput["mcp"]);
+    const kept: Background | undefined = background && {
+      changed(commands) {
+        if (live()) background.changed(clean(commands));
+      },
+      awaits: (command) => live() && background.awaits(command),
+      rests() {
+        if (live()) background.rests();
+      },
+      woke(news) {
+        if (live()) background.woke(redact(news));
+      },
+      ended() {
+        if (!registered) return;
+        registered = false;
+        background.ended();
+      },
+      opened(process) {
+        // Only the first turn can transfer a process to the host. A late adapter
+        // still owns its process, which must be closed outside this callback.
+        if (!accepting || active.aborted) {
+          queueMicrotask(() => process.close());
+          return;
+        }
+        accepting = false;
+        registered = true;
+        background.opened({
+          ...process,
+          run: (next, emit) => asPromise(turn(next, emit, process.run)),
+          output: async (id) => redact(await process.output(id)),
+        });
+      },
+    };
+    yield* turn({ ...input, mcp, background: kept }, emit, (input, emit) =>
+      providers[input.provider].run(input, emit, launch),
+    );
+  });
+
+export class AgentRunner extends Context.Service<AgentRunner, { run: ReturnType<typeof makeRun> }>()(
+  "w-code/AgentRunner",
+) {}
+export const agentRunnerLayerWith = (providers: Record<Provider, AgentProvider>, cleanupMs = 3000) =>
+  Layer.succeed(AgentRunner, { run: makeRun(providers, cleanupMs) });
+export const agentRunnerLayer = agentRunnerLayerWith(agents);
+
+function asPromise(effect: Effect.Effect<void, ProviderError>) {
+  return Effect.runPromise(Effect.mapError(effect, (failure) => Error(failure.message)));
+}
+
+export function runAgentWith(input: RunInput, emit: Emit, how: string[] | Launch) {
+  return asPromise(
+    Effect.flatMap(AgentRunner, (runner) => runner.run(input, emit, how)).pipe(
+      Effect.provide(agentRunnerLayer),
+    ),
   );
 }
 

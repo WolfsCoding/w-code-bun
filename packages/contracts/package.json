@@ -28,7 +28,8 @@
     "@w-code/remote": "workspace:*",
     "@w-code/snapshots": "workspace:*",
     "@w-code/tasks": "workspace:*",
-    "@w-code/themes": "workspace:*"
+    "@w-code/themes": "workspace:*",
+    "effect": "catalog:"
   },
   "devDependencies": {
     "@types/bun": "catalog:",

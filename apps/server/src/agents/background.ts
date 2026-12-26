@@ -1,3 +1,4 @@
+import { Context, Effect, Exit, Layer, Scope } from "effect";
 import type { AgentProcess, Background, BackgroundCommand } from "@w-code/agents";
 import { accountId, type AccountRef } from "@w-code/agents/accounts";
 import { wouldEndCommands, type LeftCommands } from "@w-code/contracts/background";
@@ -66,6 +67,8 @@ export const isPutAway = (thread?: Pick<Thread, "settled" | "archivedAt">) =>
 /** The processes of agents that outlive their turn, because commands of theirs still run. */
 export function leftCommands(deps: Deps) {
   const all = new Map<string, Kept>();
+  const lifetimes = new Map<Kept, { scope: Scope.Closeable; end: () => void }>();
+  let closed = false;
   function close(thread: string) {
     const process = all.get(thread)?.process;
     process?.close();
@@ -75,12 +78,20 @@ export function leftCommands(deps: Deps) {
     const { id } = kept.settings;
     // The end of the turn that runs brings this back.
     if (kept.news === undefined || deps.busy(id)) return;
-    deps.wake(kept.settings, kept.news).catch((error) => {
-      // A message of the user came first, and its turn takes the news.
-      if (deps.busy(id) || all.get(id) !== kept) return;
-      console.error("Could not wake an agent after its command ended.", error);
-      close(id);
-    });
+    const scope = lifetimes.get(kept)?.scope;
+    if (!scope || all.get(id) !== kept) return;
+    const news = kept.news;
+    const resume = Effect.tryPromise(() => deps.wake(kept.settings, news)).pipe(
+      Effect.catch(({ cause }) =>
+        Effect.sync(() => {
+          // A message of the user came first, and its turn takes the news.
+          if (deps.busy(id) || all.get(id) !== kept) return;
+          console.error("Could not wake an agent after its command ended.", cause);
+          close(id);
+        }),
+      ),
+    );
+    Effect.runSync(Effect.forkIn(resume, scope, { startImmediately: true }));
   }
   return {
     /**
@@ -105,32 +116,57 @@ export function leftCommands(deps: Deps) {
         settings: { id, provider, account, model, effort, speed, ultracode, access, folders, sessionId },
         ...{ root, folders, account: { provider, account }, commands: [], awaited: new Map() },
       };
-      let release: (() => void) | undefined;
+      const scope = Scope.makeUnsafe();
+      let ended = false;
+      const live = () => !closed && !ended && all.get(id) === kept;
       const background: Background = {
         opened(process) {
-          release = deps.use(kept.account);
+          if (closed || ended || kept.process || all.has(id)) {
+            queueMicrotask(() => process.close());
+            return;
+          }
+          const lease = Effect.acquireRelease(
+            Effect.sync(() => deps.use(kept.account)),
+            (release) => Effect.sync(release),
+          );
+          Effect.runSync(Scope.provide(lease, scope));
+          lifetimes.set(kept, { scope, end: background.ended });
           kept.process = process;
           all.set(id, kept);
         },
         changed(commands) {
+          if (!live()) return;
           kept.commands = commands;
           deps.changed();
         },
-        awaits: (command) => kept.awaited.has(command),
+        awaits: (command) => live() && kept.awaited.has(command),
         rests() {
-          if (deps.dropped(id)) setTimeout(() => kept.process?.close());
+          if (live() && deps.dropped(id))
+            Effect.runSync(
+              Effect.forkIn(
+                Effect.sleep(0).pipe(Effect.andThen(Effect.sync(() => kept.process?.close()))),
+                scope,
+              ),
+            );
         },
         woke(news) {
+          if (!live()) return;
           kept.news = news;
           wake(kept);
         },
         ended() {
+          if (ended) return;
+          ended = true;
+          if (!lifetimes.delete(kept)) return;
           if (all.get(id) === kept) all.delete(id);
           kept.process = undefined;
           kept.commands = [];
-          kept.app?.end();
-          release?.();
-          deps.changed();
+          try {
+            kept.app?.end();
+          } finally {
+            Effect.runFork(Scope.close(scope, Exit.void));
+          }
+          if (!closed) deps.changed();
         },
       };
       return { kept, background };
@@ -142,7 +178,16 @@ export function leftCommands(deps: Deps) {
     },
     close,
     closeAll() {
-      for (const thread of [...all.keys()]) close(thread);
+      closed = true;
+      // A stalled adapter may never report ended. Its CLI lease and app still
+      // belong to this layer, including processes superseded by a new turn.
+      for (const [kept, { end }] of lifetimes) {
+        try {
+          kept.process?.close();
+        } finally {
+          end();
+        }
+      }
     },
     /** The kept processes, for whoever asks what is in use. */
     kept: () => [...all.values()].filter((kept) => kept.commands.length > 0),
@@ -212,3 +257,16 @@ export const waitTool = (left: ReturnType<typeof leftCommands>) =>
     run: async ({ ids, waiting = true, needs_user = false }, caller) =>
       left.await(caller.thread, ids, waiting, needs_user),
   });
+
+export class BackgroundProcesses extends Context.Service<
+  BackgroundProcesses,
+  ReturnType<typeof leftCommands>
+>()("w-code/BackgroundProcesses") {}
+export const backgroundProcessesLayer = (deps: Deps) =>
+  Layer.effect(
+    BackgroundProcesses,
+    Effect.acquireRelease(
+      Effect.sync(() => leftCommands(deps)),
+      (left) => Effect.sync(left.closeAll),
+    ),
+  );

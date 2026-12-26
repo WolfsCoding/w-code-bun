@@ -1,3 +1,6 @@
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import { readFileSync } from "node:fs";
 import { isAccess } from "@w-code/agents/access";
 import { isProvider, providerIds } from "@w-code/agents/providers";
@@ -9,6 +12,7 @@ import { readMachineString } from "./registry";
 
 /** The policy cannot be used as it is. The app does not start, so it never only looks managed. */
 export class PolicyError extends Error {
+  readonly _tag = "PolicyError";
   constructor(
     readonly source: string,
     reason: string,
@@ -119,32 +123,46 @@ const systemSources = (): PolicySources => ({
   registry: process.platform === "win32" ? () => readMachineString(registryKey, "Policy") : undefined,
 });
 
-function readFile(path: string) {
-  try {
-    return readFileSync(path, "utf8");
-  } catch (error) {
-    if (["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) return;
-    throw new PolicyError(path, "the file cannot be read");
-  }
-}
-
 /** The policy of this computer, read once at the start. Two places are refused, not merged. */
-export function readPolicy({ file, registry }: PolicySources = systemSources()): Policy | undefined {
+export const loadPolicy = Effect.fn("policy.load")(function* (
+  { file, registry }: PolicySources = systemSources(),
+) {
   const key = "HKLM\\" + registryKey;
-  let value: string | undefined;
-  try {
-    value = registry?.();
-  } catch (error) {
-    throw new PolicyError(key, error instanceof Error ? error.message : String(error));
-  }
-  const text = readFile(file);
+  const invalid = (source: string) => (cause: unknown) =>
+    new PolicyError(source, cause instanceof Error ? cause.message : String(cause));
+  const value = yield* Effect.try({ try: () => registry?.(), catch: invalid(key) });
+  const text = yield* Effect.try({
+    try: () => readFileSync(file, "utf8"),
+    catch: (cause) => cause as NodeJS.ErrnoException,
+  }).pipe(
+    Effect.catch((cause) =>
+      ["ENOENT", "ENOTDIR"].includes(cause.code ?? "")
+        ? Effect.succeed(undefined)
+        : Effect.fail(new PolicyError(file, "the file cannot be read")),
+    ),
+  );
   if (value !== undefined && text !== undefined)
-    throw new PolicyError(key, `there is another one at ${file}, and only one can apply`);
+    return yield* Effect.fail(
+      new PolicyError(key, `there is another one at ${file}, and only one can apply`),
+    );
   const found = value ?? text;
   if (found === undefined) return;
-  try {
-    return parsePolicy(found);
-  } catch (error) {
-    throw new PolicyError(value === undefined ? file : key, (error as Error).message);
-  }
+  return yield* Effect.try({
+    try: () => parsePolicy(found),
+    catch: invalid(value === undefined ? file : key),
+  });
+});
+
+export class MachinePolicy extends Context.Service<MachinePolicy, { policy: Policy | undefined }>()(
+  "@w-code/policy/MachinePolicy",
+) {
+  static layer = (sources?: PolicySources) =>
+    Layer.effect(
+      MachinePolicy,
+      Effect.map(loadPolicy(sources), (policy) => ({ policy })),
+    );
+}
+
+export function readPolicy(sources?: PolicySources): Policy | undefined {
+  return Effect.runSync(loadPolicy(sources));
 }

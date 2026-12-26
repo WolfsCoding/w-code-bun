@@ -1,8 +1,11 @@
 import { existsSync, readdirSync, readFileSync, unlinkSync } from "node:fs";
 import { chmod, mkdir, open, realpath, rename, rm } from "node:fs/promises";
 import { basename, dirname, extname, join, sep } from "node:path";
+import * as Cache from "effect/Cache";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import { firstAccount } from "@w-code/agents/accounts";
-import { stopProcess } from "@w-code/agents/process";
 import {
   insidePath,
   readRegistry,
@@ -12,6 +15,7 @@ import {
   type RegistryAgent,
 } from "@w-code/agents/registry";
 import type { accountStore } from "./accounts";
+import { runSetupProcess, setupMethod } from "./setupEffects";
 
 const MAX_INDEX = 5 * 1024 * 1024;
 const MAX_DOWNLOAD = 1024 * 1024 * 1024;
@@ -53,76 +57,178 @@ export function installedAgent(root: string, id: string) {
 }
 export type InstalledAgent = NonNullable<ReturnType<typeof installedAgent>>;
 
-async function run(argv: string[], cwd: string, signal: AbortSignal, print: Print = () => {}) {
-  signal.throwIfAborted();
-  const child = Bun.spawn(argv, {
-    cwd,
-    env: process.env,
-    stdin: "ignore",
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  const stop = () => stopProcess(child);
-  signal.addEventListener("abort", stop, { once: true });
-  async function read(stream: ReadableStream<Uint8Array>) {
-    const decoder = new TextDecoder();
-    let all = "";
-    for await (const chunk of stream) {
-      const text = decoder.decode(chunk, { stream: true });
-      all += text;
-      print(text);
-    }
-    return all;
+class RegistryProblem extends Schema.TaggedError<RegistryProblem>()("RegistryProblem", {
+  stage: Schema.Literals(["list", "request", "download", "unpack", "package", "install", "add"]),
+  message: Schema.String,
+}) {}
+
+class RegistryIOError extends Schema.TaggedError<RegistryIOError>()("RegistryIOError", {
+  operation: Schema.Literals([
+    "read",
+    "write",
+    "create",
+    "resolve",
+    "chmod",
+    "publish",
+    "remove",
+    "prune",
+    "account",
+    "progress",
+  ]),
+  path: Schema.String,
+  cause: Schema.Defect(),
+}) {
+  override get message() {
+    return `Failed to ${this.operation} registry data at ${this.path}.`;
   }
-  const [out, error, code] = await Promise.all([read(child.stdout), read(child.stderr), child.exited]);
-  signal.removeEventListener("abort", stop);
-  signal.throwIfAborted();
-  if (code) {
-    const detail = (error.trim() || out.trim()).split("\n").slice(-5).join("\n");
-    throw Error(`${basename(argv[0])} ended with code ${code}: ${detail}`);
-  }
-  return out;
 }
 
-async function request(url: string, signal: AbortSignal) {
-  const { host, protocol } = new URL(url);
-  // The bytes as they are on the server, which is what a checksum is about.
-  const headers = { "accept-encoding": "identity" };
-  const response = await fetch(url, { signal, headers, decompress: false }).catch((error: Error) => {
-    signal.throwIfAborted();
-    throw Error(`${host} could not be reached.`, { cause: error });
-  });
-  if (!response.ok || !response.body) throw Error(`${host} answered with ${response.status}.`);
-  if (new URL(response.url).protocol !== protocol) throw Error(`${host} led to an insecure address.`);
-  return { body: response.body, size: Number(response.headers.get("content-length")) || undefined };
+class RegistryRequestError extends Schema.TaggedError<RegistryRequestError>()("RegistryRequestError", {
+  host: Schema.String,
+  cause: Schema.Defect(),
+}) {
+  override get message() {
+    return `${this.host} could not be reached.`;
+  }
 }
+
+class RegistryCommandError extends Schema.TaggedError<RegistryCommandError>()("RegistryCommandError", {
+  executable: Schema.String,
+  code: Schema.Number,
+  cause: Schema.Defect(),
+}) {
+  override get message() {
+    return `${this.executable} ended with code ${this.code}.`;
+  }
+}
+
+/** Preserve existing Settings diagnostics at the Promise and CLI display boundaries. */
+export function registryPublicError(error: unknown) {
+  if (error instanceof RegistryCommandError && error.cause instanceof Error)
+    return Error(`${error.executable} ended with code ${error.code}: ${error.cause.message}`, {
+      cause: error,
+    });
+  if (error instanceof RegistryIOError) return error.cause;
+  return error;
+}
+
+class MissingProgram extends Schema.TaggedError<MissingProgram>()("MissingProgram", {
+  program: Schema.String,
+  cause: Schema.Defect(),
+}) {
+  override get message() {
+    return `${this.program} is missing in the download.`;
+  }
+}
+
+// Wait for pending file operations before a cancelled install removes its version folder.
+const io = <A>(operation: RegistryIOError["operation"], path: string, run: () => Promise<A>) =>
+  Effect.tryPromise({
+    try: run,
+    catch: (cause) => new RegistryIOError({ operation, path, cause }),
+  }).pipe(Effect.uninterruptible);
+const remove = (path: string) =>
+  io("remove", path, () => rm(path, { recursive: true, force: true, maxRetries: 5 }));
+const progress = (print: Print, path: string, text: string) =>
+  Effect.try({
+    try: () => print(text),
+    catch: (cause) => new RegistryIOError({ operation: "progress", path, cause }),
+  });
+
+const run = Effect.fn("AgentRegistry.run")(function* (argv: string[], cwd: string, print?: Print) {
+  let out = "";
+  let error = "";
+  const code = yield* runSetupProcess(argv, {
+    cwd,
+    env: process.env,
+    output(text, pipe) {
+      if (pipe === "stdout") out += text;
+      else error += text;
+      print?.(text);
+    },
+  });
+  if (code) {
+    const detail = (error.trim() || out.trim()).split("\n").slice(-5).join("\n");
+    return yield* new RegistryCommandError({
+      executable: basename(argv[0]),
+      code,
+      cause: Error(detail),
+    });
+  }
+  return out;
+});
+
+const request = Effect.fn("AgentRegistry.request")(function* (url: string) {
+  const { host, protocol } = new URL(url);
+  // Keep the response in scope even when validation rejects it before opening the stream.
+  const signal = yield* Effect.abortSignal;
+  const response = yield* Effect.tryPromise({
+    try: () => fetch(url, { signal, headers: { "accept-encoding": "identity" }, decompress: false }),
+    catch: (cause) => new RegistryRequestError({ host, cause }),
+  });
+  const body = response.body;
+  if (!response.ok || !body)
+    return yield* new RegistryProblem({
+      stage: "request",
+      message: `${host} answered with ${response.status}.`,
+    });
+  if (new URL(response.url).protocol !== protocol)
+    return yield* new RegistryProblem({
+      stage: "request",
+      message: `${host} led to an insecure address.`,
+    });
+  const chunks = Stream.fromReadableStream({
+    evaluate: () => body,
+    onError: (cause) => new RegistryRequestError({ host, cause }),
+  });
+  return { chunks, size: Number(response.headers.get("content-length")) || undefined };
+});
 const megabytes = (bytes: number) => (bytes / 1024 / 1024).toFixed(1);
+
 /** Saves a file and returns its SHA-256. */
-async function save(url: string, path: string, signal: AbortSignal, print: Print) {
-  const { body, size } = await request(url, signal);
+const save = Effect.fn("AgentRegistry.save")(function* (url: string, path: string, print: Print) {
+  const { chunks, size } = yield* request(url);
   const hash = new Bun.CryptoHasher("sha256");
-  const file = await open(path, "wx", 0o600);
   let read = 0;
   let told = 0;
-  try {
-    for await (const chunk of body) {
-      read += chunk.length;
-      if (read > MAX_DOWNLOAD) throw Error("The download is larger than 1 GB and was stopped.");
-      hash.update(chunk);
-      await file.writeFile(chunk);
-      if (Date.now() - told < 250) continue;
-      told = Date.now();
-      print(`\r${megabytes(read)}${size ? ` of ${megabytes(size)}` : ""} MB`);
-    }
-  } finally {
-    await file.close();
-  }
-  print(`\r${megabytes(read)} MB\n`);
+  yield* Effect.acquireUseRelease(
+    io("create", path, () => open(path, "wx", 0o600)),
+    (file) =>
+      Stream.runForEach(chunks, (chunk) =>
+        Effect.gen(function* () {
+          read += chunk.length;
+          if (read > MAX_DOWNLOAD)
+            return yield* new RegistryProblem({
+              stage: "download",
+              message: "The download is larger than 1 GB and was stopped.",
+            });
+          hash.update(chunk);
+          yield* io("write", path, () => file.writeFile(chunk));
+          if (Date.now() - told < 250) return;
+          told = Date.now();
+          yield* progress(print, path, `\r${megabytes(read)}${size ? ` of ${megabytes(size)}` : ""} MB`);
+        }),
+      ),
+    (file) => io("write", path, () => file.close()),
+  );
+  yield* progress(print, path, `\r${megabytes(read)} MB\n`);
   return hash.digest("hex");
+}, Effect.scoped);
+
+class RegistryIndexError extends Schema.TaggedError<RegistryIndexError>()("RegistryIndexError", {
+  cause: Schema.Defect(),
+}) {
+  override get message() {
+    return "The ACP Registry answered with something else than a list of agents.";
+  }
 }
 
 /** Unpacks an archive after a look at its paths. */
-async function unpack(archive: string, format: "zip" | "tar", into: string, signal: AbortSignal) {
+const unpack = Effect.fn("AgentRegistry.unpack")(function* (
+  archive: string,
+  format: "zip" | "tar",
+  into: string,
+) {
   // GNU tar, the one of Linux, reads no zip files. A Git for Windows on the PATH brings it too.
   const zip = format === "zip" && process.platform === "linux";
   const tar =
@@ -131,40 +237,43 @@ async function unpack(archive: string, format: "zip" | "tar", into: string, sign
       : "tar";
   const list = zip ? ["unzip", "-Z1", archive] : [tar, "-tf", archive];
   const extract = zip ? ["unzip", "-q", archive, "-d", into] : [tar, "-xf", archive, "-C", into];
-  const paths = (await run(list, into, signal)).split(/\r?\n/).filter((path) => path.trim());
+  const paths = (yield* run(list, into)).split(/\r?\n/).filter((path) => path.trim());
   if (!paths.every((path) => /^\.\/?$/.test(path) || insidePath(path)))
-    throw Error("The archive has files that would land outside its folder.");
-  await run(extract, into, signal);
-}
+    return yield* new RegistryProblem({
+      stage: "unpack",
+      message: "The archive has files that would land outside its folder.",
+    });
+  yield* run(extract, into);
+});
 
 /** Puts the agent into the empty folder and returns its program, as a path in it. */
-async function fetchAgent(
+const fetchAgent = Effect.fn("AgentRegistry.fetchAgent")(function* (
   { id, download }: ListedAgent,
   folder: string,
   source: (url: string) => string,
-  signal: AbortSignal,
   print: Print,
 ) {
   if (download.type === "archive") {
     const { url, format, program, sha256 } = download;
-    print(`Downloading ${url}\n`);
+    yield* progress(print, folder, `Downloading ${url}\n`);
     const target = join(folder, program);
-    await mkdir(dirname(target), { recursive: true });
+    yield* io("create", dirname(target), () => mkdir(dirname(target), { recursive: true }));
     const file = format === "file" ? target : folder + ".download";
-    try {
-      const hash = await save(source(url), file, signal, print);
-      if (sha256 && hash !== sha256)
-        throw Error("The download is not the file the ACP Registry names. It was deleted.");
-      if (format !== "file") await unpack(file, format, folder, signal);
-    } finally {
-      if (format !== "file") await rm(file, { force: true });
-    }
+    if (format !== "file") yield* Effect.addFinalizer(() => Effect.ignore(remove(file)));
+    const hash = yield* save(source(url), file, print);
+    if (sha256 && hash !== sha256)
+      return yield* new RegistryProblem({
+        stage: "download",
+        message: "The download is not the file the ACP Registry names. It was deleted.",
+      });
+    if (format !== "file") yield* unpack(file, format, folder);
     return program;
   }
   const { name, version } = download;
-  await Bun.write(join(folder, "package.json"), '{ "private": true }\n');
+  const manifest = join(folder, "package.json");
+  yield* io("write", manifest, () => Bun.write(manifest, '{ "private": true }\n'));
   const registry = source(NPM);
-  await run(
+  yield* run(
     [
       ...[process.execPath, "add", "--exact"],
       // Its own install script may run, as with npx. Those of its dependencies may not.
@@ -173,10 +282,10 @@ async function fetchAgent(
       `${name}@${version}`,
     ],
     folder,
-    signal,
     print,
   );
-  const about = await Bun.file(join(folder, "node_modules", name, "package.json")).json();
+  const installed = join(folder, "node_modules", name, "package.json");
+  const about = yield* io("read", installed, () => Bun.file(installed).json());
   const short = name.split("/").at(-1)!;
   const commands: Record<string, unknown> =
     typeof about.bin === "string" ? { [short]: about.bin } : (about.bin ?? {});
@@ -185,160 +294,230 @@ async function fetchAgent(
     (item) => Object.hasOwn(commands, item),
   );
   const path = command && String(commands[command]);
-  if (!path || !insidePath(path)) throw Error(`${name} has no program to start.`);
+  if (!path || !insidePath(path))
+    return yield* new RegistryProblem({ stage: "package", message: `${name} has no program to start.` });
   return `node_modules/${name}/${insidePath(path)}`;
-}
-async function isScript(path: string) {
+}, Effect.scoped);
+const isScript = Effect.fn("AgentRegistry.isScript")(function* (path: string) {
   if (/\.[cm]?js$/.test(extname(path))) return true;
-  return /^#!.*\b(node|bun)\b/.test(await Bun.file(path).slice(0, 200).text());
-}
+  return /^#!.*\b(node|bun)\b/.test(yield* io("read", path, () => Bun.file(path).slice(0, 200).text()));
+});
 
-/** The agents of the ACP Registry: lists them, and installs one into a folder of its own. */
-export function agentRegistry({
-  root,
-  accounts,
-  allowed,
-  source = (url) => url,
-}: {
+const read = Effect.fn("AgentRegistry.read")(
+  function* (url: string) {
+    const { chunks, size = 0 } = yield* request(url);
+    const bytes: Uint8Array[] = [];
+    let length = 0;
+    const tooLarge = new RegistryProblem({
+      stage: "list",
+      message: "The list of the ACP Registry is too large.",
+    });
+    if (size > MAX_INDEX) return yield* tooLarge;
+    yield* Stream.runForEach(chunks, (chunk) => {
+      length += chunk.length;
+      if (length > MAX_INDEX) return Effect.fail(tooLarge);
+      bytes.push(chunk);
+      return Effect.void;
+    });
+    return yield* Effect.try({
+      try: () => readRegistry(JSON.parse(Buffer.concat(bytes).toString())),
+      catch: (cause) => new RegistryIndexError({ cause }),
+    });
+  },
+  Effect.scoped,
+  Effect.timeout(30_000),
+);
+
+type Options = {
   /** Has a folder for each installed agent. */
   root: string;
   accounts: ReturnType<typeof accountStore>;
   allowed: () => boolean;
   /** Where the list and the agents come from. The real addresses unless a test has its own. */
   source?: (url: string) => string;
-}) {
-  const closed = new AbortController();
-  const adding = new Map<string, Promise<void>>();
-  const installing = new Set<string>();
-  let index: { time: number; agents: Promise<ListedAgent[]> } | undefined;
+};
 
-  async function read() {
-    const signal = AbortSignal.any([closed.signal, AbortSignal.timeout(30000)]);
-    const { body, size = 0 } = await request(source(REGISTRY), signal);
-    const chunks: Uint8Array[] = [];
-    let length = size;
-    if (length <= MAX_INDEX) {
-      length = 0;
-      for await (const chunk of body) {
-        length += chunk.length;
-        if (length > MAX_INDEX) break;
-        chunks.push(chunk);
-      }
-    }
-    if (length > MAX_INDEX) throw Error("The list of the ACP Registry is too large.");
-    return readRegistry(JSON.parse(Buffer.concat(chunks).toString()));
-  }
-  function list() {
-    if (index && Date.now() - index.time < 5 * 60_000) return index.agents;
-    const next = { time: Date.now(), agents: read() };
-    index = next;
-    next.agents.catch(() => {
-      if (index === next) index = undefined;
-    });
-    return next.agents;
-  }
-  async function find(id: string) {
-    const agent = (await list()).find((item) => item.id === id);
-    if (!agent) throw Error("The ACP Registry no longer has this agent for this computer.");
+const make = Effect.fn("AgentRegistry.open")(function* ({
+  root,
+  accounts,
+  allowed,
+  source = (url) => url,
+}: Options) {
+  const installing = new Set<string>();
+  const index = yield* Cache.makeWith((_: "agents") => read(source(REGISTRY)), {
+    capacity: 1,
+    timeToLive: (exit) => (exit._tag === "Success" ? 5 * 60_000 : 0),
+  });
+  const find = Effect.fn("AgentRegistry.find")(function* (id: string) {
+    const agent = (yield* Cache.get(index, "agents")).find((item) => item.id === id);
+    if (!agent)
+      return yield* new RegistryProblem({
+        stage: "list",
+        message: "The ACP Registry no longer has this agent for this computer.",
+      });
     return agent;
-  }
+  });
 
   /** Installs the version the registry has now. Threads that run stay on the folder of theirs. */
-  async function install(id: string, signal: AbortSignal, print: Print = () => {}) {
-    const agent = await find(id);
-    if (installing.has(id)) throw Error(`${agent.name} is already being installed.`);
-    installing.add(id);
-    const name = `${agent.version}-${crypto.randomUUID().slice(0, 8)}`;
+  const installVersion = Effect.fn("AgentRegistry.installVersion")(function* (
+    agent: ListedAgent,
+    print: Print,
+  ) {
+    const { id, version } = agent;
+    const name = `${version}-${crypto.randomUUID().slice(0, 8)}`;
     const folder = join(root, id, name);
-    try {
-      await mkdir(folder, { recursive: true });
-      await Bun.write(join(root, "bunfig.toml"), "");
-      const program = await fetchAgent(agent, folder, source, signal, print);
-      const path = await realpath(join(folder, program)).catch(() => {
-        throw Error(`${program} is missing in the download.`);
+    const file = receiptOf(root, id);
+    let published = false;
+    yield* Effect.acquireRelease(
+      Effect.suspend(() => {
+        if (installing.has(id))
+          return Effect.fail(
+            new RegistryProblem({
+              stage: "install",
+              message: `${agent.name} is already being installed.`,
+            }),
+          );
+        installing.add(id);
+        return Effect.void;
+      }),
+      () =>
+        Effect.sync(() => {
+          installing.delete(id);
+        }),
+    );
+    yield* Effect.addFinalizer(() => (published ? Effect.void : Effect.ignore(remove(folder))));
+    yield* io("create", folder, () => mkdir(folder, { recursive: true }));
+    const config = join(root, "bunfig.toml");
+    yield* io("write", config, () => Bun.write(config, ""));
+    const program = yield* fetchAgent(agent, folder, source, print);
+    const target = join(folder, program);
+    const path = yield* io("resolve", target, () => realpath(target)).pipe(
+      Effect.mapError((cause) => new MissingProgram({ program, cause })),
+    );
+    const base = yield* io("resolve", folder, () => realpath(folder));
+    if (!path.startsWith(base + sep))
+      return yield* new RegistryProblem({
+        stage: "install",
+        message: `${program} leads out of the download.`,
       });
-      if (!path.startsWith((await realpath(folder)) + sep))
-        throw Error(`${program} leads out of the download.`);
-      if (process.platform !== "win32") await chmod(path, 0o755);
-      signal.throwIfAborted();
-      const { args, env } = agent.download;
-      const { version } = agent;
-      const receipt: Receipt = {
-        version,
-        folder: name,
-        program,
-        script: await isScript(path),
-        args,
-        env,
-      };
-      const file = receiptOf(root, id);
-      await Bun.write(file + ".new", JSON.stringify(receipt, null, 2));
-      await rename(file + ".new", file);
-      print(`Installed ${agent.name} ${version}.\n`);
-    } catch (error) {
-      await rm(folder, { recursive: true, force: true, maxRetries: 5 }).catch(() => {});
-      throw error;
-    } finally {
-      installing.delete(id);
-    }
-  }
+    if (process.platform !== "win32") yield* io("chmod", path, () => chmod(path, 0o755));
+    const { args, env } = agent.download;
+    const receipt: Receipt = {
+      version,
+      folder: name,
+      program,
+      script: yield* isScript(path),
+      args,
+      env,
+    };
+    const pending = file + ".new";
+    yield* Effect.addFinalizer(() =>
+      published ? Effect.void : Effect.ignore(io("remove", pending, () => rm(pending, { force: true }))),
+    );
+    yield* io("write", pending, () => Bun.write(pending, JSON.stringify(receipt, null, 2)));
+    // A cancellation during rename must never remove the version the receipt now names.
+    yield* Effect.uninterruptible(
+      Effect.gen(function* () {
+        yield* io("publish", file, () => rename(pending, file));
+        published = true;
+      }),
+    );
+    yield* progress(print, path, `Installed ${agent.name} ${version}.\n`);
+  }, Effect.scoped);
+
+  const install = Effect.fn("AgentRegistry.install")(function* (id: string, print: Print = () => {}) {
+    yield* installVersion(yield* find(id), print);
+  });
   const used = (id: string) => accounts.entries().some((account) => account.registry === id);
-  async function add(id: string) {
-    if (!allowed()) throw Error("ACP agents are not allowed on this computer.");
-    if (used(id)) throw Error("This agent is already added.");
-    const { name } = await find(id);
-    await install(id, AbortSignal.any([closed.signal, AbortSignal.timeout(TIME_LIMIT)]));
+  const addAccount = Effect.fn("AgentRegistry.addAccount")(function* (id: string) {
+    if (!allowed())
+      return yield* new RegistryProblem({
+        stage: "add",
+        message: "ACP agents are not allowed on this computer.",
+      });
+    if (used(id))
+      return yield* new RegistryProblem({ stage: "add", message: "This agent is already added." });
+    const agent = yield* find(id);
+    yield* installVersion(agent, () => {}).pipe(Effect.timeout(TIME_LIMIT));
     const names = accounts.entries().map((account) => account.name.toLowerCase());
-    await accounts.save(
-      {
-        ...firstAccount("acp"),
-        id: undefined,
-        name: names.includes(name.toLowerCase()) ? `${name} (ACP)` : name,
-        enabled: true,
-      },
-      id,
+    const { name } = agent;
+    yield* io("account", id, () =>
+      accounts.save(
+        {
+          ...firstAccount("acp"),
+          id: undefined,
+          name: names.includes(name.toLowerCase()) ? `${name} (ACP)` : name,
+          enabled: true,
+        },
+        id,
+      ),
     );
-  }
+  });
 
-  /** Deletes what no account and no new turn uses: other versions, and agents that were removed. */
-  async function prune() {
+  // Share an in-flight installation only. A later request rechecks permissions and account state.
+  const additions = yield* Cache.make({ lookup: addAccount, capacity: Infinity, timeToLive: 0 });
+  const add = Effect.fn("AgentRegistry.add")(function* (id: string) {
+    yield* Cache.get(additions, id);
+  });
+
+  /** Snapshot candidates synchronously so a new install can't start between a check and a scan. */
+  const prune = Effect.fn("AgentRegistry.prune")(function* () {
     const doomed: string[] = [];
-    try {
-      for (const id of readdirSync(root, { withFileTypes: true })) {
-        if (!id.isDirectory() || installing.has(id.name)) continue;
-        const kept = used(id.name) ? readReceipt(root, id.name)?.folder : undefined;
-        const inside = readdirSync(join(root, id.name), { withFileTypes: true });
-        if (!kept && inside.some(({ name }) => name === "agent.json"))
-          unlinkSync(receiptOf(root, id.name));
-        for (const { name } of inside)
-          if (name !== kept && name !== "agent.json") doomed.push(join(root, id.name, name));
-      }
-    } catch {
-      // Nothing was installed yet, or a file is in use. The next start tries again.
-    }
-    await Promise.allSettled(
-      doomed.map((path) => rm(path, { recursive: true, force: true, maxRetries: 5 })),
-    );
-  }
-  void prune();
+    yield* Effect.try({
+      try: () => {
+        for (const id of readdirSync(root, { withFileTypes: true })) {
+          if (!id.isDirectory() || installing.has(id.name)) continue;
+          const kept = used(id.name) ? readReceipt(root, id.name)?.folder : undefined;
+          const inside = readdirSync(join(root, id.name), { withFileTypes: true });
+          if (!kept && inside.some(({ name }) => name === "agent.json"))
+            unlinkSync(receiptOf(root, id.name));
+          for (const { name } of inside)
+            if (name !== kept && name !== "agent.json") doomed.push(join(root, id.name, name));
+        }
+      },
+      catch: (cause) => new RegistryIOError({ operation: "prune", path: root, cause }),
+    }).pipe(Effect.ignore);
+    // Missing or busy files are tried again next time. Finish candidates from a partial scan too.
+    yield* Effect.forEach(doomed, (path) => Effect.ignore(remove(path)), {
+      concurrency: "unbounded",
+      discard: true,
+    });
+  });
+  const list = Effect.fn("AgentRegistry.list")(function* () {
+    const agents = yield* Cache.get(index, "agents");
+    const adding = new Set(yield* Cache.keys(additions));
+    return agents.map(({ download: _, ...agent }): RegistryAgent => ({
+      ...agent,
+      added: used(agent.id),
+      adding: adding.has(agent.id),
+    }));
+  });
+  return { find, install, list, add, prune };
+});
 
+/** Promise boundary for Settings. CLI commands compose the same operations directly. */
+export function agentRegistry(options: Options) {
+  const closed = new AbortController();
+  const { find, install, list, add, prune } = Effect.runSync(make(options));
+  const boundary = { signal: closed.signal, error: registryPublicError };
+  Effect.runFork(prune());
   return {
-    installed: (id: string) => installedAgent(root, id),
-    find,
-    install,
-    prune,
-    list: async (): Promise<RegistryAgent[]> =>
-      (await list()).map(({ download: _, ...agent }) => ({
-        ...agent,
-        added: used(agent.id),
-        adding: adding.has(agent.id),
-      })),
-    /** Installs an agent and makes an account from it. A second call waits for the first one. */
-    add(id: string) {
-      const running = adding.get(id) ?? add(id).finally(() => adding.delete(id));
-      adding.set(id, running);
-      return running;
-    },
+    installed: (id: string) => installedAgent(options.root, id),
+    find: setupMethod(find, boundary),
+    install: Object.assign(
+      (id: string, signal: AbortSignal, print?: Print) => {
+        const cancellation = AbortSignal.any([closed.signal, signal]);
+        if (cancellation.aborted) return Promise.reject<void>(cancellation.reason);
+        return Effect.runPromise(install(id, print), { signal: cancellation }).catch((error) => {
+          cancellation.throwIfAborted();
+          throw registryPublicError(error);
+        });
+      },
+      { effect: install },
+    ),
+    prune: setupMethod(prune),
+    list: setupMethod(list, boundary),
+    add: setupMethod(add, boundary),
     close: () => closed.abort(),
   };
 }

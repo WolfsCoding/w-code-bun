@@ -5,12 +5,16 @@ import { chromium, type Locator } from "playwright";
 import { fixture } from "@w-code/testing/fixture";
 import { tip } from "@w-code/testing/ui";
 import { startHost } from "@w-code/server";
+import { withCleanup } from "../cleanup";
 import { repoPath } from "@w-code/testing/repo";
 
 const project = await fixture();
-const host = startHost({ ...project, assets: repoPath("dist") });
-const browser = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
-try {
+await withCleanup(async (defer) => {
+  defer(() => rm(project.profile, { recursive: true, force: true }));
+  const host = startHost({ ...project, assets: repoPath("dist") });
+  defer(() => host.close());
+  const browser = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
+  defer(() => browser.close());
   const page = await browser.newPage({
     viewport: { width: 1550, height: 824 },
     reducedMotion: "reduce",
@@ -202,8 +206,4 @@ try {
   console.log(
     "Dialog integration passed: palette, menus, focus, dismissal, shortcut isolation, reload and save.",
   );
-} finally {
-  await browser.close();
-  host.close();
-  await rm(project.profile, { recursive: true, force: true });
-}
+});

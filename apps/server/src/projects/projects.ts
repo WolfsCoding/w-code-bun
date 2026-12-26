@@ -3,7 +3,9 @@ import { realpathSync, statSync } from "node:fs";
 import { basename, isAbsolute } from "node:path";
 import type { Project, ProjectPatch, State, Thread } from "@w-code/contracts";
 import { withSteps } from "@w-code/contracts/transcript";
-import { stepStore, threadRows } from "../threads/threadRows";
+import { Context, Effect, Layer } from "effect";
+import { makeThreadRows, stepStore, type ThreadRows } from "../threads/threadRows";
+import { persist, syncMethod, syncResult } from "../threads/persistence";
 
 type Recovery = NonNullable<State["recovery"]>[string];
 // One row per project folder. Builds before the project list kept a whole State here, so each
@@ -43,7 +45,12 @@ export function existingFolder(folder: unknown) {
  * The project list and the saved threads of one frontend. A custom frontend names itself and
  * never reads the built-in workbench's rows.
  */
-export function projectStore(db: Database, frontend?: string) {
+function prepareProjects(
+  db: Database,
+  steps: ReturnType<typeof stepStore>,
+  rows: ThreadRows["Service"],
+  frontend?: string,
+) {
   const owner = frontend ?? "";
   const keyOf = (id: string) => (frontend === undefined ? id : JSON.stringify([id, frontend]));
   db.exec(`
@@ -56,8 +63,6 @@ export function projectStore(db: Database, frontend?: string) {
       frontend TEXT NOT NULL, root TEXT NOT NULL, data TEXT NOT NULL,
       PRIMARY KEY(frontend,root));
   `);
-  const steps = stepStore(db);
-  const rows = threadRows(db, steps);
   const loadRow = db.query<{ data: string }, [string]>("SELECT data FROM projects WHERE root=?");
   const saveRow = db.query("INSERT OR REPLACE INTO projects VALUES (?,?)");
   const dropRow = db.query("DELETE FROM projects WHERE root=?");
@@ -142,18 +147,21 @@ export function projectStore(db: Database, frontend?: string) {
     if (threads.length) {
       const rest = JSON.stringify({ ...parsed, threads: [] });
       db.transaction(() => {
-        rows.adopt(key, id, threads);
+        // Bun's transaction callback must return synchronously.
+        syncResult(rows.adopt(key, id, threads));
         saveRow.run(key, rest);
       })();
       written.set(key, rest);
     }
     return parsed;
   }
-  function threadsOf(id: string) {
+  const loadProject = (id: string) => persist("projects.load", () => row(id));
+  const threadsOf = Effect.fn("ProjectStore.threads")(function* (id: string) {
     const key = keyOf(id);
-    if (!written.has(key)) row(id);
-    return rows.read(key, id);
-  }
+    if (!written.has(key)) yield* loadProject(id);
+    return yield* rows.read(key, id);
+  });
+  const opened = () => persist("projects.open", open);
 
   // Builds with one project per window saved a State under each folder they opened. Those
   // folders become the project list, newest first, and their rows are read in place. This
@@ -199,20 +207,9 @@ export function projectStore(db: Database, frontend?: string) {
     );
   })();
 
-  return {
-    /** What everything saved about a folder is keyed by. */
-    scope: (root: string) => keyOf(idOf(root)),
-    list,
-    /**
-     * The projects that are not archived. An archived one is still listed, but its folder is
-     * closed and its row is neither read nor written until it is restored.
-     */
-    open,
-    /** Folders that became projects when this start read a profile from an older build. */
-    migrated,
-    find,
-    /** Changes what the user set on a listed project. */
-    update(id: string, patch: ProjectPatch & { archived?: boolean; tracked?: string[] }) {
+  /** Changes what the user set on a listed project. */
+  const update = (id: string, patch: ProjectPatch & { archived?: boolean; tracked?: string[] }) =>
+    persist("projects.update", () => {
       const current = find(id);
       if (!current) return;
       const { id: _, root, ...kept } = current;
@@ -231,9 +228,10 @@ export function projectStore(db: Database, frontend?: string) {
       if (data === "{}") dropDetails.run(owner, id);
       else saveDetails.run(owner, id, data);
       return project(id, JSON.parse(data));
-    },
-    add(folder: string) {
-      const root = existingFolder(folder);
+    });
+  const add = Effect.fn("ProjectStore.add")(function* (folder: string) {
+    const root = yield* persist("projects.folder", () => existingFolder(folder));
+    const id = yield* persist("projects.enlist", () => {
       const known = listedAt(root);
       let id = known?.id ?? idOf(root);
       // The project that was in this folder keeps its id, so a new one gets another.
@@ -242,84 +240,99 @@ export function projectStore(db: Database, frontend?: string) {
       if (!known) enlist.run(owner, id);
       if (!known && id !== root) settle(id, root);
       // Adding a folder asks for its threads, so an archived project comes back.
-      return this.update(id, { archived: false })!;
-    },
-    /** The project goes on in another folder, with its threads and settings. */
-    move(id: string, root: string) {
+      return id;
+    });
+    return (yield* update(id, { archived: false }))!;
+  });
+  /** The project goes on in another folder, with its threads and settings. */
+  const move = (id: string, root: string) =>
+    persist("projects.move", () => {
       const other = listedAt(root);
       if (other?.id === id) throw Error("The project already uses this folder.");
       if (other) throw Error("This folder is the project " + other.name + ".");
       settle(id, root);
-    },
-    remove(id: string) {
-      return delist.run(owner, id).changes > 0;
-    },
+    });
+  const remove = (id: string) => persist("projects.remove", () => delist.run(owner, id).changes > 0);
+
+  const reset = () => Effect.map(rows.reset(), () => written.clear());
+  return {
+    scope: (root: string) => keyOf(idOf(root)),
+    list: () => persist("projects.list", list),
+    open: opened,
+    migrated,
+    find: (id: string) => persist("projects.find", () => find(id)),
+    update,
+    add,
+    move,
+    remove,
     /** The saved threads and unsaved editor text of one listed project, and its last selected thread. */
-    saved(target: Project) {
-      const data = row(target.id);
+    saved: Effect.fn("ProjectStore.saved")(function* (target: Project) {
+      const data = yield* loadProject(target.id);
       return {
-        threads: rows.read(keyOf(target.id), target.id).slice(),
+        threads: (yield* rows.read(keyOf(target.id), target.id)).slice(),
         recovery: data?.recovery,
         current: data?.current ?? undefined,
       };
-    },
-    /** The saved threads of one project. They are shared and never to be changed in place. */
-    threads: ({ id }: Project): readonly Thread[] => threadsOf(id),
-    /** The tool calls of a finished turn that are kept apart from its thread. */
-    steps: steps.read,
-    /** The thread with all its tool calls. */
-    whole: (thread: Thread): Thread => ({
-      ...thread,
-      messages: thread.messages.map((message) => withSteps(message, steps.read)),
     }),
+    /** The saved threads of one project. They are shared and never to be changed in place. */
+    threads: ({ id }: Project) => threadsOf(id),
+    /** The tool calls of a finished turn that are kept apart from its thread. */
+    steps: (turn: string) => persist("projects.steps", () => steps.read(turn)),
+    /** The thread with all its tool calls. */
+    whole: (thread: Thread) =>
+      persist("projects.whole", (): Thread => ({
+        ...thread,
+        messages: thread.messages.map((message) => withSteps(message, steps.read)),
+      })),
     /** Drops the tool calls of a deleted thread. */
-    forgetSteps(id: string) {
-      steps.forget(
-        id,
-        open()
-          .flatMap((item) => threadsOf(item.id))
-          .filter((thread) => thread.id !== id),
-      );
-    },
-    /** A save was rolled back, so what the database holds is read again. */
-    reset() {
-      rows.reset();
-      written.clear();
-    },
+    forgetSteps: Effect.fn("ProjectStore.forgetSteps")(function* (id: string) {
+      const others: Thread[] = [];
+      for (const item of yield* opened())
+        others.push(...(yield* threadsOf(item.id)).filter((thread) => thread.id !== id));
+      yield* persist("projects.forgetSteps", () => steps.forget(id, others));
+    }),
+    reset,
     /** Everything saved, of every frontend and of projects that are not listed. */
     texts: () =>
-      db
-        .query<{ data: string }, []>(
-          "SELECT data FROM projects UNION ALL SELECT data FROM workbench UNION ALL SELECT data FROM threads",
-        )
-        .all()
-        .map(({ data }) => data),
+      persist("projects.texts", () =>
+        db
+          .query<{ data: string }, []>(
+            "SELECT data FROM projects UNION ALL SELECT data FROM workbench UNION ALL SELECT data FROM threads",
+          )
+          .all()
+          .map(({ data }) => data),
+      ),
     /** The threads in it are shared and never to be changed in place. */
-    read(): State {
-      const shared: Shared = JSON.parse(loadShared.get(owner)!.data);
+    read: Effect.fn("ProjectStore.read")(function* () {
+      const shared = yield* persist("projects.readShared", (): Shared =>
+        JSON.parse(loadShared.get(owner)!.data),
+      );
       const threads: Thread[] = [];
       const recovery = { ...shared.recovery };
-      for (const item of open()) {
-        const data = row(item.id);
-        threads.push(...rows.read(keyOf(item.id), item.id));
+      for (const item of yield* opened()) {
+        const data = yield* loadProject(item.id);
+        threads.push(...(yield* rows.read(keyOf(item.id), item.id)));
         if (data?.recovery && Object.keys(data.recovery).length) recovery[item.root] = data.recovery;
       }
-      return { ...shared, threads, recovery };
-    },
+      return { ...shared, threads, recovery } satisfies State;
+    }),
     /** Saves the state of the projects the workbench has loaded. Others keep their rows. */
-    write(state: State, loaded: string[]) {
+    write: Effect.fn("ProjectStore.write")(function* (state: State, loaded: string[]) {
       const { threads, recovery = {}, ...shared } = state;
       const elsewhere = { ...recovery };
-      for (const item of open()) {
+      for (const item of yield* opened()) {
         delete elsewhere[item.root];
         if (!loaded.includes(item.id)) continue;
         const key = keyOf(item.id);
         const mine = threads.filter((thread) => thread.project === item.id);
         const unsaved = Object.keys(recovery[item.root] ?? {}).length ? recovery[item.root] : undefined;
-        threadsOf(item.id);
-        rows.write(key, item.id, mine);
+        yield* threadsOf(item.id);
+        yield* rows.write(key, item.id, mine);
         if (!mine.length && !unsaved) {
-          if (written.delete(key)) dropRow.run(key);
+          if (written.has(key)) {
+            yield* persist("projects.drop", () => dropRow.run(key));
+            written.delete(key);
+          }
           continue;
         }
         const current =
@@ -338,13 +351,56 @@ export function projectStore(db: Database, frontend?: string) {
           fontSize: state.fontSize,
           wordWrap: state.wordWrap,
         };
-        const json = JSON.stringify(data);
+        const json = yield* persist("projects.encode", () => JSON.stringify(data));
         if (written.get(key) === json) continue;
-        saveRow.run(key, json);
+        yield* persist("projects.save", () => saveRow.run(key, json));
         written.set(key, json);
       }
-      const json = JSON.stringify({ ...shared, recovery: elsewhere });
-      if (loadShared.get(owner)?.data !== json) saveShared.run(owner, json);
-    },
+      yield* persist("projects.saveShared", () => {
+        const json = JSON.stringify({ ...shared, recovery: elsewhere });
+        if (loadShared.get(owner)?.data !== json) saveShared.run(owner, json);
+      });
+    }),
+  };
+}
+
+export const makeProjectStore = Effect.fn("ProjectStore.make")(function* (
+  db: Database,
+  frontend?: string,
+) {
+  const steps = yield* persist("projects.steps.prepare", () => stepStore(db));
+  const rows = yield* makeThreadRows(db, steps);
+  return yield* persist("projects.prepare", () => prepareProjects(db, steps, rows, frontend));
+});
+
+export class ProjectStore extends Context.Service<ProjectStore, ReturnType<typeof prepareProjects>>()(
+  "w-code/ProjectStore",
+) {
+  static layer = (db: Database, frontend?: string) =>
+    Layer.effect(ProjectStore, makeProjectStore(db, frontend));
+}
+
+export function projectStore(db: Database, frontend?: string) {
+  const store = syncResult(makeProjectStore(db, frontend));
+  return {
+    effects: store,
+    scope: store.scope,
+    migrated: store.migrated,
+    list: syncMethod(store.list),
+    open: syncMethod(store.open),
+    find: syncMethod(store.find),
+    update: syncMethod(store.update),
+    add: syncMethod(store.add),
+    move: syncMethod(store.move),
+    remove: syncMethod(store.remove),
+    saved: syncMethod(store.saved),
+    threads: (project: Project): readonly Thread[] => syncResult(store.threads(project)),
+    steps: syncMethod(store.steps),
+    whole: syncMethod(store.whole),
+    forgetSteps: syncMethod(store.forgetSteps),
+    reset: syncMethod(store.reset),
+    texts: syncMethod(store.texts),
+    read: (): State => syncResult(store.read()),
+    write: syncMethod(store.write),
   };
 }

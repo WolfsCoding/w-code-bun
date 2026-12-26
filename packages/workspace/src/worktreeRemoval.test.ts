@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { worktreeFixture } from "@w-code/testing/worktreeFixture";
 import { lossSummary } from "@w-code/contracts/worktree";
 import { finishRemoval, inspectWorktree, removeWorktree, restoreWorktree } from "./worktreeRemoval";
-import { git, resolveWorktree, worktrees } from "./worktrees";
+import { claimAhead, git, makeAhead, openBranch, resolveWorktree, worktrees } from "./worktrees";
 
 let project: Awaited<ReturnType<typeof worktreeFixture>>;
 let root: string;
@@ -28,6 +28,50 @@ async function remove(deleteBranch = false) {
   const { fingerprint } = reviewed.loss;
   return removeWorktree(reviewed, { fingerprint, deleteBranch }, () => {});
 }
+
+test("a rejected registration releases only the checkout and branch just created", async () => {
+  const base = (await worktrees(root)).bases.find((item) => item.ref === "main")!;
+  const request = { kind: "create", branch: "w/unregistered", ...base } as const;
+  const failure = Error("Workspace closed");
+  let published = "";
+  const reject = (folder: string) => {
+    published = folder;
+    throw failure;
+  };
+  await expect(resolveWorktree(root, request, undefined, reject)).rejects.toBe(failure);
+  expect(published).not.toBe("");
+  expect(existsSync(published)).toBeFalse();
+  expect(project.git("worktree", "list")).not.toContain(request.branch);
+  expect(project.git("branch", "--list", request.branch)).toBe("");
+  await expect(resolveWorktree(root, request, undefined, reject, async () => path)).rejects.toBe(
+    failure,
+  );
+  expect(existsSync(path)).toBeTrue();
+  expect(project.git("worktree", "list")).toContain("w/tags");
+}, 20_000);
+
+test("rejected registration cleans a claimed preparation and preserves an existing branch", async () => {
+  const base = (await worktrees(root)).bases.find((item) => item.ref === "main")!;
+  const options = { worktreeFolder: "", worktreeFromRemote: false, worktreeSubmodules: "none" } as const;
+  const { folder } = await makeAhead(root, base, options, () => {});
+  const request = { kind: "create", branch: "w/claimed", ...base } as const;
+  const failure = Error("Workspace closed");
+  const reject = () => {
+    throw failure;
+  };
+  await expect(
+    resolveWorktree(root, request, options, reject, async (commit) => {
+      await claimAhead(root, folder, request.branch, commit);
+      return folder;
+    }),
+  ).rejects.toBe(failure);
+  expect(existsSync(folder)).toBeFalse();
+  expect(project.git("branch", "--list", request.branch)).toBe("");
+  project.git("branch", "w/kept", base.commit);
+  await expect(openBranch(root, "w/kept", options, reject)).rejects.toBe(failure);
+  expect(project.git("worktree", "list")).not.toContain("w/kept");
+  expect(project.git("rev-parse", "w/kept").trim()).toBe(base.commit);
+}, 20_000);
 
 test("a clean worktree loses nothing, and removing it leaves its branch and the main checkout alone", async () => {
   await Bun.write(join(root, "README.md"), "main edit");

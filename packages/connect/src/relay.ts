@@ -10,11 +10,13 @@ export function relayReader(
 ): Pick<RelayReader, "environments" | "devices" | "requests"> {
   const url = new URL(relay);
   if (url.protocol !== "https:" || url.href !== url.origin + "/") throw Error("invalid_relay");
-  async function list<T>(path: string, key: string) {
+  async function list<T>(path: string, key: string, signal?: AbortSignal) {
     const res = await request(url.origin + path, {
       headers: { Authorization: "Bearer " + (await token()) },
       redirect: "error",
-      signal: AbortSignal.timeout(15000),
+      signal: signal
+        ? AbortSignal.any([signal, AbortSignal.timeout(15000)])
+        : AbortSignal.timeout(15000),
     });
     const data = (await res.json()) as Record<string, unknown>;
     const items = data[key];
@@ -22,8 +24,8 @@ export function relayReader(
     return items as T[];
   }
   return {
-    environments: () => list("/v1/environments", "environments"),
-    devices: () => list("/v2/client/devices", "devices"),
-    requests: () => list("/v1/client/host-requests", "requests"),
+    environments: (signal) => list("/v1/environments", "environments", signal),
+    devices: (signal) => list("/v2/client/devices", "devices", signal),
+    requests: (signal) => list("/v1/client/host-requests", "requests", signal),
   };
 }

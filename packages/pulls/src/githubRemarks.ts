@@ -1,5 +1,7 @@
-import type { GitHub } from "@w-code/github";
-import { reactions, type PullReactions, type PullRef, type Reaction } from "./model";
+import { githubMethod, type GitHubEffects } from "@w-code/github";
+import { Effect } from "effect";
+import { refuse } from "./effects";
+import { reactions, type PullRef, type Reaction } from "./model";
 
 // Adapted from T3 Code's pullRequestReviews.graphql and pullRequestMutations.graphql.
 const mutation = (name: string, input: string) =>
@@ -50,9 +52,9 @@ const ownerOf = (node: Remark) =>
       : node.pullRequest;
 
 /** The ID comes from the page, so check where it belongs before writing to it. */
-async function find(client: GitHub, ref: PullRef, id: string) {
-  if (typeof id !== "string" || !id) throw Error("Invalid comment.");
-  const { node } = await client.query<{ node: Remark | null }>(remarkQuery, { id });
+const find = Effect.fn("pulls.find")(function* (client: GitHubEffects, ref: PullRef, id: string) {
+  if (typeof id !== "string" || !id) return yield* refuse("Invalid comment.");
+  const { node } = yield* client.query<{ node: Remark | null }>(remarkQuery, { id });
   // Any other kind of thing on GitHub comes back with its type alone.
   const pull = node && ownerOf(node);
   if (
@@ -60,47 +62,55 @@ async function find(client: GitHub, ref: PullRef, id: string) {
     pull?.number !== ref.number ||
     pull.repository.nameWithOwner.toLowerCase() !== client.repository.toLowerCase()
   )
-    throw Error("This comment is no longer on the pull request.");
+    return yield* refuse("This comment is no longer on the pull request.");
   return node;
-}
-async function findRemark(client: GitHub, ref: PullRef, id: string) {
-  const node = await find(client, ref, id);
-  if (node.__typename === "PullRequest") throw Error("Invalid comment.");
+});
+const findRemark = Effect.fn("pulls.findRemark")(function* (
+  client: GitHubEffects,
+  ref: PullRef,
+  id: string,
+) {
+  const node = yield* find(client, ref, id);
+  if (node.__typename === "PullRequest") return yield* refuse("Invalid comment.");
   return { ...node, kind: kinds[node.__typename] };
-}
+});
 
-export async function editRemark(
-  client: GitHub,
+export const editRemarkEffect = Effect.fn("pulls.editRemark")(function* (
+  client: GitHubEffects,
   ref: PullRef,
   { comment, body, from }: { comment: string; body: string; from: string },
 ) {
-  if (typeof body !== "string" || !body.trim()) throw Error("Write a comment first.");
-  if (body.length > 65536) throw Error("The comment is too long.");
-  const { kind, body: current } = await findRemark(client, ref, comment);
+  if (typeof body !== "string" || !body.trim()) return yield* refuse("Write a comment first.");
+  if (body.length > 65536) return yield* refuse("The comment is too long.");
+  const { kind, body: current } = yield* findRemark(client, ref, comment);
   if (current !== from)
-    throw Error(
+    return yield* refuse(
       "This comment changed on GitHub since you opened it. Copy your text, refresh and edit again.",
     );
-  await client.mutate(kind.edit, { input: { [kind.key]: comment, body: body.trim() } });
-}
-export async function deleteRemark(client: GitHub, ref: PullRef, comment: string) {
-  const { kind } = await findRemark(client, ref, comment);
-  if (!kind.remove) throw Error("GitHub keeps submitted reviews.");
-  await client.mutate(kind.remove, { input: { id: comment } });
-}
+  yield* client.mutate(kind.edit, { input: { [kind.key]: comment, body: body.trim() } });
+});
+export const deleteRemarkEffect = Effect.fn("pulls.deleteRemark")(function* (
+  client: GitHubEffects,
+  ref: PullRef,
+  comment: string,
+) {
+  const { kind } = yield* findRemark(client, ref, comment);
+  if (!kind.remove) return yield* refuse("GitHub keeps submitted reviews.");
+  yield* client.mutate(kind.remove, { input: { id: comment } });
+});
 
 const contentOf = (reaction: Reaction) => reaction.toUpperCase().replace(" ", "_");
-export async function react(
-  client: GitHub,
+export const reactEffect = Effect.fn("pulls.react")(function* (
+  client: GitHubEffects,
   ref: PullRef,
   { subject, reaction, on }: { subject: string; reaction: Reaction; on: boolean },
 ) {
-  if (!reactions.includes(reaction)) throw Error("Unknown reaction.");
-  await find(client, ref, subject);
-  await client.mutate(on ? mutations.react : mutations.unreact, {
+  if (!reactions.includes(reaction)) return yield* refuse("Unknown reaction.");
+  yield* find(client, ref, subject);
+  yield* client.mutate(on ? mutations.react : mutations.unreact, {
     input: { subjectId: subject, content: contentOf(reaction) },
   });
-}
+});
 
 const reactionsQuery = `query WorkspacePullReactions($ids: [ID!]!) {
   nodes(ids: $ids) { ... on Reactable {
@@ -128,14 +138,19 @@ type Reactable = {
  * Apart from the pull request, because GitHub counts every list a query could return. Asking for the
  * reactions of each comment it might have costs fifty times as much as asking for those it has.
  */
-export async function readReactions(client: GitHub, ids: string[]): Promise<PullReactions> {
+export const readReactionsEffect = Effect.fn("pulls.readReactions")(function* (
+  client: GitHubEffects,
+  ids: string[],
+) {
   if (!Array.isArray(ids) || ids.length > 1000 || !ids.every((id) => typeof id === "string" && id))
-    throw Error("Invalid comments.");
+    return yield* refuse("Invalid comments.");
   const parts = Array.from({ length: Math.ceil(ids.length / 100) }, (_, i) =>
     ids.slice(i * 100, (i + 1) * 100),
   );
-  const found = await Promise.all(
-    parts.map((ids) => client.query<{ nodes: (Reactable | null)[] }>(reactionsQuery, { ids })),
+  const found = yield* Effect.forEach(
+    parts,
+    (ids) => client.query<{ nodes: (Reactable | null)[] }>(reactionsQuery, { ids }),
+    { concurrency: 4 },
   );
   return Object.fromEntries(
     found
@@ -151,4 +166,9 @@ export async function readReactions(client: GitHub, ids: string[]): Promise<Pull
         return [[node.id, { can: node.viewerCanReact, given }]];
       }),
   );
-}
+});
+
+export const editRemark = githubMethod(editRemarkEffect);
+export const deleteRemark = githubMethod(deleteRemarkEffect);
+export const react = githubMethod(reactEffect);
+export const readReactions = githubMethod(readReactionsEffect);

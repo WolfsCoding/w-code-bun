@@ -3,6 +3,7 @@ import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium } from "playwright";
 import { startHost } from "@w-code/server";
+import { withCleanup } from "../cleanup";
 import { fixture } from "@w-code/testing/fixture";
 import { dismiss, tip } from "@w-code/testing/ui";
 import { repoPath } from "@w-code/testing/repo";
@@ -42,9 +43,12 @@ git("add", ".");
 git("commit", "-m", "Initial search");
 await Bun.write(disk, both);
 await Bun.write(join(root, "README.md"), "# Orbit\n");
-const host = startHost({ ...project, assets: repoPath("dist") });
-const browser = await chromium.launch();
-try {
+await withCleanup(async (defer) => {
+  defer(() => rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 120 }));
+  const host = startHost({ ...project, assets: repoPath("dist") });
+  defer(() => host.close());
+  const browser = await chromium.launch();
+  defer(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1550, height: 830 } });
   page.setDefaultTimeout(5000);
   const errors: string[] = [];
@@ -1313,8 +1317,4 @@ try {
   console.log(
     "Hunk and line UI passed: paired and whole-line fills, empty rows, stacked punctuation and resize, split syntax and synchronized scrolling, multi-hunk stage/unstage, partial index, stale and dirty guards, no patch payload.",
   );
-} finally {
-  await browser.close();
-  host.close();
-  await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 120 });
-}
+});

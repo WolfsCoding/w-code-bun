@@ -1,4 +1,5 @@
-import { open, realpath } from "node:fs/promises";
+import { Effect } from "effect";
+import { nativeFiles, pageFailure, PageError, PageFiles, read } from "./files";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -26,21 +27,36 @@ export function sniffImage(bytes: Buffer): string | undefined {
  * An image file an agent's reply names, as a data URL. The path is relative to `root`, absolute
  * or a file URL. Without `anywhere` it has to be in `root`, links followed.
  */
-export async function replyImage(root: string, path: unknown, anywhere: boolean) {
-  if (typeof path !== "string" || !path || path.includes("\0")) throw Error("Invalid path");
-  const file = resolve(root, /^file:/i.test(path) ? fileURLToPath(path) : path);
+export const readImage = Effect.fn("PageFiles.readImage")(function* (
+  root: string,
+  path: unknown,
+  anywhere: boolean,
+) {
+  if (typeof path !== "string" || !path || path.includes("\0"))
+    return yield* new PageError({ message: "Invalid path" });
+  const file = yield* Effect.try({
+    try: () => resolve(root, /^file:/i.test(path) ? fileURLToPath(path) : path),
+    catch: pageFailure,
+  });
   // Windows signs in to a server named in a path, so the text of a reply must not reach one.
-  if (/^[\\/]{2}/.test(file) && !inside(root, file)) throw Error("Network paths are not opened.");
-  if (!anywhere && !inside(root, await realpath(file))) throw Error("This file is not in the project.");
-  const handle = await open(file);
-  try {
-    const { size } = await handle.stat();
-    if (size > limit) throw Error("This image is larger than 10 MB.");
-    const bytes = await handle.readFile();
-    const type = sniffImage(bytes);
-    if (!type) throw Error("This file is not an image.");
-    return `data:${type};base64,${bytes.toString("base64")}`;
-  } finally {
-    await handle.close();
-  }
+  if (/^[\\/]{2}/.test(file) && !inside(root, file))
+    return yield* new PageError({ message: "Network paths are not opened." });
+  const files = yield* PageFiles;
+  if (!anywhere && !inside(root, yield* files.canonical(file)))
+    return yield* new PageError({ message: "This file is not in the project." });
+  const handle = yield* Effect.acquireRelease(files.open(file), (file) =>
+    read(() => file.close()).pipe(Effect.orDie),
+  );
+  const { size } = yield* read(() => handle.stat());
+  if (size > limit) return yield* new PageError({ message: "This image is larger than 10 MB." });
+  const bytes = yield* read(() => handle.readFile());
+  const type = sniffImage(bytes);
+  if (!type) return yield* new PageError({ message: "This file is not an image." });
+  return `data:${type};base64,${bytes.toString("base64")}`;
+}, Effect.scoped);
+
+export function replyImage(root: string, path: unknown, anywhere: boolean) {
+  return Effect.runPromise(
+    readImage(root, path, anywhere).pipe(Effect.provideService(PageFiles, nativeFiles)),
+  );
 }

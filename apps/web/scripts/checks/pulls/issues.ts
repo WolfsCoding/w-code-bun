@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
 import { fixture } from "@w-code/testing/fixture";
 import { startHost } from "@w-code/server";
+import { withCleanup } from "../cleanup";
 import type { IssueAction, IssueDetail, IssueFilters, IssueRef } from "@w-code/issues/types";
 import { repoPath } from "@w-code/testing/repo";
 
@@ -91,10 +92,13 @@ const rows: IssueDetail[] = [
 });
 const listed = { service: "GitHub", creates: false, repository };
 const project = await fixture();
-const host = startHost({ ...project, assets: repoPath("dist") });
-const browser = await chromium.launch();
-const shots = resolve(process.argv[2] ?? "dist/issue-shots");
-try {
+await withCleanup(async (defer) => {
+  defer(() => rm(project.profile, { recursive: true, force: true }));
+  const host = startHost({ ...project, assets: repoPath("dist") });
+  defer(() => host.close());
+  const browser = await chromium.launch();
+  defer(() => browser.close());
+  const shots = resolve(process.argv[2] ?? "dist/issue-shots");
   await mkdir(shots, { recursive: true });
   const page = await browser.newPage({ viewport: { width: 1600, height: 950 } });
   const errors: string[] = [];
@@ -332,8 +336,4 @@ try {
   assert.equal(await page.locator(".is-row").count(), 0);
   assert.deepEqual(errors, []);
   console.log("Issues demo passed. Fixture writes:", writes, "Screenshots:", shots);
-} finally {
-  await browser.close();
-  host.close();
-  await rm(project.profile, { recursive: true, force: true });
-}
+});

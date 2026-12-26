@@ -1,7 +1,9 @@
 import { existsSync, lstatSync, mkdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { Entry, ExplorerEntry, ExplorerOperation } from "@w-code/contracts";
-import { checkIgnoredPaths, ignoreWalk, trackedPaths } from "./git";
+import { Effect, Fiber } from "effect";
+import { attempt, io, type WorkspaceError } from "./effects";
+import { checkIgnoredPaths, ignoreWalk, trackedPathsEffect, gitMethod } from "./git";
 import { deleteTree } from "./removeTree";
 
 // Don't recurse into large generated directories, including in non-Git workspaces.
@@ -51,74 +53,92 @@ export function explorerReader(root: string) {
 }
 
 type List = (path: string) => Promise<Entry[]>;
-/** What is in these folders, a few of them at a time. */
-async function entriesIn(folders: string[], list: List) {
-  const found: Entry[][] = [];
-  for (let i = 0; i < folders.length; i += 16) {
-    const batch = folders.slice(i, i + 16);
-    found.push(...(await Promise.all(batch.map((p) => (p ? list(p).catch(() => []) : list(p))))));
-  }
-  return found.flat();
-}
+type ReadDirectory = (path: string) => Effect.Effect<Entry[], WorkspaceError>;
 
-// File listings respect ignore rules even for tracked files. Explorer search includes
-// tracked paths and is best effort when Git is unavailable.
-async function* walk(root: string, list: List, search?: { showHidden: boolean; needle: string }) {
-  const tracked = search && trackedPaths(root).catch(() => new Set<string>());
-  let rules: ReturnType<typeof ignoreWalk> | undefined;
-  try {
-    rules = ignoreWalk(root);
-  } catch (error) {
-    if (!search) throw error;
-  }
-  try {
-    for (let level = [""]; level.length;) {
-      // Only directories can lead to more matches. Avoid asking Git about
-      // thousands of files whose names already rule them out.
-      const found = (await entriesIn(level, list)).filter(({ name, path, directory }) =>
-        search
-          ? (search.showHidden || !name.startsWith(".")) &&
-            (directory ? !generated.has(name) : path.toLowerCase().includes(search.needle))
-          : !searchExcluded.test(name),
-      );
-      const ignored = await rules?.check(found.map((e) => e.path)).catch(async (error) => {
-        if (!search) throw error;
-        await rules?.close();
-        rules = undefined;
-      });
-      level = [];
-      for (const entry of found) {
-        if (ignored?.has(entry.path) && !(await tracked)?.has(entry.path)) continue;
-        if (!search || !entry.directory || entry.path.toLowerCase().includes(search.needle)) yield entry;
-        if (entry.directory) level.push(entry.path);
-      }
-    }
-  } finally {
-    // Windows holds a process's working directory open until it has exited.
-    await Promise.all([rules?.close(), tracked]);
-  }
-}
+// A walk owns its Git subprocess. Closing stdin and waiting for exit releases the cwd on Windows.
+const walk = Effect.fn("Explorer.walk")(function* (
+  root: string,
+  list: ReadDirectory,
+  limit: number,
+  search?: { showHidden: boolean; needle: string },
+) {
+  const tracked =
+    search &&
+    (yield* Effect.forkScoped(
+      trackedPathsEffect(root).pipe(Effect.orElseSucceed(() => new Set<string>())),
+      { startImmediately: true },
+    ));
+  const open = attempt("explorer.ignoreWalk", () => ignoreWalk(root));
+  const entries: Entry[] = [];
+  return yield* Effect.acquireUseRelease(
+    search ? open.pipe(Effect.orElseSucceed(() => undefined)) : open,
+    (rules) =>
+      Effect.gen(function* () {
+        let check = !!rules;
+        for (let level = [""]; level.length;) {
+          const batch = yield* Effect.forEach(
+            level,
+            (dir) => (dir ? list(dir).pipe(Effect.orElseSucceed(() => [])) : list(dir)),
+            { concurrency: 16 },
+          );
+          const found = batch
+            .flat()
+            .filter(({ name, path, directory }) =>
+              search
+                ? (search.showHidden || !name.startsWith(".")) &&
+                  (directory ? !generated.has(name) : path.toLowerCase().includes(search.needle))
+                : !searchExcluded.test(name),
+            );
+          let ignored: Set<string> | undefined;
+          if (rules && check) {
+            const inspect = io("explorer.ignore", () => rules.check(found.map((entry) => entry.path)));
+            ignored = yield* search ? inspect.pipe(Effect.orElseSucceed(() => undefined)) : inspect;
+            check = ignored !== undefined;
+          }
+          level = [];
+          for (const entry of found) {
+            if (ignored?.has(entry.path) && (!tracked || !(yield* Fiber.join(tracked)).has(entry.path)))
+              continue;
+            if (entry.directory) level.push(entry.path);
+            if (entry.directory && (!search || !entry.path.toLowerCase().includes(search.needle)))
+              continue;
+            if (entries.length === limit) return { entries, truncated: true };
+            entries.push(entry);
+          }
+        }
+        return { entries, truncated: false };
+      }),
+    (rules) => (rules ? io("explorer.close", () => rules.close()) : Effect.void),
+  );
+}, Effect.scoped);
 
-export async function findPaths(root: string, list: List, query: string, showHidden: boolean) {
+export const findPathsEffect = Effect.fn("Explorer.findPaths")(function* (
+  root: string,
+  list: ReadDirectory,
+  query: string,
+  showHidden: boolean,
+) {
   const needle = query.trim().toLowerCase().slice(0, 256);
-  const entries: ExplorerEntry[] = [];
-  if (!needle) return { entries, truncated: false };
-  for await (const entry of walk(root, list, { showHidden, needle })) {
-    if (entries.length === 200) return { entries, truncated: true };
-    entries.push(entry);
-  }
-  return { entries, truncated: false };
-}
+  if (!needle) return { entries: [] as ExplorerEntry[], truncated: false };
+  return yield* walk(root, list, 200, { showHidden, needle });
+});
 
-export async function listFiles(root: string, list: List, limit = 10_000) {
-  const paths: string[] = [];
-  for await (const entry of walk(root, list)) {
-    if (entry.directory) continue;
-    if (paths.length === limit) return { paths, truncated: true };
-    paths.push(entry.path);
-  }
-  return { paths, truncated: false };
-}
+export const listFilesEffect = Effect.fn("Explorer.listFiles")(function* (
+  root: string,
+  list: ReadDirectory,
+  limit = 10_000,
+) {
+  const { entries, truncated } = yield* walk(root, list, limit);
+  return { paths: entries.map((entry) => entry.path), truncated };
+});
+
+const directoryReader = (list: List) => (path: string) => io("explorer.list", () => list(path));
+export const findPaths = gitMethod((root: string, list: List, query: string, showHidden: boolean) =>
+  findPathsEffect(root, directoryReader(list), query, showHidden),
+);
+export const listFiles = gitMethod((root: string, list: List, limit = 10_000) =>
+  listFilesEffect(root, directoryReader(list), limit),
+);
 
 /** Says what failed and why, without the system's error code. */
 function failureOf(

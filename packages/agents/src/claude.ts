@@ -1,3 +1,4 @@
+import { Deferred, Effect, Exit, Stream } from "effect";
 import { claudeStep, clip, LONGEST, tasksOf, type AgentTask, type ToolStep } from "./activity";
 import { claudeCounts } from "./lineCounts";
 import { followOutput, outputRoot, printedBy } from "./claudeOutput";
@@ -443,7 +444,7 @@ type Turn = {
   waited: boolean;
   /** The messages sent into the turn that Claude has not echoed yet, oldest first. */
   unechoed: string[];
-  over: PromiseWithResolvers<void>;
+  over: Deferred.Deferred<void, Error>;
 };
 
 async function run(input: RunInput, emit: Emit, launch: Launch) {
@@ -462,14 +463,14 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
   input.signal.addEventListener("abort", kill, { once: true });
   if (input.signal.aborted) kill();
   let turn: Turn | undefined;
-  const mcp =
-    input.mcp &&
-    (await prepareServers({ ...input, signal: life.signal }, plain, {
-      ...input.mcp,
-      called: input.mcp.called && ((call) => turn?.input.called?.(call)),
-    }));
+  let mcp: Awaited<ReturnType<typeof prepareServers>> | undefined;
   let cli: ReturnType<typeof startCli>;
   try {
+    if (input.mcp)
+      mcp = await prepareServers({ ...input, signal: life.signal }, plain, {
+        ...input.mcp,
+        called: input.mcp.called && ((call) => turn?.input.called?.(call)),
+      });
     // The user's own arguments go last, where one without its value can take none of these.
     cli = startCli(commandLine(launch, [...(mcp?.args ?? plain), ...(launch.args ?? [])]), {
       cwd: input.cwd,
@@ -478,6 +479,7 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
       signal: life.signal,
     });
   } catch (error) {
+    input.signal.removeEventListener("abort", kill);
     await mcp?.clean();
     throw error;
   }
@@ -535,16 +537,19 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
     input.steering?.();
     claude.close();
     input.signal.removeEventListener("abort", kill);
-    if (input.signal.aborted) return over.reject(Error("Aborted"));
+    if (input.signal.aborted) return void Deferred.doneUnsafe(over, Exit.fail(Error("Aborted")));
     if (claude.error) {
       const [limit] = claude.limits.values();
       if (limit) emit({ type: "limit", value: limit });
-      return over.reject(Error(claude.error));
+      return void Deferred.doneUnsafe(over, Exit.fail(Error(claude.error)));
     }
-    if (failure && !killed) return over.reject(failure);
+    if (failure && !killed) return void Deferred.doneUnsafe(over, Exit.fail(failure));
     if (!completed)
-      return over.reject(Error("Agent exited without a completion event. Check CLI compatibility."));
-    over.resolve();
+      return void Deferred.doneUnsafe(
+        over,
+        Exit.fail(Error("Agent exited without a completion event. Check CLI compatibility.")),
+      );
+    Deferred.doneUnsafe(over, Exit.void);
   };
   const finish = (now: Turn) => {
     clearTimeout(grace);
@@ -610,7 +615,7 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
   };
   const begin = (input: NextTurn, emit: Emit): Turn => {
     const now: Turn = {
-      ...{ input, emit, unechoed: [], over: Promise.withResolvers<void>() },
+      ...{ input, emit, unechoed: [], over: Deferred.makeUnsafe<void, Error>() },
       claude: reader(emit, outputRoot(env, cwd), env.CLAUDE_CONFIG_DIR),
       ...{ reading: true, resting: false, completed: false, waited: false },
     };
@@ -704,7 +709,7 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
       const frames = early;
       early = [];
       for (const frame of frames) take(now, frame);
-      return now.over.promise;
+      return Effect.runPromise(Deferred.await(now.over));
     },
     stop: (task_id) => request({ subtype: "stop_task", task_id }),
     output: (id) => commands.output(id),
@@ -714,25 +719,31 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
   const settings = sessionSettings(input, project);
   if (settings) void cli.write(settings);
   void cli.write(prompt);
-  void (async () => {
-    let failure: Error | undefined;
-    try {
-      await cli.read(handle);
-      failure = await cli.failure("claude");
-    } catch (error) {
-      failure = error as Error;
-      cli.stop();
-    }
-    clearTimeout(grace);
-    clearTimeout(mover);
-    clearTimeout(leaving);
-    if (turn) turn.reading = false;
-    cli.close();
-    await mcp?.clean().catch(() => {});
-    leave();
-    if (turn) conclude(turn, failure);
-  })();
-  return first.over.promise;
+  // The reader belongs to the process. A resting turn can settle while it keeps listening.
+  const read = Stream.runForEach(cli.frames, (frame) => Effect.try(() => handle(frame))).pipe(
+    Effect.andThen(Effect.tryPromise(() => cli.failure("claude"))),
+    Effect.catch((error) =>
+      Effect.gen(function* () {
+        yield* Effect.promise(cli.stop);
+        const { cause } = error;
+        return cause instanceof Error ? cause : Error(String(cause));
+      }),
+    ),
+  );
+  Effect.runFork(
+    Effect.gen(function* () {
+      const failure = yield* read;
+      clearTimeout(grace);
+      clearTimeout(mover);
+      clearTimeout(leaving);
+      if (turn) turn.reading = false;
+      yield* Effect.promise(cli.close);
+      if (mcp) yield* Effect.ignore(Effect.tryPromise(mcp.clean));
+      leave();
+      if (turn) conclude(turn, failure);
+    }),
+  );
+  return Effect.runPromise(Deferred.await(first.over));
 }
 
 // Commands that change what the composer sets, only concern Claude's own terminal, need the
@@ -806,7 +817,7 @@ async function commands(scope: CommandScope, launch: Launch) {
     if (failure) throw failure;
     return listed;
   } finally {
-    cli.close();
+    await cli.close();
   }
 }
 

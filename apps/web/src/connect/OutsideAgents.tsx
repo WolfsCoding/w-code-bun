@@ -3,7 +3,10 @@ import { useEffect, useState } from "react";
 import { Bot, Copy } from "@w-code/icons";
 import { accessModes } from "@w-code/agents/access";
 import type { OutsideAction, OutsideAgent, OutsideReply } from "@w-code/remote/types";
-import { call, hostChanges } from "../app/api";
+import { call, observeHost, runtime } from "../app/api";
+import * as Effect from "effect/Effect";
+import { callEffect } from "../app/transport";
+import { onChanges } from "../app/subscriptions";
 import { permissionModes } from "../chat/permissions";
 import { Radio } from "../ui/Checkbox";
 import { DialogActions, DialogButton, Modal } from "../ui/dialogs";
@@ -26,20 +29,19 @@ const day = (time: number) => new Date(time).toLocaleDateString(undefined, { dat
 function useOutsideAgents() {
   const [state, setState] = useState<OutsideReply>({ agents: [], requests: [] });
   const [error, setError] = useState("");
-  useEffect(() => {
-    let live = true;
-    const ask = () =>
-      void call("outsideAgents", { type: "list" }).then(
-        (reply) => live && setState(reply),
-        () => {},
-      );
-    ask();
-    hostChanges.addEventListener("change", ask);
-    return () => {
-      live = false;
-      hostChanges.removeEventListener("change", ask);
-    };
-  }, []);
+  useEffect(
+    () =>
+      runtime.runCallback(
+        onChanges(
+          observeHost,
+          callEffect("outsideAgents", { type: "list" }).pipe(
+            Effect.map((reply) => setState(reply)),
+            Effect.ignore,
+          ),
+        ),
+      ),
+    [],
+  );
   async function act(action: OutsideAction) {
     setError("");
     try {

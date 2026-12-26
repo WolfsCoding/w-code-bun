@@ -3,6 +3,7 @@ import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium } from "playwright";
 import { startHost } from "@w-code/server";
+import { withCleanup } from "../cleanup";
 import { choose, draftOf } from "@w-code/testing/ui";
 import { worktreeFixture } from "@w-code/testing/worktreeFixture";
 import { repoPath } from "@w-code/testing/repo";
@@ -10,9 +11,12 @@ import { repoPath } from "@w-code/testing/repo";
 const shots = process.argv[2];
 if (shots) await mkdir(shots, { recursive: true });
 const project = await worktreeFixture();
-const host = startHost({ ...project, assets: repoPath("dist") });
-const browser = await chromium.launch();
-try {
+await withCleanup(async (defer) => {
+  defer(() => rm(project.profile, { recursive: true, force: true, maxRetries: 3 }));
+  const host = startHost({ ...project, assets: repoPath("dist") });
+  defer(() => host.close());
+  const browser = await chromium.launch();
+  defer(() => browser.close());
   const context = await browser.newContext({ viewport: { width: 1550, height: 824 } });
   await Bun.write(join(project.profile, "Activity feed", "notes.md"), "Local design notes");
   context.setDefaultTimeout(7500);
@@ -114,8 +118,4 @@ try {
   console.log(
     "Verified worktree picker, keyboard navigation, branch selection, creation and opening existing checkouts as thread workspaces in one window.",
   );
-} finally {
-  await browser.close();
-  host.close();
-  await rm(project.profile, { recursive: true, force: true, maxRetries: 3 });
-}
+});

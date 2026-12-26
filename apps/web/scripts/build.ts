@@ -46,6 +46,21 @@ await Promise.all([
     minify: true,
     // Diagrams and math load with the first reply that has one.
     splitting: true,
+    // The editor macros write these assets during this build. Bun's directory cache can
+    // predate the first write, so give the file loader the paths directly.
+    plugins: [
+      {
+        name: "editor-workers",
+        setup(build) {
+          build.onResolve(
+            { filter: /^\.\.\/generated\/(typescript|web)-worker\.gz$/ },
+            ({ path, resolveDir }) => ({
+              path: resolve(resolveDir, path),
+            }),
+          );
+        },
+      },
+    ],
   }).then((result) => {
     if (!result.success) throw new AggregateError(result.logs, "Workbench build failed");
   }),

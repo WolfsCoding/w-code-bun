@@ -1,9 +1,10 @@
+import { Context, Effect, Layer, Stream } from "effect";
 import { tmpdir } from "node:os";
 import type { AccountRef } from "./accounts";
-import { antigravityLimits } from "./antigravityLimits";
+import { antigravityLimitsEffect } from "./antigravityLimits";
 import { claudeAccount, SettledError } from "./claudeResets";
 import { commandLine, envOf, toLaunch, type Launch } from "./launch";
-import { stopProcess } from "./process";
+import { AgentCli, agentCliLayer } from "./process";
 import { providerNames as names, type Provider } from "./providers";
 
 /** The providers whose CLIs say what is left of the account's allowance. */
@@ -188,56 +189,39 @@ export function claudeWindows(response: {
 
 type Frame = Record<string, unknown>;
 // Starts the CLI, writes requests and hands every JSON line to `read` until it returns a value.
-async function ask<T>(
+function ask<T>(
   how: How,
   args: string[],
   signal: AbortSignal | undefined,
   first: Frame,
   read: (frame: Frame, send: (frame: Frame) => void) => T | undefined,
-): Promise<T> {
-  signal?.throwIfAborted();
-  const launch = toLaunch(how);
-  const child = Bun.spawn(commandLine(launch, args), {
-    cwd: tmpdir(),
-    env: envOf(launch),
-    stdin: "pipe",
-    stdout: "pipe",
-    stderr: "ignore",
+) {
+  const readAnswer = Effect.gen(function* () {
+    const launch = toLaunch(how);
+    const process = yield* AgentCli;
+    const cli = yield* process.open(commandLine(launch, args), {
+      cwd: tmpdir(),
+      env: launch.env,
+      signal: signal ?? (yield* Effect.abortSignal),
+    });
+    const send = (frame: Frame) => cli.write(JSON.stringify(frame) + "\n");
+    yield* send(first);
+    let answer: T | undefined;
+    yield* Stream.runForEachWhile(cli.frames, (frame) =>
+      Effect.gen(function* () {
+        const replies: Frame[] = [];
+        answer = yield* Effect.try({
+          try: () => read(frame as Frame, (reply) => replies.push(reply)),
+          catch: (cause) => (cause instanceof Error ? cause : Error(String(cause))),
+        });
+        for (const reply of replies) yield* send(reply);
+        return answer === undefined;
+      }),
+    );
+    if (answer === undefined) return yield* Effect.fail(Error("No answer"));
+    return answer as T;
   });
-  const send = (frame: Frame) => {
-    child.stdin.write(JSON.stringify(frame) + "\n");
-    void child.stdin.flush();
-  };
-  const stop = () => stopProcess(child);
-  const timer = setTimeout(stop, 20000);
-  signal?.addEventListener("abort", stop, { once: true });
-  try {
-    send(first);
-    const decoder = new TextDecoder();
-    let buffer = "";
-    for await (const chunk of child.stdout) {
-      buffer += decoder.decode(chunk, { stream: true });
-      let newline: number;
-      while ((newline = buffer.indexOf("\n")) >= 0) {
-        const line = buffer.slice(0, newline);
-        buffer = buffer.slice(newline + 1);
-        let frame: unknown;
-        try {
-          frame = JSON.parse(line);
-        } catch {
-          continue;
-        }
-        if (!frame || typeof frame !== "object") continue;
-        const answer = read(frame as Frame, send);
-        if (answer !== undefined) return answer;
-      }
-    }
-    throw Error("No answer");
-  } finally {
-    clearTimeout(timer);
-    signal?.removeEventListener("abort", stop);
-    stop();
-  }
+  return readAnswer.pipe(Effect.timeout(20000), Effect.scoped);
 }
 
 // `codex app-server` speaks JSON-RPC. These requests ask the backend and run no model.
@@ -269,15 +253,15 @@ function askCodex(
 }
 /** An error here is shown as it is. One that is thrown is not. */
 type Reading = { windows: UsageWindow[]; person?: string; resets?: ResetCredits } | { error: string };
-async function codexLimits(executable: How, signal?: AbortSignal): Promise<Reading> {
+const codexLimits = Effect.fn("UsageLimits.codex")(function* (executable: How, signal?: AbortSignal) {
   let person: string | undefined;
   const request = { method: "account/rateLimits/read" };
-  const result = await askCodex(executable, signal, request, ({ account }) => {
+  const result = yield* askCodex(executable, signal, request, ({ account }) => {
     person = personOf("codex", records([account])[0]?.email);
   });
   const resets = codexResets(result);
   return { windows: codexWindows(result), ...(person && { person }), ...(resets && { resets }) };
-}
+});
 
 type Claim = (
   executable: How,
@@ -286,10 +270,11 @@ type Claim = (
   signal?: AbortSignal,
 ) => Promise<ResetOutcome>;
 export const codexClaim: Claim = async (executable, _, key, signal) => {
-  const { outcome } = await askCodex(executable, signal, {
+  const request = askCodex(executable, signal, {
     method: "account/rateLimitResetCredit/consume",
     params: { idempotencyKey: key },
   });
+  const { outcome } = await Effect.runPromise(request.pipe(Effect.provide(agentCliLayer)), { signal });
   switch (outcome) {
     case "reset":
     case "nothingToReset":
@@ -345,7 +330,7 @@ export function redeemer(
 
 // The control request the Claude CLI answers for its own /usage. No message is sent, and
 // restricted as in a turn, the CLI runs none of the user's hooks.
-function claudeLimits(executable: How, signal?: AbortSignal): Promise<Reading> {
+function claudeLimits(executable: How, signal?: AbortSignal) {
   return ask(
     executable,
     [
@@ -370,43 +355,82 @@ function claudeLimits(executable: How, signal?: AbortSignal): Promise<Reading> {
   );
 }
 
-export async function readLimitsWith(
+function readProviders(
   find: (provider: LimitProvider) => How | undefined,
   signal?: AbortSignal,
   claudeResets?: (executable: How, signal?: AbortSignal) => Promise<ResetCredits | undefined>,
-): Promise<ProviderLimits[]> {
-  const readers: Record<LimitProvider, (how: How, signal?: AbortSignal) => Promise<Reading>> = {
+): Effect.Effect<ProviderLimits[], never, AgentCli> {
+  const readers: Record<
+    LimitProvider,
+    (how: How, signal?: AbortSignal) => Effect.Effect<Reading, Error, AgentCli>
+  > = {
     codex: codexLimits,
     claude: claudeLimits,
-    antigravity: antigravityLimits,
+    antigravity: antigravityLimitsEffect,
   };
+  const stopped =
+    signal &&
+    Effect.callback<never, Error>((resume) => {
+      const abort = () => resume(Effect.fail(Error("Aborted")));
+      if (signal.aborted) return abort();
+      signal.addEventListener("abort", abort, { once: true });
+      return Effect.sync(() => signal.removeEventListener("abort", abort));
+    });
   const found = limitProviders.flatMap((provider) => {
     const executable = find(provider);
     return executable ? [{ provider, executable }] : [];
   });
-  return Promise.all(
-    found.map(async ({ provider, executable }): Promise<ProviderLimits> => {
-      const reading = await readers[provider](executable, signal).catch(() => undefined);
-      const checkedAt = Date.now();
-      if (!reading)
-        return {
-          provider,
-          checkedAt,
-          error: names[provider] + " did not report its limits. Check that the CLI is signed in.",
-        };
-      if ("error" in reading) return { provider, checkedAt, error: reading.error };
-      if (!reading.windows.length)
-        return { provider, checkedAt, error: "This account has no usage windows to report." };
-      // After the CLI, which renews an expired sign-in.
-      const resets =
-        provider === "claude"
-          ? await claudeResets?.(executable, signal).catch((error) =>
-              error instanceof SettledError ? undefined : ("unread" as const),
-            )
-          : undefined;
-      return { provider, checkedAt, ...reading, ...(resets && { resets }) };
-    }),
+  return Effect.forEach(
+    found,
+    ({ provider, executable }) =>
+      Effect.gen(function* () {
+        const probe = readers[provider](executable, signal);
+        const reading = yield* (stopped ? Effect.raceFirst(stopped, probe) : probe).pipe(
+          Effect.catch(() => Effect.succeed(undefined)),
+        );
+        const checkedAt = Date.now();
+        if (!reading)
+          return {
+            provider,
+            checkedAt,
+            error: names[provider] + " did not report its limits. Check that the CLI is signed in.",
+          };
+        if ("error" in reading) return { provider, checkedAt, error: reading.error };
+        if (!reading.windows.length)
+          return { provider, checkedAt, error: "This account has no usage windows to report." };
+        // After the CLI, which renews an expired sign-in.
+        const resets =
+          provider === "claude" && claudeResets
+            ? yield* Effect.tryPromise((interrupted) =>
+                claudeResets(executable, signal ? AbortSignal.any([signal, interrupted]) : interrupted),
+              ).pipe(
+                Effect.catch(({ cause }) =>
+                  Effect.succeed(cause instanceof SettledError ? undefined : ("unread" as const)),
+                ),
+              )
+            : undefined;
+        return { provider, checkedAt, ...reading, ...(resets && { resets }) };
+      }),
+    { concurrency: "unbounded" },
   );
+}
+
+export class UsageLimits extends Context.Service<
+  UsageLimits,
+  {
+    read: (...args: Parameters<typeof readProviders>) => Effect.Effect<ProviderLimits[]>;
+  }
+>()("w-code/UsageLimits") {}
+export const usageLimitsFromCli = Layer.effect(
+  UsageLimits,
+  Effect.map(AgentCli, (cli) => ({
+    read: (...args: Parameters<typeof readProviders>) =>
+      Effect.provideService(readProviders(...args), AgentCli, cli),
+  })),
+);
+export const usageLimitsLayer = usageLimitsFromCli.pipe(Layer.provide(agentCliLayer));
+export function readLimitsWith(...args: Parameters<typeof readProviders>) {
+  return Effect.runPromise(readProviders(...args).pipe(Effect.provide(agentCliLayer)));
 }
 
 /** Shares a read in flight and keeps its answer for `ttl` ms, unless a fresh one is asked for. */
@@ -448,19 +472,29 @@ function deskOf({ provider, account, launch }: LimitAccount) {
 }
 
 export async function readLimits(accounts: LimitAccount[], signal?: AbortSignal) {
-  const read = await Promise.all(
-    accounts.map(async (item) => {
-      const { provider, account, launch } = item;
-      const find = (asked: Provider) => (asked === provider ? launch : undefined);
-      const { claude } = deskOf(item);
-      const found = await readLimitsWith(find, signal, claude.resets);
-      const person = provider === "claude" ? personOf(provider, await claude.email()) : undefined;
-      return found.map((report) => ({
-        ...report,
-        ...(person && "windows" in report && { person }),
-        ...(account !== undefined && { account }),
-      }));
-    }),
+  const read = await Effect.runPromise(
+    Effect.flatMap(UsageLimits, (limits) =>
+      Effect.forEach(
+        accounts,
+        (item) =>
+          Effect.gen(function* () {
+            const { provider, account, launch } = item;
+            const find = (asked: Provider) => (asked === provider ? launch : undefined);
+            const { claude } = deskOf(item);
+            const found = yield* limits.read(find, signal, claude.resets);
+            const person =
+              provider === "claude"
+                ? personOf(provider, yield* Effect.promise(() => claude.email()))
+                : undefined;
+            return found.map((report) => ({
+              ...report,
+              ...(person && "windows" in report && { person }),
+              ...(account !== undefined && { account }),
+            }));
+          }),
+        { concurrency: "unbounded" },
+      ),
+    ).pipe(Effect.provide(usageLimitsLayer)),
   );
   return read.flat();
 }

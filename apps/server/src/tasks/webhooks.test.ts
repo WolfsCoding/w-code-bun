@@ -102,6 +102,23 @@ async function hooked(s: ReturnType<typeof session>, settings = task()) {
   return { id, ...(await s.taskWebhook(id)) };
 }
 
+test("only a new scheduler can reopen a webhook after shutdown", async () => {
+  const db = new Database(":memory:");
+  const first = session(db);
+  const { id, url } = await hooked(first);
+  const closing = first.scheduler.close();
+  await expect(first.taskWebhook(id, true)).rejects.toThrow("closed");
+  await closing;
+  await expect(first.taskWebhook(id)).rejects.toThrow("closed");
+  await expect(first.removeTask(id)).rejects.toThrow("closed");
+  await expect(first.saveTask(task())).rejects.toThrow("closed");
+  expect((await first.post(url, {})).status).toBe(404);
+  const second = session(db);
+  expect((await second.taskWebhook(id)).url).toBe(url);
+  await second.scheduler.close();
+  db.close();
+});
+
 test("a request to the address starts a run with its text in the prompt", async () => {
   const s = session();
   const { id, url } = await hooked(s);
@@ -218,6 +235,26 @@ test("a task that is off, paused or not asked for starts nothing", async () => {
   for (let seen = -1; (await s.runs())[0].outcome === "waiting";) seen = await s.scheduler.until(seen);
   expect((await s.runs())[0]).toMatchObject({ outcome: "skipped", webhook: true });
   expect(s.world.started.length).toBe(1);
+});
+
+test("a rejected task save removes its unclaimed signing secret", async () => {
+  const db = new Database(":memory:");
+  const s = session(db);
+  open.push(db);
+  db.exec(
+    "CREATE TRIGGER refused BEFORE INSERT ON scheduledTasks BEGIN SELECT RAISE(ABORT, 'save failed'); END;",
+  );
+  const settings = task({
+    schedule: {
+      kind: "webhook",
+      perHour: 10,
+      signature: { header: "X-Signature", encoding: "hex", prefix: "" },
+    },
+  });
+  await expect(s.saveTask(settings, undefined, "unused")).rejects.toThrow("save failed");
+  expect(s.world.kept.size).toBe(1);
+  for (const secret of s.world.kept.values()) expect(await secret.get()).toBeNull();
+  expect((await s.tasks()).tasks).toEqual([]);
 });
 
 test("a signed webhook runs only what its secret signed", async () => {

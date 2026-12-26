@@ -1,3 +1,5 @@
+import { Context, Effect, Exit, Fiber, FiberSet, Layer, Scope } from "effect";
+import { attempt, type Refused, RemoteError, waitFor } from "./store";
 import type { ServerWebSocket } from "bun";
 import { connect, createServer, type Socket } from "node:net";
 import type { SocketData } from "./gateway";
@@ -67,18 +69,21 @@ function pipe(socket: Socket, wire: Wire) {
 }
 
 function dial(host: string, port: number) {
-  const { promise, resolve, reject } = Promise.withResolvers<Socket>();
-  const socket = connect({ host, port, allowHalfOpen: true });
-  const late = setTimeout(() => socket.destroy(Error("Too late")), PATIENCE);
-  socket.once("connect", () => {
-    clearTimeout(late);
-    socket.pause();
-    resolve(socket);
+  return Effect.callback<Socket, RemoteError | Refused>((resume) => {
+    const socket = connect({ host, port, allowHalfOpen: true });
+    const late = setTimeout(() => socket.destroy(Error("Too late")), PATIENCE);
+    socket.once("connect", () => {
+      clearTimeout(late);
+      socket.pause();
+      resume(Effect.succeed(socket));
+    });
+    socket.on("error", (error) => resume(Effect.fail(RemoteError.from(error))));
+    socket.once("close", () => clearTimeout(late));
+    return Effect.sync(() => {
+      clearTimeout(late);
+      socket.destroy();
+    });
   });
-  // It stays, since an error nobody hears would end the app.
-  socket.on("error", reject);
-  socket.once("close", () => clearTimeout(late));
-  return promise;
 }
 export const tunnelPort = (path: string) => {
   const port = Number(/^\/tunnel\/(\d{1,5})$/.exec(path)?.[1]);
@@ -88,16 +93,16 @@ export const tunnelPort = (path: string) => {
  * The host's end: connects to a port of this computer, or returns nothing when none listens there.
  * Dev servers often listen on ::1 only, and Windows takes two seconds to refuse the first address.
  */
-export async function dialLocal(port: number, loopback = ["127.0.0.1", "::1"]) {
-  let found: Socket | undefined;
-  const tries = loopback.map(async (host, i) => {
-    if (i) await Bun.sleep(100 * i);
-    if (found) throw Error("Not needed");
-    const socket = await dial(host, port);
-    if (found) socket.destroy();
-    return (found ??= socket);
-  });
-  return Promise.any(tries).catch(() => undefined);
+export function dialLocalEffect(port: number, loopback = ["127.0.0.1", "::1"]) {
+  if (!loopback.length) return Effect.succeed(undefined);
+  return Effect.raceAll(
+    loopback.map((host, i) =>
+      i ? Effect.andThen(Effect.sleep(100 * i), dial(host, port)) : dial(host, port),
+    ),
+  ).pipe(Effect.catch(() => Effect.succeed(undefined)));
+}
+export function dialLocal(port: number, loopback?: string[]) {
+  return Effect.runPromise(dialLocalEffect(port, loopback));
 }
 export function servePort(socket: Socket, ws: ServerWebSocket<SocketData>) {
   if (socket.destroyed) ws.close();
@@ -135,112 +140,173 @@ function carry(socket: Socket, way: Way, port: number) {
   };
 }
 
-async function listen(port: number, accept: (socket: Socket) => void) {
-  const server = createServer({ allowHalfOpen: true, pauseOnConnect: true }, accept);
-  const { promise, resolve, reject } = Promise.withResolvers<void>();
-  server.once("error", reject);
-  server.listen(port, "127.0.0.1", resolve);
-  await promise;
-  return { server, port: (server.address() as { port: number }).port };
+function listen(port: number, accept: (socket: Socket) => void) {
+  return Effect.acquireRelease(
+    Effect.callback<{ server: ReturnType<typeof createServer>; port: number }, RemoteError | Refused>(
+      (resume) => {
+        const server = createServer({ allowHalfOpen: true, pauseOnConnect: true }, accept);
+        server.once("error", (error) => resume(Effect.fail(RemoteError.from(error))));
+        server.listen(port, "127.0.0.1", () =>
+          resume(Effect.succeed({ server, port: (server.address() as { port: number }).port })),
+        );
+      },
+    ),
+    ({ server }) =>
+      Effect.sync(() => {
+        server.close();
+      }),
+  );
 }
-/**
- * Whether something here answers at `localhost` with this port already. A listener on every
- * address or on ::1 does not stop another one on 127.0.0.1, and one of the two would be hidden.
- */
-async function taken(port: number) {
-  const answers = ["127.0.0.1", "::1"].map(async (host) => {
-    const socket = await dial(host, port);
-    socket.destroy();
-    return true;
-  });
+
+/** A wildcard or IPv6 listener can hide a new listener on IPv4. */
+function taken(port: number) {
+  const answers = Effect.raceAll(
+    ["127.0.0.1", "::1"].map((host) =>
+      dial(host, port).pipe(
+        Effect.map((socket) => {
+          socket.destroy();
+          return true;
+        }),
+      ),
+    ),
+  ).pipe(Effect.catch(() => Effect.succeed(false)));
   // Windows takes two seconds to refuse, and a listener on this computer answers at once.
-  return Promise.race([Promise.any(answers).catch(() => false), Bun.sleep(300).then(() => false)]);
+  return Effect.raceFirst(answers, Effect.as(Effect.sleep(300), false));
 }
 
 type Way = { address: string; token: string };
-/** Ports of other machines that this computer has as its own. They last until the app closes. */
-export function portForwards(way: (machine: string) => Promise<Way>) {
-  const open = new Map<string, Forward & { stop: () => void }>();
-  const starting = new Map<string, Promise<void>>();
-  const ways = new Map<string, { way: Promise<Way>; until: number }>();
+type PortError = RemoteError | Refused;
+type ResolveWay = (machine: string) => Effect.Effect<Way, PortError>;
+
+/** Detect mirrored WSL networking before opening a forward that would lead back to itself. */
+const sameLoopback = Effect.fn("PortForwards.sameLoopback")(function* (way: Way) {
+  const probe = yield* listen(0, (socket) => void socket.destroy());
+  const ws = yield* Effect.acquireRelease(
+    attempt(() => openTunnel(way, probe.port)),
+    (ws) => Effect.sync(() => ws.close()),
+  );
+  return yield* Effect.callback<boolean>((resume) => {
+    ws.onopen = () => resume(Effect.succeed(true));
+    ws.onclose = () => resume(Effect.succeed(false));
+  });
+}, Effect.scoped);
+
+const makeForwards = Effect.fn("PortForwards.make")(function* (way: ResolveWay) {
+  const lifetime = yield* Effect.scope;
+  const run = yield* FiberSet.makeRuntimePromise();
+  const open = new Map<
+    string,
+    { machine: string; scope: Scope.Closeable; ready: Effect.Effect<void, PortError>; forward?: Forward }
+  >();
+  const ways = new Map<string, { way: Effect.Effect<Way, PortError>; until: number }>();
   const keyOf = (machine: string, port: number) => machine + " " + port;
-  function wayTo(machine: string) {
+  const wayTo = Effect.fn("PortForwards.wayTo")(function* (machine: string) {
     const known = ways.get(machine);
-    if (known && known.until > Date.now()) return known.way;
-    const found = way(machine);
+    if (known && known.until > Date.now()) return yield* known.way;
+    const found = yield* Effect.cached(way(machine));
     ways.set(machine, { way: found, until: Date.now() + FRESH });
-    return found;
-  }
-  /**
-   * Whether the machine's ports are this computer's own, as in WSL with mirrored networking. A
-   * forward there would lead back to itself.
-   */
-  async function sameLoopback(way: Way) {
-    const probe = await listen(0, (socket) => void socket.destroy());
-    const ws = openTunnel(way, probe.port);
-    const { promise, resolve } = Promise.withResolvers<boolean>();
-    ws.onopen = () => resolve(true);
-    ws.onclose = () => resolve(false);
-    try {
-      return await promise;
-    } finally {
-      ws.close();
-      probe.server.close();
-    }
-  }
-  async function start(machine: string, port: number) {
+    return yield* found;
+  });
+  const bind = Effect.fn("PortForwards.bind")(function* (machine: string, port: number) {
     ways.delete(machine);
-    if (await sameLoopback(await wayTo(machine)))
-      throw Error(`This machine shares its ports with this computer. Open localhost:${port} here.`);
+    if (yield* sameLoopback(yield* wayTo(machine)))
+      return yield* Effect.fail(
+        new RemoteError({
+          message: `This machine shares its ports with this computer. Open localhost:${port} here.`,
+        }),
+      );
     const sockets = new Set<Socket>();
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        for (const socket of sockets) socket.destroy();
+      }),
+    );
     const accept = (socket: Socket) => {
       socket.on("error", () => {});
       if (sockets.size >= MAX_CONNECTIONS) return void socket.destroy();
       sockets.add(socket);
       socket.on("close", () => sockets.delete(socket));
-      wayTo(machine).then(
-        (way) => carry(socket, way, port),
+      run(wayTo(machine)).then(
+        (way) => {
+          if (!socket.destroyed) carry(socket, way, port);
+        },
         () => socket.resetAndDestroy(),
       );
     };
-    // The same port, so the addresses a page writes down work here too.
-    const { server, port: local } = (await taken(port))
-      ? await listen(0, accept)
-      : await listen(port, accept).catch(() => listen(0, accept));
-    open.set(keyOf(machine, port), {
-      machine,
-      port,
-      local,
-      stop() {
-        server.close();
-        for (const socket of sockets) socket.destroy();
-      },
-    });
-  }
-  function stop(machine: string, port: number) {
+    const { port: local } = (yield* taken(port))
+      ? yield* listen(0, accept)
+      : yield* listen(port, accept).pipe(Effect.catch(() => listen(0, accept)));
+    return { machine, port, local };
+  });
+  const stop = Effect.fn("PortForwards.stop")(function* (machine: string, port: number) {
     const key = keyOf(machine, port);
-    open.get(key)?.stop();
+    const entry = open.get(key);
     open.delete(key);
-  }
+    if (entry) yield* Scope.close(entry.scope, Exit.void);
+  });
   return {
-    list: (): Forward[] =>
-      [...open.values()].map(({ machine, port, local }) => ({ machine, port, local })),
-    async start(machine: string, port: number) {
+    list: () => [...open.values()].flatMap(({ forward }) => (forward ? [forward] : [])),
+    start: Effect.fn("PortForwards.start")(function* (machine: string, port: number) {
       if (!Number.isInteger(port) || port < 1 || port > 65535)
-        throw Error("Type a port from 1 to 65535.");
+        return yield* Effect.fail(new RemoteError({ message: "Type a port from 1 to 65535." }));
       const key = keyOf(machine, port);
-      if (open.has(key)) return;
-      const running = starting.get(key) ?? start(machine, port).finally(() => starting.delete(key));
-      starting.set(key, running);
-      await running;
-    },
+      const known = open.get(key);
+      if (known) return yield* known.ready;
+      const scope = yield* Scope.fork(lifetime);
+      const fiber = yield* Effect.forkIn(bind(machine, port).pipe(Scope.provide(scope)), scope);
+      const ready = Fiber.join(fiber).pipe(
+        Effect.tap((forward) =>
+          Effect.sync(() => {
+            const entry = open.get(key);
+            if (entry?.scope === scope) entry.forward = forward;
+          }),
+        ),
+        Effect.asVoid,
+        Effect.onError(() =>
+          Effect.gen(function* () {
+            if (open.get(key)?.scope === scope) open.delete(key);
+            yield* Scope.close(scope, Exit.void);
+          }),
+        ),
+      );
+      open.set(key, { machine, scope, ready });
+      yield* ready;
+    }),
     stop,
-    /** Ends every forward of a machine, or all of them. */
-    end(machine?: string) {
-      for (const forward of [...open.values()])
-        if (machine === undefined || forward.machine === machine) stop(forward.machine, forward.port);
+    end: Effect.fn("PortForwards.end")(function* (machine?: string) {
+      for (const [key, entry] of [...open]) {
+        if (machine !== undefined && entry.machine !== machine) continue;
+        open.delete(key);
+        yield* Scope.close(entry.scope, Exit.void);
+      }
       if (machine === undefined) ways.clear();
       else ways.delete(machine);
+    }),
+  };
+});
+
+export class PortForwards extends Context.Service<
+  PortForwards,
+  Effect.Success<ReturnType<typeof makeForwards>>
+>()("@w-code/remote/PortForwards") {
+  static layer(way: ResolveWay) {
+    return Layer.effect(PortForwards, makeForwards(way));
+  }
+}
+
+export function portForwards(way: (machine: string) => Promise<Way>) {
+  const scope = Scope.makeUnsafe();
+  const service = Effect.runSync(
+    makeForwards((machine) => waitFor(() => way(machine))).pipe(Scope.provide(scope)),
+  );
+  return {
+    list: service.list,
+    start: (machine: string, port: number) => Effect.runPromise(service.start(machine, port)),
+    stop: (machine: string, port: number) => {
+      void Effect.runPromise(service.stop(machine, port));
+    },
+    end: (machine?: string) => {
+      void Effect.runPromise(service.end(machine));
     },
   };
 }

@@ -6,7 +6,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { StoragePart } from "@w-code/contracts";
 import { sessionLogs } from "../usage/sessionLogs";
-import { storage, storageParts } from "./storage";
+import * as Effect from "effect/Effect";
+import * as Result from "effect/Result";
+import { makeStorage, storage, storageParts } from "./storage";
 
 let folder: string;
 let db: Database;
@@ -110,6 +112,33 @@ test("each part clears what it names and leaves everything else", async () => {
     "wcb-text-new",
   ]);
   expect((await store.read()).kept).toBe(statSync(join(folder, "state.sqlite")).size);
+});
+
+test("cleanup is lazy and a failed log clear preserves its cause without reading a new report", async () => {
+  const failure = Error("file in use");
+  let reads = 0;
+  let clears = 0;
+  const options = {
+    database: join(folder, "state.sqlite"),
+    db,
+    temporary: join(folder, "temp"),
+    log: {
+      size: () => ++reads,
+      clear: () => {
+        clears++;
+        throw failure;
+      },
+    },
+    busy: () => false,
+  };
+  const clear = makeStorage(options).clear("log");
+  expect(clears).toBe(0);
+  const result = await Effect.runPromise(Effect.result(clear));
+  expect(Result.isFailure(result) && result.failure.operation).toBe("log");
+  expect(Result.isFailure(result) && result.failure.cause).toBe(failure);
+  await expect(storage(options).clear("log")).rejects.toBe(failure);
+  expect(clears).toBe(2);
+  expect(reads).toBe(0);
 });
 
 test("nothing else can be named, and the database is not rewritten during a turn", async () => {

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { mkdir, rm } from "node:fs/promises";
 import type { Browser, Locator, Page } from "playwright";
 import { startHost } from "@w-code/server";
+import { withCleanup } from "../cleanup";
 import type { State } from "@w-code/contracts";
 import { choose, tip } from "@w-code/testing/ui";
 import { worktreeFixture } from "@w-code/testing/worktreeFixture";
@@ -74,26 +75,29 @@ async function projectWithHistory() {
 export async function everyPage(browser: Browser, shots?: string) {
   const project = await projectWithHistory();
   let finish = () => {};
-  const host = startHost({
-    ...project,
-    assets: repoPath("dist"),
-    terminal: true,
-    run: async (_, emit) => {
-      emit({
-        type: "tool",
-        value: { id: "test", name: "Command", detail: "bun test", status: "completed" },
-      });
-      emit({ type: "text", value: "Search now trims.\n\nTags are" });
-      await new Promise<void>((done) => (finish = done));
-      emit({ type: "text", value: " included." });
-    },
-  });
-  const context = await browser.newContext({
-    viewport: { width: 1550, height: 824 },
-    colorScheme: "dark",
-    locale: "en-US",
-  });
-  try {
+  await withCleanup(async (defer) => {
+    defer(() => rm(project.profile, { recursive: true, force: true, maxRetries: 3 }));
+    const host = startHost({
+      ...project,
+      assets: repoPath("dist"),
+      terminal: true,
+      run: async (_, emit) => {
+        emit({
+          type: "tool",
+          value: { id: "test", name: "Command", detail: "bun test", status: "completed" },
+        });
+        emit({ type: "text", value: "Search now trims.\n\nTags are" });
+        await new Promise<void>((done) => (finish = done));
+        emit({ type: "text", value: " included." });
+      },
+    });
+    defer(() => host.close());
+    const context = await browser.newContext({
+      viewport: { width: 1550, height: 824 },
+      colorScheme: "dark",
+      locale: "en-US",
+    });
+    defer(() => context.close());
     const page = await context.newPage();
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
@@ -401,9 +405,5 @@ export async function everyPage(browser: Browser, shots?: string) {
       await close();
       assert.match(await style(".workbench", "font-family"), /^"?Arial/);
     }
-  } finally {
-    await context.close();
-    host.close();
-    await rm(project.profile, { recursive: true, force: true, maxRetries: 3 });
-  }
+  });
 }

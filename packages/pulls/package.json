@@ -14,7 +14,8 @@
     "@w-code/agents": "workspace:*",
     "@w-code/forges": "workspace:*",
     "@w-code/github": "workspace:*",
-    "@w-code/workspace": "workspace:*"
+    "@w-code/workspace": "workspace:*",
+    "effect": "catalog:"
   },
   "devDependencies": {
     "@types/bun": "catalog:",

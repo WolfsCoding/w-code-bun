@@ -26,3 +26,26 @@ test("a call stopped while its prompt is being read never reaches the model", as
   expect(await call.catch((error) => error.name)).toBe("AbortError");
   expect(asked).toBe(0);
 });
+
+test("a replacement cancels an unresponsive prompt without cancelling the new job", async () => {
+  const texts = textWriter(
+    async () => {
+      throw Error("not called");
+    },
+    () => {},
+  );
+  const request = {
+    kind: "title",
+    thread: "same",
+    provider: "codex",
+    settings: defaults,
+    prompt: () => new Promise<string>(() => {}),
+    keys: ["title"],
+  } as const;
+  const first = texts.write(request).catch((error: Error) => error.name);
+  const next = texts.write(request).catch((error: Error) => error.name);
+  expect(await first).toBe("AbortError");
+  expect(texts.cancel("title", "same")).toBeTrue();
+  expect(await next).toBe("AbortError");
+  expect(texts.cancel("title", "same")).toBeFalse();
+});

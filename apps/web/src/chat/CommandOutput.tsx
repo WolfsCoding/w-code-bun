@@ -10,7 +10,9 @@ import {
 } from "react";
 import type { StepPatches, ToolStep } from "@w-code/agents";
 import type { TurnChange } from "@w-code/contracts";
-import { followOutput } from "../app/api";
+import * as Effect from "effect/Effect";
+import { runtime } from "../app/api";
+import { followOutputEffect } from "../app/turns";
 import { useWorkspace } from "../app/workspace";
 import { readAnsi, type AnsiStyle } from "./ansi";
 import { grown } from "./reply/grown";
@@ -49,18 +51,16 @@ function useOutput(step: ToolStep) {
   const wanted = step.status === "running" || !!step.more;
   useEffect(() => {
     if (!wanted || !turn) return;
-    const stop = new AbortController();
-    followOutput(
-      { workspace: root, id: turn.id, turnId: turn.turnId, step: step.id },
-      ({ value, whole, cut }) =>
-        setOutput((before) =>
-          whole ? { text: value, cut } : { ...before, ...longer(before?.text ?? "", value) },
-        ),
-      stop.signal,
-    ).catch(() => {
-      // The step still has the start and the end of it.
-    });
-    return () => stop.abort();
+    // The step still has its start and end if the subscriber drops.
+    return runtime.runCallback(
+      followOutputEffect(
+        { workspace: root, id: turn.id, turnId: turn.turnId, step: step.id },
+        ({ value, whole, cut }) =>
+          setOutput((before) =>
+            whole ? { text: value, cut } : { ...before, ...longer(before?.text ?? "", value) },
+          ),
+      ).pipe(Effect.ignore),
+    );
   }, [wanted, turn, root, step.id]);
   if (step.status === "running" || (step.more && output?.text))
     return output && { ...output, live: step.status === "running" };

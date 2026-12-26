@@ -1,5 +1,6 @@
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, test, expect, spyOn } from "bun:test";
+import { createDevices } from "@w-code/devices/host";
 import { Workspace } from "@w-code/workspace";
 import * as agents from "@w-code/agents";
 import { buildArgs } from "@w-code/agents/fixtures/args";
@@ -33,7 +34,7 @@ beforeEach(async () => {
   });
 });
 afterEach(async () => {
-  host.close();
+  await host.close();
   await rm(project.profile, { recursive: true, force: true });
 });
 function api(name: string, args: unknown = [], target = host, extra: Record<string, string> = {}) {
@@ -98,7 +99,7 @@ test("custom frontend state is isolated on the same workspace", async () => {
     });
     expect(((await (await api("init")).json()) as Info).state).toEqual(info.state);
   } finally {
-    other.close();
+    await other.close();
   }
 });
 test("Explorer only passes validated, existing workspace entries to desktop reveal", async () => {
@@ -119,7 +120,7 @@ test("Explorer only passes validated, existing workspace entries to desktop reve
       ).status,
     ).toBe(400);
   } finally {
-    desktop.close();
+    await desktop.close();
   }
 });
 test("copying a file takes the names a reply uses, and only existing files", async () => {
@@ -135,7 +136,7 @@ test("copying a file takes the names a reply uses, and only existing files", asy
     expect((await api("copyFile", [root, "src/search.ts"])).status).toBe(400);
     expect(copied).toEqual([resolve(root, "src/search.ts"), resolve(root, "src/project.ts")]);
   } finally {
-    desktop.close();
+    await desktop.close();
   }
 });
 test("the start folder joins the list and is reported once, and a custom frontend keeps its own list", async () => {
@@ -179,8 +180,8 @@ test("the start folder joins the list and is reported once, and a custom fronten
     expect(await (await api("openBuiltin")).json()).toBeFalse();
     expect(opened).toHaveLength(2);
   } finally {
-    custom.close();
-    desktop.close();
+    await custom.close();
+    await desktop.close();
   }
 });
 test("runs separate threads, blocks duplicate turns and cancels one stream", async () => {
@@ -194,13 +195,21 @@ test("runs separate threads, blocks duplicate turns and cancels one stream", asy
   expect(await a.text()).toContain("Stopped");
 });
 test("Stop ends a turn whose agent never lets go, and the thread takes the next one", async () => {
-  host.close();
+  await host.close();
+  let late: Parameters<typeof agents.runAgent>[1];
   host = startHost({
     ...project,
     assets,
     run: async ({ prompt }, emit) => {
       emit({ type: "text", value: prompt });
-      if (prompt === "never") await new Promise(() => {});
+      if (prompt === "never") {
+        late = emit;
+        await new Promise(() => {});
+      }
+      emit({ type: "output", step: "cmd", value: "latest" });
+      late({ type: "output", step: "cmd", value: "stale" });
+      late({ type: "usage", value: { input: 99, output: 4 } });
+      emit({ type: "tool", value: { id: "cmd", name: "Run", status: "completed" } });
     },
   });
   const job = { workspace: root, provider: "codex", access: "read-only", id: "a" };
@@ -208,10 +217,132 @@ test("Stop ends a turn whose agent never lets go, and the thread takes the next 
   expect(await (await api("cancel", ["a"])).json()).toBeTrue();
   expect(await stuck.text()).toContain('"stoppedByUser":true');
   const next = await api("run", { ...job, prompt: "next" });
-  expect(await next.text()).toContain('"type":"end"');
+  const text = await next.text();
+  expect(text).toContain('"type":"end"');
+  expect(text).toContain('"output":"latest"');
+  expect(await (await api("usage")).json()).toEqual([]);
 }, 10_000);
+
+test("startup failure after binding the listener releases the browser profile immediately", async () => {
+  await host.close();
+  const failure = Error("updater unavailable");
+  expect(() =>
+    startHost({
+      ...project,
+      assets,
+      run: async () => {},
+      browser: resolve(project.profile, "browser"),
+      remote: {
+        profile: project.profile,
+        exec: async () => {
+          throw Error("offline");
+        },
+        bind: { lan: "127.0.0.1", port: 0 },
+      },
+      get updates(): undefined {
+        throw failure;
+      },
+    }),
+  ).toThrow(failure);
+  // A second host in the same process would share a leaked profile lock.
+  using lock = new Database(project.database + ".lock");
+  lock.run("BEGIN EXCLUSIVE");
+});
+
+test("close journals before aborting a hung provider and waits for device cleanup", async () => {
+  await host.close();
+  const devices = createDevices({ log: resolve(project.profile, "devices.log") });
+  const done = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  const reasons: unknown[] = [];
+  let interrupted: unknown;
+  let closes = 0;
+  host = startHost({
+    ...project,
+    assets,
+    devices: {
+      ...devices,
+      async close() {
+        closes++;
+        started.resolve();
+        await done.promise;
+        await devices.close();
+      },
+    },
+    async run({ signal }, emit) {
+      signal.addEventListener("abort", () => {
+        reasons.push(signal.reason);
+        const disk = new Database(project.database, { readonly: true });
+        try {
+          interrupted = disk.query("SELECT status FROM turns WHERE thread='hung'").get();
+        } finally {
+          disk.close();
+        }
+      });
+      emit({ type: "status", value: "working" });
+      await new Promise(() => {});
+    },
+  });
+  const response = await api("run", {
+    workspace: root,
+    id: "hung",
+    provider: "codex",
+    access: "read-only",
+    prompt: "stay",
+  });
+  const stream = response.text();
+  const close = host.close();
+  let finished = false;
+  void close.then(() => {
+    finished = true;
+  });
+  try {
+    expect(host.close()).toBe(close);
+    await started.promise;
+    expect(reasons).toEqual(["closing"]);
+    expect(interrupted).toEqual({ status: "interrupted" });
+    expect(await stream).toContain("Interrupted when the workspace closed");
+    expect(finished).toBeFalse();
+    using lock = new Database(project.database + ".lock");
+    expect(() => lock.run("BEGIN EXCLUSIVE")).toThrow("locked");
+  } finally {
+    done.resolve();
+    await close;
+  }
+  expect(closes).toBe(1);
+  expect(host.running).toBe(0);
+});
+
+test("a failing finalizer does not skip other resources or keep the profile locked", async () => {
+  await host.close();
+  const devices = createDevices({ log: resolve(project.profile, "devices.log") });
+  const failed = startHost({
+    ...project,
+    assets,
+    run: async () => {},
+    devices: {
+      ...devices,
+      async close() {
+        await devices.close();
+        throw Error("device shutdown failed");
+      },
+    },
+  });
+  const close = failed.close();
+  await expect(close).rejects.toThrow("device shutdown failed");
+  expect(failed.close()).toBe(close);
+  const lock = new Database(project.database + ".lock");
+  try {
+    lock.run("BEGIN EXCLUSIVE");
+  } finally {
+    lock.close();
+  }
+  host = startHost({ ...project, assets, run: async () => {} });
+  expect((await api("projects")).ok).toBeTrue();
+});
+
 test("a turn that cannot be recorded fails by itself, and the host goes on", async () => {
-  host.close();
+  await host.close();
   host = startHost({
     ...project,
     assets,
@@ -270,7 +401,7 @@ test("an attached folder is one that exists, and a turn gets the folders of its 
     for (const folders of [["lib"], folder, [1]])
       expect((await api("run", { ...job, folders }, desktop)).status).toBe(400);
   } finally {
-    desktop.close();
+    await desktop.close();
   }
 });
 test("a saved secret is a file in the profile that only its path names", async () => {
@@ -820,6 +951,6 @@ test("a turn runs in a permission mode or read-only, and saved threads leave the
       400,
     );
   } finally {
-    other.close();
+    await other.close();
   }
 });

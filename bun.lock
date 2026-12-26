@@ -22,6 +22,7 @@
         "@w-code/server": "workspace:*",
         "@w-code/snapshots": "workspace:*",
         "@w-code/update": "workspace:*",
+        "effect": "catalog:",
         "electrobun": "2.0.8",
       },
       "devDependencies": {
@@ -50,6 +51,7 @@
         "@w-code/tasks": "workspace:*",
         "@w-code/web": "workspace:*",
         "@xterm/headless": "catalog:",
+        "effect": "catalog:",
         "expo": "58.1.5",
         "expo-camera": "~58.0.15",
         "expo-constants": "~58.0.16",
@@ -105,6 +107,7 @@
         "@w-code/workspace": "workspace:*",
         "@xterm/addon-serialize": "0.14.0",
         "@xterm/headless": "catalog:",
+        "effect": "catalog:",
         "uqr": "catalog:",
       },
       "devDependencies": {
@@ -154,6 +157,7 @@
         "@xterm/addon-fit": "^0.11.0",
         "@xterm/xterm": "^6.0.0",
         "dompurify": "^3.5.2",
+        "effect": "catalog:",
         "heic-to": "1.5.2",
         "katex": "^0.19.1",
         "mdast-util-math": "^3.0.0",
@@ -194,6 +198,7 @@
         "@w-code/preferences": "workspace:*",
         "@w-code/workspace": "workspace:*",
         "diff": "catalog:",
+        "effect": "catalog:",
       },
       "devDependencies": {
         "@types/bun": "catalog:",
@@ -206,6 +211,7 @@
       "name": "@w-code/browser",
       "dependencies": {
         "@w-code/agents": "workspace:*",
+        "effect": "catalog:",
       },
       "devDependencies": {
         "@types/bun": "catalog:",
@@ -216,6 +222,9 @@
     },
     "packages/connect": {
       "name": "@w-code/connect",
+      "dependencies": {
+        "effect": "catalog:",
+      },
       "devDependencies": {
         "@types/bun": "catalog:",
         "typescript": "catalog:",
@@ -242,6 +251,7 @@
         "@w-code/snapshots": "workspace:*",
         "@w-code/tasks": "workspace:*",
         "@w-code/themes": "workspace:*",
+        "effect": "catalog:",
       },
       "devDependencies": {
         "@types/bun": "catalog:",
@@ -252,6 +262,7 @@
       "name": "@w-code/devices",
       "dependencies": {
         "@w-code/remote": "workspace:*",
+        "effect": "catalog:",
       },
       "devDependencies": {
         "@types/bun": "catalog:",
@@ -262,6 +273,7 @@
       "name": "@w-code/diagnostics",
       "dependencies": {
         "@w-code/agents": "workspace:*",
+        "effect": "catalog:",
       },
       "devDependencies": {
         "@types/bun": "catalog:",
@@ -280,6 +292,7 @@
         "@w-code/contracts": "workspace:*",
         "@w-code/icons": "workspace:*",
         "@w-code/preferences": "workspace:*",
+        "effect": "catalog:",
         "react": "catalog:",
         "typescript": "catalog:",
         "vscode-css-languageservice": "^6.3.10",
@@ -311,6 +324,7 @@
         "@w-code/pulls": "workspace:*",
         "@w-code/workspace": "workspace:*",
         "diff": "catalog:",
+        "effect": "catalog:",
         "mdast-util-from-markdown": "catalog:",
       },
       "devDependencies": {
@@ -324,6 +338,7 @@
       "dependencies": {
         "@w-code/contracts": "workspace:*",
         "@w-code/forges": "workspace:*",
+        "effect": "catalog:",
       },
       "devDependencies": {
         "@types/bun": "catalog:",
@@ -347,6 +362,7 @@
       "name": "@w-code/issues",
       "dependencies": {
         "@w-code/github": "workspace:*",
+        "effect": "catalog:",
       },
       "devDependencies": {
         "@types/bun": "catalog:",
@@ -358,6 +374,7 @@
       "dependencies": {
         "@w-code/agents": "workspace:*",
         "@w-code/contracts": "workspace:*",
+        "effect": "catalog:",
       },
       "devDependencies": {
         "@types/bun": "catalog:",
@@ -368,6 +385,7 @@
       "name": "@w-code/mcp",
       "dependencies": {
         "@w-code/agents": "workspace:*",
+        "effect": "catalog:",
       },
       "devDependencies": {
         "@types/bun": "catalog:",
@@ -381,6 +399,7 @@
         "@w-code/contracts": "workspace:*",
         "@w-code/preferences": "workspace:*",
         "@w-code/themes": "workspace:*",
+        "effect": "catalog:",
       },
       "devDependencies": {
         "@types/bun": "catalog:",
@@ -415,6 +434,7 @@
         "@w-code/forges": "workspace:*",
         "@w-code/github": "workspace:*",
         "@w-code/workspace": "workspace:*",
+        "effect": "catalog:",
       },
       "devDependencies": {
         "@types/bun": "catalog:",
@@ -429,6 +449,7 @@
         "@w-code/connect": "workspace:*",
         "@w-code/contracts": "workspace:*",
         "@w-code/workspace": "workspace:*",
+        "effect": "catalog:",
         "uqr": "catalog:",
       },
       "devDependencies": {
@@ -445,6 +466,7 @@
       "name": "@w-code/snapshots",
       "dependencies": {
         "@w-code/preferences": "workspace:*",
+        "effect": "catalog:",
       },
       "devDependencies": {
         "@types/bun": "catalog:",
@@ -456,6 +478,7 @@
       "dependencies": {
         "@w-code/agents": "workspace:*",
         "@w-code/preferences": "workspace:*",
+        "effect": "catalog:",
       },
       "devDependencies": {
         "@types/bun": "catalog:",
@@ -474,6 +497,7 @@
         "@w-code/preferences": "workspace:*",
         "@w-code/server": "workspace:*",
         "@w-code/web": "workspace:*",
+        "effect": "catalog:",
         "playwright": "catalog:",
       },
       "devDependencies": {
@@ -485,6 +509,7 @@
       "name": "@w-code/themes",
       "dependencies": {
         "@w-code/contracts": "workspace:*",
+        "effect": "catalog:",
       },
       "devDependencies": {
         "@types/bun": "catalog:",
@@ -497,6 +522,7 @@
       "name": "@w-code/update",
       "dependencies": {
         "@w-code/contracts": "workspace:*",
+        "effect": "catalog:",
       },
       "devDependencies": {
         "@types/bun": "catalog:",
@@ -512,6 +538,7 @@
         "@w-code/preferences": "workspace:*",
         "@w-code/pulls": "workspace:*",
         "diff": "catalog:",
+        "effect": "catalog:",
         "ignore": "7",
       },
       "devDependencies": {
@@ -529,6 +556,7 @@
     "@types/react-dom": "19",
     "@xterm/headless": "6.0.0",
     "diff": "8.0.3",
+    "effect": "4.2.2",
     "mdast-util-from-markdown": "2.1.0",
     "playwright": "^1.66.1",
     "react": "19.3.0",
@@ -1169,6 +1197,8 @@
     "dompurify": ["dompurify@3.5.2", "", { "optionalDependencies": { "@types/trusted-types": "^2.0.7" } }, "sha512-RvrJuC66vrhoj+qX7KJCM8b4831WYkav0NakRZhnAT283CIBYTfl87wAkqO6r9OPKJDoaNcMexNQRIDW94azOg=="],
 
     "ee-first": ["ee-first@1.1.1", "", {}, "sha512-WMwm9LhRUo+WUaRN+vRuETqG89IgZphVSNkdFgeb6sS/E4OrDIN7t48CAewSHXc6C8lefD8KKfr5vY61brQlow=="],
+
+    "effect": ["effect@4.2.2", "", {}, "sha512-iYBilUlMJY+NaRfUTB9XmljxG4Dm/q7NDTo6CP5qocYvB91+3XzcFtJnVxKHqU09HZ509TxPtQegXad6Uqnrpg=="],
 
     "electrobun": ["electrobun@2.0.8", "", { "bin": { "electrobun": "bin/electrobun.cjs" } }, "sha512-qqagv5beJtyBmw7NptqPed72hOvk74m6YsOJphjYQS68g9I7dcDCkI6LCF6Hky80d54dyF5iK84/0Fo8jDmSTw=="],
 

@@ -12,7 +12,8 @@
   },
   "dependencies": {
     "@w-code/forges": "workspace:*",
-    "@w-code/contracts": "workspace:*"
+    "@w-code/contracts": "workspace:*",
+    "effect": "catalog:"
   },
   "devDependencies": {
     "@types/bun": "catalog:",

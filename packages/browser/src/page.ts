@@ -1,4 +1,5 @@
-import type { Chromium } from "./chromium";
+import { Deferred, Effect, Exit, Fiber, Scope, Semaphore } from "effect";
+import { BrowserError, browserIO, type Chromium } from "./chromium";
 import {
   webAddress,
   type Box,
@@ -62,19 +63,17 @@ export async function within<T>(
   work: Promise<T>,
   ms = 5000,
   late = "The page did not answer in time.",
+  signal?: AbortSignal,
 ): Promise<T> {
-  let timer: Timer | undefined;
-  work.catch(() => {});
-  try {
-    return await Promise.race([
-      work,
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(Error(late)), ms);
+  return Effect.runPromise(
+    browserIO(() => work).pipe(
+      Effect.timeoutOrElse({
+        duration: ms,
+        orElse: () => Effect.fail(new BrowserError({ message: late })),
       }),
-    ]);
-  } finally {
-    clearTimeout(timer);
-  }
+    ),
+    { signal },
+  );
 }
 /** The size a JPEG says it has in its frame header. */
 export function jpegSize(image: Buffer): Size | undefined {
@@ -106,8 +105,70 @@ export const pressable = Object.keys(keyCodes);
 export type Page = ReturnType<typeof createPage>;
 /** One live page. `target` is also the id of its main frame. */
 export function createPage(chromium: Chromium, session: string, target: string, on: PageEvents) {
-  const send = (method: string, params: Record<string, unknown> = {}) =>
-    chromium.send(method, params, session);
+  // Bind cancellation to this caller. The panel and other threads share the process
+  // but must never inherit an agent's abort signal.
+  function commands(signal?: AbortSignal) {
+    const send = (method: string, params: Record<string, unknown> = {}) => {
+      if (!signal) return chromium.send(method, params, session);
+      if (signal.aborted) return Promise.reject(signal.reason);
+      return Effect.runPromise(
+        browserIO(() => chromium.send(method, params, session, signal)),
+        { signal },
+      );
+    };
+    /** Scripts run in a world of their own: they see the document and none of the page's code. */
+    async function world() {
+      const made = await send("Page.createIsolatedWorld", { frameId: target, worldName: "w-code" });
+      return made.executionContextId as number;
+    }
+    async function run<A extends unknown[], R>(script: (...args: A) => R, ...args: A): Promise<R> {
+      const { result, exceptionDetails } = await within(
+        send("Runtime.callFunctionOn", {
+          functionDeclaration: script.toString(),
+          executionContextId: await within(world()),
+          arguments: args.map((value) => ({ value })),
+          returnByValue: true,
+        }),
+      );
+      if (exceptionDetails) throw Error("The page could not be read.");
+      return result.value;
+    }
+    async function resolveNode(backendNodeId: number, executionContextId?: number) {
+      const { object } = await within(send("DOM.resolveNode", { backendNodeId, executionContextId }));
+      return object.objectId as string;
+    }
+    const callOn = async <R>(objectId: string, script: Function, ...args: object[]): Promise<R> => {
+      const { result, exceptionDetails } = await within(
+        send("Runtime.callFunctionOn", {
+          objectId,
+          functionDeclaration: script.toString(),
+          arguments: args,
+          returnByValue: true,
+        }),
+      );
+      if (exceptionDetails) throw Error("The element could not be read.");
+      return result.value;
+    };
+    async function history() {
+      const { currentIndex, entries } = await send("Page.getNavigationHistory");
+      // Every tab starts on a blank page that nobody asked for.
+      const start = entries[0]?.url === "about:blank" ? 1 : 0;
+      return {
+        currentIndex: currentIndex - start,
+        entries: entries.slice(start) as { id: number; url: string; title: string }[],
+      };
+    }
+
+    function mouse(type: string, x: number, y: number, extra: Record<string, unknown> = {}) {
+      // Places are in the page's pixels everywhere but here, where Chromium wants the view's.
+      return send("Input.dispatchMouseEvent", { type, x: x * zoom, y: y * zoom, ...extra });
+    }
+
+    return { send, world, run, resolveNode, callOn, history, mouse };
+  }
+  const { send, world, run, resolveNode, callOn, history, mouse } = commands();
+  const command = (method: string, params?: Record<string, unknown>) =>
+    browserIO(() => send(method, params));
   const quiet = (method: string, params?: Record<string, unknown>) =>
     void send(method, params).catch(() => {});
   /** The room the page is shown in, and the pixels it lays itself out in, which are fewer zoomed in. */
@@ -119,7 +180,9 @@ export function createPage(chromium: Chromium, session: string, target: string, 
   /** Until when, and for how many pictures, the page is kept drawing. */
   let drawUntil = 0;
   let captures = 0;
-  let drawing: Promise<void> | undefined;
+  const scope = Scope.makeUnsafe();
+  let drawing = false;
+  let disposed = false;
   let overlayAt = 0;
   let unanswered = 0;
   let behind = false;
@@ -127,62 +190,20 @@ export function createPage(chromium: Chromium, session: string, target: string, 
    * Pictures and size changes take turns. Chromium changes the size for a picture and then puts
    * back the one before, so two at once leave a wrong one. The pointer of a zoomed page waits too.
    */
-  let turns: Promise<unknown> = Promise.resolve();
+  const turns = Semaphore.makeUnsafe(1);
   /** Counts documents, so a reference read from one page never points into the next. */
   let documents = 0;
   let dialog: PageDialog | undefined;
-  let dialogOpened = () => {};
+  let dialogOpened: Deferred.Deferred<void> | undefined;
   /** The file field that waits for an answer. */
   let field: number | undefined;
   /** Frames inside the page, whose downloads are the page's. */
   const inner = new Set<string>();
-  let queue: Promise<unknown> = Promise.resolve();
+  const inputs = Semaphore.makeUnsafe(1);
   let cursorTimer: Timer | undefined;
   let hover = { x: 0, y: 0 };
   let guarded = false;
 
-  /** Scripts run in a world of their own: they see the document and none of the page's code. */
-  async function world() {
-    const made = await send("Page.createIsolatedWorld", { frameId: target, worldName: "w-code" });
-    return made.executionContextId as number;
-  }
-  async function run<A extends unknown[], R>(script: (...args: A) => R, ...args: A): Promise<R> {
-    const { result, exceptionDetails } = await within(
-      send("Runtime.callFunctionOn", {
-        functionDeclaration: script.toString(),
-        executionContextId: await within(world()),
-        arguments: args.map((value) => ({ value })),
-        returnByValue: true,
-      }),
-    );
-    if (exceptionDetails) throw Error("The page could not be read.");
-    return result.value;
-  }
-  async function resolveNode(backendNodeId: number, executionContextId?: number) {
-    const { object } = await within(send("DOM.resolveNode", { backendNodeId, executionContextId }));
-    return object.objectId as string;
-  }
-  const callOn = async <R>(objectId: string, script: Function, ...args: object[]): Promise<R> => {
-    const { result, exceptionDetails } = await within(
-      send("Runtime.callFunctionOn", {
-        objectId,
-        functionDeclaration: script.toString(),
-        arguments: args,
-        returnByValue: true,
-      }),
-    );
-    if (exceptionDetails) throw Error("The element could not be read.");
-    return result.value;
-  };
-  async function history() {
-    const { currentIndex, entries } = await send("Page.getNavigationHistory");
-    // Every tab starts on a blank page that nobody asked for.
-    const start = entries[0]?.url === "about:blank" ? 1 : 0;
-    return {
-      currentIndex: currentIndex - start,
-      entries: entries.slice(start) as { id: number; url: string; title: string }[],
-    };
-  }
   async function refreshHistory() {
     const { currentIndex, entries } = await history();
     const title = entries[currentIndex]?.title;
@@ -192,24 +213,43 @@ export function createPage(chromium: Chromium, session: string, target: string, 
       ...(title ? { title: clip(title, 300) } : {}),
     });
   }
-  async function metrics() {
-    await send("Emulation.setDeviceMetricsOverride", {
+  // Page work is interrupted on disposal even if a CDP command never answers.
+  const runPage = <A>(job: Effect.Effect<A, BrowserError>, signal?: AbortSignal) =>
+    Effect.runPromise(
+      Effect.forkIn(job, scope, { startImmediately: true }).pipe(
+        Effect.flatMap((fiber) =>
+          Fiber.join(fiber).pipe(Effect.onInterrupt(() => Fiber.interrupt(fiber))),
+        ),
+      ),
+      { signal },
+    );
+  const metrics = Effect.gen(function* () {
+    yield* command("Emulation.setDeviceMetricsOverride", {
       ...size,
       scale: zoom,
       deviceScaleFactor: scale * zoom,
       mobile: false,
       dontSetVisibleSize: true,
     });
-    // Frames have the size of the view, which would otherwise shrink with the layout.
-    await send("Emulation.setVisibleSize", room);
-  }
-  async function shape(nextRoom: Size, nextZoom: number) {
+    yield* command("Emulation.setVisibleSize", room);
+  });
+  const shape = Effect.fn("BrowserPage.shape")(function* (next: { room?: Size; zoom?: number }) {
+    const nextRoom = next.room ?? room;
+    const nextZoom = next.zoom ?? zoom;
     if (nextRoom.width === room.width && nextRoom.height === room.height && nextZoom === zoom) return;
+    const previous = { room, zoom, size };
     room = nextRoom;
     zoom = nextZoom;
     size = { width: Math.round(room.width / zoom), height: Math.round(room.height / zoom) };
-    await resized();
-  }
+    yield* metrics.pipe(
+      Effect.onError(() =>
+        Effect.sync(() => {
+          ({ room, zoom, size } = previous);
+        }),
+      ),
+    );
+    if (casting) draw(200);
+  }, turns.withPermit);
   function startCast() {
     quiet("Page.startScreencast", { format: "jpeg", quality: 85, everyNthFrame: 1 });
   }
@@ -223,27 +263,35 @@ export function createPage(chromium: Chromium, session: string, target: string, 
       return ack();
     on.frame(image, ack);
   }
-  function turn<T>(work: () => Promise<T>): Promise<T> {
-    const done = turns.then(work);
-    turns = done.catch(() => {});
-    return done;
-  }
   /**
    * Chromium draws a page at rest once a second, which holds up its frames and pictures. A clear
    * overlay that keeps moving makes it draw right away, and the page cannot tell.
    */
   function draw(ms = 0) {
     drawUntil = Math.max(drawUntil, performance.now() + ms);
-    drawing ??= keepDrawing()
-      .catch(() => {})
-      .finally(() => (drawing = undefined));
-  }
-  async function keepDrawing() {
-    while (captures || performance.now() < drawUntil) {
-      await nudge();
-      await Bun.sleep(16);
-    }
-    await send("Overlay.hideHighlight");
+    if (drawing || disposed) return;
+    drawing = true;
+    const animate = Effect.gen(function* () {
+      while (captures || performance.now() < drawUntil) {
+        yield* browserIO(nudge);
+        yield* Effect.sleep(16);
+      }
+      yield* browserIO(() => send("Overlay.hideHighlight"));
+    });
+    Effect.runSync(
+      Effect.forkIn(
+        animate.pipe(
+          Effect.ignore,
+          Effect.ensuring(
+            Effect.sync(() => {
+              drawing = false;
+            }),
+          ),
+        ),
+        scope,
+        { startImmediately: true },
+      ),
+    );
   }
   function nudge() {
     overlayAt = 1 - overlayAt;
@@ -259,40 +307,60 @@ export function createPage(chromium: Chromium, session: string, target: string, 
     behind = false;
     void nudge().catch(() => {});
   }
-  async function capture(params: Record<string, unknown>): Promise<string> {
+  const limited = <A>(effect: Effect.Effect<A, BrowserError>, duration = 5000) =>
+    effect.pipe(
+      Effect.timeoutOrElse({
+        duration,
+        orElse: () => Effect.fail(new BrowserError({ message: "The page did not answer in time." })),
+      }),
+    );
+  const capture = Effect.fn("BrowserPage.capture")(function* (format: "jpeg" | "png", params: object) {
     captures++;
     draw();
-    try {
-      return (await within(send("Page.captureScreenshot", params), 10_000)).data;
-    } finally {
-      captures--;
-    }
-  }
-  async function resized() {
-    await turn(metrics);
-    if (casting) draw(200);
-  }
-  const screenshot = (format: "png" | "jpeg", area?: Box) => turn(() => picture(format, area));
-  async function picture(format: "png" | "jpeg", area?: Box) {
-    if (!casting) await within(send("Page.bringToFront"));
-    const options = { format, ...(format === "jpeg" ? { quality: 80 } : {}) };
-    // What an agent gets is at most 1280 pixels wide, however large the page is shown.
+    const result = yield* limited(
+      command("Page.captureScreenshot", {
+        format,
+        ...(format === "jpeg" ? { quality: 80 } : {}),
+        ...params,
+      }),
+      10_000,
+    ).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          captures--;
+        }),
+      ),
+    );
+    return `data:image/${format};base64,${result.data}`;
+  });
+  const picture = Effect.fn("BrowserPage.picture")(function* (format: "png" | "jpeg", area?: Box) {
+    if (!casting) yield* limited(command("Page.bringToFront"));
     const shrink = Math.min(1, 1280 / (room.width * scale));
-    const take = async (params: object) =>
-      `data:image/${format};base64,${await capture({ ...options, ...params })}`;
-    if (!area && shrink === 1) return take({});
-    const { cssVisualViewport: view } = await within(send("Page.getLayoutMetrics"));
+    if (!area && shrink === 1) return yield* capture(format, {});
+    const { cssVisualViewport: view } = yield* limited(command("Page.getLayoutMetrics"));
     const { x, y, ...box } = area ?? { x: 0, y: 0, width: view.clientWidth, height: view.clientHeight };
-    // A clipped picture changes what the page paints, and the stream would show that.
-    if (casting) await send("Page.stopScreencast");
-    try {
-      return await take({
-        clip: { ...box, x: x + view.pageX, y: y + view.pageY, scale: area ? 1 : shrink },
-      });
-    } finally {
-      if (casting) startCast();
-    }
-  }
+    // A clipped picture changes what the page paints. Resume only a still-live stream.
+    if (casting) yield* command("Page.stopScreencast");
+    return yield* capture(format, {
+      clip: { ...box, x: x + view.pageX, y: y + view.pageY, scale: area ? 1 : shrink },
+    }).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          if (casting && !disposed) startCast();
+        }),
+      ),
+    );
+  }, turns.withPermit);
+  const screenshot = (format: "png" | "jpeg", area?: Box) => runPage(picture(format, area));
+  const cast = Effect.fn("BrowserPage.cast")(function* (show: boolean) {
+    if (casting) yield* command("Page.stopScreencast");
+    casting = show;
+    if (!show) return;
+    yield* command("Page.bringToFront");
+    if (disposed) return;
+    startCast();
+    draw(200);
+  }, turns.withPermit);
   async function askForFiles(node: number | undefined, multiple: boolean) {
     const wants =
       node !== undefined &&
@@ -407,7 +475,7 @@ export function createPage(chromium: Chromium, session: string, target: string, 
           value: clip(params.defaultPrompt, 2000),
         };
         on.change({ dialog });
-        dialogOpened();
+        if (dialogOpened) Deferred.doneUnsafe(dialogOpened, Effect.void);
         break;
       case "Page.javascriptDialogClosed":
         dialog = undefined;
@@ -469,10 +537,6 @@ export function createPage(chromium: Chromium, session: string, target: string, 
     }
   }
 
-  function mouse(type: string, x: number, y: number, extra: Record<string, unknown> = {}) {
-    // Places are in the page's pixels everywhere but here, where Chromium wants the view's.
-    return send("Input.dispatchMouseEvent", { type, x: x * zoom, y: y * zoom, ...extra });
-  }
   // The popup of a select is drawn outside the page, where no frame shows it. The workbench
   // draws the list instead and the press never reaches the page.
   async function guardSelect(x: number, y: number) {
@@ -482,7 +546,7 @@ export function createPage(chromium: Chromium, session: string, target: string, 
     return guarded;
   }
   async function input(event: PageInput) {
-    if (zoom !== 1) await turns;
+    if (zoom !== 1) await Effect.runPromise(turns.withPermit(Effect.void));
     switch (event.type) {
       case "mouse": {
         const { x, y, modifiers, button, buttons, clicks } = event;
@@ -548,57 +612,248 @@ export function createPage(chromium: Chromium, session: string, target: string, 
         `The page shows a ${dialog.type} dialog: ${JSON.stringify(dialog.message)}. Answer it first.`,
       );
   }
-  async function pointOf(ref: string) {
-    const backendNodeId = nodeOf(ref);
-    try {
-      await within(send("DOM.scrollIntoViewIfNeeded", { backendNodeId }));
-      const { quads } = await within(send("DOM.getContentQuads", { backendNodeId }));
-      const quad = (quads as number[][]).find(
-        (q) => Math.abs(q[2] - q[0]) >= 1 && Math.abs(q[5] - q[1]) >= 1,
+  const navigate = Effect.fn("BrowserPage.navigate")(function* (url: string, signal?: AbortSignal) {
+    if (signal?.aborted) return yield* new BrowserError({ message: "The browser action was stopped." });
+    const navigationCommands = commands(signal);
+    const address = webAddress(url);
+    if (!address)
+      return yield* new BrowserError({
+        message: "Only http and https pages open in the built-in browser.",
+      });
+    on.change({ url: address, error: undefined, notice: undefined, loading: true });
+    const asks = (dialogOpened = yield* Deferred.make<void>());
+    // A before-unload prompt releases the caller. The navigation still needs to update
+    // history if the user decides to stay, so it belongs to the page's scope.
+    const navigateTo = Effect.gen(function* () {
+      const { errorText, isDownload } = yield* browserIO(() =>
+        navigationCommands.send("Page.navigate", { url: address }),
       );
-      if (!quad) throw Error();
-      const x = (quad[0] + quad[2] + quad[4] + quad[6]) / 4;
-      const y = (quad[1] + quad[3] + quad[5] + quad[7]) / 4;
-      return { backendNodeId, x, y };
-    } catch {
-      throw Error("That element is no longer visible on the page. Read the page again.");
-    }
-  }
-  async function pressAt(x: number, y: number) {
-    if (zoom !== 1) await turns;
-    on.pointer(x, y, false);
-    await within(mouse("mouseMoved", x, y));
-    on.pointer(x, y, true);
-    const press = { button: "left", buttons: 1, clickCount: 1 };
-    // A click that opens a dialog is only answered once the dialog is closed.
-    const settled = Promise.all([
-      mouse("mousePressed", x, y, press),
-      mouse("mouseReleased", x, y, press),
-    ]);
-    settled.catch(() => {});
-    for (const end = Date.now() + 5000; !dialog && Date.now() < end;)
-      if (await Promise.race([settled.then(() => true), Bun.sleep(50).then(() => false)])) break;
-  }
-
-  return {
-    handle,
-    holds: (frame: string) => inner.has(frame),
-    async setup(userAgent: string) {
-      await Promise.all([
-        send("Page.enable"),
-        send("Runtime.enable"),
-        send("Log.enable"),
-        send("DOM.enable").then(() => send("Overlay.enable")),
-        send("Emulation.setUserAgentOverride", { userAgent }),
-        send("Emulation.setFocusEmulationEnabled", { enabled: true }),
-        send("Page.setInterceptFileChooserDialog", { enabled: true }),
-        send("Runtime.addBinding", { name: "wcodeTitle", executionContextName: "w-code-title" }),
-        send("Page.addScriptToEvaluateOnNewDocument", {
+      const aborted = errorText === "net::ERR_ABORTED";
+      if (isDownload || (Deferred.isDoneUnsafe(asks) && aborted)) {
+        const { currentIndex, entries } = yield* browserIO(navigationCommands.history);
+        on.change({ url: entries[currentIndex]?.url ?? "", loading: false });
+        return;
+      }
+      if (errorText && !aborted) on.change({ error: failure(errorText), loading: false });
+      return errorText ? failure(errorText) : undefined;
+    });
+    const navigation = yield* Effect.forkIn(navigateTo, scope, { startImmediately: true });
+    return yield* limited(Effect.raceFirst(Fiber.join(navigation), Deferred.await(asks)), 30_000).pipe(
+      Effect.onInterrupt(() => Fiber.interrupt(navigation)),
+      Effect.ensuring(
+        Effect.sync(() => {
+          if (dialogOpened === asks) dialogOpened = undefined;
+        }),
+      ),
+    );
+  });
+  const setupEffect = Effect.fn("BrowserPage.setup")(function* (userAgent: string) {
+    yield* Effect.all(
+      [
+        command("Page.enable"),
+        command("Runtime.enable"),
+        command("Log.enable"),
+        command("DOM.enable").pipe(Effect.andThen(command("Overlay.enable"))),
+        command("Emulation.setUserAgentOverride", { userAgent }),
+        command("Emulation.setFocusEmulationEnabled", { enabled: true }),
+        command("Page.setInterceptFileChooserDialog", { enabled: true }),
+        command("Runtime.addBinding", { name: "wcodeTitle", executionContextName: "w-code-title" }),
+        command("Page.addScriptToEvaluateOnNewDocument", {
           source: `(${watchTitle})()`,
           worldName: "w-code-title",
         }),
-        metrics(),
+        metrics,
+      ],
+      { concurrency: "unbounded", discard: true },
+    );
+  });
+  function actions(signal?: AbortSignal) {
+    const { send, world, run, resolveNode, callOn, history, mouse } = commands(signal);
+    async function pointOf(ref: string) {
+      const backendNodeId = nodeOf(ref);
+      try {
+        await within(send("DOM.scrollIntoViewIfNeeded", { backendNodeId }));
+        const { quads } = await within(send("DOM.getContentQuads", { backendNodeId }));
+        const quad = (quads as number[][]).find(
+          (q) => Math.abs(q[2] - q[0]) >= 1 && Math.abs(q[5] - q[1]) >= 1,
+        );
+        if (!quad) throw Error();
+        const x = (quad[0] + quad[2] + quad[4] + quad[6]) / 4;
+        const y = (quad[1] + quad[3] + quad[5] + quad[7]) / 4;
+        return { backendNodeId, x, y };
+      } catch {
+        throw Error("That element is no longer visible on the page. Read the page again.");
+      }
+    }
+    async function pressAt(x: number, y: number) {
+      if (zoom !== 1) await Effect.runPromise(turns.withPermit(Effect.void), { signal });
+      signal?.throwIfAborted();
+      on.pointer(x, y, false);
+      await within(mouse("mouseMoved", x, y));
+      signal?.throwIfAborted();
+      on.pointer(x, y, true);
+      const press = { button: "left", buttons: 1, clickCount: 1 };
+      // A click that opens a dialog is only answered once the dialog is closed.
+      const settled = Promise.all([
+        mouse("mousePressed", x, y, press),
+        mouse("mouseReleased", x, y, press),
       ]);
+      settled.catch(() => {});
+      for (const end = Date.now() + 5000; !dialog && Date.now() < end;)
+        if (await Promise.race([settled.then(() => true), Bun.sleep(50).then(() => false)])) break;
+    }
+
+    return {
+      /** What an element is called, to say what an agent wants to do with it. */
+      async nameOf(ref: string) {
+        const node = await resolveNode(nodeOf(ref), await world()).catch(() => undefined);
+        if (!node) throw Error("That element is no longer on the page. Read the page again.");
+        return callOn<string>(node, function (this: Element) {
+          const field = this as HTMLInputElement;
+          const label = field.labels?.[0]?.innerText || this.getAttribute("aria-label");
+          return (label || (this as HTMLElement).innerText || field.placeholder || this.localName)
+            .trim()
+            .slice(0, 80);
+        });
+      },
+
+      async go(delta: -1 | 1) {
+        const { currentIndex, entries } = await history();
+        const entry = entries[currentIndex + delta];
+        if (entry) await send("Page.navigateToHistoryEntry", { entryId: entry.id });
+      },
+
+      answer: (accept: boolean, promptText?: string) =>
+        send("Page.handleJavaScriptDialog", { accept, promptText }),
+
+      // What an agent does. Each call ends or fails in bounded time.
+      screenshot: () => {
+        requireNoDialog();
+        signal?.throwIfAborted();
+        return runPage(picture("jpeg"), signal);
+      },
+      async read() {
+        requireNoDialog();
+        const { nodes } = await within(send("Accessibility.getFullAXTree"));
+        return outline(nodes as AxNode[], reference);
+      },
+      async click(at: { ref: string } | { x: number; y: number }) {
+        requireNoDialog();
+        if (!("ref" in at)) {
+          if (at.x < 0 || at.y < 0 || at.x >= size.width || at.y >= size.height)
+            throw Error(`The page is ${size.width} × ${size.height}.`);
+          return pressAt(at.x, at.y);
+        }
+        const { backendNodeId, x, y } = await pointOf(at.ref);
+        const hit = await within(
+          send("DOM.getNodeForLocation", { x: Math.round(x), y: Math.round(y) }),
+        ).catch(() => undefined);
+        if (hit && hit.backendNodeId !== backendNodeId) {
+          const context = await world();
+          const cover = await callOn<string | null>(
+            await resolveNode(backendNodeId, context),
+            function (this: Element, other: Node) {
+              if (this.contains(other) || other.contains(this) || other.getRootNode() !== document)
+                return null;
+              const top = other instanceof Element ? other : other.parentElement;
+              if (!top || this.contains(top)) return null;
+              return top.tagName.toLowerCase() + (top.id ? "#" + top.id : "");
+            },
+            { objectId: await resolveNode(hit.backendNodeId, context) },
+          );
+          if (cover)
+            throw Error(`That element is covered by ${clip(cover, 80)}, so a click would not reach it.`);
+        }
+        await pressAt(x, y);
+      },
+      async type(ref: string, text: string, clear: boolean, submit: boolean) {
+        requireNoDialog();
+        const { backendNodeId, x, y } = await pointOf(ref);
+        signal?.throwIfAborted();
+        on.pointer(x, y, false);
+        const node = await resolveNode(backendNodeId, await world());
+        const kind = await callOn<string>(
+          node,
+          function (this: Element, wanted: string) {
+            if (this instanceof HTMLSelectElement) {
+              const index = [...this.options].findIndex((o) => o.label === wanted || o.value === wanted);
+              if (index < 0) return "no-option";
+              this.selectedIndex = index;
+              this.dispatchEvent(new Event("input", { bubbles: true }));
+              this.dispatchEvent(new Event("change", { bubbles: true }));
+              return "select";
+            }
+            return (this instanceof HTMLInputElement || this instanceof HTMLTextAreaElement) &&
+              (this.disabled || this.readOnly)
+              ? "locked"
+              : "text";
+          },
+          { value: text },
+        );
+        if (kind === "no-option") throw Error("The list has no option with that label or value.");
+        if (kind === "locked") throw Error("That field cannot be edited.");
+        if (kind === "select") return;
+        await within(send("DOM.focus", { backendNodeId })).catch(() => pressAt(x, y));
+        if (clear) {
+          await callOn(node, function (this: Element) {
+            if (this instanceof HTMLInputElement || this instanceof HTMLTextAreaElement) this.select();
+            else getSelection()?.selectAllChildren(this);
+          });
+          if (!text) await this.press("Delete");
+        }
+        if (text) await within(send("Input.insertText", { text }));
+        if (submit) await this.press("Enter");
+      },
+      async press(key: string, modifiers = 0) {
+        requireNoDialog();
+        const keyCode = keyCodes[key] ?? (/^[a-z\d]$/i.test(key) ? key.toUpperCase().charCodeAt(0) : 0);
+        const value = key === "Space" ? " " : key;
+        const event = { key: value, code: "", windowsVirtualKeyCode: keyCode, modifiers };
+        const text = key === "Enter" ? "\r" : value.length === 1 && !(modifiers & 7) ? value : undefined;
+        signal?.throwIfAborted();
+        const down = send("Input.dispatchKeyEvent", {
+          type: text ? "keyDown" : "rawKeyDown",
+          ...event,
+          ...(text ? { text } : {}),
+        });
+        try {
+          await within(Promise.race([down, Bun.sleep(1000)]));
+        } finally {
+          // Release a key already sent even when the action was interrupted.
+          quiet("Input.dispatchKeyEvent", { type: "keyUp", ...event });
+        }
+      },
+      async scroll(dx: number, dy: number) {
+        requireNoDialog();
+        signal?.throwIfAborted();
+        const x = size.width / 2;
+        const y = size.height / 2;
+        on.pointer(x, y, false);
+        await within(mouse("mouseWheel", x, y, { deltaX: dx, deltaY: dy }));
+      },
+      /** The text a person can read, for a wait on it. */
+      text: () => run(() => document.body?.innerText ?? ""),
+    };
+  }
+  return {
+    ...actions(),
+    forAgent: (signal: AbortSignal) => ({
+      ...actions(signal),
+      get size() {
+        return size;
+      },
+    }),
+    handle,
+    holds: (frame: string) => inner.has(frame),
+    setupEffect,
+    setup: (userAgent: string) => runPage(setupEffect(userAgent)),
+    shape,
+    castEffect: cast,
+    dispose() {
+      disposed = true;
+      casting = false;
+      clearTimeout(cursorTimer);
+      Effect.runFork(Scope.close(scope, Exit.void));
     },
     get size() {
       return size;
@@ -606,70 +861,29 @@ export function createPage(chromium: Chromium, session: string, target: string, 
     get casting() {
       return casting;
     },
-    /** What an element is called, to say what an agent wants to do with it. */
-    async nameOf(ref: string) {
-      const node = await resolveNode(nodeOf(ref), await world()).catch(() => undefined);
-      if (!node) throw Error("That element is no longer on the page. Read the page again.");
-      return callOn<string>(node, function (this: Element) {
-        const field = this as HTMLInputElement;
-        const label = field.labels?.[0]?.innerText || this.getAttribute("aria-label");
-        return (label || (this as HTMLElement).innerText || field.placeholder || this.localName)
-          .trim()
-          .slice(0, 80);
-      });
-    },
     /** How a panel draws the page: its layout, the zoom, and the pixels of a frame for one of it. */
     get drawn() {
       return { ...size, zoom, scale: scale * zoom };
     },
-    resize: (next: Size) => shape(next, zoom),
-    zoom: (next: number) => shape(room, next),
+    resize: (next: Size, signal?: AbortSignal) => runPage(shape({ room: next }), signal),
+    zoom: (next: number) => runPage(shape({ zoom: next })),
     find: (query: string, step: -1 | 0 | 1) => run(findText, query, step),
-    scheme: (scheme: Scheme) =>
-      send("Emulation.setEmulatedMedia", {
+    scheme: (scheme: Scheme, signal?: AbortSignal) =>
+      commands(signal).send("Emulation.setEmulatedMedia", {
         features: [{ name: "prefers-color-scheme", value: scheme === "system" ? "" : scheme }],
       }),
-    async navigate(url: string) {
-      const address = webAddress(url);
-      if (!address) throw Error("Only http and https pages open in the built-in browser.");
-      on.change({ url: address, error: undefined, notice: undefined, loading: true });
-      // The page before can ask whether to leave it. Chromium answers once somebody has replied.
-      let asked = false;
-      const asks = new Promise<undefined>((resolve) => {
-        dialogOpened = () => resolve(void (asked = true));
-      });
-      const gone = send("Page.navigate", { url: address }).then(async ({ errorText, isDownload }) => {
-        const aborted = errorText === "net::ERR_ABORTED";
-        if (isDownload || (asked && aborted)) {
-          // The page before is still there. A new tab has none and goes back to its start.
-          const { currentIndex, entries } = await history();
-          on.change({ url: entries[currentIndex]?.url ?? "", loading: false });
-          return;
-        }
-        // Aborted means a download or a newer navigation took its place.
-        if (errorText && !aborted) on.change({ error: failure(errorText), loading: false });
-        return errorText ? failure(errorText) : undefined;
-      });
-      return within(Promise.race([gone, asks]), 30_000);
-    },
-    async go(delta: -1 | 1) {
-      const { currentIndex, entries } = await history();
-      const entry = entries[currentIndex + delta];
-      if (entry) await send("Page.navigateToHistoryEntry", { entryId: entry.id });
-    },
+    navigateEffect: navigate,
+    navigate: (url: string) => runPage(navigate(url)),
     reload: (ignoreCache = false) => send("Page.reload", { ignoreCache }),
     stop: () => send("Page.stopLoading"),
     /** Starts over for a new viewer, since the first frame is only sent on a start. */
-    async cast(show: boolean) {
-      if (casting) await send("Page.stopScreencast");
-      casting = show;
-      if (!show) return;
-      await send("Page.bringToFront");
-      startCast();
-      draw(200);
-    },
+    cast: (show: boolean) => runPage(cast(show)),
     input(event: PageInput) {
-      queue = queue.then(() => input(event)).catch(() => {});
+      Effect.runSync(
+        Effect.forkIn(browserIO(() => input(event)).pipe(inputs.withPermit, Effect.ignore), scope, {
+          startImmediately: true,
+        }),
+      );
     },
     /** What the panel shows, in full size. */
     picture: () => screenshot("png", { x: 0, y: 0, ...size }),
@@ -682,107 +896,5 @@ export function createPage(chromium: Chromium, session: string, target: string, 
       on.change({ files: (field = undefined) });
       if (paths.length) await send("DOM.setFileInputFiles", { files: paths, backendNodeId });
     },
-    answer: (accept: boolean, promptText?: string) =>
-      send("Page.handleJavaScriptDialog", { accept, promptText }),
-
-    // What an agent does. Each call ends or fails in bounded time.
-    screenshot: () => {
-      requireNoDialog();
-      return screenshot("jpeg");
-    },
-    async read() {
-      requireNoDialog();
-      const { nodes } = await within(send("Accessibility.getFullAXTree"));
-      return outline(nodes as AxNode[], reference);
-    },
-    async click(at: { ref: string } | { x: number; y: number }) {
-      requireNoDialog();
-      if (!("ref" in at)) {
-        if (at.x < 0 || at.y < 0 || at.x >= size.width || at.y >= size.height)
-          throw Error(`The page is ${size.width} × ${size.height}.`);
-        return pressAt(at.x, at.y);
-      }
-      const { backendNodeId, x, y } = await pointOf(at.ref);
-      const hit = await within(
-        send("DOM.getNodeForLocation", { x: Math.round(x), y: Math.round(y) }),
-      ).catch(() => undefined);
-      if (hit && hit.backendNodeId !== backendNodeId) {
-        const context = await world();
-        const cover = await callOn<string | null>(
-          await resolveNode(backendNodeId, context),
-          function (this: Element, other: Node) {
-            if (this.contains(other) || other.contains(this) || other.getRootNode() !== document)
-              return null;
-            const top = other instanceof Element ? other : other.parentElement;
-            if (!top || this.contains(top)) return null;
-            return top.tagName.toLowerCase() + (top.id ? "#" + top.id : "");
-          },
-          { objectId: await resolveNode(hit.backendNodeId, context) },
-        );
-        if (cover)
-          throw Error(`That element is covered by ${clip(cover, 80)}, so a click would not reach it.`);
-      }
-      await pressAt(x, y);
-    },
-    async type(ref: string, text: string, clear: boolean, submit: boolean) {
-      requireNoDialog();
-      const { backendNodeId, x, y } = await pointOf(ref);
-      on.pointer(x, y, false);
-      const node = await resolveNode(backendNodeId, await world());
-      const kind = await callOn<string>(
-        node,
-        function (this: Element, wanted: string) {
-          if (this instanceof HTMLSelectElement) {
-            const index = [...this.options].findIndex((o) => o.label === wanted || o.value === wanted);
-            if (index < 0) return "no-option";
-            this.selectedIndex = index;
-            this.dispatchEvent(new Event("input", { bubbles: true }));
-            this.dispatchEvent(new Event("change", { bubbles: true }));
-            return "select";
-          }
-          return (this instanceof HTMLInputElement || this instanceof HTMLTextAreaElement) &&
-            (this.disabled || this.readOnly)
-            ? "locked"
-            : "text";
-        },
-        { value: text },
-      );
-      if (kind === "no-option") throw Error("The list has no option with that label or value.");
-      if (kind === "locked") throw Error("That field cannot be edited.");
-      if (kind === "select") return;
-      await within(send("DOM.focus", { backendNodeId })).catch(() => pressAt(x, y));
-      if (clear) {
-        await callOn(node, function (this: Element) {
-          if (this instanceof HTMLInputElement || this instanceof HTMLTextAreaElement) this.select();
-          else getSelection()?.selectAllChildren(this);
-        });
-        if (!text) await this.press("Delete");
-      }
-      if (text) await within(send("Input.insertText", { text }));
-      if (submit) await this.press("Enter");
-    },
-    async press(key: string, modifiers = 0) {
-      requireNoDialog();
-      const keyCode = keyCodes[key] ?? (/^[a-z\d]$/i.test(key) ? key.toUpperCase().charCodeAt(0) : 0);
-      const value = key === "Space" ? " " : key;
-      const event = { key: value, code: "", windowsVirtualKeyCode: keyCode, modifiers };
-      const text = key === "Enter" ? "\r" : value.length === 1 && !(modifiers & 7) ? value : undefined;
-      const down = send("Input.dispatchKeyEvent", {
-        type: text ? "keyDown" : "rawKeyDown",
-        ...event,
-        ...(text ? { text } : {}),
-      });
-      await within(Promise.race([down, Bun.sleep(1000)]));
-      quiet("Input.dispatchKeyEvent", { type: "keyUp", ...event });
-    },
-    async scroll(dx: number, dy: number) {
-      requireNoDialog();
-      const x = size.width / 2;
-      const y = size.height / 2;
-      on.pointer(x, y, false);
-      await within(mouse("mouseWheel", x, y, { deltaX: dx, deltaY: dy }));
-    },
-    /** The text a person can read, for a wait on it. */
-    text: () => run(() => document.body?.innerText ?? ""),
   };
 }

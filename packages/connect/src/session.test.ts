@@ -353,3 +353,48 @@ test("only an HTTPS relay origin receives a token", () => {
   for (const url of ["http://relay.example", "https://relay.example/path", "file:///relay"])
     expect(() => relayReader(url, async () => "jwt")).toThrow();
 });
+
+test("closing the account releases an outstanding browser callback exactly once", async () => {
+  const started = Promise.withResolvers<void>();
+  let released = 0;
+  const signedIn = account({
+    callback: {
+      available: () => true,
+      listen: () => () => {
+        released++;
+      },
+      open: () => {
+        started.resolve();
+      },
+    },
+  });
+  await signedIn.page("redirect");
+  const url =
+    "https://github.com/login/oauth/authorize?client_id=abc&state=xyz&redirect_uri=" +
+    encodeURIComponent(issuer + "/v1/oauth_callback");
+  const pending = signedIn.page("open", url).then(
+    (response) => response.ok,
+    () => false,
+  );
+  await started.promise;
+  await signedIn.close();
+  expect(await pending).toBeFalse();
+  expect(released).toBe(1);
+  await signedIn.close();
+  expect(released).toBe(1);
+});
+
+test("account shutdown aborts an in-flight Clerk request", async () => {
+  const started = Promise.withResolvers<AbortSignal>();
+  const signedIn = account({
+    request: ((_input: RequestInfo | URL, init?: RequestInit) => {
+      started.resolve(init!.signal!);
+      return new Promise<Response>(() => {});
+    }) as typeof fetch,
+  });
+  const pending = signedIn.page("request", clientRequest).catch(() => undefined);
+  const signal = await started.promise;
+  await signedIn.close();
+  expect(signal.aborted).toBeTrue();
+  await pending;
+});

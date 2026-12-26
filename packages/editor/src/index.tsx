@@ -1,3 +1,4 @@
+import * as Effect from "effect/Effect";
 import {
   useEffect,
   useId,
@@ -286,28 +287,29 @@ function EditorView(props: EditorProps & { session: FindSession }) {
     const show = (marks: Mark[]) => setWords((shownWords.current = marks));
     if (typed || !within) return show([]);
     if (within === "widget") return;
-    const controller = new AbortController();
-    const timer = window.setTimeout(async () => {
-      const pos = head(selection);
-      const word = wordAt(text, selection.start, language.enabled);
-      if (!word || word.start > selection.start || word.end < selection.end) return show([]);
-      if (shownWords.current.some((m) => m.start <= pos && pos <= m.end)) return;
-      show([]);
-      if (!language.service?.highlights) return show(textOccurrences(text, word));
-      const found = await language.service.highlights(doc, pos, controller.signal);
-      if (controller.signal.aborted || !found) return;
-      show(
-        found.map(({ start, end, write }) => ({
-          start,
-          end,
-          kind: write ? "we-word-strong" : "we-word",
-        })),
-      );
-    }, 50);
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-    };
+    // Autofocus at the default caret is not a request for the compiler.
+    if (selection === initial && !selection.end) return;
+    return Effect.runCallback(
+      Effect.gen(function* () {
+        yield* Effect.sleep(50);
+        const pos = head(selection);
+        const word = wordAt(text, selection.start, language.enabled);
+        if (!word || word.start > selection.start || word.end < selection.end) return show([]);
+        if (shownWords.current.some((m) => m.start <= pos && pos <= m.end)) return;
+        show([]);
+        if (!language.service?.highlights) return show(textOccurrences(text, word));
+        const highlights = language.service.highlights;
+        const found = yield* Effect.tryPromise((signal) => highlights(doc, pos, signal));
+        if (!found) return;
+        show(
+          found.map(({ start, end, write }) => ({
+            start,
+            end,
+            kind: write ? "we-word-strong" : "we-word",
+          })),
+        );
+      }).pipe(Effect.ignore),
+    );
   }, [selection, text, within]);
   const find = search && search.mode !== "goto" ? search : session.last;
   const marks = useMemo(
@@ -330,7 +332,7 @@ function EditorView(props: EditorProps & { session: FindSession }) {
     if (next.start !== initial.start || next.end !== initial.end) restoring.current = false;
     before.current = next;
     setSelection((s) =>
-      s.start === next.start && s.end === next.end && s.backward === next.backward ? s : next,
+      s.start === next.start && s.end === next.end && !!s.backward === next.backward ? s : next,
     );
   }
   function select(next: Selection, reveal: Reveal = "nearest") {

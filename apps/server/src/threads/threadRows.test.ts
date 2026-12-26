@@ -1,3 +1,5 @@
+import { Effect, Result } from "effect";
+import { ThreadRows } from "./threadRows";
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import type { ToolStep } from "@w-code/agents";
@@ -88,4 +90,32 @@ test("a deleted thread takes its tool calls along, except the ones a fork still 
   expect(steps.read("2")).toBeUndefined();
   steps.forget(fork.id, []);
   expect(steps.read("1")).toBeUndefined();
+});
+
+test("a rejected batch rolls back SQL and leaves cached rows available for retry", () => {
+  const db = new Database(":memory:");
+  try {
+    const steps = stepStore(db);
+    const first = thread("A");
+    const second = thread("B");
+    Effect.runSync(
+      Effect.gen(function* () {
+        const rows = yield* ThreadRows;
+        yield* rows.write("project", "p", [first]);
+        db.run(
+          "CREATE TRIGGER reject_second BEFORE INSERT ON threads WHEN json_extract(NEW.data,'$.title')='B' BEGIN SELECT RAISE(ABORT, 'rejected'); END",
+        );
+        const wanted = [{ ...first, title: "edited" }, second];
+        const result = yield* Effect.result(rows.write("project", "p", wanted));
+        expect(Result.isFailure(result) && result.failure.operation).toBe("threads.write");
+        expect((yield* rows.read("project", "p"))[0]).toBe(first);
+        expect(titles(open(db).rows.read("project", "p"))).toEqual(["A"]);
+        db.run("DROP TRIGGER reject_second");
+        yield* rows.write("project", "p", wanted);
+        expect(titles(open(db).rows.read("project", "p"))).toEqual(["edited", "B"]);
+      }).pipe(Effect.provide(ThreadRows.layer(db, steps))),
+    );
+  } finally {
+    db.close();
+  }
 });

@@ -35,13 +35,17 @@ function connect(origin = host.origin, token = new URL(host.url).hash.slice(1)) 
   } as unknown as string[]);
   socket.binaryType = "arraybuffer";
   const ready = Promise.withResolvers<void>();
+  const status = Promise.withResolvers<number>();
   const answers = new Map<number, { status: number; text: string; end: () => void }>();
   socket.onclose = () => ready.reject(Error("closed"));
   socket.onmessage = ({ data }) => {
     const { id, kind, data: part } = readFrame(data);
     const answer = answers.get(id);
     if (kind === kinds.ready) ready.resolve();
-    if (kind === kinds.status) answer!.status = Number(new TextDecoder().decode(part));
+    if (kind === kinds.status) {
+      answer!.status = Number(new TextDecoder().decode(part));
+      status.resolve(answer!.status);
+    }
     if (kind === kinds.part) answer!.text += new TextDecoder().decode(part);
     if (kind === kinds.end) answer!.end();
   };
@@ -49,6 +53,7 @@ function connect(origin = host.origin, token = new URL(host.url).hash.slice(1)) 
   return {
     socket,
     ready: ready.promise,
+    firstStatus: status.promise,
     /** Resolves with the whole answer. */
     call(name: string, args: unknown) {
       const { promise, resolve } = Promise.withResolvers<{ status: number; text: string }>();
@@ -141,4 +146,120 @@ test("holds a large answer back while the page is slow, and lets go of one it st
   calls.message(JSON.stringify({ id: 2 }));
   await cancelled.promise;
   expect(packFrame(7, kinds.end)).toHaveLength(5);
+});
+
+test("malformed frames and duplicates cannot replace or cancel an active call", async () => {
+  const sent: ReturnType<typeof readFrame>[] = [];
+  const invoked: unknown[] = [];
+  const answer = Promise.withResolvers<Response>();
+  const cancelled = Promise.withResolvers<void>();
+  const calls = pageCalls(
+    {
+      getBufferedAmount: () => 0,
+      send(frame) {
+        const bytes = frame as Uint8Array<ArrayBuffer>;
+        sent.push(readFrame(bytes.buffer));
+        return bytes.length;
+      },
+    },
+    async (method, args) => {
+      invoked.push([method, args]);
+      return answer.promise;
+    },
+  );
+  const first = { id: 1, call: "read", args: [root, "src/project.ts"] };
+  calls.message(JSON.stringify({ ...first, extra: true }));
+  calls.message(JSON.stringify({ ...first, call: "init" }));
+  for (const invalid of [
+    "{",
+    "null",
+    "[]",
+    "{}",
+    '{"id":"1"}',
+    '{"id":1,"call":false}',
+    '{"id":1.5,"call":"bad"}',
+    '{"id":4294967297,"call":"bad"}',
+    '{"id":-1,"call":"bad"}',
+  ])
+    calls.message(invalid);
+  await new Promise(setImmediate);
+  expect(invoked).toEqual([[first.call, first.args]]);
+  expect(sent.map((frame) => frame.kind)).toEqual([kinds.ready]);
+  calls.message('{"id":1}');
+  answer.resolve(new Response(new ReadableStream({ cancel: () => cancelled.resolve() })));
+  await cancelled.promise;
+  expect(sent.map((frame) => frame.kind)).toEqual([kinds.ready]);
+  calls.close();
+});
+
+test("socket calls receive a recorded interruption before host shutdown", async () => {
+  const page = connect();
+  await page.ready;
+  const stream = page.call("run", {
+    workspace: root,
+    id: "hung",
+    turnId: "active",
+    provider: "codex",
+    access: "read-only",
+    prompt: "wait",
+  });
+  // Wait for the active turn to reach the host before initiating shutdown.
+  expect(await page.firstStatus).toBe(200);
+  const closed = host.close();
+  try {
+    expect((await stream).text).toContain("Interrupted when the workspace closed");
+  } finally {
+    page.socket.close();
+    await closed;
+  }
+});
+
+test("old clients may omit optional job fields by sending null", async () => {
+  const page = connect();
+  await page.ready;
+  try {
+    const job = {
+      workspace: root,
+      provider: "codex",
+      id: "nullable",
+      access: "read-only",
+      prompt: "legacy",
+      agentOptions: null,
+      folders: null,
+      turnId: null,
+    };
+    const reply = await page.call("run", job);
+    expect(reply.status).toBe(200);
+    expect(reply.text).toContain('"value":"legacy"');
+    expect((await page.call("run", { ...job, account: null })).status).toBe(400);
+  } finally {
+    page.socket.close();
+  }
+});
+
+test("socket dispatch validates jobs and positional arguments without stripping extra fields", async () => {
+  const page = connect();
+  await page.ready;
+  try {
+    const job = {
+      workspace: root,
+      provider: "codex",
+      id: "a",
+      access: "read-only",
+      prompt: "valid",
+      extra: 42,
+    };
+    expect(await page.call("run", { ...job, folders: [null] })).toMatchObject({
+      status: 400,
+      text: "Invalid job",
+    });
+    expect(await page.call("run", { ...job, agentOptions: { key: {} } })).toMatchObject({
+      status: 400,
+      text: "Invalid job",
+    });
+    expect(await page.call("read", { root })).toMatchObject({ status: 400, text: "Unknown method" });
+    expect((await page.call("run", job)).text).toContain('"value":"valid"');
+  } finally {
+    page.socket.close();
+  }
 });

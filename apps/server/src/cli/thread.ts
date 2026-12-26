@@ -2,7 +2,9 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import type { ParseArgsConfig } from "node:util";
-import { control } from "@w-code/remote/control";
+import { Effect } from "effect";
+import { CliError, waitFor } from "./lifecycle";
+import { HostControl } from "@w-code/remote/control";
 
 export const threadHelp = `
   w-code thread start <project> <message>|-
@@ -44,24 +46,37 @@ const say = (text: string) => console.log(text);
 /** A path is given from this folder. Anything else is taken as an id. */
 const placeOf = (project: string) => (existsSync(project) ? resolve(project) : project);
 
-export async function threadCommand(profile: string, [name, ...rest]: string[], values: Values) {
+export function threadCommand(profile: string, args: string[], values: Values) {
+  return Effect.runPromise(threadEffect(args, values).pipe(Effect.provide(HostControl.layer(profile))));
+}
+export const threadEffect = Effect.fn("Cli.thread")(function* (
+  [name, ...rest]: string[],
+  values: Values,
+) {
+  const control = yield* HostControl;
   const print = (value: unknown, text: string) => say(values.json ? JSON.stringify(value) : text);
   const { provider, model, effort } = values;
   const wanted = { provider, model, effort };
-  function id() {
-    if (!rest[0]) throw Error("Name a thread by its id. List them with: w-code thread list");
+  const id = Effect.gen(function* () {
+    if (!rest[0])
+      return yield* Effect.fail(
+        new CliError({ message: "Name a thread by its id. List them with: w-code thread list" }),
+      );
     return rest[0];
-  }
-  async function message() {
+  });
+  const message = Effect.gen(function* () {
     const [, given = "", ...more] = rest;
-    if (more.length) throw Error("Put the message in quotes.");
-    const text = given === "-" ? await Bun.stdin.text() : given;
-    if (!text.trim()) throw Error("Give a message, or - to read it from stdin.");
+    if (more.length) return yield* Effect.fail(new CliError({ message: "Put the message in quotes." }));
+    const text = given === "-" ? yield* waitFor(() => Bun.stdin.text()) : given;
+    if (!text.trim())
+      return yield* Effect.fail(
+        new CliError({ message: "Give a message, or - to read it from stdin." }),
+      );
     return text;
-  }
-  async function reply(thread: string, turn: string) {
-    let answer = await control(profile, "threadWait", thread, turn);
-    while (answer.status === "working") answer = await control(profile, "threadWait", thread, turn);
+  });
+  const reply = Effect.fn("Cli.reply")(function* (thread: string, turn: string) {
+    let answer = yield* control("threadWait", thread, turn);
+    while (answer.status === "working") answer = yield* control("threadWait", thread, turn);
     const { status, error } = answer;
     if (values.json) say(JSON.stringify(answer));
     else if (status === "completed") say(answer.reply ?? "");
@@ -69,28 +84,32 @@ export async function threadCommand(profile: string, [name, ...rest]: string[], 
     process.exitCode = status === "needs input" ? 2 : 1;
     if (status === "needs input") console.error("The thread waits for you: " + thread);
     else console.error(status === "stopped" ? "The run was stopped." : "The run failed: " + error);
-  }
+  });
 
   switch (name) {
     case "start": {
-      if (!rest[0]) throw Error("Use: w-code thread start <project> <message>");
+      if (!rest[0])
+        return yield* Effect.fail(
+          new CliError({ message: "Use: w-code thread start <project> <message>" }),
+        );
       const { title, worktree } = values;
-      const started = await control(profile, "threadStart", {
-        ...{ project: placeOf(rest[0]), message: await message(), title, worktree },
+      const started = yield* control("threadStart", {
+        ...{ project: placeOf(rest[0]), message: yield* message, title, worktree },
         ...wanted,
       });
-      if (values.wait) return reply(started.thread, started.turn);
+      if (values.wait) return yield* reply(started.thread, started.turn);
       return print(started, started.thread);
     }
     case "send": {
-      const sent = await control(profile, "threadSend", id(), await message());
-      if (values.wait) return reply(sent.thread, sent.turn);
+      const sent = yield* control("threadSend", yield* id, yield* message);
+      if (values.wait) return yield* reply(sent.thread, sent.turn);
       return print(sent, sent.answered ? "Answered." : "Sent.");
     }
     case "show": {
       const count = Number(values.messages ?? 10);
-      if (!Number.isSafeInteger(count) || count < 0) throw Error("--messages takes a whole number.");
-      const thread = await control(profile, "threadShow", id(), count);
+      if (!Number.isSafeInteger(count) || count < 0)
+        return yield* Effect.fail(new CliError({ message: "--messages takes a whole number." }));
+      const thread = yield* control("threadShow", yield* id, count);
       const facts = [thread.id, thread.status, setup(thread)].join("  ");
       return print(
         thread,
@@ -106,23 +125,25 @@ export async function threadCommand(profile: string, [name, ...rest]: string[], 
       );
     }
     case "list": {
-      const threads = await control(profile, "threadList", placeOf(values.project ?? "."));
+      const threads = yield* control("threadList", placeOf(values.project ?? "."));
       if (values.json) return say(JSON.stringify(threads));
       for (const { id, status, title } of threads) say(`${id}  ${status.padEnd(11)}  ${title}`);
       return;
     }
     case "settle":
     case "unsettle": {
-      const saved = await control(profile, "threadSettle", id(), name === "settle");
+      const saved = yield* control("threadSettle", yield* id, name === "settle");
       return print(saved, saved.settled ? "Settled." : "Back in the list.");
     }
     case "configure": {
-      const saved = await control(profile, "threadConfigure", id(), wanted);
+      const saved = yield* control("threadConfigure", yield* id, wanted);
       return print(saved, setup(saved));
     }
     default:
-      throw Error("Use: w-code thread start|send|show|list|settle|unsettle|configure");
+      return yield* Effect.fail(
+        new CliError({ message: "Use: w-code thread start|send|show|list|settle|unsettle|configure" }),
+      );
   }
-}
+});
 const setup = ({ provider, model, effort }: { provider: string; model: string; effort?: string }) =>
   [provider + (model && "/" + model), effort && "effort=" + effort].filter(Boolean).join("  ");

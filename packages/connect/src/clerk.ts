@@ -19,8 +19,12 @@ export type ClerkResponse = { status: number; headers: Record<string, string>; b
 const bearer = (res: Response) =>
   res.headers.get("authorization")?.replace(/^Bearer\s+/i, "") || undefined;
 
-function send(request: typeof fetch, url: string, init: RequestInit) {
-  return request(url, { ...init, redirect: "error", signal: AbortSignal.timeout(15000) });
+function send(request: typeof fetch, url: string, init: RequestInit, signal?: AbortSignal) {
+  return request(url, {
+    ...init,
+    redirect: "error",
+    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15000)]) : AbortSignal.timeout(15000),
+  });
 }
 
 /**
@@ -32,6 +36,7 @@ export async function requestClerk(
   input: ClerkRequest,
   client: string | undefined,
   request: typeof fetch = fetch,
+  signal?: AbortSignal,
 ): Promise<{ client?: string; result: ClerkResponse }> {
   const url = new URL(input.url);
   if (
@@ -46,11 +51,16 @@ export async function requestClerk(
   const headers = new Headers();
   if (client) headers.set("Authorization", "Bearer " + client);
   if (input.contentType) headers.set("Content-Type", input.contentType);
-  const res = await send(request, url.href, {
-    method: input.method,
-    headers,
-    body: input.body === undefined ? undefined : Buffer.from(input.body, "base64"),
-  });
+  const res = await send(
+    request,
+    url.href,
+    {
+      method: input.method,
+      headers,
+      body: input.body === undefined ? undefined : Buffer.from(input.body, "base64"),
+    },
+    signal,
+  );
   const kept: Record<string, string> = {};
   for (const name of ["content-type", "retry-after", "x-country"]) {
     const value = res.headers.get(name);
@@ -65,6 +75,7 @@ export async function relayToken(
   sessionId: string,
   client: string,
   request: typeof fetch = fetch,
+  signal?: AbortSignal,
 ) {
   if (!client || !/^sess_[\w-]+$/.test(sessionId) || !/^[\w-]+$/.test(template))
     throw Error("invalid_grant");
@@ -72,6 +83,7 @@ export async function relayToken(
     request,
     `${issuer}/v1/client/sessions/${sessionId}/tokens/${template}?_is_native=1`,
     { method: "POST", headers: { Authorization: "Bearer " + client }, body: new URLSearchParams() },
+    signal,
   );
   const data = (await res.json()) as { jwt?: unknown };
   if (!res.ok || typeof data.jwt !== "string" || !data.jwt) throw Error("request_failed");
@@ -79,9 +91,19 @@ export async function relayToken(
 }
 
 /** Ends every session of this client at Clerk. */
-export async function endClient({ issuer }: Deployment, client: string, request: typeof fetch = fetch) {
-  await send(request, issuer + "/v1/client?_is_native=1", {
-    method: "DELETE",
-    headers: { Authorization: "Bearer " + client },
-  });
+export async function endClient(
+  { issuer }: Deployment,
+  client: string,
+  request: typeof fetch = fetch,
+  signal?: AbortSignal,
+) {
+  await send(
+    request,
+    issuer + "/v1/client?_is_native=1",
+    {
+      method: "DELETE",
+      headers: { Authorization: "Bearer " + client },
+    },
+    signal,
+  );
 }

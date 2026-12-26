@@ -1,3 +1,4 @@
+import { Effect } from "effect";
 import { mergeChoice, offered } from "./actions";
 import { forgejoActions, scheduled } from "./forgejoActions";
 import { path, ServiceError, utc, type Api } from "./http";
@@ -86,26 +87,39 @@ export const repo = (repository: string) => {
 const isMissing = (error: unknown) => error instanceof ServiceError && error.status === 404;
 
 /** One page of a list, and whether the server has another. */
-export async function page<T>(api: Api, at: string, number: number, query = {}) {
-  const { data, headers } = await api.json<T[] | null>(at, {
-    query: { ...query, limit: LIMIT, page: number },
+export function page<T>(api: Api, at: string, number: number, query = {}) {
+  return api.run(pageEffect<T>(api, at, number, query));
+}
+export function pageEffect<T>(api: Api, at: string, number: number, query = {}) {
+  return Effect.gen(function* () {
+    const { data, headers } = yield* api.effects.json<T[] | null>(at, {
+      query: { ...query, limit: LIMIT, page: number },
+    });
+    const total = headers.get("x-total-count");
+    return {
+      rows: data ?? [],
+      total: total === null ? null : Number(total),
+      more: /rel="?next/.test(headers.get("link") ?? ""),
+    };
   });
-  const total = headers.get("x-total-count");
-  return {
-    rows: data ?? [],
-    total: total === null ? null : Number(total),
-    more: /rel="?next/.test(headers.get("link") ?? ""),
-  };
 }
 /** The labels of the repository, and of the organization when that is what owns it. */
-export async function labelsOf(api: Api, repository: string) {
-  const owner = repository.split("/")[0];
-  const [own, shared] = await Promise.all([
-    page<Label>(api, repo(repository) + "/labels", 1),
-    page<Label>(api, path`/orgs/${owner}/labels`, 1).catch(() => ({ rows: [], more: false })),
-  ]);
-  return { rows: [...own.rows, ...shared.rows], more: own.more || shared.more };
+export function labelsOf(api: Api, repository: string) {
+  return api.run(labelsEffect(api, repository));
 }
+export const labelsEffect = Effect.fn("forgejo.labels")(function* (api: Api, repository: string) {
+  const owner = repository.split("/")[0];
+  const [own, shared] = yield* Effect.all(
+    [
+      pageEffect<Label>(api, repo(repository) + "/labels", 1),
+      pageEffect<Label>(api, path`/orgs/${owner}/labels`, 1).pipe(
+        Effect.orElseSucceed(() => ({ rows: [], more: false })),
+      ),
+    ],
+    { concurrency: "unbounded" },
+  );
+  return { rows: [...own.rows, ...shared.rows], more: own.more || shared.more };
+});
 /** A server without the label answers as if it was not asked for, and takes several as "any of". */
 const carries = (names: string[]) => (item: Issue) =>
   names.every((name) => item.labels?.some((other) => other.name === name));
@@ -230,14 +244,18 @@ export function forgejoPulls(context: ServiceContext): PullService {
             ["/repos/issues/search", { review_requested: true, owner: repository.split("/")[0] }]
           : [root + "/issues", { created_by: involvement === "authored" ? login : undefined }];
       // The server cannot tell merged from closed, so a page of its own may hold no match at all.
-      for (let at = pageOf(after), read = 1; ; at++, read++) {
-        const found = await page<Issue>(api, list, at, { ...query, ...more });
-        const rows = found.rows.filter(wanted).map(row);
-        if (!rows.length && found.more && read < 5) continue;
-        const exact =
-          (state === "open" || state === "all") && !labels.length && involvement !== "reviewing";
-        return { rows, total: exact ? found.total : null, next: found.more ? String(at + 1) : null };
-      }
+      return api.run(
+        Effect.gen(function* () {
+          for (let at = pageOf(after), read = 1; ; at++, read++) {
+            const found = yield* pageEffect<Issue>(api, list, at, { ...query, ...more });
+            const rows = found.rows.filter(wanted).map(row);
+            if (!rows.length && found.more && read < 5) continue;
+            const exact =
+              (state === "open" || state === "all") && !labels.length && involvement !== "reviewing";
+            return { rows, total: exact ? found.total : null, next: found.more ? String(at + 1) : null };
+          }
+        }),
+      );
     },
     async detail(number) {
       const pull = root + path`/pulls/${number}`;
@@ -353,20 +371,24 @@ export function forgejoPulls(context: ServiceContext): PullService {
     },
     defaultBranch: async () => (await api.get<Repository>(root)).default_branch,
     async openFor(branch) {
-      for (let at = 1; at <= 5; at++) {
-        // Forgejo 16 finds the branch itself. Older servers ignore `head` and list all.
-        const { rows, more } = await page<Pull>(api, root + "/pulls", at, {
-          state: "open",
-          sort: "recentupdate",
-          head: branch,
-        });
-        const found = rows.find(
-          ({ head }) =>
-            head.ref === branch && head.repo?.full_name.toLowerCase() === repository.toLowerCase(),
-        );
-        if (found) return row(found);
-        if (!more) return;
-      }
+      return api.run(
+        Effect.gen(function* () {
+          for (let at = 1; at <= 5; at++) {
+            // Forgejo 16 finds the branch itself. Older servers ignore `head` and list all.
+            const { rows, more } = yield* pageEffect<Pull>(api, root + "/pulls", at, {
+              state: "open",
+              sort: "recentupdate",
+              head: branch,
+            });
+            const found = rows.find(
+              ({ head }) =>
+                head.ref === branch && head.repo?.full_name.toLowerCase() === repository.toLowerCase(),
+            );
+            if (found) return row(found);
+            if (!more) return;
+          }
+        }),
+      );
     },
     async create({ title, body, head, base, draft }) {
       const created = await api.post<{ number: number }>(root + "/pulls", {

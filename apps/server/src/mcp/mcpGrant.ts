@@ -47,12 +47,13 @@ export function grantStore(secrets: McpSecrets, vault: OnePassword) {
   }
   return {
     /** Fills `keys` as it goes, so the caller can delete what a failed save left behind. */
-    async write(grant: Grant, keys: string[]) {
+    async write(grant: Grant, keys: string[], signal: AbortSignal) {
       const text = JSON.stringify(grant).replace(
         /[^\x20-\x7e]/g,
         (char) => "\\u" + char.charCodeAt(0).toString(16).padStart(4, "0"),
       );
       for (let start = 0; start < text.length; start += chunk) {
+        signal.throwIfAborted();
         const key = crypto.randomUUID();
         keys.push(key);
         await secrets(key)

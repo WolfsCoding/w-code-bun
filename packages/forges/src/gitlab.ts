@@ -1,9 +1,10 @@
+import { Effect } from "effect";
 import type { PullRow } from "@w-code/pulls/model";
 import type { ServiceContext } from ".";
 import { mergeChoice, offered } from "./actions";
 import { gitlabActions, obstacle, undrafted } from "./gitlabActions";
 import { gitlabIssues } from "./gitlabIssues";
-import { ServiceError, path, type Api } from "./http";
+import { ServiceError, TransportError, path, type Api } from "./http";
 import type { PullEvent, PullService, ServiceDetail } from "./pulls";
 
 export type Nodes<T> = { nodes: (T | null)[] };
@@ -118,13 +119,31 @@ const detail = `query Pull($path: ID!, $iid: String!) {
 export const present = <T>({ nodes }: Nodes<T>) => nodes.filter((node) => node !== null);
 export const gone = "Deleted user";
 export async function graphql<T>(api: Api, query: string, variables: Record<string, unknown>) {
-  const { data, errors } = await api.post<{ data?: T; errors?: { message: string }[] }>("/graphql", {
-    query,
-    variables,
+  return api.run(graphqlEffect<T>(api, query, variables));
+}
+export function graphqlEffect<T>(api: Api, query: string, variables: Record<string, unknown>) {
+  return Effect.gen(function* () {
+    const { data, errors } = yield* api.effects.post<{ data?: T; errors?: { message: string }[] }>(
+      "/graphql",
+      {
+        query,
+        variables,
+      },
+    );
+    if (errors?.length)
+      return yield* Effect.fail(
+        new TransportError({
+          message: "GitLab rejected the request: " + errors[0].message.slice(0, 300),
+        }),
+      );
+    if (!data)
+      return yield* Effect.fail(
+        new TransportError({
+          message: "GitLab returned an unreadable response. Check the address in Settings.",
+        }),
+      );
+    return data;
   });
-  if (errors?.length) throw Error("GitLab rejected the request: " + errors[0].message.slice(0, 300));
-  if (!data) throw Error("GitLab returned an unreadable response. Check the address in Settings.");
-  return data;
 }
 
 const waiting = new Set([
@@ -276,32 +295,36 @@ export function gitlabPulls(context: ServiceContext): PullService {
       if (sort === "comments") throw Error("GitLab does not sort by comments. Choose another order.");
       const reviewing = involvement === "reviewing";
       // GitLab also lists what this account has reviewed already, so a page may hold no match at all.
-      for (let read = 1; ; read++) {
-        const data = await graphql<{
-          project: {
-            mergeRequests: Nodes<Row> & {
-              count: number;
-              pageInfo: { hasNextPage: boolean; endCursor: string | null };
-            };
-          } | null;
-        }>(api, listing, {
-          path: repository,
-          after,
-          state: states[state],
-          sort: sorts[sort],
-          search: number || !text ? undefined : text,
-          iids: number ? [String(number)] : undefined,
-          labels: labels.length ? labels : undefined,
-          author: involvement === "authored" ? login : undefined,
-          reviewer: reviewing ? login : undefined,
-        });
-        if (!data.project) throw missing(repository);
-        const { count, pageInfo, ...page } = data.project.mergeRequests;
-        const found = present(page).filter((item) => !reviewing || !reviewed(item));
-        after = pageInfo.hasNextPage ? pageInfo.endCursor : null;
-        if (!found.length && after && read < 5) continue;
-        return { rows: found.map(row), total: reviewing ? null : count, next: after };
-      }
+      return api.run(
+        Effect.gen(function* () {
+          for (let read = 1; ; read++) {
+            const data = yield* graphqlEffect<{
+              project: {
+                mergeRequests: Nodes<Row> & {
+                  count: number;
+                  pageInfo: { hasNextPage: boolean; endCursor: string | null };
+                };
+              } | null;
+            }>(api, listing, {
+              path: repository,
+              after,
+              state: states[state],
+              sort: sorts[sort],
+              search: number || !text ? undefined : text,
+              iids: number ? [String(number)] : undefined,
+              labels: labels.length ? labels : undefined,
+              author: involvement === "authored" ? login : undefined,
+              reviewer: reviewing ? login : undefined,
+            });
+            if (!data.project) return yield* Effect.fail(missing(repository));
+            const { count, pageInfo, ...page } = data.project.mergeRequests;
+            const found = present(page).filter((item) => !reviewing || !reviewed(item));
+            after = pageInfo.hasNextPage ? pageInfo.endCursor : null;
+            if (!found.length && after && read < 5) continue;
+            return { rows: found.map(row), total: reviewing ? null : count, next: after };
+          }
+        }),
+      );
     },
     async detail(number) {
       const [data, rules] = await Promise.all([

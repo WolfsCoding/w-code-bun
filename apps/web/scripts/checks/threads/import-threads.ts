@@ -5,6 +5,7 @@ import { mkdir, realpath, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright";
 import { startHost } from "@w-code/server";
+import { withCleanup } from "../cleanup";
 import { runAgentWith, type RunInput } from "@w-code/agents";
 import type { Info, Thread } from "@w-code/contracts";
 import { fixture } from "@w-code/testing/fixture";
@@ -36,9 +37,12 @@ const options = {
     ]);
   },
 };
-let host = startHost(options);
-const browser = await chromium.launch();
-try {
+await withCleanup(async (defer) => {
+  defer(() => rm(project.profile, { recursive: true, force: true }));
+  let host = startHost(options);
+  defer(() => host.close());
+  const browser = await chromium.launch();
+  defer(() => browser.close());
   const page = await browser.newPage({
     viewport: { width: 1550, height: 824 },
     reducedMotion: "reduce",
@@ -119,7 +123,7 @@ try {
     await Bun.sleep(50);
   }
   await page.close();
-  host.close();
+  await host.close();
   host = startHost(options);
   saved = await init();
   const search = saved.find((thread) => thread.imported === ids.search)!;
@@ -132,8 +136,4 @@ try {
   assert.equal(await Bun.file(join(homes.claude, "projects/1", ids.search + ".jsonl")).text(), original);
   assert.deepEqual(errors, []);
   console.log("Imported threads work. Screenshots: " + shots);
-} finally {
-  await browser.close();
-  host.close();
-  await rm(project.profile, { recursive: true, force: true });
-}
+});

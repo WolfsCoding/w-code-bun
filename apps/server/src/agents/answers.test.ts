@@ -1,6 +1,7 @@
+import { Effect, Fiber } from "effect";
 import { expect, test } from "bun:test";
 import type { AgentEvent, AgentReply } from "@w-code/agents";
-import { createReplies } from "./agentReplies";
+import { AgentReplies, agentRepliesLayer, createReplies } from "./agentReplies";
 
 const questions = [{ question: "Which fields?" }, { question: "Which layout?" }];
 const file = { name: "sketch.png", file: "/a/sketch.png", prompt: "[Attached image is saved at: /a]" };
@@ -56,4 +57,26 @@ test("a skipped question says so, and one the turn's end left open says nothing"
   stopped.stop.abort();
   expect(await stopped.reply).toEqual({ allow: false });
   expect(stopped.steps()).toEqual([]);
+});
+
+test("interrupting one approval removes only its card and a closed channel never reopens", async () => {
+  const events: AgentEvent[] = [];
+  const layer = agentRepliesLayer(new AbortController().signal, (event) => events.push(event));
+  const request = { id: "one", name: "Command", detail: "run" };
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const replies = yield* AgentReplies;
+      const first = yield* Effect.forkChild(replies.ask(request), { startImmediately: true });
+      const second = yield* Effect.forkChild(replies.ask({ ...request, id: "two" }), {
+        startImmediately: true,
+      });
+      yield* Fiber.interrupt(first);
+      expect(replies.pending().map(({ id }) => id)).toEqual(["two"]);
+      expect(replies.respond("one", { allow: true })).toBeFalse();
+      replies.close();
+      expect(yield* Fiber.join(second)).toEqual({ allow: false });
+      expect(yield* replies.ask(request)).toEqual({ allow: false });
+      expect(events.map(({ type }) => type)).toEqual(["approval", "approval", "resolved", "resolved"]);
+    }).pipe(Effect.provide(layer)),
+  );
 });

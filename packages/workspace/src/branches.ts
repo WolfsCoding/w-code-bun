@@ -1,7 +1,9 @@
 import { existsSync } from "node:fs";
 import { join, normalize } from "node:path";
 import type { BranchAction, Branches } from "@w-code/contracts";
-import { git } from "./git";
+import { Effect, Result } from "effect";
+import { command, gitMethod, mutate } from "./git";
+import { attempt, refused } from "./effects";
 
 const heads = "refs/heads/";
 const remotes = "refs/remotes/";
@@ -14,7 +16,7 @@ const files = (text: string) => text.split("\0").filter(Boolean);
 export const mainBranch = (names: string[]) => ["main", "master"].find((name) => names.includes(name));
 
 /** The branches and tags of the repository, the ones with the latest commits first. */
-export async function branches(root: string): Promise<Branches> {
+export const branchesEffect = Effect.fn("Git.branches")(function* (root: string) {
   const fields = [
     "refname",
     "HEAD",
@@ -23,18 +25,23 @@ export async function branches(root: string): Promise<Branches> {
     "upstream:short",
     "upstream:track,nobracket",
   ];
-  const [rows, moves] = await Promise.all([
-    git(root, [
-      "for-each-ref",
-      "--sort=-creatordate",
-      "--format=" + fields.map((field) => `%(${field})`).join("%00"),
-      heads,
-      remotes,
-      tags,
-    ]),
-    // A repository without commits has no history of HEAD.
-    git(root, ["log", "--walk-reflogs", "--format=%gs", "-n", "300", "HEAD", "--"]).catch(() => ""),
-  ]);
+  const [rows, moves] = yield* Effect.all(
+    [
+      command(root, [
+        "for-each-ref",
+        "--sort=-creatordate",
+        "--format=" + fields.map((field) => `%(${field})`).join("%00"),
+        heads,
+        remotes,
+        tags,
+      ]),
+      // A repository without commits has no history of HEAD.
+      command(root, ["log", "--walk-reflogs", "--format=%gs", "-n", "300", "HEAD", "--"]).pipe(
+        Effect.orElseSucceed(() => ""),
+      ),
+    ],
+    { concurrency: 2 },
+  );
   const found: Branches = { local: [], remote: [], tags: [], recent: [] };
   for (const row of lines(rows)) {
     const [ref, current, folder, alias, upstream, track] = row.split("\0");
@@ -57,12 +64,17 @@ export async function branches(root: string): Promise<Branches> {
     .filter((name) => found.local.some((branch) => branch.name === name))
     .slice(0, 5);
   return found;
-}
+});
+export const branches = gitMethod(branchesEffect);
 
 /** Changes branches or the checkout, and returns the files this removed. Never discards changes. */
-export async function branchAction(root: string, action: BranchAction): Promise<string[]> {
-  if (!existsSync(join(root, ".git"))) throw Error("Open the repository root to work with branches.");
-  const found = await branches(root);
+export const branchActionEffect = Effect.fn("Git.branchAction")(function* (
+  root: string,
+  action: BranchAction,
+) {
+  if (!existsSync(join(root, ".git")))
+    return yield* refused("git.branch", "Open the repository root to work with branches.");
+  const found = yield* branchesEffect(root);
   const local = (name: string) => found.local.some((branch) => branch.name === name);
   function known(ref: unknown) {
     if (typeof ref === "string")
@@ -80,74 +92,104 @@ export async function branchAction(root: string, action: BranchAction): Promise<
     if (prefix !== heads) throw Error("Only local branches can be renamed or deleted.");
     return name;
   }
-  async function free(name: unknown) {
-    if (typeof name !== "string" || !name || name.startsWith("-")) throw Error("Enter a branch name.");
-    const valid = await git(root, ["check-ref-format", "--branch", name]).catch(() => "");
-    if (valid.trim() !== name) throw Error("Git does not allow this branch name.");
-    if (local(name)) throw Error(name + " already exists.");
+  const free = Effect.fn("Git.branchName")(function* (name: unknown) {
+    if (typeof name !== "string" || !name || name.startsWith("-"))
+      return yield* refused("git.branch", "Enter a branch name.");
+    const valid = yield* command(root, ["check-ref-format", "--branch", name]).pipe(
+      Effect.orElseSucceed(() => ""),
+    );
+    if (valid.trim() !== name)
+      return yield* refused("git.branch", "Git does not allow this branch name.");
+    if (local(name)) return yield* refused("git.branch", name + " already exists.");
     return name;
-  }
+  });
   const run = (...args: string[]) =>
-    git(root, args).catch((error: Error) => {
-      throw Error(explain(error.message));
-    });
+    command(root, args).pipe(Effect.catch((failure) => refused("git.branch", explain(failure.message))));
   const change = (...args: string[]) => run("switch", "--quiet", "--no-guess", ...args);
 
-  const before = (await git(root, ["rev-parse", "--verify", "HEAD"]).catch(() => "")).trim();
+  const before = (yield* command(root, ["rev-parse", "--verify", "HEAD"]).pipe(
+    Effect.orElseSucceed(() => ""),
+  )).trim();
   switch (action.kind) {
     case "checkout": {
-      const { ref, prefix, name } = known(action.ref);
+      const { ref, prefix, name } = yield* attempt("git.branch", () => known(action.ref));
       const short = name.slice(name.indexOf("/") + 1);
-      if (prefix === tags) await change("--detach", ref);
-      else if (prefix === heads) await change(name);
-      else if (local(short)) await change(short);
-      else await change("--create", short, "--track", ref);
+      if (prefix === tags) yield* change("--detach", ref);
+      else if (prefix === heads) yield* change(name);
+      else if (local(short)) yield* change(short);
+      else yield* change("--create", short, "--track", ref);
       break;
     }
     case "revision": {
       const revision = String(action.revision).trim();
-      const commit = await git(root, [
+      const commit = yield* command(root, [
         "rev-parse",
         "--verify",
         "--quiet",
         "--end-of-options",
         revision + "^{commit}",
-      ]).catch(() => "");
-      if (!revision || !commit) throw Error("There is no tag or commit with this name.");
-      await change("--detach", commit.trim());
+      ]).pipe(Effect.orElseSucceed(() => ""));
+      if (!revision || !commit)
+        return yield* refused("git.branch", "There is no tag or commit with this name.");
+      yield* change("--detach", commit.trim());
       break;
     }
     case "create": {
-      const name = await free(action.name);
-      await change("--create", name, ...(action.from ? ["--no-track", known(action.from).ref] : []));
+      const name = yield* free(action.name);
+      yield* change(
+        "--create",
+        name,
+        ...(action.from
+          ? ["--no-track", yield* attempt("git.branch", () => known(action.from!).ref)]
+          : []),
+      );
       break;
     }
     case "merge":
-      await merge(root, known(action.ref).ref);
+      yield* merge(root, yield* attempt("git.branch", () => known(action.ref).ref));
       break;
     case "update": {
-      const upstream = await git(root, ["rev-parse", "--symbolic-full-name", "@{upstream}"]).catch(
-        () => "",
+      const upstream = yield* command(root, ["rev-parse", "--symbolic-full-name", "@{upstream}"]).pipe(
+        Effect.orElseSucceed(() => ""),
       );
-      if (!upstream) throw Error("This branch does not track a remote branch yet. Push it first.");
-      await merge(root, upstream.trim());
+      if (!upstream)
+        return yield* refused(
+          "git.branch",
+          "This branch does not track a remote branch yet. Push it first.",
+        );
+      yield* merge(root, upstream.trim());
       break;
     }
     case "rename":
-      await run("branch", "--move", own(action.ref), await free(action.name));
+      yield* run(
+        "branch",
+        "--move",
+        yield* attempt("git.branch", () => own(action.ref)),
+        yield* free(action.name),
+      );
       return [];
     case "delete":
-      await run("branch", action.force ? "-D" : "-d", own(action.ref));
+      yield* run(
+        "branch",
+        action.force ? "-D" : "-d",
+        yield* attempt("git.branch", () => own(action.ref)),
+      );
       return [];
     default:
-      throw Error("Unknown branch action.");
+      return yield* refused("git.branch", "Unknown branch action.");
   }
-  return before ? removedSince(root, before) : [];
-}
+  return before ? yield* removedSinceEffect(root, before) : [];
+});
+export const branchAction = gitMethod((root: string, action: BranchAction) =>
+  mutate(root, branchActionEffect(root, action)),
+);
 
 /** The files of a commit that a switch to another one took away. */
-export async function removedSince(root: string, before: string) {
-  const removed = await git(root, [
+export const removedSinceEffect = Effect.fn("Git.removedSince")(function* (
+  root: string,
+  before: string,
+) {
+  const removed = yield* command(root, [
     "diff",
     "--name-only",
     "--no-renames",
@@ -157,28 +199,24 @@ export async function removedSince(root: string, before: string) {
     "HEAD",
   ]);
   return files(removed).filter((path) => !existsSync(join(root, path)));
-}
+});
+export const removedSince = gitMethod(removedSinceEffect);
 
 /** Merges into the checked out branch, or leaves everything as it was. */
-async function merge(root: string, ref: string) {
-  const unfinished = () =>
-    git(root, ["rev-parse", "--verify", "--quiet", "MERGE_HEAD"]).then(
-      () => true,
-      () => false,
-    );
-  if (await unfinished()) throw Error("Finish the merge in progress first.");
-  try {
-    await git(root, ["merge", "--quiet", "--no-edit", ref]);
-  } catch (error) {
-    if (!(await unfinished())) throw Error(explain((error as Error).message));
-    const conflicts = files(await git(root, ["diff", "--name-only", "--diff-filter=U", "-z"]));
-    await git(root, ["merge", "--abort"]);
-    if (!conflicts.length) throw Error(explain((error as Error).message));
-    throw Error(
-      `Both branches changed ${listed(conflicts)}. Nothing was merged. Merge in a terminal to resolve this.`,
-    );
-  }
-}
+const merge = Effect.fn("Git.merge")(function* (root: string, ref: string) {
+  const unfinished = Effect.isSuccess(command(root, ["rev-parse", "--verify", "--quiet", "MERGE_HEAD"]));
+  if (yield* unfinished) return yield* refused("git.merge", "Finish the merge in progress first.");
+  const result = yield* Effect.result(command(root, ["merge", "--quiet", "--no-edit", ref]));
+  if (Result.isSuccess(result)) return;
+  if (!(yield* unfinished)) return yield* refused("git.merge", explain(result.failure.message));
+  const conflicts = files(yield* command(root, ["diff", "--name-only", "--diff-filter=U", "-z"]));
+  yield* command(root, ["merge", "--abort"]);
+  if (!conflicts.length) return yield* refused("git.merge", explain(result.failure.message));
+  return yield* refused(
+    "git.merge",
+    `Both branches changed ${listed(conflicts)}. Nothing was merged. Merge in a terminal to resolve this.`,
+  );
+});
 
 function listed(paths: string[]) {
   const more = paths.length > 3 ? ` and ${paths.length - 3} more` : "";

@@ -1,4 +1,6 @@
 import type { Provider } from "@w-code/agents";
+import * as Schema from "effect/Schema";
+import { HyphenatedName, NonBlankString } from "./baseSchemas";
 
 /**
  * A skill the user has in W Code. Every agent that takes skills gets it, by this name. One that is
@@ -34,12 +36,15 @@ const taken = [
   ...["actions", "attach", "clear", "compact", "fork"],
   ...["goal", "model", "permissions", "side"],
 ];
+const isName = Schema.is(HyphenatedName);
+const isNonBlank = Schema.is(NonBlankString);
+
 /** Why a skill cannot be saved. `names` are the other ones. */
 export function skillProblem(
   { name, description, body }: Pick<SkillDraft, "name" | "description" | "body">,
   names: string[],
 ): { field: "name" | "description" | "body"; message: string } | undefined {
-  if (typeof name !== "string" || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name) || name.length > 64)
+  if (!isName(name))
     return {
       field: "name",
       message: "Use up to 64 lowercase letters and digits, with single hyphens between words.",
@@ -48,11 +53,10 @@ export function skillProblem(
     return { field: "name", message: "W Code has a command with this name. Choose another one." };
   if (names.includes(name))
     return { field: "name", message: "There is already a skill with this name." };
-  if (typeof description !== "string" || !description.trim())
+  if (!isNonBlank(description))
     return { field: "description", message: "Say when agents should use this skill." };
   if (description.length > 1024) return { field: "description", message: "Use up to 1024 characters." };
-  if (typeof body !== "string" || !body.trim())
-    return { field: "body", message: "Write what agents should do." };
+  if (!isNonBlank(body)) return { field: "body", message: "Write what agents should do." };
 }
 
 /** What a file holds when it is short enough and text, so that it can be edited. */
@@ -65,14 +69,20 @@ export function fileText(bytes: Uint8Array): string | undefined {
   }
 }
 
+// Names that Windows cannot store would keep the skill from other computers.
+const fits = (part: string) =>
+  /^[^<>:"\\|?*\p{Cc}]*[^<>:"\\|?*\p{Cc}. ]$/u.test(part) &&
+  !/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(part);
+const isSkillPath = Schema.is(
+  Schema.String.check(
+    Schema.isMaxLength(200),
+    Schema.makeFilter((path) => path.split("/").every(fits)),
+  ),
+);
+
 /** Why a skill cannot hold a file at `path`, which is relative to its folder. */
 export function skillFileProblem(path: unknown, others: string[]): string | undefined {
-  // Names that Windows cannot store would keep the skill from other computers.
-  const fits = (part: string) =>
-    /^[^<>:"\\|?*\p{Cc}]*[^<>:"\\|?*\p{Cc}. ]$/u.test(part) &&
-    !/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(part);
-  if (typeof path !== "string" || path.length > 200 || !path.split("/").every(fits))
-    return "Enter a name such as scripts/check.sh.";
+  if (!isSkillPath(path)) return "Enter a name such as scripts/check.sh.";
   const name = path.toLowerCase();
   if ([SKILL_FILE, CODEX_FILE].some((own) => own.toLowerCase() === name))
     return "W Code writes this file itself.";

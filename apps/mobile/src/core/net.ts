@@ -1,3 +1,5 @@
+import * as Stream from "effect/Stream";
+import { networkError } from "./gateway";
 import type { Address } from "./link";
 import { overRelay } from "./relay";
 
@@ -42,18 +44,6 @@ export async function* linesOf(chunks: AsyncIterable<Uint8Array>) {
   }
   if (rest) yield rest;
 }
-async function* chunksOf(body: ReadableStream<Uint8Array>) {
-  const reader = body.getReader();
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) return;
-      yield value;
-    }
-  } finally {
-    void reader.cancel().catch(() => {});
-  }
-}
 
 function overHttp(base: string, { fetch, WebSocket }: Platform): Net {
   return {
@@ -63,7 +53,15 @@ function overHttp(base: string, { fetch, WebSocket }: Platform): Net {
       return {
         status: response.status,
         text: () => response.text(),
-        lines: () => linesOf(chunksOf(response.body!)),
+        lines: () =>
+          linesOf(
+            Stream.toAsyncIterable(
+              Stream.fromReadableStream({
+                evaluate: () => response.body!,
+                onError: networkError,
+              }),
+            ),
+          ),
       };
     },
     listen(path, protocols, { open, message, close }) {
@@ -72,11 +70,22 @@ function overHttp(base: string, { fetch, WebSocket }: Platform): Net {
       socket.onopen = open;
       socket.onmessage = ({ data }: MessageEvent<string | ArrayBuffer>) =>
         message(typeof data === "string" ? data : new Uint8Array(data));
-      socket.onclose = ({ code, reason }) => close(code ?? 1006, reason);
+      let closed = false;
+      function detach() {
+        closed = true;
+        socket.onopen = socket.onmessage = socket.onclose = null;
+      }
+      socket.onclose = ({ code, reason }) => {
+        detach();
+        close(code ?? 1006, reason);
+      };
       return {
-        send: (text) => socket.send(text),
+        send: (text) => {
+          if (!closed) socket.send(text);
+        },
         close() {
-          socket.onopen = socket.onmessage = socket.onclose = null;
+          if (closed) return;
+          detach();
           socket.close();
         },
       };

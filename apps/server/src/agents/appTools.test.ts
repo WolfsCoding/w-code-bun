@@ -3,7 +3,8 @@ import type { ToolStep } from "@w-code/agents";
 import type { IssueProvider } from "@w-code/issues/provider";
 import type { McpServerEntry } from "@w-code/mcp";
 import { defaults } from "@w-code/preferences";
-import type { Thread } from "@w-code/contracts";
+import type { State, Thread } from "@w-code/contracts";
+import { threadEdits } from "../threads/threadEdits";
 import { sentMessage } from "@w-code/contracts/sent";
 import type { AgentTool, Caller } from "./agentServer";
 import { appTools } from "./appTools";
@@ -16,7 +17,8 @@ const link = (number: number) => ({ ...scope, number, title: `Issue ${number}`, 
 function setup({
   issues,
   servers = [],
-}: { issues?: Thread["issues"]; servers?: McpServerEntry[] } = {}) {
+  waiting,
+}: { issues?: Thread["issues"]; servers?: McpServerEntry[]; waiting?: () => void } = {}) {
   let thread = { id: "mine", issues } as Thread;
   let writes = 0;
   const provider = {
@@ -28,13 +30,22 @@ function setup({
   } as unknown as IssueProvider;
   const tools = new Map<string, AgentTool>(
     appTools({
-      edits: {
-        async edit(_, change) {
-          const patch = change(thread);
-          if (Object.keys(patch).length) writes++;
-          return (thread = { ...thread, ...patch });
+      edits: threadEdits({
+        store: {
+          read() {
+            waiting?.();
+            return { threads: waiting ? [] : [thread] } as State;
+          },
+          write(state) {
+            writes++;
+            thread = state.threads[0];
+          },
+          open: () => [],
         },
-      },
+        unsaved: () => [thread],
+        reload() {},
+        delivered() {},
+      }),
       issues: async () => provider,
       servers: () => servers,
       preferences: () => ({ ...defaults, branchPrefix: "team/", onePasswordAccount: "private" }),
@@ -44,10 +55,28 @@ function setup({
     linked: () => thread.issues?.map((item) => item.number),
     issues: () => thread.issues,
     writes: () => writes,
-    call: (name: string, args: object = {}): Promise<any> =>
-      tools.get(name)!.run(args as never, caller, new AbortController().signal),
+    call: (name: string, args: object = {}, signal = new AbortController().signal): Promise<any> =>
+      tools.get(name)!.run(args as never, caller, signal),
   };
 }
+
+test("aborting issue link changes during persistence leaves the original links intact", async () => {
+  for (const [name, issue] of [
+    ["link_issues", "2"],
+    ["unlink_issues", "1"],
+  ]) {
+    const waiting = Promise.withResolvers<void>();
+    const { call, linked, writes } = setup({ issues: [link(1)], waiting: waiting.resolve });
+    const stop = new AbortController();
+    const pending = call(name, { issues: [issue] }, stop.signal);
+    await waiting.promise;
+    const reason = Error("Cancelled " + name);
+    stop.abort(reason);
+    await expect(pending).rejects.toBe(reason);
+    expect(linked()).toEqual([1]);
+    expect(writes()).toBe(0);
+  }
+});
 
 test("issues are linked once, by number or address, and only those of the repository", async () => {
   const { call, linked, issues, writes } = setup({ issues: [link(1)] });

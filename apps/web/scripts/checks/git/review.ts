@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { fixture } from "@w-code/testing/fixture";
 import { tip } from "@w-code/testing/ui";
 import { startHost } from "@w-code/server";
+import { withCleanup } from "../cleanup";
 import { repoPath } from "@w-code/testing/repo";
 const project = await fixture();
 const shots = process.argv[2];
@@ -33,46 +34,52 @@ await Bun.write(shared, rewrite("oldValue"));
 await Bun.write(large, context + "// before\n".repeat(60) + context);
 let prompt = "";
 const second = Promise.withResolvers<void>();
-const host = startHost({
-  ...project,
-  assets: repoPath("dist"),
-  run: async (input, emit) => {
-    assert.equal(input.access, "full-access");
-    prompt = input.prompt;
-    if (prompt.includes("Second turn")) {
-      await second.promise;
-      emit({ type: "text", value: "Nothing to change." });
-      return;
-    }
-    emit({ type: "status", value: "reasoning" });
-    emit({ type: "status", value: "reasoning" });
-    await Bun.write(shared, rewrite("newValue"));
-    await Bun.write(
-      scattered,
-      declarations.map((line, i) => (i % 5 === 0 ? line.replace(" = 1", " = 2") : line)).join(""),
-    );
-    await Bun.write(created, "export const active = true;\r\n");
-    await Bun.write(large, context + "// " + "x".repeat(140) + "\n" + "// after\n".repeat(59) + context);
-    await Bun.write(
-      file,
-      before
-        .replace("limit = 10", "limit = 20")
-        .replace("query: string;", "// Normalized before matching\n  query: string; // User input"),
-    );
-    emit({
-      type: "tool",
-      value: {
-        id: "edit",
-        name: "Edit",
-        status: "completed",
-        changes: [{ kind: "update", path: "src/search.ts" }],
-      },
-    });
-    emit({ type: "text", value: "Updated the search defaults." });
-  },
-});
-const browser = await chromium.launch();
-try {
+await withCleanup(async (defer) => {
+  defer(() => rm(project.profile, { recursive: true, force: true }));
+  const host = startHost({
+    ...project,
+    assets: repoPath("dist"),
+    run: async (input, emit) => {
+      assert.equal(input.access, "full-access");
+      prompt = input.prompt;
+      if (prompt.includes("Second turn")) {
+        await second.promise;
+        emit({ type: "text", value: "Nothing to change." });
+        return;
+      }
+      emit({ type: "status", value: "reasoning" });
+      emit({ type: "status", value: "reasoning" });
+      await Bun.write(shared, rewrite("newValue"));
+      await Bun.write(
+        scattered,
+        declarations.map((line, i) => (i % 5 === 0 ? line.replace(" = 1", " = 2") : line)).join(""),
+      );
+      await Bun.write(created, "export const active = true;\r\n");
+      await Bun.write(
+        large,
+        context + "// " + "x".repeat(140) + "\n" + "// after\n".repeat(59) + context,
+      );
+      await Bun.write(
+        file,
+        before
+          .replace("limit = 10", "limit = 20")
+          .replace("query: string;", "// Normalized before matching\n  query: string; // User input"),
+      );
+      emit({
+        type: "tool",
+        value: {
+          id: "edit",
+          name: "Edit",
+          status: "completed",
+          changes: [{ kind: "update", path: "src/search.ts" }],
+        },
+      });
+      emit({ type: "text", value: "Updated the search defaults." });
+    },
+  });
+  defer(() => host.close());
+  const browser = await chromium.launch();
+  defer(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1550, height: 824 } });
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -386,8 +393,4 @@ try {
   console.log(
     "Turn review in the diff pane, comments on it, external revert preserved by undo after reload, guarded overwrite and stale undo passed.",
   );
-} finally {
-  await browser.close();
-  host.close();
-  await rm(project.profile, { recursive: true, force: true });
-}
+});

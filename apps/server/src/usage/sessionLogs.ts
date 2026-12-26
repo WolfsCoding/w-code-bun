@@ -1,3 +1,4 @@
+import { Context, Effect, Fiber, Layer, Option } from "effect";
 import { Database } from "bun:sqlite";
 import { open, realpath, stat } from "node:fs/promises";
 import { join } from "node:path";
@@ -70,7 +71,7 @@ export function sessionLogs(db: Database, folders: LogFolders | (() => LogFolder
 
   const stop = new AbortController();
   let progress: LogProgress = { read: 0, total: 0, failed: 0 };
-  let reading: Promise<void> | undefined;
+  let reading: Fiber.Fiber<void, Error> | undefined;
 
   async function list() {
     const files: File[] = [];
@@ -78,12 +79,14 @@ export function sessionLogs(db: Database, folders: LogFolders | (() => LogFolder
     const known = typeof folders === "function" ? folders() : folders;
     for (const provider of logAgents)
       for (const folder of known[provider] ?? []) {
+        stop.signal.throwIfAborted();
         const root = await realpath(folder).catch(() => undefined);
         if (!root) continue;
         const reader = logReaders[provider];
         const names = new Bun.Glob(reader.files).scan({ cwd: root, dot: true });
         try {
           for await (const name of names) {
+            if (stop.signal.aborted) break;
             const path = join(root, name);
             const found = await stat(path).catch(() => undefined);
             if (!found?.isFile()) continue;
@@ -149,6 +152,7 @@ export function sessionLogs(db: Database, folders: LogFolders | (() => LogFolder
   }
 
   const read = (file: File, mine: Set<string>) => {
+    stop.signal.throwIfAborted();
     const reader = logReaders[file.provider];
     return "read" in reader ? readDatabase(file, reader) : readLines(file, reader, mine);
   };
@@ -183,6 +187,7 @@ export function sessionLogs(db: Database, folders: LogFolders | (() => LogFolder
     const markers = reader.markers.map((marker) => Buffer.from(marker));
     const file = await open(path, "r");
     try {
+      stop.signal.throwIfAborted();
       async function guardAt(offset: number) {
         const length = Math.min(GUARD, offset);
         const { buffer, bytesRead } = await file.read(Buffer.alloc(length), 0, length, offset - length);
@@ -252,41 +257,57 @@ export function sessionLogs(db: Database, folders: LogFolders | (() => LogFolder
     }
   }
 
-  async function readAll() {
-    const { files, failed } = await list();
-    stop.signal.throwIfAborted();
+  const readAll = Effect.fn("SessionLogs.scan")(function* () {
+    const { files, failed } = yield* Effect.tryPromise({
+      try: list,
+      catch: (cause) => (cause instanceof Error ? cause : Error(String(cause))),
+    });
+    if (stop.signal.aborted) return yield* Effect.fail(stop.signal.reason as Error);
     const changed = files.filter(({ path, size, modified }) => {
       const before = savedFile.get(path);
       return before?.size !== size || before.modified !== modified;
     });
     progress = { read: 0, total: changed.reduce((sum, file) => sum + file.size, 0), failed };
     const mine = new Set(own.all().map(({ provider, session }) => provider + ":" + session));
-    for (const file of changed) {
-      try {
-        await read(file, mine);
-      } catch {
-        stop.signal.throwIfAborted();
-        progress.failed++;
-      }
-    }
+    // Each file advances the same transactional checkpoint, so process them in order.
+    yield* Effect.forEach(
+      changed,
+      (file) =>
+        Effect.tryPromise(() => read(file, mine)).pipe(
+          Effect.catch(() => {
+            if (stop.signal.aborted) return Effect.fail(stop.signal.reason as Error);
+            progress.failed++;
+            return Effect.void;
+          }),
+        ),
+      { discard: true },
+    );
+    if (stop.signal.aborted) return yield* Effect.fail(stop.signal.reason as Error);
     save(mine);
     claimOldTurns(db);
-  }
+  });
 
+  /** Each poll waits independently. Its timeout never interrupts the shared scan. */
+  const readEffect = Effect.fn("SessionLogs.read")(function* (wait: number) {
+    if (stop.signal.aborted) return yield* Effect.fail(stop.signal.reason as Error);
+    // The scan belongs to this service and survives interruption of the first caller.
+    const scan = reading ?? Effect.runFork(readAll());
+    if (!reading) {
+      reading = scan;
+      scan.addObserver(() => {
+        if (reading === scan) reading = undefined;
+      });
+    }
+    const done = yield* Fiber.join(scan).pipe(Effect.timeoutOption(wait));
+    return { ...progress, done: Option.isSome(done) };
+  });
+  const usageEffect = loggedUsage(db, stop.signal);
+  const close = () => stop.abort();
   return {
-    /** Reads what is new. Answers when that is done, or after `wait` ms with how far it is. */
-    async read(wait: number): Promise<LogProgress & { done: boolean }> {
-      reading ??= readAll().finally(() => (reading = undefined));
-      const timer = Promise.withResolvers<false>();
-      const timeout = setTimeout(() => timer.resolve(false), wait);
-      try {
-        const done = await Promise.race([reading.then(() => true), timer.promise]);
-        return { ...progress, done };
-      } finally {
-        clearTimeout(timeout);
-      }
-    },
-    usage: () => loggedUsage(db, stop.signal),
+    readEffect,
+    usageEffect,
+    read: (wait: number) => Effect.runPromise(readEffect(wait)),
+    usage: () => Effect.runPromise(usageEffect),
     /** Forgets what was read. The next read takes in every log that still exists. */
     forget() {
       if (reading) throw Error("Session logs are being read. Try again in a moment.");
@@ -294,9 +315,28 @@ export function sessionLogs(db: Database, folders: LogFolders | (() => LogFolder
         for (const table of ["logUsage", "logSessions", "logFiles"]) db.run("DELETE FROM " + table);
       })();
     },
-    close: () => stop.abort(),
+    close,
+    shutdown: Effect.suspend(() => {
+      close();
+      // A stalled filesystem must not keep the host alive. Late reads check stop before using db.
+      return reading
+        ? Fiber.await(reading).pipe(Effect.timeoutOption(3000), Effect.asVoid)
+        : Effect.void;
+    }),
   };
 }
+
+export class SessionLogs extends Context.Service<SessionLogs, ReturnType<typeof sessionLogs>>()(
+  "w-code/SessionLogs",
+) {}
+export const sessionLogsLayer = (...args: Parameters<typeof sessionLogs>) =>
+  Layer.effect(
+    SessionLogs,
+    Effect.acquireRelease(
+      Effect.sync(() => sessionLogs(...args)),
+      (logs) => logs.shutdown,
+    ),
+  );
 
 type Row = LoggedUsage["rows"][number];
 const sums = ["input", "output", "cachedInput", "cacheWrite", "reasoning"] as const;
@@ -307,7 +347,8 @@ const sums = ["input", "output", "cachedInput", "cacheWrite", "reasoning"] as co
  * session used up to its end, as Codex reports totals. What a stopped turn used is in no ledger,
  * so it is listed with its thread.
  */
-async function loggedUsage(db: Database, signal: AbortSignal): Promise<LoggedUsage> {
+const loggedUsage = Effect.fn("SessionLogs.usage")(function* (db: Database, signal: AbortSignal) {
+  if (signal.aborted) return yield* Effect.fail(signal.reason as Error);
   const spans = new Map<string, Span[]>();
   for (const { provider, session, ...span } of db
     .query<Span & { provider: string; session: string }, []>(
@@ -337,8 +378,8 @@ async function loggedUsage(db: Database, signal: AbortSignal): Promise<LoggedUsa
   let since = performance.now();
   for (const [index, { row: id, provider, id: session, parent }] of all.entries()) {
     if (performance.now() - since > 10) {
-      await new Promise((resolve) => setImmediate(resolve));
-      signal.throwIfAborted();
+      yield* Effect.yieldNow;
+      if (signal.aborted) return yield* Effect.fail(signal.reason as Error);
       since = performance.now();
     }
     const own = spans.get(provider + ":" + session) ?? [];
@@ -368,7 +409,7 @@ async function loggedUsage(db: Database, signal: AbortSignal): Promise<LoggedUsa
     rows.push(...groups.values());
   }
   return { sessions: all.map(({ id, provider, folder }) => ({ id, provider, folder })), rows };
-}
+});
 
 /**
  * Turns recorded before their sessions were, whose thread is deleted, are found in the logs by

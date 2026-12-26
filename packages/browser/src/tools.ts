@@ -2,6 +2,8 @@ import type { AgentContext, BrowserService } from ".";
 import { presets, validSize, type Scheme } from "./types";
 import { pressable, type Page } from "./page";
 
+type AgentPage = ReturnType<Page["forAgent"]>;
+
 type Property = { type: "string" | "number" | "boolean"; description: string; enum?: string[] };
 export type ToolResult = {
   content: ({ type: "text"; text: string } | { type: "image"; data: string; mimeType: string })[];
@@ -86,9 +88,12 @@ export function browserTools({ agent }: BrowserService): BrowserTool[] {
       },
     };
   }
-  async function pageOf(tab: Tab | undefined) {
+  async function pageOf(tab: Tab | undefined, signal: AbortSignal) {
+    signal.throwIfAborted();
     if (!tab?.state.url) throw Error("No page is open in this thread. Open one with browser_open.");
-    return agent.live(tab);
+    const page = await agent.live(tab, signal);
+    signal.throwIfAborted();
+    return page.forAgent(signal);
   }
   const status = ({ state, thread }: Tab) =>
     [
@@ -109,6 +114,7 @@ export function browserTools({ agent }: BrowserService): BrowserTool[] {
     ].join("\n");
   async function settle(tab: Tab, signal: AbortSignal, limit = 15_000) {
     // A click can start a navigation a moment later.
+    signal.throwIfAborted();
     await Bun.sleep(150);
     for (const end = Date.now() + limit; tab.state.loading && !tab.state.dialog && Date.now() < end;) {
       signal.throwIfAborted();
@@ -119,24 +125,24 @@ export function browserTools({ agent }: BrowserService): BrowserTool[] {
     context: AgentContext,
     label: string,
     id: string | undefined,
-    work: (page: Page, tab: Tab, signal: AbortSignal) => Promise<T>,
+    work: (page: AgentPage, tab: Tab, signal: AbortSignal) => Promise<T>,
   ) =>
     agent.step(context, label, { act: false, tab: id }, async (tab, signal) =>
-      work(await pageOf(tab), tab!, signal),
+      work(await pageOf(tab, signal), tab!, signal),
     );
   /** Acts on the page, waits for what it started and reports where the tab is now. */
   const act = (
     context: AgentContext,
-    label: string | ((page: Page) => Promise<string>),
+    label: string | ((page: AgentPage) => Promise<string>),
     id: unknown,
-    work: (page: Page, tab: Tab) => Promise<unknown>,
+    work: (page: AgentPage, tab: Tab) => Promise<unknown>,
   ) =>
     agent.step(
       context,
-      typeof label === "string" ? label : async (tab) => label(await pageOf(tab)),
+      typeof label === "string" ? label : async (tab, signal) => label(await pageOf(tab, signal)),
       { act: true, tab: id as string | undefined },
       async (tab, signal) => {
-        await work(await pageOf(tab), tab!);
+        await work(await pageOf(tab, signal), tab!);
         await settle(tab!, signal, 5000);
         return text(fromPage(status(tab!)));
       },
@@ -187,6 +193,7 @@ export function browserTools({ agent }: BrowserService): BrowserTool[] {
               context.thread,
               args.url as string,
               args.new_tab ? undefined : current,
+              signal,
             );
             await settle(tab, signal);
             return text(fromPage(`Tab ${tab.state.id}\n${status(tab)}`));
@@ -376,13 +383,13 @@ export function browserTools({ agent }: BrowserService): BrowserTool[] {
       [],
       true,
       (context, args) =>
-        look(context, "Changing the page size or colors", args.tab as string, async (_, tab) => {
+        look(context, "Changing the page size or colors", args.tab as string, async (_, tab, signal) => {
           const { width, height } = args as { width?: number; height?: number };
           if ((width === undefined) !== (height === undefined))
             throw Error("Give both width and height.");
           const size = width !== undefined ? { width, height: height! } : args.fill ? null : undefined;
           if (size && !validSize(size)) throw Error("Choose whole numbers from 200 to 4096.");
-          const shown = await agent.view(tab, size, args.scheme as Scheme | undefined);
+          const shown = await agent.view(tab, size, args.scheme as Scheme | undefined, signal);
           return text(`The page is ${shown.width} × ${shown.height}.`);
         }),
     ),
@@ -398,12 +405,12 @@ export function browserTools({ agent }: BrowserService): BrowserTool[] {
           context,
           args.on ? "Record a video" : "Stop the video",
           args.tab as string | undefined,
-          async (_, tab) => {
+          async (_, tab, signal) => {
             if (args.on) {
-              await agent.record(tab);
+              await agent.record(tab, signal);
               return text("Recording. Stop it with on: false. It also ends when another tab is shown.");
             }
-            const { file, seconds } = await agent.stopRecording(tab);
+            const { file, seconds } = await agent.stopRecording(tab, signal);
             return text(`Saved a video of ${seconds} s: ${file}`);
           },
         ),

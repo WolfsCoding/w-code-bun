@@ -3,7 +3,10 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync } from "node:fs";
 import { rm, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { commitsOf, newestKnown, packCheckout, unpackCheckout } from "./pack";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import { commitsOf, newestKnown, packCheckout, unpackCheckout, unpackCheckoutEffect } from "./pack";
+import * as Worktrees from "./worktrees";
 
 setDefaultTimeout(30_000);
 
@@ -129,6 +132,35 @@ test("a branch that is there keeps its commits, and the work gets a name of its 
   expect((await move()).branch).toBe("feature-moved");
   git(here, "switch", "-q", "--detach");
   expect((await move()).branch).toStartWith("moved-");
+});
+
+test("interrupting after worktree creation removes its branch and checkout", async () => {
+  const packed = await packCheckout(here, git(here, "rev-parse", "HEAD"));
+  const before = [fixed(there), git(there, "worktree", "list")];
+  const abort = new AbortController();
+  const trees = Worktrees.Worktrees.live;
+  let created: string | undefined;
+  const interrupted = await Effect.runPromiseExit(
+    unpackCheckoutEffect(there, packed).pipe(
+      Effect.provideService(Worktrees.Worktrees, {
+        ...trees,
+        addWorktree: (...args) =>
+          trees.addWorktree(...args).pipe(
+            Effect.tap((path) =>
+              Effect.sync(() => {
+                created = path;
+                abort.abort();
+              }),
+            ),
+          ),
+      }),
+    ),
+    { signal: abort.signal },
+  );
+  expect(Exit.hasInterrupts(interrupted)).toBeTrue();
+  expect(created).toBeDefined();
+  expect(existsSync(created!)).toBeFalse();
+  expect([fixed(there), git(there, "worktree", "list")]).toEqual(before);
 });
 
 test("hooks of the receiving repository do not run", async () => {

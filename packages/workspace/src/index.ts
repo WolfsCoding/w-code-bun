@@ -1,3 +1,9 @@
+import { Context, Effect, Layer, Result } from "effect";
+import { attempt, io, refused, runWorkspace, type WorkspaceError } from "./effects";
+import { Git } from "./git";
+import { Worktrees } from "./worktrees";
+export { WorkspaceError } from "./effects";
+export { Git } from "./git";
 import {
   closeSync,
   fstatSync,
@@ -15,20 +21,26 @@ import { dirname, isAbsolute, join } from "node:path";
 import { searchContents } from "./search";
 import type { SearchOptions } from "@w-code/contracts/search";
 import {
-  applyGitAction,
-  changedLines,
-  commitChanges,
-  gitDiff,
-  gitStatus,
-  indexBytes,
-  recentSubjects,
+  applyGitActionEffect,
+  mutate,
+  changedLinesEffect,
+  commitChangesEffect,
+  gitDiffEffect,
+  gitStatusEffect,
+  indexBytesEffect,
+  recentSubjectsEffect,
 } from "./git";
-import { branchAction, branches } from "./branches";
-import { branchChanges, comparison, pushBranch, remoteBranches } from "./publish";
-import { checkoutPull, type PullCheckout } from "./pullCheckout";
+import { branchActionEffect, branchesEffect } from "./branches";
+import {
+  branchChangesEffect,
+  comparisonEffect,
+  pushBranchEffect,
+  remoteBranchesEffect,
+} from "./publish";
+import { checkoutPullEffect, type PullCheckout } from "./pullCheckout";
 import { detectIndentation } from "@w-code/editor/model";
-import type { BranchAction, GitAction, GitScope, TurnChange } from "@w-code/contracts";
-import { changeEntry, explorerReader, findPaths, listFiles } from "./explorer";
+import type { BranchAction, GitAction, GitScope, Repo, TurnChange } from "@w-code/contracts";
+import { changeEntry, explorerReader, findPathsEffect, listFilesEffect } from "./explorer";
 import type { ExplorerOperation } from "@w-code/contracts";
 import { locateFiles } from "./locate";
 import type { SourceRequest } from "@w-code/contracts/sourceFiles";
@@ -64,13 +76,21 @@ function decode(bytes: Uint8Array) {
 
 export class Workspace {
   private readonly root: string;
+  readonly effects: ReturnType<typeof makeWorkspaceFiles>;
+  readonly checkout: ReturnType<typeof makeCheckout>;
   private readonly explorer: ReturnType<typeof explorerReader>;
 
-  constructor(absoluteDir: string) {
+  constructor(
+    absoluteDir: string,
+    private readonly gitService: Git["Service"] = Git.live,
+    trees: Worktrees["Service"] = Worktrees.live,
+  ) {
     if (!isAbsolute(absoluteDir)) throw new Error("Workspace root must be absolute");
     this.root = realpathSync(absoluteDir);
     this.explorer = explorerReader(this.root);
+    this.effects = makeWorkspaceFiles(this.target.bind(this), this.saveNow.bind(this));
     if (!lstatSync(this.root).isDirectory()) throw new Error("Invalid workspace directory");
+    this.checkout = makeCheckout(this.gitService, trees, this.target.bind(this), this.effects);
   }
 
   // Inspect each component, including dangling links and Windows junctions.
@@ -104,16 +124,8 @@ export class Workspace {
     return file;
   }
 
-  async list(path = "") {
-    const entries = await readdir(this.target(path, "directory"), { withFileTypes: true });
-    return entries
-      .filter((e) => validName(e.name) && (e.isDirectory() || e.isFile()))
-      .map((e) => ({
-        name: e.name,
-        path: path ? path + "/" + e.name : e.name,
-        directory: e.isDirectory(),
-      }))
-      .sort((a, b) => Number(b.directory) - Number(a.directory) || a.name.localeCompare(b.name));
+  list(path = "") {
+    return runWorkspace(this.effects.list(path));
   }
 
   async explore(path: string) {
@@ -121,11 +133,17 @@ export class Workspace {
   }
 
   async findPaths(query: string, showHidden = true) {
-    return findPaths(this.root, (path) => this.list(path), query, showHidden);
+    return runWorkspace(
+      findPathsEffect(this.root, this.effects.list, query, showHidden).pipe(
+        Effect.provideService(Git, this.gitService),
+      ),
+    );
   }
 
   async files() {
-    return listFiles(this.root, (path) => this.list(path));
+    return runWorkspace(
+      listFilesEffect(this.root, this.effects.list).pipe(Effect.provideService(Git, this.gitService)),
+    );
   }
 
   async changeEntry(operation: ExplorerOperation) {
@@ -156,32 +174,18 @@ export class Workspace {
     return locateFiles(this.root, (path) => !!this.existingFile(path), texts, folders);
   }
 
-  async read(path: string) {
-    return this.readText(this.target(path));
+  read(path: string) {
+    return runWorkspace(this.effects.read(path));
   }
 
-  private async readText(file: string) {
-    const bytes = await Bun.file(file)
-      .slice(0, MAX_BYTES + 1)
-      .bytes();
-    return { text: decode(bytes), version: versionOf(bytes) };
-  }
-
-  /** Sibling files share their parent checks only during this synchronous
-   * pass. No path or contents are reused after yielding to the event loop. */
   readCheckpointBatch(paths: string[]) {
-    const directories = new Set<string>();
-    return Promise.allSettled(
-      paths.map(async (path) => {
-        const file = await this.readText(this.target(path, "file", directories));
-        if (process.platform === "win32") return file;
-        return { ...file, mode: lstatSync(this.target(path)).mode & 0o777 };
-      }),
-    );
+    return runWorkspace(this.effects.readCheckpointBatch(paths));
   }
 
   async save(path: string, text: string, version: string | null) {
-    return this.saveNow(path, text, version);
+    return Effect.runSync(
+      this.effects.save(path, text, version).pipe(Effect.mapError((error) => error.cause)),
+    );
   }
 
   private saveNow(
@@ -212,28 +216,38 @@ export class Workspace {
       if (!stat?.isFile() || stat.size > MAX_BYTES) throw new Error("Conflict: file missing or changed");
       const name = "." + crypto.randomUUID() + ".tmp";
       const temp = join(dirname(file), name);
-      const fd = openSync(temp, "wx", stat.mode);
       let stamp: string | undefined;
-      try {
-        try {
-          stamp = identity(fstatSync(fd, { bigint: true }));
-          if (stage && side) stage(path, name, stamp, side);
-          writeFileSync(fd, bytes);
-        } finally {
-          closeSync(fd);
-        }
-        const current = readFileSync(this.target(path));
-        if (versionOf(current) !== version) throw new Error("Conflict: file changed on disk");
-        decode(current);
-        if (identity(lstatSync(temp, { bigint: true })) !== stamp) throw Error("Temporary file changed");
-        renameSync(temp, file);
-      } catch (error) {
-        const remaining = lstatSync(temp, { bigint: true, throwIfNoEntry: false });
-        if (remaining && identity(remaining) === stamp) unlinkSync(temp);
-        throw error;
-      }
+      const write = Effect.acquireUseRelease(
+        attempt("file.stage", () => openSync(temp, "wx", stat.mode)),
+        (fd) =>
+          attempt("file.write", () => {
+            stamp = identity(fstatSync(fd, { bigint: true }));
+            if (stage && side) stage(path, name, stamp, side);
+            writeFileSync(fd, bytes);
+          }),
+        (fd) => attempt("file.close", () => closeSync(fd)),
+      );
+      return write.pipe(
+        Effect.andThen(
+          attempt("file.publish", () => {
+            const current = readFileSync(this.target(path));
+            if (versionOf(current) !== version) throw new Error("Conflict: file changed on disk");
+            decode(current);
+            if (identity(lstatSync(temp, { bigint: true })) !== stamp)
+              throw Error("Temporary file changed");
+            renameSync(temp, file);
+            return { version: versionOf(bytes) };
+          }),
+        ),
+        Effect.onError(() =>
+          Effect.sync(() => {
+            const remaining = lstatSync(temp, { bigint: true, throwIfNoEntry: false });
+            if (remaining && identity(remaining) === stamp) unlinkSync(temp);
+          }),
+        ),
+      );
     }
-    return { version: versionOf(bytes) };
+    return Effect.succeed({ version: versionOf(bytes) });
   }
 
   // Only an exact, privately journaled sibling may be a partial checkpoint write.
@@ -276,13 +290,17 @@ export class Workspace {
         if (text !== previous) throw Error("Conflict: " + row.path + " changed on disk");
         unlinkSync(file);
       } else {
-        this.saveNow(
-          row.path,
-          text,
-          previous === null ? null : versionOf(Buffer.from(previous)),
-          row.createMode,
-          stage,
-          side,
+        Effect.runSync(
+          this.effects
+            .save(
+              row.path,
+              text,
+              previous === null ? null : versionOf(Buffer.from(previous)),
+              row.createMode,
+              stage,
+              side,
+            )
+            .pipe(Effect.mapError((error) => error.cause)),
         );
       }
     };
@@ -336,106 +354,243 @@ export class Workspace {
     return groups.flatMap(({ path, lines }) => lines.map(({ line, text }) => ({ path, line, text })));
   }
 
-  private counted?: { revision: string; lines: ReturnType<typeof changedLines> };
-  async git() {
-    const root = this.target("", "directory");
-    const validate = (path: string) => this.target(path);
-    const repo = await gitStatus(root, validate);
-    const revision = repo.checkout?.revision;
-    if (!revision) return repo;
-    if (this.counted?.revision !== revision)
-      this.counted = { revision, lines: changedLines(root, repo, validate).catch(() => undefined) };
-    return { ...repo, lines: await this.counted.lines };
+  git() {
+    return runWorkspace(this.checkout.status());
   }
   commitChanges(limit: number) {
-    return commitChanges(this.target("", "directory"), (path) => this.target(path), limit);
+    return runWorkspace(this.checkout.commitChanges(limit));
   }
   recentSubjects() {
-    return recentSubjects(this.target("", "directory"));
+    return runWorkspace(this.checkout.recentSubjects());
   }
-
   remoteBranches() {
-    return remoteBranches(this.target("", "directory"));
+    return runWorkspace(this.checkout.remoteBranches());
   }
   comparison(base: string) {
-    return comparison(this.target("", "directory"), base);
+    return runWorkspace(this.checkout.comparison(base));
   }
   branchChanges(base: string, limit: number) {
-    return branchChanges(this.target("", "directory"), base, limit);
-  }
-
-  private changingGit = false;
-  private async changeGit<T>(work: () => Promise<T>) {
-    if (this.changingGit) throw Error("A Git action is already running.");
-    this.changingGit = true;
-    try {
-      return await work();
-    } finally {
-      this.changingGit = false;
-    }
+    return runWorkspace(this.checkout.branchChanges(base, limit));
   }
   branches() {
-    return branches(this.target("", "directory"));
+    return runWorkspace(this.checkout.branches());
   }
   branchAction(action: BranchAction) {
-    return this.changeGit(() => branchAction(this.target("", "directory"), action));
+    return runWorkspace(this.checkout.branchAction(action));
   }
   checkoutPull(checkout: PullCheckout) {
-    return this.changeGit(() => checkoutPull(this.target("", "directory"), checkout));
+    return runWorkspace(this.checkout.checkoutPull(checkout));
   }
   push(head: string, branch?: string) {
-    return this.changeGit(async () => {
-      this.pushing = new AbortController();
-      try {
-        await pushBranch(this.target("", "directory"), head, branch, this.pushing.signal);
-      } finally {
-        this.pushing = undefined;
-      }
-    });
+    return runWorkspace(this.checkout.push(head, branch));
   }
-  private pushing?: AbortController;
   /** Stops a push that is on its way. What the remote took already stays there. */
   cancelPush() {
-    this.pushing?.abort();
-    return !!this.pushing;
+    return this.checkout.cancelPush();
   }
   gitAction(action: GitAction) {
-    return this.changeGit(async () => {
-      if (
-        action.kind === "stageHunk" ||
-        action.kind === "unstageHunk" ||
-        action.kind === "stageLines" ||
-        action.kind === "unstageLines"
-      )
-        await this.read(action.path);
-      return applyGitAction(this.target("", "directory"), action, (path) => this.target(path));
-    });
+    return runWorkspace(this.checkout.gitAction(action));
   }
 
   sourceFiles(request: SourceRequest) {
     return sourceFiles(this.target("", "directory"), request);
   }
 
-  async indexIndentation(path: string) {
-    this.target(path);
-    const bytes = await indexBytes(this.root, path, MAX_BYTES);
-    if (!bytes) return null;
-    try {
-      const { label, tabSize } = detectIndentation(decode(bytes), path);
-      return { label, tabSize };
-    } catch {
-      return null;
-    }
+  indexIndentation(path: string) {
+    return runWorkspace(this.checkout.indexIndentation(path));
   }
+  diff(path: string, scope?: GitScope, from?: string | null) {
+    return runWorkspace(this.checkout.diff(path, scope, from));
+  }
+}
 
-  async diff(path: string, scope?: GitScope, from?: string | null) {
-    const file = this.target(path);
-    if (scope === "staged") {
-      if (from != null) this.target(from);
-      return gitDiff(this.root, path, scope, from ?? undefined);
+function makeCheckout(
+  git: Git["Service"],
+  trees: Worktrees["Service"],
+  target: (path: string, kind?: "file" | "directory") => string,
+  files: ReturnType<typeof makeWorkspaceFiles>,
+) {
+  let counted: { revision: string; lines: Effect.Effect<Repo["lines"], never, Git> } | undefined;
+  let pushing: AbortController | undefined;
+  const root = attempt("git.root", () => target("", "directory"));
+  const provide = <A>(work: Effect.Effect<A, WorkspaceError, Git | Worktrees>) =>
+    work.pipe(Effect.provideService(Git, git), Effect.provideService(Worktrees, trees));
+  const read = <A>(work: (root: string) => Effect.Effect<A, WorkspaceError, Git>) =>
+    provide(Effect.flatMap(root, work));
+  const change = <A>(work: (root: string) => Effect.Effect<A, WorkspaceError, Git | Worktrees>) =>
+    provide(Effect.flatMap(root, (path) => mutate(path, work(path))));
+  const status = Effect.fn("WorkspaceGit.status")(function* (root: string) {
+    const repo = yield* gitStatusEffect(root, target);
+    const revision = repo.checkout?.revision;
+    if (!revision) return repo;
+    if (counted?.revision !== revision) {
+      const lines = yield* Effect.cached(
+        changedLinesEffect(root, repo, target).pipe(Effect.orElseSucceed(() => undefined)),
+      );
+      counted = { revision, lines };
     }
-    if (scope !== undefined && scope !== "unstaged") throw Error("Invalid Git scope");
-    if (lstatSync(file, { throwIfNoEntry: false })) await this.read(path);
-    return gitDiff(this.root, path, scope);
-  }
+    return { ...repo, lines: yield* counted.lines };
+  });
+  return {
+    status: () => read(status),
+    commitChanges: (limit: number) => read((root) => commitChangesEffect(root, target, limit)),
+    recentSubjects: () => read(recentSubjectsEffect),
+    remoteBranches: () => read(remoteBranchesEffect),
+    comparison: (base: string) => read((root) => comparisonEffect(root, base)),
+    branchChanges: (base: string, limit: number) =>
+      read((root) => branchChangesEffect(root, base, limit)),
+    branches: () => read(branchesEffect),
+    branchAction: (action: BranchAction) => change((root) => branchActionEffect(root, action)),
+    checkoutPull: (checkout: PullCheckout) => change((root) => checkoutPullEffect(root, checkout)),
+    push: (head: string, branch?: string) =>
+      change((root) =>
+        Effect.acquireUseRelease(
+          Effect.sync(() => (pushing = new AbortController())),
+          (controller) => pushBranchEffect(root, head, branch, controller.signal),
+          () =>
+            Effect.sync(() => {
+              pushing = undefined;
+            }),
+        ),
+      ),
+    cancelPush() {
+      pushing?.abort();
+      return !!pushing;
+    },
+    gitAction: (action: GitAction) =>
+      change((root) =>
+        Effect.gen(function* () {
+          if (
+            action.kind === "stageHunk" ||
+            action.kind === "unstageHunk" ||
+            action.kind === "stageLines" ||
+            action.kind === "unstageLines"
+          )
+            yield* files.read(action.path);
+          return yield* applyGitActionEffect(root, action, target);
+        }),
+      ),
+    indexIndentation: (path: string) =>
+      read((root) =>
+        Effect.gen(function* () {
+          yield* attempt("git.path", () => target(path));
+          const bytes = yield* indexBytesEffect(root, path, MAX_BYTES);
+          if (!bytes) return null;
+          try {
+            const { label, tabSize } = detectIndentation(decode(bytes), path);
+            return { label, tabSize };
+          } catch {
+            return null;
+          }
+        }),
+      ),
+    diff: (path: string, scope?: GitScope, from?: string | null) =>
+      read((root) =>
+        Effect.gen(function* () {
+          const file = yield* attempt("git.path", () => target(path));
+          if (scope === "staged") {
+            if (from != null) yield* attempt("git.from", () => target(from));
+            return yield* gitDiffEffect(root, path, scope, from ?? undefined);
+          }
+          if (scope !== undefined && scope !== "unstaged")
+            return yield* refused("git.diff", "Invalid Git scope");
+          if (yield* attempt("git.stat", () => lstatSync(file, { throwIfNoEntry: false })))
+            yield* files.read(path);
+          return yield* gitDiffEffect(root, path, scope);
+        }),
+      ),
+  };
+}
+
+export class WorkspaceGit extends Context.Service<WorkspaceGit, ReturnType<typeof makeCheckout>>()(
+  "w-code/WorkspaceGit",
+) {
+  static layer = (root: string) =>
+    Layer.effect(
+      WorkspaceGit,
+      Effect.gen(function* () {
+        const git = yield* Git;
+        const trees = yield* Worktrees;
+        return yield* attempt("git.root", () => new Workspace(root, git, trees).checkout);
+      }),
+    );
+}
+
+type TextFile = { text: string; version: string; mode?: number };
+
+function makeWorkspaceFiles(
+  target: (path: string, kind?: "file" | "directory", directories?: Set<string>) => string,
+  saveNow: (
+    path: string,
+    text: string,
+    version: string | null,
+    createMode?: number | null,
+    stage?: Stage,
+    side?: "before" | "after",
+  ) => Effect.Effect<{ version: string }, WorkspaceError>,
+) {
+  const resolve = (path: string, directories?: Set<string>) =>
+    attempt("file.resolve", () => target(path, "file", directories));
+  const readText = Effect.fn("WorkspaceFiles.readText")(function* (file: string) {
+    const bytes = yield* io("file.read", () =>
+      Bun.file(file)
+        .slice(0, MAX_BYTES + 1)
+        .bytes(),
+    );
+    return yield* attempt("file.decode", () => ({ text: decode(bytes), version: versionOf(bytes) }));
+  });
+  const read = (path: string) => Effect.flatMap(resolve(path), readText);
+  const list = Effect.fn("WorkspaceFiles.list")(function* (path = "") {
+    const directory = yield* attempt("file.directory", () => target(path, "directory"));
+    const entries = yield* io("file.list", () => readdir(directory, { withFileTypes: true }));
+    return entries
+      .filter((e) => validName(e.name) && (e.isDirectory() || e.isFile()))
+      .map((e) => ({
+        name: e.name,
+        path: path ? path + "/" + e.name : e.name,
+        directory: e.isDirectory(),
+      }))
+      .sort((a, b) => Number(b.directory) - Number(a.directory) || a.name.localeCompare(b.name));
+  });
+  const readCheckpointBatch = Effect.fn("WorkspaceFiles.readCheckpointBatch")(function* (
+    paths: string[],
+  ) {
+    // All parent checks sharing this set finish synchronously, before any reads can yield.
+    const directories = new Set<string>();
+    const checked = yield* Effect.forEach(paths, (path) => Effect.result(resolve(path, directories)));
+    return yield* Effect.forEach(
+      checked,
+      (entry, i) =>
+        Effect.gen(function* () {
+          if (Result.isFailure(entry)) return yield* Effect.fail(entry.failure);
+          const file = entry.success;
+          const text = yield* readText(file);
+          if (process.platform === "win32") return text;
+          const mode = yield* attempt("file.mode", () => lstatSync(target(paths[i])).mode & 0o777);
+          return { ...text, mode };
+        }).pipe(
+          Effect.result,
+          Effect.map((outcome): PromiseSettledResult<TextFile> =>
+            Result.isSuccess(outcome)
+              ? { status: "fulfilled", value: outcome.success }
+              : { status: "rejected", reason: outcome.failure.cause },
+          ),
+        ),
+      { concurrency: 16 },
+    );
+  });
+  const save = (...args: Parameters<typeof saveNow>) =>
+    attempt("file.prepare", () => saveNow(...args)).pipe(Effect.flatten, Effect.uninterruptible);
+  return { list, read, readCheckpointBatch, save };
+}
+
+export class WorkspaceFiles extends Context.Service<
+  WorkspaceFiles,
+  ReturnType<typeof makeWorkspaceFiles>
+>()("w-code/WorkspaceFiles") {
+  static layer = (root: string) =>
+    Layer.effect(
+      WorkspaceFiles,
+      attempt("file.root", () => new Workspace(root).effects),
+    );
 }

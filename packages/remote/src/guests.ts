@@ -1,3 +1,4 @@
+import { Context, Effect, Layer } from "effect";
 import type { Database } from "bun:sqlite";
 import type { Message } from "@w-code/contracts";
 import { saidDuring } from "@w-code/contracts/sent";
@@ -5,7 +6,7 @@ import { stepCountOf } from "@w-code/contracts/transcript";
 import { smallJson } from "./gateway";
 import { guestFiles, guestForm } from "./guestFiles";
 import { guestFileLimits } from "./guestLimits";
-import { hashOf, newSecret, Refused, tries } from "./store";
+import { attempt, waitFor, hashOf, newSecret, Refused, tries } from "./store";
 import type { GuestAction, GuestLink, GuestThread } from "./types";
 
 const MAX_HOURS = 7 * 24;
@@ -47,7 +48,7 @@ const visible = (text: string) =>
  * Links that show one thread to one browser. Nothing here takes or gives a device session, and a
  * guest's session is worth nothing outside the three routes in `answer`.
  */
-export function guestLinks(db: Database, { thread, title, changed, folder, now = Date.now }: Deps) {
+function makeGuests(db: Database, { thread, title, changed, folder, now = Date.now }: Deps) {
   // `secret` is the link's until someone opens it, and the session's from then on.
   db.exec(`CREATE TABLE IF NOT EXISTS remoteGuests(
     id TEXT PRIMARY KEY, thread TEXT NOT NULL UNIQUE, secret TEXT NOT NULL UNIQUE,
@@ -136,73 +137,86 @@ export function guestLinks(db: Database, { thread, title, changed, folder, now =
     shown.set(row.id, next);
     return next;
   }
-  async function message(request: Request, { id, files }: Row) {
-    // Four bytes a character, and the rest for JSON.
+  function message(request: Request, { id, files }: Row) {
     if (!request.headers.get("content-type")?.startsWith("multipart/form-data"))
-      return { text: (await smallJson(request, MAX_TEXT * 4 + 1000)).text, files: [] };
-    if (!files) throw new Refused(403, "This link takes no files.");
-    if (sending.has(id)) throw new Refused(429, "Wait until your last message arrived.");
-    sending.add(id);
-    try {
-      return await guestForm(request);
-    } finally {
-      sending.delete(id);
-    }
+      return waitFor(() => smallJson(request, MAX_TEXT * 4 + 1000)).pipe(
+        Effect.map(({ text }) => ({ text, files: [] })),
+      );
+    return Effect.acquireUseRelease(
+      attempt(() => {
+        if (!files) throw new Refused(403, "This link takes no files.");
+        if (sending.has(id)) throw new Refused(429, "Wait until your last message arrived.");
+        sending.add(id);
+      }),
+      () => waitFor(() => guestForm(request)),
+      () =>
+        Effect.sync(() => {
+          sending.delete(id);
+        }),
+    );
   }
-  async function answer(request: Request, path: string, who: string) {
+  const answer = Effect.fn("GuestShare.answer")(function* (request: Request, path: string, who: string) {
     if (path === "/guest/join") {
-      limit.check(who);
-      const { secret } = await smallJson(request);
-      const row = typeof secret === "string" && bySecret.get(hashOf(secret), 0, now());
-      if (!row) {
-        limit.fail(who);
-        throw new Refused(401, "This link has ended, or someone already opened it. Ask for a new one.");
-      }
-      const token = newSecret();
-      join.run(hashOf(token), row.id);
-      changed();
-      return Response.json({ token });
+      yield* attempt(() => limit.check(who));
+      const { secret } = yield* waitFor(() => smallJson(request));
+      return yield* attempt(() => {
+        const row = typeof secret === "string" && bySecret.get(hashOf(secret), 0, now());
+        if (!row) {
+          limit.fail(who);
+          throw new Refused(
+            401,
+            "This link has ended, or someone already opened it. Ask for a new one.",
+          );
+        }
+        const token = newSecret();
+        join.run(hashOf(token), row.id);
+        changed();
+        return Response.json({ token });
+      });
     }
     const token = /^Bearer (.{1,128})$/.exec(request.headers.get("authorization") ?? "")?.[1];
-    const row = token && bySecret.get(hashOf(token), 1, now());
-    if (!row) throw ended();
+    if (!token) return yield* Effect.fail(ended());
+    const row = yield* attempt(() => bySecret.get(hashOf(token), 1, now()));
+    if (!row) return yield* Effect.fail(ended());
     if (path === "/guest/thread") {
-      const { seen } = await smallJson(request);
-      const { version, view: current } = view(row);
+      const { seen } = yield* waitFor(() => smallJson(request));
+      const { version, view: current } = yield* attempt(() => view(row));
       return Response.json(seen === version ? { version } : { version, ...current });
     }
     if (path === "/guest/message") {
-      if (!row.messages) throw new Refused(403, "This link is for reading only.");
-      const { text, files: sent } = await message(request, row);
-      const clean = typeof text === "string" ? visible(text) : "";
-      if ((!clean && !sent.length) || clean.length > MAX_TEXT)
-        throw new Refused(403, `Write up to ${MAX_TEXT} characters.`);
-      // Read again: the body took time, and the link may have ended or another message arrived.
-      const fresh = bySecret.get(hashOf(token), 1, now());
-      if (!fresh) throw ended();
-      const proposed = proposedOf(fresh);
-      if (proposed.length >= MAX_PROPOSED)
-        throw new Refused(429, "Your earlier messages wait for an answer first.");
-      const size = [...proposed.flatMap((item) => item.files ?? []), ...sent].reduce(
-        (sum, file) => sum + file.size,
-        0,
-      );
-      if (size > guestFileLimits.waiting)
-        throw new Refused(429, "Your earlier files wait for an answer first.");
-      const kept = files.write(sent);
-      proposed.push({
-        id: crypto.randomUUID(),
-        text: clean,
-        at: now(),
-        ...(kept.length && { files: kept }),
+      if (!row.messages) return yield* Effect.fail(new Refused(403, "This link is for reading only."));
+      const { text, files: sent } = yield* message(request, row);
+      return yield* attempt(() => {
+        const clean = typeof text === "string" ? visible(text) : "";
+        if ((!clean && !sent.length) || clean.length > MAX_TEXT)
+          throw new Refused(403, `Write up to ${MAX_TEXT} characters.`);
+        // Read again: the body took time, and the link may have ended or another message arrived.
+        const fresh = bySecret.get(hashOf(token), 1, now());
+        if (!fresh) throw ended();
+        const proposed = proposedOf(fresh);
+        if (proposed.length >= MAX_PROPOSED)
+          throw new Refused(429, "Your earlier messages wait for an answer first.");
+        const size = [...proposed.flatMap((item) => item.files ?? []), ...sent].reduce(
+          (sum, file) => sum + file.size,
+          0,
+        );
+        if (size > guestFileLimits.waiting)
+          throw new Refused(429, "Your earlier files wait for an answer first.");
+        const kept = files.write(sent);
+        proposed.push({
+          id: crypto.randomUUID(),
+          text: clean,
+          at: now(),
+          ...(kept.length && { files: kept }),
+        });
+        propose.run(JSON.stringify(proposed), row.id);
+        shown.delete(row.id);
+        changed();
+        return Response.json(true);
       });
-      propose.run(JSON.stringify(proposed), row.id);
-      shown.delete(row.id);
-      changed();
-      return Response.json(true);
     }
     return new Response(null, { status: 404 });
-  }
+  });
 
   tidy();
   return {
@@ -212,9 +226,7 @@ export function guestLinks(db: Database, { thread, title, changed, folder, now =
       if (!waiting().some((file) => file.id === id)) throw Error("This file is gone.");
       return files.read(id as string);
     },
-    /** Answers a guest, or nothing when the path is not a guest's. */
-    answer: (request: Request, path: string, who: string) =>
-      path.startsWith("/guest/") ? answer(request, path, who) : undefined,
+    answer,
     /** What the owner does. Returns the secret of a new link. */
     act(action: GuestAction): string | undefined {
       switch (action?.type) {
@@ -265,5 +277,25 @@ export function guestLinks(db: Database, { thread, title, changed, folder, now =
           throw Error("Unknown request");
       }
     },
+  };
+}
+
+export class GuestShare extends Context.Service<GuestShare, ReturnType<typeof makeGuests>>()(
+  "@w-code/remote/GuestShare",
+) {
+  static layer(db: Database, deps: Deps) {
+    return Layer.effect(
+      GuestShare,
+      attempt(() => makeGuests(db, deps)),
+    );
+  }
+}
+
+export function guestLinks(db: Database, deps: Deps) {
+  const guests = makeGuests(db, deps);
+  return {
+    ...guests,
+    answer: (request: Request, path: string, who: string) =>
+      path.startsWith("/guest/") ? Effect.runPromise(guests.answer(request, path, who)) : undefined,
   };
 }
