@@ -640,6 +640,21 @@ if (mode === "requests" || mode === "command") {
   });
   process.exit(0);
 }
+if (mode === "retry" || mode === "fallback") {
+  system("init", { session_id: "s-retry" });
+  const stream = (event: object) => out({ type: "stream_event", event });
+  const attempt = (id: string, text: string) => {
+    stream({ type: "message_start", message: { id } });
+    stream({ type: "content_block_delta", delta: { type: "text_delta", text } });
+  };
+  attempt("one", "The answer");
+  stream({ type: "message_stop" });
+  if (mode === "retry") attempt("two", "The answer is 4.");
+  const content = [{ type: "text", text: "The answer is 4." }];
+  out({ type: "assistant", message: { id: "two", content } });
+  out({ type: "result", subtype: "success", result: "The answer is 4." });
+  process.exit(0);
+}
 if (mode === "hang") {
   system("init", { session_id: "s-hang" });
   await new Promise(() => setInterval(() => {}, 1000));

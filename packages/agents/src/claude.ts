@@ -157,6 +157,7 @@ type Frame = {
   usage?: Counts;
   modelUsage?: Record<string, { contextWindow?: number } | undefined>;
   message?: {
+    id?: string;
     model?: string;
     usage?: Counts;
     content?: string | (Parameters<typeof claudeStep>[0] & { text?: string })[];
@@ -165,6 +166,7 @@ type Frame = {
     type?: string;
     delta?: { type?: string; text?: string };
     content_block?: { type?: string; name?: string };
+    message?: { id?: string };
   };
   // Of `system` frames.
   status?: string | null;
@@ -200,6 +202,12 @@ function reader(send: Emit, printsTo: string, home?: string) {
   const known: { error?: string; limits: typeof limits } = { limits };
   let said = false;
   let partial = false;
+  let streamed: string | undefined;
+  /** Claude starts an answer over when its stream breaks off. The new one then has another id. */
+  const streams = (id: string | undefined) => {
+    if (id !== streamed) partial = false;
+    streamed = id;
+  };
   let model: string | undefined;
   let used: number | undefined;
   let usage: TokenUsage | undefined;
@@ -226,6 +234,7 @@ function reader(send: Emit, printsTo: string, home?: string) {
     const child = step
       ? (frame.agent_id ?? [...agents.values()].find((item) => item.step === step)?.id ?? step)
       : undefined;
+    if (assistant && !child) streams(frame.message?.id);
     let first = true;
     for (const block of blocks) {
       const value = claudeStep(block, tools, child);
@@ -387,7 +396,8 @@ function reader(send: Emit, printsTo: string, home?: string) {
       if (frame.type === "result") return result(frame);
       if (frame.type !== "stream_event" || frame.parent_tool_use_id) return;
       const { type, delta, content_block: block } = frame.event ?? {};
-      if (type === "content_block_delta" && delta?.type === "text_delta" && delta.text) {
+      if (type === "message_start") streams(frame.event?.message?.id);
+      else if (type === "content_block_delta" && delta?.type === "text_delta" && delta.text) {
         say(delta.text, !partial);
         partial = true;
       } else if (type === "content_block_start" && block?.type === "thinking") {

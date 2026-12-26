@@ -52,6 +52,17 @@ describe("runAgent", () => {
     expect(codex.events.filter((e) => e.type === "cursor").map((e) => e.value)).toEqual(["turn-1"]);
   });
 
+  test("an answer that Claude starts over is whole and apart from the one that was cut off", async () => {
+    for (const mode of ["retry", "fallback"]) {
+      const { events, promise } = run("claude", {}, mode);
+      await promise;
+      expect(events.filter((e) => e.type === "text")).toEqual([
+        { type: "text", value: "The answer", startsMessage: true },
+        { type: "text", value: "\n\nThe answer is 4.", startsMessage: true },
+      ]);
+    }
+  });
+
   test("usage counts every processed token and names the cached and reasoning parts", async () => {
     const codex = run("codex", {}, "usage");
     const claude = run("claude", {}, "usage");
