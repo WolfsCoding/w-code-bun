@@ -1,4 +1,4 @@
-import type { CustomModel } from "@w-code/agents/ownModels";
+import { modelKey, type CustomModel } from "@w-code/agents/ownModels";
 import { heldAccess } from "@w-code/agents/providers";
 import type { BranchNaming } from "@w-code/agents/textPrompts";
 import type { Scheme, SearchEngine } from "@w-code/browser/types";
@@ -466,10 +466,14 @@ export function applyPatch(stored: StoredPreferences, scope: Scope, patch: Prefe
 export function freshThreadDefaults(previous: Thread, prefs: Preferences) {
   const last = prefs.defaultProvider === "last";
   const provider = prefs.defaultProvider === "last" ? previous.provider : prefs.defaultProvider;
-  const reuse = prefs.reuseModel && previous.provider === provider;
+  const account = last ? previous.account : undefined;
+  const reuse =
+    prefs.reuseModel &&
+    previous.provider === provider &&
+    !prefs.hiddenModels.includes(modelKey({ provider, account }, previous.model));
   return {
     provider,
-    ...(last && previous.account ? { account: previous.account } : {}),
+    ...(account && { account }),
     access: heldAccess(provider, prefs.defaultAccess),
     model: defaultModel(prefs, provider) || (reuse ? previous.model : ""),
     effort: prefs.effort || (reuse ? previous.effort : undefined),

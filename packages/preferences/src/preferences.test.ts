@@ -83,6 +83,10 @@ test("new threads inherit matching defaults without carrying models between prov
   });
   const prefs = { ...defaults, claudeModel: "custom", effort: "medium" as const };
   expect(freshThreadDefaults(thread, prefs)).toMatchObject({ model: "custom", effort: "medium" });
+  // One the user hid since then is no longer offered. Every account hides its own.
+  const hiding = { ...defaults, hiddenModels: ["claude:example"] };
+  expect(freshThreadDefaults(thread, hiding)).toMatchObject({ model: "", effort: undefined });
+  expect(freshThreadDefaults({ ...thread, account: "work" }, hiding).model).toBe("example");
 });
 test("new threads take the default permissions, a project can override them, and a fork keeps its parent's", () => {
   using db = new Database(":memory:");
