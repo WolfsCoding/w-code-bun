@@ -62,6 +62,21 @@ test("reads repositories from names, pages and clone addresses", () => {
     expect(repositoryName(text)).toBe("a/b");
   expect(cloneUrl("a/b")).toBe("https://github.com/a/b.git");
   expect(cloneUrl(" ssh://git@host/x/y.git ")).toBe("ssh://git@host/x/y.git");
+  for (const [page, repository] of [
+    ["git.acme.com/team/web/orbit/-/merge_requests/4?tab=1", "git.acme.com/team/web/orbit"],
+    ["bitbucket.org/team/orbit/pull-requests/7", "bitbucket.org/team/orbit"],
+    ["codeberg.org/team/orbit/src/branch/main", "codeberg.org/team/orbit"],
+    ["dev.azure.com/acme/My%20Project/_git/orbit?path=/a", "dev.azure.com/acme/My%20Project/_git/orbit"],
+  ])
+    expect(cloneUrl("https://" + page)).toBe("https://" + repository);
+  for (const url of [
+    "https://git.acme.com/team/orbit.git",
+    "https://bitbucket.org/team/orbit.git",
+    "https://bitbucket.org/team/workspace/pull-requests/",
+    "https://gitlab.com/groups/team/-/issues",
+    "https://dev.azure.com/acme/web/_git/_full/orbit",
+  ])
+    expect(cloneUrl(url)).toBe(url);
   expect(cloneName("git@host:x/y.git")).toBe("y");
   expect(cloneName("https://host/x/y/?ref=1")).toBe("y");
   expect(cloneName("https://host")).toBe("");

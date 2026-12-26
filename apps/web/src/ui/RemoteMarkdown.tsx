@@ -55,13 +55,19 @@ const components: Components = {
 };
 const remotePlugins = [...plugins, remarkTasks, remarkRemote];
 
+/** The GitHub page a text is on. Its links can start there, as in `../blob/main/README.md`. */
+export const PageContext = createContext("");
+
 const Body = memo(function Body({ text }: { text: string }) {
+  const page = use(PageContext);
   return (
     <SourceContext value={text}>
       <Markdown
         skipHtml
         remarkPlugins={remotePlugins}
-        urlTransform={(url) => url}
+        urlTransform={(url) =>
+          page && /^(?:\/|\.\.\/)/.test(url) && URL.canParse(url, page) ? new URL(url, page).href : url
+        }
         components={components}
       >
         {text}

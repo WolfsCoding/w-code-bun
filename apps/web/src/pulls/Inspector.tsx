@@ -32,6 +32,7 @@ import { StackMenu } from "./Stack";
 import { startWatch } from "@w-code/pulls/watch";
 import { withoutWatch } from "./usePullWatches";
 import { useWorkspace } from "../app/workspace";
+import { PageContext } from "../ui/RemoteMarkdown";
 import { SearchField } from "../ui/TextField";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -524,7 +525,9 @@ export function PullInspector(props: Props) {
   );
   return (
     <HandoffProvider item={item} props={props}>
-      <ReactionsProvider item={item}>{page}</ReactionsProvider>
+      <ReactionsProvider item={item}>
+        <PageContext value={item?.service === "GitHub" ? item.url : ""}>{page}</PageContext>
+      </ReactionsProvider>
     </HandoffProvider>
   );
 }

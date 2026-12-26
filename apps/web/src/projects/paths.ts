@@ -102,9 +102,22 @@ export function repositoryName(text: string) {
   return (address.exec(text.trim())?.[1] ?? text.trim()).replace(/\.git$/i, "");
 }
 
-/** The address to clone from. `owner/name` and the address of a GitHub page are repositories too. */
+/** The repository in the address of one of its pages on GitLab, Bitbucket, Codeberg or Azure DevOps. */
+const repositoryPage = new RegExp(
+  [
+    /^https?:\/\/[^/\s]+\/(?!groups\/)[^\s?#]+?(?=\/-\/)/,
+    /^https:\/\/(?:bitbucket|codeberg)\.org\/(?!(?:org|user|-)\/)[^/\s]+\/(?!workspace\/)[^/?#\s]+(?=[/?#])/,
+    /^https:\/\/(?:[^/@\s]+@)?dev\.azure\.com\/[^\s?#]+?\/_git\/(?!_)[^/?#\s]+(?=[/?#])/,
+  ]
+    .map(({ source }) => source)
+    .join("|"),
+  "i",
+);
+/** The address to clone from. `owner/name` and the address of a page are repositories too. */
 export function cloneUrl(text: string) {
   const url = text.trim();
+  const page = repositoryPage.exec(url)?.[0];
+  if (page) return page;
   const shorthand = /^[a-z0-9][a-z0-9-]*\/[a-z0-9._-]+$/i.test(url);
   return shorthand || /^https?:\/\/(?:www\.)?github\.com\/[^/\s]+\/[^/?#\s]+/i.test(url)
     ? `https://github.com/${repositoryName(url)}.git`
