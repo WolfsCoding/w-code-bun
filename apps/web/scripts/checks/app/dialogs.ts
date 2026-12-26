@@ -138,7 +138,7 @@ try {
   await edit();
   await closeTab.click();
   await focused(save);
-  assert.equal(await alert.locator(".wc-primary").innerText(), "Save and close");
+  assert.equal(await alert.locator("[data-variant=primary]").innerText(), "Save and close");
   await shot("confirmation");
   await press("Shift+Tab");
   await focused(discard);

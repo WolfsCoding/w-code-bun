@@ -78,9 +78,6 @@
   color: var(--muted);
   font-size: 13px;
 }
-.workbench .th-import .wc-confirm-actions button:disabled {
-  opacity: 0.5;
-}
 
 /* A side chat stands beside its thread. Without the room for both it covers it. */
 .pane.side-chat {
@@ -303,10 +300,8 @@
   color: var(--negative);
   font-size: 13px;
 }
-.workbench .wc-confirm-actions > .th-snooze-options {
+.th-snooze-options {
   margin-right: auto;
-  border-color: transparent;
-  color: var(--muted);
 }
 .th-move-from {
   margin: 14px 0 0;

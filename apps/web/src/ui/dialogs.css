@@ -78,10 +78,11 @@
     animation: wc-popup-in 150ms ease-out;
   }
 }
+/* Only a fade. With a scale or translate a popup that starts on half a pixel keeps its text a pixel
+   off the middle of its buttons. */
 @keyframes wc-popup-in {
   from {
     opacity: 0;
-    scale: 0.98;
   }
 }
 /* W Code desktop confirmation.css and base/browser/ui/dialog/dialog.css. */
@@ -127,10 +128,6 @@
 .workbench .wc-confirm-copy [role="alert"] {
   color: var(--negative);
 }
-.workbench .wc-confirm-actions button[aria-disabled="true"] {
-  cursor: progress;
-  opacity: 0.6;
-}
 .wc-confirm-actions,
 .wc-command-help {
   display: flex;
@@ -147,42 +144,6 @@
   max-height: 45vh;
   overflow-y: auto;
   border-color: var(--confirm-border);
-}
-.workbench .wc-confirm-actions button {
-  min-height: 30px;
-  max-width: 100%;
-  padding: 4px 12px;
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.4;
-  border: 1px solid var(--confirm-border);
-  background: color-mix(in srgb, var(--fg) 4%, transparent);
-  border-radius: 8px;
-  overflow-wrap: anywhere;
-}
-/* W Code paints a focused dialog button with its hover fill. */
-.workbench .wc-confirm-actions button:is(:hover, :focus) {
-  background: var(--hover);
-}
-.workbench .wc-confirm-actions button:focus {
-  outline: 1px solid var(--blue);
-  outline-offset: 1px;
-}
-.workbench .wc-confirm-actions .wc-danger {
-  background: color-mix(in srgb, var(--negative) 12%, transparent);
-  color: var(--negative);
-  border-color: color-mix(in srgb, var(--negative) 30%, transparent);
-}
-.workbench .wc-confirm-actions .wc-danger:is(:hover, :focus) {
-  background: color-mix(in srgb, var(--negative) 22%, transparent);
-}
-.workbench .wc-confirm-actions .wc-primary {
-  background: var(--button);
-  border-color: transparent;
-  color: var(--on-button, white);
-}
-.workbench .wc-confirm-actions .wc-primary:is(:hover, :focus) {
-  background: var(--button-hover);
 }
 .wc-palette[open] {
   --offset: max(min(25dvh, 90dvh - 420px), 10dvh, 52px);

@@ -6,7 +6,7 @@ import { call } from "../app/api";
 import { modelsOf, names } from "../chat/models";
 import { liveModels } from "../chat/useModels";
 import { Checkbox } from "../ui/Checkbox";
-import { Modal } from "../ui/dialogs";
+import { DialogActions, DialogButton, Modal } from "../ui/dialogs";
 import { age } from "../app/state";
 import { byFolder, importedSessions, importedThread } from "./imports";
 import "./threads.css";
@@ -174,15 +174,15 @@ export function ImportDialog({ threads, preferencesOf, attach, done, close }: Pr
             </p>
           )}
         </div>
-        <div className="wc-confirm-actions" aria-busy={!!progress}>
+        <DialogActions busy={!!progress}>
           <span role="status">{progress}</span>
-          <button type="button" disabled={!!progress} onClick={close}>
+          <DialogButton disabled={!!progress} onClick={close}>
             Cancel
-          </button>
-          <button className="wc-primary" disabled={!!progress || !chosen.size}>
+          </DialogButton>
+          <DialogButton type="submit" variant="primary" disabled={!!progress || !chosen.size}>
             {chosen.size ? "Import " + count(chosen.size) : "Import"}
-          </button>
-        </div>
+          </DialogButton>
+        </DialogActions>
       </form>
     </Modal>
   );

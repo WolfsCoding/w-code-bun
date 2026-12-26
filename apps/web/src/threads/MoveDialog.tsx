@@ -3,7 +3,7 @@ import { useId, useState } from "react";
 import type { Project, Thread } from "@w-code/contracts";
 import { lower } from "../palette/match";
 import { Radio } from "../ui/Checkbox";
-import { Modal } from "../ui/dialogs";
+import { DialogActions, DialogButton, Modal } from "../ui/dialogs";
 import { SearchField } from "../ui/TextField";
 
 export function MoveDialog({
@@ -91,14 +91,12 @@ export function MoveDialog({
             {!choices.length && <p role="status">No matching projects.</p>}
           </div>
         </div>
-        <div className="wc-confirm-actions">
-          <button type="button" onClick={close}>
-            Cancel
-          </button>
-          <button type="submit" className="wc-primary" disabled={!target}>
+        <DialogActions>
+          <DialogButton onClick={close}>Cancel</DialogButton>
+          <DialogButton type="submit" variant="primary" disabled={!target}>
             Move thread
-          </button>
-        </div>
+          </DialogButton>
+        </DialogActions>
       </form>
     </Modal>
   );

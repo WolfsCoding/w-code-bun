@@ -14,6 +14,7 @@ import {
 } from "@w-code/icons";
 import { ariaKey, shownKey } from "@w-code/preferences/keys";
 import type { Look } from "@w-code/themes";
+import { DialogActions, DialogButton } from "../ui/dialogs";
 import type { Pane, Tab } from "./layout";
 import type { OpenFile } from "./linkProvider";
 import { Popup, type Menu } from "./Popup";
@@ -58,12 +59,12 @@ function CloseDialog({ tab, terminal }: { tab: Tab; terminal: Controller }) {
         <h2 id="term-close">Close terminal &ldquo;{label(tab)}&rdquo;?</h2>
         <p>Closing this terminal stops its shell and running commands.</p>
       </div>
-      <div className="wc-confirm-actions">
-        <button onClick={terminal.cancelClose}>Cancel</button>
-        <button className="wc-primary" onClick={() => terminal.close(tab)}>
+      <DialogActions>
+        <DialogButton onClick={terminal.cancelClose}>Cancel</DialogButton>
+        <DialogButton variant="primary" onClick={() => terminal.close(tab)}>
           Close Terminal
-        </button>
-      </div>
+        </DialogButton>
+      </DialogActions>
     </dialog>
   );
 }

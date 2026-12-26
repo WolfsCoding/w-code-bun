@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import type { WebhookDelivery, WebhookDetails } from "@w-code/tasks";
 import { call } from "../app/api";
 import { t } from "../i18n";
-import { Modal } from "../ui/dialogs";
+import { DialogActions, DialogButton, Modal } from "../ui/dialogs";
 import { deliveryLabels } from "./model";
 
 type Props = {
@@ -75,21 +75,13 @@ export function Deliveries({ task, version, when, opener, close }: Props) {
           list && <p className="st-note">{t("No requests yet.")}</p>
         )}
       </div>
-      <div className="wc-confirm-actions">
-        {shown && (
-          <button type="button" onClick={() => show(undefined)}>
-            {t("Back")}
-          </button>
-        )}
-        {thread && (
-          <button type="button" onClick={thread}>
-            {t("Open thread")}
-          </button>
-        )}
-        <button type="button" className="wc-primary" onClick={close}>
+      <DialogActions>
+        {shown && <DialogButton onClick={() => show(undefined)}>{t("Back")}</DialogButton>}
+        {thread && <DialogButton onClick={thread}>{t("Open thread")}</DialogButton>}
+        <DialogButton variant="primary" onClick={close}>
           {t("Done")}
-        </button>
-      </div>
+        </DialogButton>
+      </DialogActions>
     </Modal>
   );
 }

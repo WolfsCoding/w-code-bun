@@ -2,7 +2,7 @@ import { useRef, useState, type FormEvent } from "react";
 import { Plus, X } from "@w-code/icons";
 import { modelPattern } from "@w-code/preferences";
 import { countedAs, maxOwnPrices, parsePrice, type OwnPrices } from "@w-code/preferences/prices";
-import { Modal } from "../ui/dialogs";
+import { DialogActions, DialogButton, Modal } from "../ui/dialogs";
 import { SuggestInput } from "../ui/Select";
 import { TextField } from "../ui/TextField";
 
@@ -191,12 +191,12 @@ export function PriceDialog({
             Add model price
           </button>
         </div>
-        <div className="wc-confirm-actions">
-          <button type="button" onClick={close}>
-            Cancel
-          </button>
-          <button className="wc-primary">Save prices</button>
-        </div>
+        <DialogActions>
+          <DialogButton onClick={close}>Cancel</DialogButton>
+          <DialogButton type="submit" variant="primary">
+            Save prices
+          </DialogButton>
+        </DialogActions>
       </form>
     </Modal>
   );

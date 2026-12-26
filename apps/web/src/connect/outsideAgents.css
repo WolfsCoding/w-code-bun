@@ -21,9 +21,6 @@
   & label {
     margin-top: 8px;
   }
-  & .wc-primary:disabled {
-    opacity: 0.6;
-  }
 }
 .workbench .wc-connect .outside-command {
   & > div {

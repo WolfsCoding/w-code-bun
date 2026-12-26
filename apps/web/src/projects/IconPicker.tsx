@@ -2,7 +2,7 @@
 import { createElement, useId, useState, type KeyboardEvent } from "react";
 import type { Project, ProjectIcon as Icon } from "@w-code/contracts";
 import { projectColors } from "@w-code/contracts/project";
-import { Modal } from "../ui/dialogs";
+import { DialogActions, DialogButton, Modal } from "../ui/dialogs";
 import { Segments } from "../ui/Segments";
 import { SearchField, TextField } from "../ui/TextField";
 import { emojiGroups, glyph, glyphGroups } from "./glyphs";
@@ -59,14 +59,12 @@ export function IconPicker({
         </div>
         <IconFields {...{ draft, setDraft, submit }} />
       </div>
-      <div className="wc-confirm-actions">
-        <button type="button" onClick={close}>
-          Cancel
-        </button>
-        <button type="button" className="wc-primary" disabled={!icon} onClick={submit}>
+      <DialogActions>
+        <DialogButton onClick={close}>Cancel</DialogButton>
+        <DialogButton variant="primary" disabled={!icon} onClick={submit}>
           Save icon
-        </button>
-      </div>
+        </DialogButton>
+      </DialogActions>
     </Modal>
   );
 }

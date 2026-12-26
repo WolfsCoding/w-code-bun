@@ -282,7 +282,7 @@ try {
   await accept("Cancel");
   await inFile("src/third.ts", "Forget attempt").click();
   await confirm.getByRole("button", { name: "Cancel" }).and(page.locator(":focus")).waitFor();
-  assert.equal(await confirm.locator(".wc-danger").count(), 0);
+  assert.equal(await confirm.locator("[data-variant=danger]").count(), 0);
   await capture("forget-attempt");
   await accept("Forget attempt");
   await pane.getByText(/Forgot the interrupted restore/).waitFor();

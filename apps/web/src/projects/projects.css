@@ -352,8 +352,7 @@
   margin: 0;
   color: var(--negative);
 }
-.pj-editor .wc-button[data-variant="danger"],
-.workbench .pj-action .wc-danger {
+:is(.pj-editor, .pj-action) .wc-button[data-variant="danger"] {
   margin-right: auto;
 }
 

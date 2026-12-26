@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { SignInProfile, SignInSite } from "@w-code/browser/types";
 import { Checkbox } from "../ui/Checkbox";
-import { Modal } from "../ui/dialogs";
+import { DialogActions, DialogButton, Modal } from "../ui/dialogs";
 import { SearchField } from "../ui/TextField";
 import { browser } from "./client";
 
@@ -82,20 +82,21 @@ export function SignIns({ into, close }: { into?: string; close: () => void }) {
         )}
         <p role="status">{status}</p>
       </div>
-      <div className="wc-confirm-actions">
-        <button onClick={() => browser.send({ type: "clearSignIns", into })}>Remove all cookies</button>
-
-        <button onClick={close}>Close</button>
+      <DialogActions>
+        <DialogButton onClick={() => browser.send({ type: "clearSignIns", into })}>
+          Remove all cookies
+        </DialogButton>
+        <DialogButton onClick={close}>Close</DialogButton>
         {sites && (
-          <button
-            className="primary"
+          <DialogButton
+            variant="primary"
             disabled={!chosen.length}
             onClick={() => browser.send({ type: "importSignIns", profile, sites: chosen, into })}
           >
             {chosen.length === 1 ? "Import 1 site" : `Import ${chosen.length} sites`}
-          </button>
+          </DialogButton>
         )}
-      </div>
+      </DialogActions>
     </Modal>
   );
 }

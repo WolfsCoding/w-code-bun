@@ -204,32 +204,30 @@ export function ConfirmDialog({ dialog: d, close }: Close & { dialog: Confirmati
         <p id={descriptionId}>{d.description}</p>
         {error && <p role="alert">{error}</p>}
       </div>
-      <div className="wc-confirm-actions" aria-busy={busy}>
-        <button type="button" aria-disabled={busy} onClick={() => !busy && close()}>
+      <DialogActions busy={busy}>
+        <DialogButton aria-disabled={busy} onClick={() => !busy && close()}>
           {d.cancelLabel ?? "Cancel"}
-        </button>
+        </DialogButton>
         {alternative && (
-          <button
-            type="button"
+          <DialogButton
             aria-disabled={busy}
-            className={d.destructive && !primary ? "wc-danger" : undefined}
+            variant={d.destructive && !primary ? "danger" : "outline"}
             onClick={() => choose(alternative[1])}
           >
             {alternative[0]}
-          </button>
+          </DialogButton>
         )}
         {primary && (
-          <button
-            type="button"
+          <DialogButton
             aria-disabled={busy}
-            className="wc-primary"
+            variant="primary"
             data-initial-focus={focusPrimary || undefined}
             onClick={() => choose(primary[1])}
           >
             {primary[0]}
-          </button>
+          </DialogButton>
         )}
-      </div>
+      </DialogActions>
     </Modal>
   );
 }

@@ -2,7 +2,7 @@
 import { useId, useState } from "react";
 import { ListTree } from "@w-code/icons";
 import type { ThreadGroup } from "@w-code/contracts";
-import { Modal } from "../ui/dialogs";
+import { DialogActions, DialogButton, Modal } from "../ui/dialogs";
 import { TextField } from "../ui/TextField";
 import { IconFields } from "../projects/IconPicker";
 import { draftIcon, iconDraft } from "../projects/model";
@@ -69,14 +69,12 @@ export function AddToGroup({
             </div>
           )}
         </div>
-        <div className="wc-confirm-actions">
-          <button type="button" onClick={close}>
-            Cancel
-          </button>
-          <button type="submit" className="wc-primary" disabled={!term}>
+        <DialogActions>
+          <DialogButton onClick={close}>Cancel</DialogButton>
+          <DialogButton type="submit" variant="primary" disabled={!term}>
             {named ? title : "Create group"}
-          </button>
-        </div>
+          </DialogButton>
+        </DialogActions>
       </form>
     </Modal>
   );
@@ -151,14 +149,12 @@ export function EditGroup({
             submit={submit}
           />
         </div>
-        <div className="wc-confirm-actions">
-          <button type="button" onClick={close}>
-            Cancel
-          </button>
-          <button type="submit" className="wc-primary" disabled={!ready}>
+        <DialogActions>
+          <DialogButton onClick={close}>Cancel</DialogButton>
+          <DialogButton type="submit" variant="primary" disabled={!ready}>
             Save
-          </button>
-        </div>
+          </DialogButton>
+        </DialogActions>
       </form>
     </Modal>
   );

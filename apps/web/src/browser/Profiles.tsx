@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Trash2 } from "@w-code/icons";
 import { profileName } from "@w-code/browser/types";
-import { Modal } from "../ui/dialogs";
+import { DialogActions, DialogButton, Modal } from "../ui/dialogs";
 import { TextField } from "../ui/TextField";
 import { browser, useBrowserState } from "./client";
 
@@ -96,9 +96,9 @@ export function Profiles({ close }: { close: () => void }) {
         </form>
         <p role="status">{problem}</p>
       </div>
-      <div className="wc-confirm-actions">
-        <button onClick={close}>Close</button>
-      </div>
+      <DialogActions>
+        <DialogButton onClick={close}>Close</DialogButton>
+      </DialogActions>
     </Modal>
   );
 }

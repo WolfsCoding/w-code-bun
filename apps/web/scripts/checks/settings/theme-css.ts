@@ -97,7 +97,7 @@ try {
   await toggle.waitFor();
   await toggle.click();
   await page.waitForFunction(() => getComputedStyle(document.documentElement).display === "none");
-  await page.locator(".theme-trial .wc-primary").dispatchEvent("click");
+  await page.locator(".theme-trial [data-variant=primary]").dispatchEvent("click");
   await page.reload();
   await page.waitForFunction(() => getComputedStyle(document.documentElement).display === "none");
   await page.keyboard.press("Control+Alt+Shift+C");

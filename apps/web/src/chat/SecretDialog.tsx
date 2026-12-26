@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Modal } from "../ui/dialogs";
+import { DialogActions, DialogButton, Modal } from "../ui/dialogs";
 import { TextField } from "../ui/TextField";
 import { detectSecret, secretName } from "./attachments";
 
@@ -81,23 +81,22 @@ export function SecretDialog({
           </label>
           {error && <p role="alert">{error}</p>}
         </div>
-        <div className="wc-confirm-actions" aria-busy={busy}>
-          <button type="button" onClick={close}>
-            Cancel
-          </button>
+        <DialogActions busy={busy}>
+          <DialogButton onClick={close}>Cancel</DialogButton>
           {pasted && (
-            <button type="button" disabled={busy} onClick={() => asText(text)}>
+            <DialogButton disabled={busy} onClick={() => asText(text)}>
               Paste as text
-            </button>
+            </DialogButton>
           )}
-          <button
-            className="wc-primary"
+          <DialogButton
+            type="submit"
+            variant="primary"
             data-initial-focus={pasted || undefined}
             disabled={busy || !named || !value.trim()}
           >
             Attach
-          </button>
-        </div>
+          </DialogButton>
+        </DialogActions>
       </form>
     </Modal>
   );

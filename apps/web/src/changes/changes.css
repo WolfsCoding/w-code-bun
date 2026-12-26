@@ -293,7 +293,7 @@
   color: var(--muted);
   background: transparent;
 }
-.workbench :is(.changes-pull-dialog, .patch-comment) .wc-primary:disabled {
+.workbench .patch-comment .wc-primary:disabled {
   opacity: 0.5;
 }
 .changes-stat {

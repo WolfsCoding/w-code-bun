@@ -16,7 +16,7 @@ import {
 import { rich, t } from "../i18n";
 import type { Project } from "@w-code/contracts";
 import { Checkbox } from "../ui/Checkbox";
-import { Modal } from "../ui/dialogs";
+import { DialogActions, DialogButton, Modal } from "../ui/dialogs";
 import { Segments } from "../ui/Segments";
 import { TextField } from "../ui/TextField";
 import { ArgumentRows } from "./ArgumentRows";
@@ -318,14 +318,12 @@ export function McpServerDialog({ server, found, taken, projects, save, close }:
           </div>
           {failure && <p role="alert">{failure}</p>}
         </div>
-        <div className="wc-confirm-actions" aria-busy={saving}>
-          <button type="button" onClick={close}>
-            {t("Cancel")}
-          </button>
-          <button className="wc-primary" aria-disabled={saving}>
+        <DialogActions busy={saving}>
+          <DialogButton onClick={close}>{t("Cancel")}</DialogButton>
+          <DialogButton type="submit" variant="primary" aria-disabled={saving}>
             {server ? t("Save server") : t("Add server")}
-          </button>
-        </div>
+          </DialogButton>
+        </DialogActions>
       </form>
     </Modal>
   );

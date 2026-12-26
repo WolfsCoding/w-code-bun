@@ -25,6 +25,7 @@ import {
   type Icon,
 } from "@w-code/icons";
 import { useWorkspace, type Workspace } from "../app/workspace";
+import { DialogActions, DialogButton } from "../ui/dialogs";
 import {
   group,
   groupOf,
@@ -372,18 +373,18 @@ export function Actions({
               </label>
             )}
           </div>
-          <div className="wc-confirm-actions">
-            <button type="button" disabled={busy} onClick={() => show(null)}>
+          <DialogActions>
+            <DialogButton disabled={busy} onClick={() => show(null)}>
               Cancel
-            </button>
-            <button
+            </DialogButton>
+            <DialogButton
               type="submit"
-              className={kind === "Delete" ? "wc-danger" : "wc-primary"}
+              variant={kind === "Delete" ? "danger" : "primary"}
               disabled={busy}
             >
               {kind.startsWith("New") ? "Create" : kind === "Rename group" ? "Rename" : kind}
-            </button>
-          </div>
+            </DialogButton>
+          </DialogActions>
         </form>
       )}
     </dialog>

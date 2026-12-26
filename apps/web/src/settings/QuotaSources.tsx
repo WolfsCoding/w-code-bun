@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Pencil, Plus, RefreshCw, Trash2 } from "@w-code/icons";
 import type { LimitSource, LimitSourceInput, SourceLimits } from "@w-code/contracts";
 import { call } from "../app/api";
-import { ConfirmDialog, Modal } from "../ui/dialogs";
+import { ConfirmDialog, DialogActions, DialogButton, Modal } from "../ui/dialogs";
 import { TextField } from "../ui/TextField";
 import { counted, t } from "../i18n";
 import { Group, Row } from "./Controls";
@@ -97,14 +97,12 @@ function SourceDialog({
           {field("label", t("Label (optional)"), t("The address's host name"))}
           {problem && <p role="alert">{problem}</p>}
         </div>
-        <div className="wc-confirm-actions">
-          <button type="button" onClick={close}>
-            {t("Cancel")}
-          </button>
-          <button className="wc-primary" aria-disabled={busy}>
+        <DialogActions>
+          <DialogButton onClick={close}>{t("Cancel")}</DialogButton>
+          <DialogButton type="submit" variant="primary" aria-disabled={busy}>
             {source ? t("Save source") : words.add}
-          </button>
-        </div>
+          </DialogButton>
+        </DialogActions>
       </form>
     </Modal>
   );

@@ -6,7 +6,7 @@ import type { OutsideAction, OutsideAgent, OutsideReply } from "@w-code/remote/t
 import { call, hostChanges } from "../app/api";
 import { permissionModes } from "../chat/permissions";
 import { Radio } from "../ui/Checkbox";
-import { Modal } from "../ui/dialogs";
+import { DialogActions, DialogButton, Modal } from "../ui/dialogs";
 import { Switch } from "../ui/Switch";
 import { Row } from "./Connections";
 import "./guests.css";
@@ -110,18 +110,18 @@ function SignIn({
         </p>
         {error && <p role="alert">{error}</p>}
       </div>
-      <div className="wc-confirm-actions">
-        <button data-initial-focus onClick={deny}>
+      <DialogActions>
+        <DialogButton data-initial-focus onClick={deny}>
           Deny
-        </button>
-        <button
-          className="wc-primary"
+        </DialogButton>
+        <DialogButton
+          variant="primary"
           disabled={!armed}
           onClick={() => act({ type: "allow", id, access })}
         >
           Allow {levels[access].label}
-        </button>
-      </div>
+        </DialogButton>
+      </DialogActions>
     </Modal>
   );
 }

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { commandOf, shownKey } from "@w-code/preferences/keys";
-import { Modal } from "../ui/dialogs";
+import { DialogActions, DialogButton, Modal } from "../ui/dialogs";
 import { rich, t } from "../i18n";
 import { Row } from "../settings/Controls";
 import { Switch } from "../ui/Switch";
@@ -59,14 +59,14 @@ function Trial({ keep, stop }: { keep: () => void; stop: () => void }) {
         <h2>{t("Keep this CSS?")}</h2>
         <p>{t("It turns off by itself in {seconds} seconds.", { seconds: left })}</p>
       </div>
-      <div className="wc-confirm-actions">
-        <button data-initial-focus onClick={stop}>
+      <DialogActions>
+        <DialogButton data-initial-focus onClick={stop}>
           {t("Turn off")}
-        </button>
-        <button className="wc-primary" onClick={keep}>
+        </DialogButton>
+        <DialogButton variant="primary" onClick={keep}>
           {t("Keep")}
-        </button>
-      </div>
+        </DialogButton>
+      </DialogActions>
     </Modal>
   );
 }

@@ -74,7 +74,7 @@ test("Enter saves a dirty tab by default, with keyboard access to keep or discar
   const result = page.locator("output");
   await trigger.press("Enter");
   expect(await focus()).toBe("Save and close");
-  expect(await page.locator(".wc-primary").innerText()).toBe("Save and close");
+  expect(await page.locator("[data-variant=primary]").innerText()).toBe("Save and close");
   await key("Tab");
   expect(await focus()).toBe("Keep editing");
   await key("Enter");
@@ -96,7 +96,7 @@ test("W Midnight confirmations use a plain scrim and fit narrow windows", async 
   const dialog = page.getByRole("alertdialog");
   const styles = await dialog.evaluate((node) => {
     const scrim = getComputedStyle(node, "::backdrop");
-    const primary = getComputedStyle(node.querySelector(".wc-primary")!);
+    const primary = getComputedStyle(node.querySelector("[data-variant=primary]")!);
     return {
       width: node.getBoundingClientRect().width,
       background: scrim.backgroundColor,
@@ -121,6 +121,25 @@ test("W Midnight confirmations use a plain scrim and fit narrow windows", async 
   expect(await focus()).toBe("Save and close");
   await key("Escape");
   await page.setViewportSize(viewport);
+});
+
+// A centered dialog can start on half a pixel. A label a fraction away from its box then rounds the
+// other way and sits a pixel too low.
+test("labels stay whole pixels away from the box of their button", async () => {
+  const fractions = () =>
+    page.locator("button:visible").evaluateAll((buttons) =>
+      buttons.map((button) => {
+        const label = document.createRange();
+        label.selectNodeContents(button);
+        const gap = label.getBoundingClientRect().top - button.getBoundingClientRect().top;
+        return [button.textContent, Math.abs(gap - Math.round(gap)).toFixed(1)];
+      }),
+    );
+  await page.getByText("Close tab", { exact: true }).press("Enter");
+  const found = await fractions();
+  expect(found.map(([label]) => label)).toContain("Save and close");
+  expect(found.filter(([, fraction]) => fraction !== "0.0")).toEqual([]);
+  await key("Escape");
 });
 
 test("a non-modal form repositions on resize and yields focus on outside click", async () => {

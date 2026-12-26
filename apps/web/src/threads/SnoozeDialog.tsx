@@ -2,7 +2,7 @@
 import { useId, useState } from "react";
 import { Settings2 } from "@w-code/icons";
 import { inputDate, inputTime, snoozeAt, snoozeFor } from "@w-code/preferences/snooze";
-import { Modal } from "../ui/dialogs";
+import { DialogActions, DialogButton, Modal } from "../ui/dialogs";
 import { Segments } from "../ui/Segments";
 import { Select } from "../ui/Select";
 import { TextField } from "../ui/TextField";
@@ -134,9 +134,9 @@ export function SnoozeDialog({
             </p>
           )}
         </div>
-        <div className="wc-confirm-actions">
-          <button
-            type="button"
+        <DialogActions>
+          <DialogButton
+            variant="muted"
             className="th-snooze-options"
             onClick={() => {
               close();
@@ -145,14 +145,12 @@ export function SnoozeDialog({
           >
             <Settings2 />
             Edit snooze options
-          </button>
-          <button type="button" onClick={close}>
-            Cancel
-          </button>
-          <button type="submit" className="wc-primary">
+          </DialogButton>
+          <DialogButton onClick={close}>Cancel</DialogButton>
+          <DialogButton type="submit" variant="primary">
             Snooze
-          </button>
-        </div>
+          </DialogButton>
+        </DialogActions>
       </form>
     </Modal>
   );

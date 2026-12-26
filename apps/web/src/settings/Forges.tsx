@@ -11,7 +11,7 @@ import {
 } from "@w-code/forges/services";
 import { t } from "../i18n";
 import { call } from "../app/api";
-import { ConfirmDialog, Modal } from "../ui/dialogs";
+import { ConfirmDialog, DialogActions, DialogButton, Modal } from "../ui/dialogs";
 import { TextField } from "../ui/TextField";
 import { Row } from "./Controls";
 import "./forges.css";
@@ -126,14 +126,12 @@ function SignInDialog({
           </label>
           {failure && <p role="alert">{failure}</p>}
         </div>
-        <div className="wc-confirm-actions" aria-busy={busy}>
-          <button type="button" onClick={close}>
-            Cancel
-          </button>
-          <button className="wc-primary" aria-disabled={busy}>
+        <DialogActions busy={busy}>
+          <DialogButton onClick={close}>Cancel</DialogButton>
+          <DialogButton type="submit" variant="primary" aria-disabled={busy}>
             {busy ? "Signing in…" : "Sign in"}
-          </button>
-        </div>
+          </DialogButton>
+        </DialogActions>
       </form>
     </Modal>
   );

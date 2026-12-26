@@ -3,7 +3,7 @@ import { GitPullRequest, LoaderCircle, Sparkles } from "@w-code/icons";
 import type { Thread } from "@w-code/contracts";
 import { pullRef, type PullDraft, type PullLink } from "@w-code/pulls/model";
 import { Checkbox } from "../ui/Checkbox";
-import { Modal } from "../ui/dialogs";
+import { DialogActions, DialogButton, Modal } from "../ui/dialogs";
 import { Select } from "../ui/Select";
 import { TextArea, TextField } from "../ui/TextField";
 import { useWorkspace } from "../app/workspace";
@@ -144,10 +144,10 @@ export function PullDialog({ thread, uncommitted, link, open, refresh, close }: 
           </p>
           {stacked && <p role="status">{stacked}</p>}
         </div>
-        <div className="wc-confirm-actions">
-          <button onClick={close}>Close</button>
-          <button
-            className="wc-primary"
+        <DialogActions>
+          <DialogButton onClick={close}>Close</DialogButton>
+          <DialogButton
+            variant="primary"
             data-initial-focus
             onClick={() => {
               close();
@@ -155,8 +155,8 @@ export function PullDialog({ thread, uncommitted, link, open, refresh, close }: 
             }}
           >
             Open pull request
-          </button>
-        </div>
+          </DialogButton>
+        </DialogActions>
       </Modal>
     );
   return (
@@ -256,9 +256,8 @@ export function PullDialog({ thread, uncommitted, link, open, refresh, close }: 
           )}
           {problem && <p role="alert">{problem}</p>}
         </div>
-        <div className="wc-confirm-actions" aria-busy={saving || loading}>
-          <button
-            type="button"
+        <DialogActions busy={saving || loading}>
+          <DialogButton
             className="changes-generate"
             data-tip={typed ? "Clear the title or the description first." : undefined}
             disabled={!writing && (loading || saving || !found.commits || typed)}
@@ -266,15 +265,13 @@ export function PullDialog({ thread, uncommitted, link, open, refresh, close }: 
           >
             {writing ? <LoaderCircle className="spin" /> : <Sparkles />}
             {writing ? "Stop generating" : "Generate text"}
-          </button>
-          <button type="button" onClick={leave}>
-            Cancel
-          </button>
-          <button className="wc-primary" disabled={!ready}>
+          </DialogButton>
+          <DialogButton onClick={leave}>Cancel</DialogButton>
+          <DialogButton type="submit" variant="primary" disabled={!ready}>
             <GitPullRequest />
             {saving ? "Creating…" : "Push & create"}
-          </button>
-        </div>
+          </DialogButton>
+        </DialogActions>
       </form>
     </Modal>
   );

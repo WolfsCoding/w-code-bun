@@ -4,7 +4,7 @@ import type { Thread } from "@w-code/contracts";
 import type { GuestAction, GuestFile, GuestLink, GuestReply } from "@w-code/remote/types";
 import { call, guestFile, hostChanges } from "../app/api";
 import { Checkbox } from "../ui/Checkbox";
-import { Modal } from "../ui/dialogs";
+import { DialogActions, DialogButton, Modal } from "../ui/dialogs";
 import { Select } from "../ui/Select";
 import { Row } from "./Connections";
 import "./guests.css";
@@ -134,19 +134,19 @@ export function ShareThread({ thread, close }: { thread: Thread; close: () => vo
         )}
         {error && <p role="alert">{error}</p>}
       </div>
-      <div className="wc-confirm-actions">
-        <button onClick={close}>{urls ? "Done" : "Cancel"}</button>
-        {urls?.map(({ url, kind }) => (
-          <button key={url} className="wc-primary" onClick={() => copy(url)}>
+      <DialogActions>
+        <DialogButton onClick={close}>{urls ? "Done" : "Cancel"}</DialogButton>
+        {urls?.map(({ url }) => (
+          <DialogButton key={url} variant="primary" onClick={() => copy(url)}>
             {copied === url ? "Copied" : urls.length > 1 ? "Copy " + new URL(url).hostname : "Copy link"}
-          </button>
+          </DialogButton>
         ))}
         {!urls && (
-          <button className="wc-primary" onClick={share}>
+          <DialogButton variant="primary" onClick={share}>
             Create link
-          </button>
+          </DialogButton>
         )}
-      </div>
+      </DialogActions>
     </Modal>
   );
 }

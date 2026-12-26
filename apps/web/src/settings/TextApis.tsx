@@ -5,7 +5,7 @@ import type { TextApi, TextApiInput } from "@w-code/contracts";
 import { t } from "../i18n";
 import { call } from "../app/api";
 import { usePolicy } from "../policy/Managed";
-import { ConfirmDialog, Modal } from "../ui/dialogs";
+import { ConfirmDialog, DialogActions, DialogButton, Modal } from "../ui/dialogs";
 import { Select, SuggestInput } from "../ui/Select";
 import { TextField } from "../ui/TextField";
 import { Group, Row } from "./Controls";
@@ -157,14 +157,12 @@ function TextApiDialog({
           {custom && !saved && field("label", t("Label (optional)"), t("The address's host name"))}
           {problem && <p role="alert">{problem}</p>}
         </div>
-        <div className="wc-confirm-actions">
-          <button type="button" onClick={close}>
-            {t("Cancel")}
-          </button>
-          <button className="wc-primary" aria-disabled={!!busy}>
+        <DialogActions>
+          <DialogButton onClick={close}>{t("Cancel")}</DialogButton>
+          <DialogButton type="submit" variant="primary" aria-disabled={!!busy}>
             {busy === "saving" ? t("Checking…") : saved ? t("Save") : t("Add generator")}
-          </button>
-        </div>
+          </DialogButton>
+        </DialogActions>
       </form>
     </Modal>
   );

@@ -3,7 +3,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { CloudUpload } from "@w-code/icons";
 import { call } from "../app/api";
 import { useWorkspace } from "../app/workspace";
-import { Modal } from "../ui/dialogs";
+import { DialogActions, DialogButton, Modal } from "../ui/dialogs";
 import { Select } from "../ui/Select";
 import { TextField } from "../ui/TextField";
 
@@ -69,16 +69,16 @@ export function PublishDialog({
             {branch} is now in {published} on GitHub.
           </p>
         </div>
-        <div className="wc-confirm-actions">
-          <button onClick={close}>Close</button>
-          <button
-            className="wc-primary"
+        <DialogActions>
+          <DialogButton onClick={close}>Close</DialogButton>
+          <DialogButton
+            variant="primary"
             data-initial-focus
             onClick={() => window.open("https://github.com/" + published, "_blank", "noopener")}
           >
             Open on GitHub
-          </button>
-        </div>
+          </DialogButton>
+        </DialogActions>
       </Modal>
     );
   return (
@@ -118,15 +118,15 @@ export function PublishDialog({
           )}
           {problem && <p role="alert">{problem}</p>}
         </div>
-        <div className="wc-confirm-actions" aria-busy={saving}>
-          <button type="button" disabled={saving} onClick={close}>
+        <DialogActions busy={saving}>
+          <DialogButton disabled={saving} onClick={close}>
             Cancel
-          </button>
-          <button className="wc-primary" disabled={saving || !account || !name.trim()}>
+          </DialogButton>
+          <DialogButton type="submit" variant="primary" disabled={saving || !account || !name.trim()}>
             <CloudUpload />
             {saving ? "Publishing…" : "Publish"}
-          </button>
-        </div>
+          </DialogButton>
+        </DialogActions>
       </form>
     </Modal>
   );

@@ -3,7 +3,7 @@ import type { CliInfo } from "@w-code/agents/clis";
 import { providerInfo } from "@w-code/agents/providers";
 import type { ShownAccount } from "../agents/accounts";
 import { CliOutput, useCliRun } from "../agents/CliOutput";
-import { Modal } from "../ui/dialogs";
+import { DialogActions, DialogButton, Modal } from "../ui/dialogs";
 
 type Props = {
   account: ShownAccount;
@@ -56,16 +56,16 @@ export function CliDialog({ account, info, ended, close }: Props) {
           ))}
         {!running && !shown.length && <p>There is nothing to run for this account.</p>}
       </div>
-      <div className="wc-confirm-actions">
+      <DialogActions>
         {running && (
-          <button className="wc-danger" onClick={stop}>
+          <DialogButton variant="danger" onClick={stop}>
             Stop
-          </button>
+          </DialogButton>
         )}
-        <button data-initial-focus onClick={close}>
+        <DialogButton data-initial-focus onClick={close}>
           Close
-        </button>
-      </div>
+        </DialogButton>
+      </DialogActions>
     </Modal>
   );
 }
