@@ -270,7 +270,10 @@ export function agentTools(deps: Deps): AgentTool[] {
       offered: notDelegate,
       async run({ prompt, project, ...args }, caller) {
         const thread = await create(prompt, args, caller, projectOf(project, caller), "thread");
-        await threads.start(thread, prompt, await titleOf(caller), { created: true });
+        await threads.start(thread, prompt, await titleOf(caller), {
+          fromThread: caller.thread,
+          created: true,
+        });
         return { thread: thread.id, title: thread.title, state: "working" };
       },
     }),
@@ -302,7 +305,7 @@ export function agentTools(deps: Deps): AgentTool[] {
         const from = await titleOf(caller);
         if (thread.agent === "delegate" && thread.parent === caller.thread)
           await threads.delegate(caller.thread, thread, message, from, false);
-        else await threads.start(thread, message, from);
+        else await threads.start(thread, message, from, { fromThread: caller.thread });
         return { thread: id, sent: "as a new turn" };
       },
     }),

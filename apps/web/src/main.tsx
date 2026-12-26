@@ -2639,6 +2639,11 @@ export function Workbench({ info }: { info: Info }) {
                   cancel={() => call("cancel", chatThread.id).catch(report)}
                   fork={(through) => fork(chatThread, through)}
                   openParent={() => select(chatThread.parent!)}
+                  openSender={(id) =>
+                    state.threads.some((x) => x.id === id && !x.archivedAt)
+                      ? () => select(id)
+                      : undefined
+                  }
                   askAside={s && ((question) => askAside(chatThread, question))}
                   tools={
                     listed &&

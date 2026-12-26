@@ -139,11 +139,13 @@ try {
   await notes.locator(".tb-open").click();
   await chat.getByText("Shortened.", { exact: true }).waitFor();
   await chat.getByText("The notes are in NOTES.md.", { exact: true }).waitFor();
-  assert.equal(await chat.getByText("From Improve project search").count(), 2);
+  assert.equal(await chat.getByRole("button", { name: "Improve project search" }).count(), 2);
   await capture("message");
 
+  // Its name opens the thread it is from.
+  await chat.getByRole("button", { name: "Improve project search" }).last().click();
+
   // In Supervised the user is asked in the thread, and only then is anything sent to GitHub.
-  await rows("Improve project search").locator(".tb-open").click();
   await page.keyboard.press("Control+Shift+A");
   await page.getByRole("menuitemradio", { name: "Supervised" }).click();
   await send('CALL create_issue {"title":"Search ignores accents","body":"Found while testing."}');
@@ -218,7 +220,7 @@ try {
   assert.equal(await notes.count(), 1);
   await notes.locator(".tb-open").click();
   assert.equal(await chat.getByText("Shortened.", { exact: true }).count(), 1);
-  assert.equal(await chat.getByText("From Improve project search").count(), 2);
+  assert.equal(await chat.getByRole("button", { name: "Improve project search" }).count(), 2);
   assert.deepEqual(errors, []);
   console.log("Agent tools verified. Screenshots in " + shots);
 } catch (error) {

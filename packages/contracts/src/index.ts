@@ -107,6 +107,8 @@ export type Message = {
   text: string;
   /** The title of the thread whose agent sent this message. The user sent the others. */
   from?: string;
+  /** The id of that thread. Missing when a script or an outside agent sent it. */
+  fromThread?: string;
   turnId?: string;
   createdAt?: number;
   finishedAt?: number;
@@ -502,7 +504,7 @@ export type ActiveTurn = Pick<
   fresh?: true;
 };
 /** A turn an agent started. `from` is the title of the thread that agent works in. */
-export type AgentTurn = ActiveTurn & { from: string };
+export type AgentTurn = ActiveTurn & Required<Pick<Message, "from">> & Pick<Message, "fromThread">;
 /** What agents did in the app since the workbench last asked. */
 export type AgentEvents = {
   version: number;

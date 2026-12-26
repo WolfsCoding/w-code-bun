@@ -180,6 +180,8 @@ type ChatProps = {
   /** Absent where there is no terminal to run them in. */
   projectActions?: ComponentProps<typeof ActionButtons>;
   openParent: () => void;
+  /** Opens the thread an agent sent a message from. Undefined when it is gone. */
+  openSender?: (id: string) => (() => void) | undefined;
   /** Shown above the message box. */
   notice?: React.ReactNode;
   /** A `Banner` on the message box. */
@@ -366,6 +368,7 @@ export function Chat(props: ChatProps) {
       root: ws.root,
       open: (path: string, line?: number) => latest.current.open(path, line),
       fork: (through?: number) => latest.current.fork(through),
+      openSender: (id: string) => latest.current.openSender?.(id),
       view: (items: Attachment[], index: number) => setViewed({ items, index }),
       quoteMissing: () => warn("The quoted reply is not in this thread."),
       onReviewTurn: props.onReviewTurn

@@ -228,7 +228,7 @@
   border-radius: 4px;
 }
 .chat-log .chat-markdown a:where(:not(.chat-mention)),
-.chat-log .chat-markdown .chat-link {
+.chat-log :is(.chat-markdown, .chat-bubble) .chat-link {
   display: inline;
   padding: 0;
   min-height: 0;
@@ -236,7 +236,7 @@
   text-decoration: none;
   font: inherit;
 }
-.chat-log .chat-markdown :is(a, .chat-link):hover {
+.chat-log :is(.chat-markdown, .chat-bubble) :is(a, .chat-link):hover {
   text-decoration: underline;
 }
 .chat-log .chat-code,
