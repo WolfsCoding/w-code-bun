@@ -223,6 +223,7 @@ main {
   min-height: 0;
 }
 .divider {
+  position: relative;
   width: 4px;
   flex: none;
   cursor: col-resize;
@@ -234,6 +235,13 @@ main {
   width: var(--pane-gap);
   padding: 0 1px;
   background-clip: content-box;
+}
+/* Easier to grab than it looks. */
+.divider::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset: 0 -2px;
 }
 .divider:hover,
 .divider:active {
