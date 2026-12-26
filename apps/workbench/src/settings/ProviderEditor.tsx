@@ -16,13 +16,14 @@ import { t } from "../i18n";
 import { Held, ManagedBy } from "../policy/Managed";
 import { Alert } from "../ui/Alert";
 import { Button } from "../ui/Button";
+import { ColorPicker } from "../ui/ColorPicker";
 import { CommandLine } from "../ui/CommandLine";
 import { ConfirmDialog, type Confirmation, type MenuItem } from "../ui/dialogs";
 import { MenuButton } from "../ui/MenuButton";
 import { useSaveMark } from "../ui/SaveMark";
-import { AccentColorPicker } from "./AccentColorPicker";
 import { summary, versionLabel } from "./AccountStatus";
-import { Group, ModelInput, Row, Switch, TextInput, type ControlProps } from "./Controls";
+import { Switch } from "../ui/Switch";
+import { Group, ModelInput, Row, TextInput, type ControlProps } from "./Controls";
 import { CircleArrowUp } from "./icons";
 import { commands, ProviderFields } from "./ProviderFields";
 import { ProviderLogo } from "./ProviderLogo";
@@ -153,9 +154,9 @@ export function ProviderEditor({ controller, setup, others, change }: Props) {
         {allowed && (
           <span className="pref-control">
             <Switch
-              title={t("Enable {name}", { name })}
-              value={account.enabled}
-              update={(enabled) => void change({ enabled }).catch(() => {})}
+              label={t("Enable {name}", { name })}
+              checked={account.enabled}
+              onChange={(enabled) => void change({ enabled }).catch(() => {})}
             />
           </span>
         )}
@@ -259,10 +260,11 @@ export function ProviderEditor({ controller, setup, others, change }: Props) {
               description={t("Shown in the model picker and in threads.")}
               mark={look.mark}
             >
-              <AccentColorPicker
-                name={name}
+              <ColorPicker
+                label={t("Accent")}
                 value={account.color}
-                save={(color) => look.save(() => change({ color }))}
+                onChange={(color, settled) => settled && look.save(() => change({ color }))}
+                onClear={() => look.save(() => change({ color: undefined }))}
               />
               <TextInput
                 label={t("Display name")}

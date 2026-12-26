@@ -13,7 +13,10 @@ import type {
   RelayState,
 } from "@w-code/remote/types";
 import { call, signOut } from "../app/api";
+import { Segments } from "../ui/Segments";
 import { Select } from "../ui/Select";
+import { Switch } from "../ui/Switch";
+import { TextField } from "../ui/TextField";
 import { Row } from "./Connections";
 import "./access.css";
 
@@ -225,9 +228,9 @@ function Relay({ relay, act }: { relay?: RelayState; act: (action: AccessAction)
           setKey("");
         }}
       >
-        <input
+        <TextField
+          size="sm"
           autoFocus
-          className="fill"
           aria-label="Relay address"
           placeholder="https://relay.example.com"
           spellCheck={false}
@@ -235,8 +238,8 @@ function Relay({ relay, act }: { relay?: RelayState; act: (action: AccessAction)
           value={url}
           onChange={(event) => setUrl(event.target.value)}
         />
-        <input
-          className="fill"
+        <TextField
+          size="sm"
           type="password"
           aria-label="Access key"
           placeholder="Access key"
@@ -298,17 +301,12 @@ export function RemoteAccess({ tick }: { tick: ConnectSnapshot }) {
                 <code key={url}>{url}</code>
               ))}
           </div>
-          <span className="wc-segments" role="group" aria-label="Network access">
-            {modes.map(([mode, label]) => (
-              <button
-                key={mode}
-                aria-pressed={data.network === mode}
-                onClick={() => act({ type: "network", mode })}
-              >
-                {label}
-              </button>
-            ))}
-          </span>
+          <Segments
+            label="Network access"
+            value={data.network}
+            options={modes}
+            onChange={(mode) => act({ type: "network", mode })}
+          />
         </div>
         <Row
           title="Tailscale HTTPS"
@@ -318,12 +316,11 @@ export function RemoteAccess({ tick }: { tick: ConnectSnapshot }) {
               : tailscaleDetail[tailscale.state]
           }
         >
-          <button
-            role="switch"
-            aria-label="Tailscale HTTPS"
+          <Switch
+            label="Tailscale HTTPS"
             disabled={tailscale.state !== "ready" && !data.tailscaleServe}
-            aria-checked={data.tailscaleServe}
-            onClick={() => act({ type: "tailscaleServe", on: !data.tailscaleServe })}
+            checked={data.tailscaleServe}
+            onChange={(on) => act({ type: "tailscaleServe", on })}
           />
         </Row>
         <Relay relay={data.relay} act={act} />
@@ -332,17 +329,12 @@ export function RemoteAccess({ tick }: { tick: ConnectSnapshot }) {
             <strong>Phone alerts</strong>
             <p>{alertDetail[data.alerts]}</p>
           </div>
-          <span className="wc-segments" role="group" aria-label="Phone alerts">
-            {alertModes.map(([mode, label]) => (
-              <button
-                key={mode}
-                aria-pressed={data.alerts === mode}
-                onClick={() => act({ type: "alerts", mode })}
-              >
-                {label}
-              </button>
-            ))}
-          </span>
+          <Segments
+            label="Phone alerts"
+            value={data.alerts}
+            options={alertModes}
+            onChange={(mode) => act({ type: "alerts", mode })}
+          />
         </div>
         <Row
           title="Dev servers"
@@ -352,11 +344,10 @@ export function RemoteAccess({ tick }: { tick: ConnectSnapshot }) {
               : "Let paired devices open the dev servers that run on this computer, in the built-in browser or through a forwarded port."
           }
         >
-          <button
-            role="switch"
-            aria-label="Dev servers"
-            aria-checked={data.devServers}
-            onClick={() => act({ type: "devServers", on: !data.devServers })}
+          <Switch
+            label="Dev servers"
+            checked={data.devServers}
+            onChange={(on) => act({ type: "devServers", on })}
           />
         </Row>
         {devices.map((device) => {

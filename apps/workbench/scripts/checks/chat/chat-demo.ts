@@ -851,7 +851,7 @@ try {
   console.log("Question geometry", JSON.stringify(questionCard));
   assert.deepEqual(
     [questionCard.x, questionCard.y, questionCard.width, questionCard.height].map(Math.round),
-    [1001, 543, 484, 233],
+    [1001, 545, 484, 231],
   );
   await capture("question");
   const skip = questions.getByRole("button", { name: "Skip" });

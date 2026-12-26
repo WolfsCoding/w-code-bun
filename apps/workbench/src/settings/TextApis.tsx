@@ -7,6 +7,7 @@ import { call } from "../app/api";
 import { usePolicy } from "../policy/Managed";
 import { ConfirmDialog, Modal } from "../ui/dialogs";
 import { Select, SuggestInput } from "../ui/Select";
+import { TextField } from "../ui/TextField";
 import { Group, Row } from "./Controls";
 
 const services = {
@@ -76,7 +77,7 @@ function TextApiDialog({
   const field = (key: keyof typeof draft, label: string, placeholder = "", type = "text") => (
     <label className="pj-picker-field st-field">
       <span className="pj-picker-label">{label}</span>
-      <input
+      <TextField
         type={type}
         autoComplete="off"
         spellCheck={false}

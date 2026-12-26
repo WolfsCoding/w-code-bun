@@ -5,6 +5,7 @@ import type { Parents, RootContent } from "mdast";
 import { ChevronRight } from "@w-code/icons";
 import { findMentions } from "@w-code/protocol/mentions";
 import { pullReference } from "@w-code/pulls/model";
+import { Checkbox } from "../../ui/Checkbox";
 import { ActionMenu } from "../../ui/popover";
 import { nameOf } from "../../app/state";
 import { usePreferences } from "../../settings/context";
@@ -200,6 +201,7 @@ export const components: Components = {
       {children}
     </details>
   ),
+  input: ({ checked }) => <Checkbox size="sm" checked={!!checked} disabled />,
   summary: ({ children }) => (
     <summary>
       <ChevronRight />

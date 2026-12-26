@@ -4,6 +4,7 @@ import type { LocalServer } from "@w-code/browser/types";
 import type { ConnectSnapshot } from "@w-code/connect/types";
 import type { Machine, MachineAction, MachineReply } from "@w-code/remote/types";
 import { call } from "../app/api";
+import { TextField } from "../ui/TextField";
 import { Row, type Context } from "./Connections";
 import { MachinePorts } from "./Ports";
 import "./access.css";
@@ -230,8 +231,8 @@ function Field({
           submit(value);
         }}
       >
-        <input
-          className="fill"
+        <TextField
+          size="sm"
           aria-label={title}
           placeholder={placeholder}
           spellCheck={false}

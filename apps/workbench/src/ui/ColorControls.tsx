@@ -1,17 +1,17 @@
 import { useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import { t } from "../i18n";
-import { unit, type Hsv } from "./color";
+import { moveThumb, unit, type Hsv } from "./color";
 import "./controls.css";
 
 type Props<Value> = {
   label: string;
   value: Value;
-  onChange: (value: Value) => void;
+  onChange: (value: Value, dragging: boolean) => void;
   /** Called when a drag ends. */
-  onEnd?: () => void;
+  onEnd: () => void;
 };
 
-function useDrag(update: (x: number, y: number) => void, onEnd?: () => void) {
+function useDrag(update: (x: number, y: number) => void, onEnd: () => void) {
   const thumb = useRef<HTMLSpanElement>(null);
   const grip = useRef<{ id: number; x: number; y: number; width: number; height: number }>(undefined);
   const [dragging, setDragging] = useState(false);
@@ -28,7 +28,7 @@ function useDrag(update: (x: number, y: number) => void, onEnd?: () => void) {
     if (grip.current?.id !== e.pointerId) return;
     grip.current = undefined;
     setDragging(false);
-    onEnd?.();
+    onEnd();
   }
   return {
     thumb,
@@ -46,7 +46,7 @@ function useDrag(update: (x: number, y: number) => void, onEnd?: () => void) {
           width: box.width,
           height: box.height,
         };
-        (e.currentTarget.querySelector("input") ?? e.currentTarget).focus({ preventScroll: true });
+        e.currentTarget.focus({ preventScroll: true });
         e.currentTarget.setPointerCapture(e.pointerId);
         setDragging(true);
         if (!box.width) move(e);
@@ -59,54 +59,34 @@ function useDrag(update: (x: number, y: number) => void, onEnd?: () => void) {
   };
 }
 
-/** T3 Code's ColorSaturationValuePlane. */
 export function ColorPlane({ label, value, onChange, onEnd }: Props<Hsv>) {
-  const { thumb, dragging, handlers } = useDrag((s, y) => onChange({ ...value, s, v: 1 - y }), onEnd);
-  function press(e: KeyboardEvent, axis: "s" | "v") {
-    const step = e.shiftKey ? 0.1 : 0.02;
-    const next = {
-      ArrowRight: value[axis] + step,
-      ArrowUp: value[axis] + step,
-      ArrowLeft: value[axis] - step,
-      ArrowDown: value[axis] - step,
-      Home: 0,
-      End: 1,
-    }[e.key];
-    if (next === undefined) return;
-    e.preventDefault();
-    onChange({ ...value, [axis]: unit(next) });
-  }
-  const percent = { s: Math.round(value.s * 100), v: Math.round(value.v * 100) };
+  const { thumb, dragging, handlers } = useDrag(
+    (s, y) => onChange({ ...value, s, v: 1 - y }, true),
+    onEnd,
+  );
+  const saturation = Math.round(value.s * 100);
   return (
     <div
       className="wc-plane"
-      role="group"
-      aria-label={t("{label} saturation and brightness", { label })}
+      role="slider"
+      tabIndex={0}
+      aria-label={label}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={saturation}
+      aria-valuetext={t("Saturation {saturation}%, brightness {brightness}%", {
+        saturation,
+        brightness: Math.round(value.v * 100),
+      })}
       style={{ backgroundColor: `hsl(${value.h} 100% 50%)` }}
+      onKeyDown={(e) => {
+        const next = moveThumb(value, e.key, e.shiftKey);
+        if (!next) return;
+        e.preventDefault();
+        onChange(next, false);
+      }}
       {...handlers}
     >
-      {(["s", "v"] as const).map((axis) => (
-        <label key={axis}>
-          <input
-            type="range"
-            min={0}
-            max={100}
-            step="any"
-            value={value[axis] * 100}
-            aria-label={
-              axis === "s" ? t("{label} saturation", { label }) : t("{label} brightness", { label })
-            }
-            aria-valuetext={percent[axis] + "%"}
-            onKeyDown={(e) => press(e, axis)}
-            onChange={(e) => onChange({ ...value, [axis]: e.target.valueAsNumber / 100 })}
-          />
-          <span aria-hidden="true">
-            {axis === "s"
-              ? t("Saturation {percent}%", { percent: percent.s })
-              : t("Brightness {percent}%", { percent: percent.v })}
-          </span>
-        </label>
-      ))}
       <span
         ref={thumb}
         className="wc-thumb"
@@ -117,9 +97,8 @@ export function ColorPlane({ label, value, onChange, onEnd }: Props<Hsv>) {
   );
 }
 
-/** T3 Code's ColorHueSlider. */
 export function HueSlider({ label, value, onChange, onEnd }: Props<number>) {
-  const { thumb, dragging, handlers } = useDrag((x) => onChange(x * 360), onEnd);
+  const { thumb, dragging, handlers } = useDrag((x) => onChange(x * 360, true), onEnd);
   function press(e: KeyboardEvent) {
     const step = e.shiftKey ? 10 : 1;
     const next = {
@@ -132,7 +111,7 @@ export function HueSlider({ label, value, onChange, onEnd }: Props<number>) {
     }[e.key];
     if (next === undefined) return;
     e.preventDefault();
-    onChange(next < 0 || next > 360 ? (next + 360) % 360 : next);
+    onChange(next < 0 || next > 360 ? (next + 360) % 360 : next, false);
   }
   return (
     <div

@@ -11,7 +11,9 @@ import { counted, t } from "../i18n";
 import { Button } from "../ui/Button";
 import { ConfirmDialog } from "../ui/dialogs";
 import { MenuButton } from "../ui/MenuButton";
-import { Choice, Group, Switch } from "./Controls";
+import { Switch } from "../ui/Switch";
+import { TextField } from "../ui/TextField";
+import { Choice, Group } from "./Controls";
 
 type Custom = { id: string; name: string; like?: string };
 type EditorProps = {
@@ -42,8 +44,8 @@ function ModelEditor({ entry, reported, save, cancel }: EditorProps) {
     >
       <label>
         {t("Display name")}
-        <input
-          type="text"
+        <TextField
+          size="sm"
           autoFocus
           autoComplete="off"
           spellCheck={false}
@@ -173,11 +175,11 @@ function ModelRow(props: RowProps) {
         }
       >
         <Switch
-          small
-          title={t("Show {name} in the model picker", { name })}
-          value={!hidden}
+          size="sm"
+          label={t("Show {name} in the model picker", { name })}
+          checked={!hidden}
           disabled={custom}
-          update={show}
+          onChange={show}
         />
       </span>
     </div>
@@ -355,8 +357,8 @@ export function ProviderModels({ account, prefs, extendable, write }: Props) {
           <div className="model-new">
             <label>
               {t("Model ID")}
-              <input
-                type="text"
+              <TextField
+                size="sm"
                 autoFocus
                 aria-invalid={!!problem}
                 placeholder={examples[account.provider]}
@@ -389,8 +391,8 @@ export function ProviderModels({ account, prefs, extendable, write }: Props) {
         )}
         {filterable && (
           <div className="model-bar">
-            <input
-              type="text"
+            <TextField
+              size="sm"
               aria-label={t("Filter models")}
               placeholder={t("Filter models")}
               autoComplete="off"

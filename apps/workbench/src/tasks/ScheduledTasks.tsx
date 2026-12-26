@@ -7,7 +7,8 @@ import { onClock, onOpened } from "@w-code/tasks/schedule";
 import { call, callIn } from "../app/api";
 import { ConfirmDialog } from "../ui/dialogs";
 import { t } from "../i18n";
-import { Group, Row, Switch } from "../settings/Controls";
+import { Group, Row } from "../settings/Controls";
+import { Switch } from "../ui/Switch";
 import type { SettingsController } from "../settings/preferences";
 import type { ProjectActions } from "../app/workspace";
 import { Deliveries } from "./Deliveries";
@@ -157,9 +158,9 @@ export function ScheduledTasks(props: Props) {
           description={text.paused()}
         >
           <Switch
-            title={text.pause()}
-            value={paused}
-            update={(value) => apply(call("pauseTasks", value))}
+            label={text.pause()}
+            checked={paused}
+            onChange={(value) => apply(call("pauseTasks", value))}
           />
         </Row>
         {tasks.map((task) => (
@@ -176,9 +177,11 @@ export function ScheduledTasks(props: Props) {
             <div className="pref-control pj-controls">
               {task.schedule.kind !== "manual" && (
                 <Switch
-                  title={t("Run {name} on its schedule", { name: task.name })}
-                  value={task.enabled}
-                  update={(enabled) => apply(call("saveTask", { ...settings(task), enabled }, task.id))}
+                  label={t("Run {name} on its schedule", { name: task.name })}
+                  checked={task.enabled}
+                  onChange={(enabled) =>
+                    apply(call("saveTask", { ...settings(task), enabled }, task.id))
+                  }
                 />
               )}
               {task.runs.some(active) ? (

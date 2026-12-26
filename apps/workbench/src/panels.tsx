@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { RefreshCw, Search, FlaskConical, Braces, ScanEye, Eraser } from "@w-code/icons";
+import { RefreshCw, FlaskConical, Braces, ScanEye, Eraser } from "@w-code/icons";
 import { available, parseExtension, type Extension } from "@w-code/extensions";
 import type { FileGroups } from "@w-code/preferences/fileGroups";
 import type { Info, State, Repo, Thread } from "@w-code/protocol";
@@ -18,6 +18,7 @@ import { FileIcon } from "./explorer/FileIcon";
 import { DevicesPanel } from "./devices/DevicesPanel";
 import type { DeviceControls } from "./devices/useDevices";
 import { notAllowed, usePolicy } from "./policy/Managed";
+import { SearchField } from "./ui/TextField";
 export { FileIcon };
 
 type GlobalProps = {
@@ -85,15 +86,13 @@ function Store({ state, change, activate, error }: GlobalProps) {
   }
   return (
     <>
-      <div className="field">
-        <Search />
-        <input
-          autoFocus
-          value={q}
-          placeholder="Search the extension store"
-          onChange={(e) => set(e.target.value)}
-        />
-      </div>
+      <SearchField
+        className="store-search"
+        autoFocus
+        value={q}
+        placeholder="Search the extension store"
+        onChange={(e) => set(e.target.value)}
+      />
       <div className="row filters">
         <button className={!filter ? "selected" : ""} onClick={() => setFilter(false)}>
           Browse

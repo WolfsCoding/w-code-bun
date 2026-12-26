@@ -10,8 +10,10 @@ import {
 } from "@w-code/icons";
 import type { LinePlace, PullComment, PullDetail, PullThread, ReviewVerdict } from "@w-code/pulls/model";
 import type { Act } from "./Actions";
+import { Radio } from "../ui/Checkbox";
 import { ConfirmDialog, Modal } from "../ui/dialogs";
 import { RemoteMarkdown } from "../ui/RemoteMarkdown";
+import { TextArea } from "../ui/TextField";
 import { Menu, Person, Signal, Time } from "./Controls";
 import { RemarkTools } from "./Handoff";
 import { ReactionBar } from "./Reactions";
@@ -91,7 +93,7 @@ export function Composer({
         post(send);
       }}
     >
-      <textarea
+      <TextArea
         aria-label={label}
         placeholder={label}
         autoFocus={!!cancel}
@@ -460,7 +462,7 @@ function ReviewDialog({ item, act, close }: { item: PullDetail; act: Act; close:
           </p>
         )}
         <div className="pr-composer">
-          <textarea
+          <TextArea
             aria-label="Review summary"
             placeholder={
               ready ? "Summarize your review (optional)" : "Summarize your review or add line comments"
@@ -474,12 +476,7 @@ function ReviewDialog({ item, act, close }: { item: PullDetail; act: Act; close:
         <fieldset disabled={busy} aria-label="Verdict">
           {item.verdicts.map((value) => (
             <label key={value}>
-              <input
-                type="radio"
-                name="verdict"
-                checked={value === verdict}
-                onChange={() => pick(value)}
-              />
+              <Radio name="verdict" checked={value === verdict} onChange={() => pick(value)} />
               {verdictLabels[value][0]}
               <small>{verdictLabels[value][1]}</small>
             </label>

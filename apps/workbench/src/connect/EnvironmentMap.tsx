@@ -1,16 +1,7 @@
-import {
-  CircleHelp,
-  Maximize,
-  Minus,
-  Monitor,
-  PanelTop,
-  Pin,
-  Plus,
-  Search,
-  Server,
-} from "@w-code/icons";
+import { CircleHelp, Maximize, Minus, Monitor, PanelTop, Pin, Plus, Server } from "@w-code/icons";
 import { useRef, useState, type ReactNode } from "react";
 import type { ConnectSnapshot, Machine, Presence } from "@w-code/connect/types";
+import { SearchField } from "../ui/TextField";
 
 export const statusLabel: Record<Presence, string> = {
   online: "Reachable",
@@ -64,29 +55,27 @@ export function EnvironmentMap({
   return (
     <>
       <div className="wc-tools">
-        <label className="wc-search">
-          <Search />
-          <input
-            type="search"
-            aria-label="Find a machine"
-            placeholder="Find a machine"
-            value={query}
-            onChange={(e) => search(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Escape" && query) {
-                e.preventDefault();
-                search("");
-              }
-              if (e.key === "Enter" && matches.length) {
-                e.preventDefault();
-                select(matches[0].id);
-                canvas.current
-                  ?.querySelectorAll<HTMLButtonElement>(".wc-node")
-                  [machines.indexOf(matches[0])]?.focus();
-              }
-            }}
-          />
-        </label>
+        <SearchField
+          size="sm"
+          type="search"
+          aria-label="Find a machine"
+          placeholder="Find a machine"
+          value={query}
+          onChange={(e) => search(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape" && query) {
+              e.preventDefault();
+              search("");
+            }
+            if (e.key === "Enter" && matches.length) {
+              e.preventDefault();
+              select(matches[0].id);
+              canvas.current
+                ?.querySelectorAll<HTMLButtonElement>(".wc-node")
+                [machines.indexOf(matches[0])]?.focus();
+            }
+          }}
+        />
         <p role="status">
           {query.trim() &&
             (matches.length === 0

@@ -1,6 +1,7 @@
 import type { Model } from "@w-code/agents/catalog";
 import { shownOptions, type OptionValue } from "@w-code/agents/agentOptions";
 import type { Thread } from "@w-code/protocol";
+import { Checkbox } from "../ui/Checkbox";
 import { Select } from "../ui/Select";
 
 /** What an ACP agent offers besides its reasoning levels, below them in the model picker. */
@@ -38,11 +39,7 @@ export function AgentOptions({
           </div>
         ) : (
           <label key={id} data-tip={description}>
-            <input
-              type="checkbox"
-              checked={value === true}
-              onChange={(e) => set(id, e.target.checked)}
-            />
+            <Checkbox checked={value === true} onChange={(e) => set(id, e.target.checked)} />
             {name}
           </label>
         ),

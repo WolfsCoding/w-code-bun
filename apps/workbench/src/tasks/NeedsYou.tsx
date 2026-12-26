@@ -3,6 +3,7 @@ import type { StepRun, TaskList } from "@w-code/tasks";
 import { call } from "../app/api";
 import { t } from "../i18n";
 import { Group } from "../settings/Controls";
+import { TextArea } from "../ui/TextField";
 import { runLabel, type Needed } from "./model";
 
 type Props = {
@@ -26,7 +27,7 @@ function Question({ step: { step: n, question }, answer }: QuestionProps) {
       }}
     >
       <pre tabIndex={0}>{text}</pre>
-      <textarea
+      <TextArea
         aria-label={t("Your answer")}
         placeholder={choices.length ? t("Add a note (optional)") : t("Your answer")}
         rows={2}

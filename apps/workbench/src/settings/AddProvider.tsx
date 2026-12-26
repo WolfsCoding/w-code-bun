@@ -17,9 +17,11 @@ import { t } from "../i18n";
 import { usePolicy } from "../policy/Managed";
 import { Alert } from "../ui/Alert";
 import { Button } from "../ui/Button";
+import { Radio } from "../ui/Checkbox";
+import { ColorPicker } from "../ui/ColorPicker";
 import { Fold } from "../ui/Fold";
+import { TextField } from "../ui/TextField";
 import { Wizard, WizardFooter, WizardHeader, WizardPanel, WizardSteps } from "../ui/Wizard";
-import { AccentColorPicker } from "./AccentColorPicker";
 import { Row } from "./Controls";
 import { ProviderFields } from "./ProviderFields";
 import { ProviderLogo } from "./ProviderLogo";
@@ -70,8 +72,7 @@ const ProviderGrid = ({ options, free, added, value, choose }: GridProps) => (
   <div className="provider-options" role="radiogroup" aria-label={t("Provider")}>
     {options.map((id) => (
       <label key={id}>
-        <input
-          type="radio"
+        <Radio
           name="provider"
           data-initial-focus={id === value || undefined}
           checked={id === value}
@@ -300,9 +301,9 @@ export function AddProvider({ accounts, added, report, close }: Props) {
                   problem?.field === "name" && <span role="alert">{t(problem.message)}</span>
                 }
               >
-                <input
+                <TextField
                   ref={nameInput}
-                  type="text"
+                  size="sm"
                   aria-label={t("Name")}
                   aria-invalid={attempted && problem?.field === "name"}
                   placeholder={t("e.g. {example}", { example: t("Work") })}
@@ -320,8 +321,8 @@ export function AddProvider({ accounts, added, report, close }: Props) {
                   title={t("Agent ID")}
                   description={t("From the ACP Registry, such as devin.")}
                 >
-                  <input
-                    type="text"
+                  <TextField
+                    size="sm"
                     aria-label={t("Agent ID")}
                     autoComplete="off"
                     spellCheck={false}
@@ -337,10 +338,11 @@ export function AddProvider({ accounts, added, report, close }: Props) {
                 title={t("Accent color")}
                 description={t("Optional marker shown in the picker.")}
               >
-                <AccentColorPicker
-                  name={input.name || title}
+                <ColorPicker
+                  label={t("Accent")}
                   value={input.color}
-                  save={(color) => edit({ color })}
+                  onChange={(color) => edit({ color })}
+                  onClear={() => edit({ color: undefined })}
                 />
               </Row>
             </div>

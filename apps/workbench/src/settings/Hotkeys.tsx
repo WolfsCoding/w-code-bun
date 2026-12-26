@@ -1,6 +1,6 @@
 // Follows W Code's Hotkeys page, which adapts T3 Code's KeybindingsSettings.
 import { useState, type KeyboardEvent, type ReactNode } from "react";
-import { ChevronDown, Ellipsis, Keyboard, Plus, Search, TriangleAlert, Undo2, X } from "@w-code/icons";
+import { ChevronDown, Ellipsis, Keyboard, Plus, TriangleAlert, Undo2, X } from "@w-code/icons";
 import { numbered, t } from "../i18n";
 import { resolvePreferences, sameValue } from "@w-code/preferences";
 import {
@@ -18,6 +18,7 @@ import {
 import { ActionMenu, type MenuItem } from "../ui/popover";
 import { Select, SuggestInput } from "../ui/Select";
 import { shortcutText } from "../ui/shortcut";
+import { SearchField, TextField } from "../ui/TextField";
 import { Group, type ControlProps } from "./Controls";
 import { validWhen, WhenEditor } from "./WhenEditor";
 import "./hotkeys.css";
@@ -139,7 +140,8 @@ function KeyRow({
           <ActionMenu anchor={menu} label={title} items={options} onClose={() => openMenu(null)} />
         )}
         {input ? (
-          <input
+          <TextField
+            size="sm"
             readOnly
             autoFocus={recording === "first"}
             data-recording={recording ?? undefined}
@@ -255,6 +257,7 @@ function NewKey({
           bindings={bindings}
           heading={
             <SuggestInput
+              size="sm"
               label={t("Command")}
               placeholder={t("Choose a command")}
               autoFocus
@@ -375,37 +378,36 @@ export function Hotkeys({ controller, scope }: ControlProps) {
   return (
     <>
       <div className="key-toolbar">
-        <div className="pref-search pref-filter">
-          <Search />
-          <input
-            placeholder={finding ? t("Press shortcut") : t("Search commands or shortcuts")}
-            aria-label={t("Search hotkeys")}
-            readOnly={finding}
-            data-recording={finding || undefined}
-            value={exact ? shortcutText(exact) : query}
-            onChange={(e) => {
-              setExact("");
-              search(e.target.value);
-            }}
-            onBlur={() => find(false)}
-            onKeyDown={(e) => {
-              if (!finding) {
-                if (!isEscape(e) || !(query || exact)) return;
-                e.preventDefault();
-                e.stopPropagation();
-                search("");
-                setExact("");
-                return;
-              }
-              if (e.key === "Tab" && !e.ctrlKey && !e.altKey) return;
+        <SearchField
+          size="sm"
+          placeholder={finding ? t("Press shortcut") : t("Search commands or shortcuts")}
+          aria-label={t("Search hotkeys")}
+          readOnly={finding}
+          data-recording={finding || undefined}
+          value={exact ? shortcutText(exact) : query}
+          onChange={(e) => {
+            setExact("");
+            search(e.target.value);
+          }}
+          onBlur={() => find(false)}
+          onKeyDown={(e) => {
+            if (!finding) {
+              if (!isEscape(e) || !(query || exact)) return;
               e.preventDefault();
               e.stopPropagation();
-              const value = isEscape(e) ? "Escape" : recorded(e);
-              if (!value) return;
-              if (value !== "Escape") setExact(value);
-              find(false);
-            }}
-          />
+              search("");
+              setExact("");
+              return;
+            }
+            if (e.key === "Tab" && !e.ctrlKey && !e.altKey) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const value = isEscape(e) ? "Escape" : recorded(e);
+            if (!value) return;
+            if (value !== "Escape") setExact(value);
+            find(false);
+          }}
+        >
           <button
             type="button"
             data-tip
@@ -421,7 +423,7 @@ export function Hotkeys({ controller, scope }: ControlProps) {
           >
             <Keyboard />
           </button>
-        </div>
+        </SearchField>
         <span className="pref-choice">
           <Select
             label={t("Filter shortcuts")}

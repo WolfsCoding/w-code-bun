@@ -173,34 +173,9 @@
   cursor: crosshair;
   touch-action: none;
 }
-.wc-plane:has(:focus-visible),
-.wc-hue:focus-visible {
+:is(.wc-plane, .wc-hue):focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: -2px;
-}
-.wc-plane input {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
-.wc-plane label > span {
-  position: absolute;
-  bottom: 8px;
-  left: 8px;
-  z-index: 1;
-  visibility: hidden;
-  padding: 2px 6px;
-  border-radius: 4px;
-  background: var(--menu);
-  color: var(--fg);
-  font-size: 12px;
-  line-height: 16px;
-  pointer-events: none;
-}
-.wc-plane input:focus-visible + span {
-  visibility: visible;
 }
 /* The thumb sits on any color, so it carries a light and a dark ring of its own. */
 .wc-thumb {

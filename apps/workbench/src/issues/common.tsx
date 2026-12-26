@@ -8,6 +8,7 @@ import {
   type IssueScope,
 } from "@w-code/issues/types";
 import { useWorkspace } from "../app/workspace";
+import { SearchField } from "../ui/TextField";
 
 // Keep successful data on retry and let only the current request publish a result.
 export function useRead<T>(key: string, read: () => Promise<T>) {
@@ -188,7 +189,7 @@ export function Candidates({
   );
   return (
     <>
-      <input
+      <SearchField
         autoFocus
         aria-label={labels ? "Search labels" : "Search people"}
         placeholder={labels ? "Search labels" : "Search people"}

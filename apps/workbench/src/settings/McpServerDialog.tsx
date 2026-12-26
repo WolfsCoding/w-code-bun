@@ -15,7 +15,10 @@ import {
 } from "@w-code/mcp";
 import { rich, t } from "../i18n";
 import type { Project } from "@w-code/protocol";
+import { Checkbox } from "../ui/Checkbox";
 import { Modal } from "../ui/dialogs";
+import { Segments } from "../ui/Segments";
+import { TextArea, TextField } from "../ui/TextField";
 import { Choice } from "./Controls";
 
 const types = { stdio: "Command", http: "URL" } as const;
@@ -87,7 +90,7 @@ export function McpServerDialog({ server, found, taken, projects, save, close }:
         </div>
         <div className="pj-picker-body">
           <Field label={t("Name")} problem={problemIn("name")}>
-            <input
+            <TextField
               {...text}
               data-initial-focus
               placeholder="notes"
@@ -98,25 +101,20 @@ export function McpServerDialog({ server, found, taken, projects, save, close }:
             />
           </Field>
           {!server && !found && (
-            <div className="pj-picker-kinds" role="group" aria-label={t("Server type")}>
-              {(["stdio", "http"] as const).map((type) => (
-                <button
-                  key={type}
-                  type="button"
-                  aria-pressed={draft.type === type}
-                  onClick={() => edit({ type })}
-                >
-                  {t(types[type])}
-                </button>
-              ))}
-            </div>
+            <Segments
+              fill
+              label={t("Server type")}
+              value={draft.type}
+              options={(["stdio", "http"] as const).map((type) => [type, t(types[type])])}
+              onChange={(type) => edit({ type })}
+            />
           )}
           {http ? (
             <Field label={t("URL")} problem={problemIn("url")}>
-              <input
+              <TextField
                 {...text}
                 inputMode="url"
-                className="pj-command"
+                code
                 placeholder="https://"
                 aria-invalid={problem?.field === "url"}
                 value={draft.url}
@@ -126,9 +124,9 @@ export function McpServerDialog({ server, found, taken, projects, save, close }:
           ) : (
             <>
               <Field label={t("Command")} problem={problemIn("command")}>
-                <input
+                <TextField
                   {...text}
-                  className="pj-command"
+                  code
                   placeholder="npx"
                   aria-invalid={problem?.field === "command"}
                   value={draft.command}
@@ -136,8 +134,8 @@ export function McpServerDialog({ server, found, taken, projects, save, close }:
                 />
               </Field>
               <Field label={t("Arguments, one per line")} problem={problemIn("args")}>
-                <textarea
-                  className="pref-prose pj-command"
+                <TextArea
+                  code
                   rows={3}
                   spellCheck={false}
                   value={draft.args}
@@ -168,7 +166,7 @@ export function McpServerDialog({ server, found, taken, projects, save, close }:
               const at = { n: index + 1 };
               return (
                 <div key={value.key} className="mcp-value">
-                  <input
+                  <TextField
                     {...text}
                     aria-label={http ? t("Name of header {n}", at) : t("Name of variable {n}", at)}
                     placeholder={http ? "Authorization" : "API_KEY"}
@@ -176,7 +174,7 @@ export function McpServerDialog({ server, found, taken, projects, save, close }:
                     value={value.name}
                     onChange={(e) => editValue(value.key, { name: e.target.value })}
                   />
-                  <input
+                  <TextField
                     {...text}
                     type={value.sensitive ? "password" : "text"}
                     // Browsers offer saved logins for "off", but not for a new password.
@@ -194,8 +192,7 @@ export function McpServerDialog({ server, found, taken, projects, save, close }:
                     onChange={(e) => editValue(value.key, { value: e.target.value })}
                   />
                   <label data-tip={t("Kept in the credential store and never shown again")}>
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       checked={value.sensitive}
                       // A saved secret becomes plain text only once its value is typed again.
                       disabled={kept}
@@ -243,7 +240,7 @@ export function McpServerDialog({ server, found, taken, projects, save, close }:
           {http && client && (
             <>
               <Field label={t("Client ID")} problem={problemIn("client")}>
-                <input
+                <TextField
                   {...text}
                   aria-invalid={problem?.field === "client"}
                   value={client.id}
@@ -251,7 +248,7 @@ export function McpServerDialog({ server, found, taken, projects, save, close }:
                 />
               </Field>
               <Field label={t("Client secret")} problem={problemIn("secret")}>
-                <input
+                <TextField
                   {...text}
                   type="password"
                   autoComplete="new-password"
@@ -271,10 +268,10 @@ export function McpServerDialog({ server, found, taken, projects, save, close }:
                 label={t("Provider, if not the server's own address")}
                 problem={problemIn("issuer")}
               >
-                <input
+                <TextField
                   {...text}
                   inputMode="url"
-                  className="pj-command"
+                  code
                   placeholder="https://"
                   aria-invalid={problem?.field === "issuer"}
                   value={client.issuer}

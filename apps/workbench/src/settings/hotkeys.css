@@ -4,15 +4,8 @@
   align-items: center;
   gap: 8px;
 }
-.key-toolbar .pref-search {
+.key-toolbar .wc-search-field {
   flex: 1 1 220px;
-  width: auto;
-  margin: 0;
-  height: 32px;
-}
-.key-toolbar .pref-action,
-.key-toolbar .wc-select {
-  height: 32px;
 }
 .key-toolbar svg,
 .key-row svg,
@@ -20,7 +13,7 @@
   width: 14px;
   height: 14px;
 }
-.key-toolbar .pref-search button[aria-pressed="true"],
+.key-toolbar .wc-search-field button[aria-pressed="true"],
 .key-when-editor button[aria-pressed="true"] {
   color: var(--on-button, white);
   background: var(--button);
@@ -40,7 +33,7 @@
   font-weight: 400;
   color: var(--muted);
 }
-.key-copy > input {
+.key-copy > .wc-field {
   width: min(280px, 100%);
 }
 .key-when {
@@ -71,7 +64,7 @@
   gap: 4px;
   color: var(--muted);
 }
-.pref-control .key-capture {
+.pref-control .wc-field.key-capture {
   width: 176px;
 }
 .pref-control .wc-primary {
@@ -110,18 +103,6 @@
 }
 .key-when-editor > * + * {
   margin-top: 10px;
-}
-.key-when-editor input {
-  width: 100%;
-  height: 32px;
-  padding: 4px 8px;
-  border: 1px solid var(--input-edge);
-  border-radius: 7px;
-  background: var(--control);
-  color: var(--fg);
-  font:
-    12px/18px var(--font-mono, Consolas),
-    monospace;
 }
 .key-when-editor [role="alert"] {
   padding: 0;

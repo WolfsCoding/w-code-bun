@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Modal } from "../ui/dialogs";
+import { TextField } from "../ui/TextField";
 import { detectSecret, secretName } from "./attachments";
 
 /** What the dialog opens with. `text` is the paste an API key was found in. */
@@ -53,9 +54,8 @@ export function SecretDialog({
         <div className="pj-picker-body">
           <label className="pj-picker-field">
             <span className="pj-picker-label">Name</span>
-            <input
-              type="text"
-              className="pj-command"
+            <TextField
+              code
               data-initial-focus={!pasted || undefined}
               placeholder="API_KEY"
               autoComplete="off"
@@ -69,9 +69,9 @@ export function SecretDialog({
           </label>
           <label className="pj-picker-field">
             <span className="pj-picker-label">Value</span>
-            <input
+            <TextField
               type="password"
-              className="pj-command"
+              code
               // Browsers offer saved logins for "off", but not for a new password.
               autoComplete="new-password"
               value={value}

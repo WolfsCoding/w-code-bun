@@ -12,6 +12,7 @@ import {
 import { t } from "../i18n";
 import { Button } from "../ui/Button";
 import { useSaveMark } from "../ui/SaveMark";
+import { TextField } from "../ui/TextField";
 import { Row } from "./Controls";
 import { LockOpen } from "./icons";
 
@@ -79,8 +80,10 @@ export function ProviderVariables({ saved, save, check }: Props) {
                   : !isFilled(row) && t("Not saved yet. Enter a value."));
               return (
                 <div key={row.key}>
-                  <input
+                  <TextField
                     {...text}
+                    size="sm"
+                    code
                     aria-label={t("Environment variable name {number}", { number })}
                     aria-invalid={!!wrong}
                     placeholder="VARIABLE_NAME"
@@ -90,8 +93,10 @@ export function ProviderVariables({ saved, save, check }: Props) {
                     onChange={(e) => edit(row.key, { name: e.target.value })}
                     onBlur={() => publish(rows)}
                   />
-                  <input
+                  <TextField
                     {...text}
+                    size="sm"
+                    code
                     type={row.sensitive ? "password" : "text"}
                     // Browsers offer saved logins for "off", but not for a new password.
                     autoComplete={row.sensitive ? "new-password" : "off"}

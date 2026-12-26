@@ -6,6 +6,7 @@ import { conditions } from "@w-code/preferences/keymap";
 import { parseWhen, whenText, type When } from "@w-code/preferences/when";
 import { Popover } from "../ui/popover";
 import { Select } from "../ui/Select";
+import { TextField } from "../ui/TextField";
 
 const known = Object.keys(conditions);
 const isKnown = (name: string): name is keyof typeof conditions => Object.hasOwn(conditions, name);
@@ -147,8 +148,8 @@ export function WhenEditor({
         <strong>{t("When")}</strong>
         {valid && <AddButtons add={add} />}
       </div>
-      <input
-        type="text"
+      <TextField
+        code
         aria-label={t("When expression")}
         aria-invalid={!valid}
         placeholder={t("Always")}

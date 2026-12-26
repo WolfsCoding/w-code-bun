@@ -13,7 +13,8 @@ import { counted, t } from "../i18n";
 import { call } from "../app/api";
 import { ConfirmDialog } from "../ui/dialogs";
 import type { ProjectActions } from "../app/workspace";
-import { Group, Row, Switch } from "./Controls";
+import { Switch } from "../ui/Switch";
+import { Group, Row } from "./Controls";
 import { McpServerDialog } from "./McpServerDialog";
 import { ToolApprovals } from "./ToolApprovals";
 import "./mcp.css";
@@ -148,9 +149,9 @@ function ServerRow({
           )
         )}
         <Switch
-          title={t("Use {name}", { name })}
-          value={enabled}
-          update={(enabled) => run(call("enableMcpServer", id, enabled))}
+          label={t("Use {name}", { name })}
+          checked={enabled}
+          onChange={(enabled) => run(call("enableMcpServer", id, enabled))}
         />
         <button data-tip aria-label={t("Edit {name}", { name })} onClick={edit}>
           <Pencil />

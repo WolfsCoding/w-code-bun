@@ -7,6 +7,7 @@ import { joinArgs, splitArgs } from "@w-code/preferences/shells";
 import { t } from "../i18n";
 import { Button } from "../ui/Button";
 import { useSaveMark } from "../ui/SaveMark";
+import { TextField } from "../ui/TextField";
 import { Row, TextInput } from "./Controls";
 
 export const commands: Record<Provider, string> = {
@@ -77,8 +78,9 @@ function Arguments({ args, save }: ArgsProps) {
           <div className="provider-args">
             {rows.map((arg, i) => (
               <div key={i}>
-                <input
-                  type="text"
+                <TextField
+                  size="sm"
+                  code
                   aria-label={t("Argument {number}", { number: i + 1 })}
                   placeholder="acp"
                   autoComplete="off"

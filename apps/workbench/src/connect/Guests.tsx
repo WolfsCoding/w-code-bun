@@ -3,6 +3,7 @@ import { Eye, File as FileIcon } from "@w-code/icons";
 import type { Thread } from "@w-code/protocol";
 import type { GuestAction, GuestFile, GuestLink, GuestReply } from "@w-code/remote/types";
 import { call, guestFile, hostChanges } from "../app/api";
+import { Checkbox } from "../ui/Checkbox";
 import { Modal } from "../ui/dialogs";
 import { Select } from "../ui/Select";
 import { Row } from "./Connections";
@@ -114,11 +115,7 @@ export function ShareThread({ thread, close }: { thread: Thread; close: () => vo
               />
             </label>
             <label>
-              <input
-                type="checkbox"
-                checked={messages}
-                onChange={(event) => setMessages(event.target.checked)}
-              />
+              <Checkbox checked={messages} onChange={(event) => setMessages(event.target.checked)} />
               <span>
                 <strong>Allow messages</strong>
                 <p>They wait here for you. Nothing runs until you send it yourself.</p>
@@ -126,11 +123,7 @@ export function ShareThread({ thread, close }: { thread: Thread; close: () => vo
             </label>
             {messages && (
               <label>
-                <input
-                  type="checkbox"
-                  checked={files}
-                  onChange={(event) => setFiles(event.target.checked)}
-                />
+                <Checkbox checked={files} onChange={(event) => setFiles(event.target.checked)} />
                 <span>
                   <strong>Allow files</strong>
                   <p>Up to 4 files and 10 MB with a message. They wait on this computer too.</p>

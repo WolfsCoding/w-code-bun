@@ -4,6 +4,7 @@ import { accelerator, keyPairs, taken } from "@w-code/snapshots";
 import { chord, type Bindings } from "@w-code/preferences/keymap";
 import { call } from "../app/api";
 import { shortcutText } from "../ui/shortcut";
+import { TextField } from "../ui/TextField";
 import "./hotkeys.css";
 
 const pairOf: Record<string, string> = { Shift: "Shift+Shift", Control: "Ctrl+Ctrl", Alt: "Alt+Alt" };
@@ -35,7 +36,8 @@ export function SnapShotKey({
   return (
     <div className="pref-model">
       <div className="row">
-        <input
+        <TextField
+          size="sm"
           readOnly
           className="key-capture"
           data-recording={recording || undefined}

@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from "react";
+import { TextArea } from "../ui/TextField";
 import { commentLabel, type LineComment } from "./comments";
 
 /** Writes a comment under the lines it is about. */
@@ -38,7 +39,7 @@ export function CommentBox({
           Comment on {comment.start.line === comment.end.line ? "line" : "lines"} {commentLabel(comment)}
           <small>Shift+click a line number to include more lines</small>
         </span>
-        <textarea
+        <TextArea
           ref={input}
           rows={3}
           maxLength={10_000}

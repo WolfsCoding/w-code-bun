@@ -13,7 +13,10 @@ import {
   type TextSize,
 } from "@w-code/devices";
 import { call } from "../app/api";
+import { Checkbox } from "../ui/Checkbox";
+import { Segments } from "../ui/Segments";
 import { Select } from "../ui/Select";
+import { TextField } from "../ui/TextField";
 
 const cities = {
   "San Francisco": [37.7749, -122.4194],
@@ -46,7 +49,8 @@ function Submit({
         if (value.trim()) submit(value.trim());
       }}
     >
-      <input
+      <TextField
+        size="sm"
         aria-label={label}
         placeholder={label}
         value={value}
@@ -95,8 +99,7 @@ export function DeviceTools({ device, close }: { device: Device; close: () => vo
   const toggle = (label: string, type: "reduceMotion" | "network", on?: boolean) => (
     <label className="row">
       <span className="fill">{label}</span>
-      <input
-        type="checkbox"
+      <Checkbox
         checked={on ?? false}
         disabled={busy || on === undefined}
         onChange={({ target }) => act({ type, on: target.checked }, { [type]: target.checked })}
@@ -147,16 +150,19 @@ export function DeviceTools({ device, close }: { device: Device; close: () => vo
         <Section title={physical ? "Phone" : android ? "Emulator" : "Simulator"}>
           <div className="row">
             <span className="fill">Appearance</span>
-            {[false, true].map((dark) => (
-              <button
-                key={String(dark)}
-                aria-pressed={detail?.dark === dark}
-                disabled={busy}
-                onClick={() => act({ type: "appearance", dark }, { dark })}
-              >
-                {dark ? "Dark" : "Light"}
-              </button>
-            ))}
+            <Segments
+              label="Appearance"
+              value={detail?.dark === undefined ? undefined : detail.dark ? "dark" : "light"}
+              options={[
+                ["light", "Light"],
+                ["dark", "Dark"],
+              ]}
+              disabled={busy}
+              onChange={(value) => {
+                const dark = value === "dark";
+                act({ type: "appearance", dark }, { dark });
+              }}
+            />
           </div>
           <div className="row">
             <span className="fill">Text size</span>
@@ -215,7 +221,8 @@ export function DeviceTools({ device, close }: { device: Device; close: () => vo
           </Section>
         )}
         <Section title="Permissions">
-          <input
+          <TextField
+            size="sm"
             aria-label="App ID"
             placeholder={android ? "Package name" : "Bundle ID"}
             value={target}

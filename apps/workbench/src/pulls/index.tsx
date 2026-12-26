@@ -11,7 +11,6 @@ import {
   MessageSquare,
   Plug2,
   RefreshCw,
-  Search,
   Trash2,
   X,
 } from "@w-code/icons";
@@ -32,6 +31,7 @@ import type { Project, State, Thread } from "@w-code/protocol";
 import { useWorkspace, WorkspaceContext, workspaceIn } from "../app/workspace";
 import { Changes, Failure, Glyph, Labels, Menu, Person, Signal, Time } from "./Controls";
 import { countFilters, PullFilterMenu } from "./Filters";
+import { SearchField, TextField } from "../ui/TextField";
 import type { Task } from "./findings";
 import { PullInspector } from "./Inspector";
 import { merge, partOf, readMore, readPlaces, type Listing } from "./places";
@@ -200,39 +200,39 @@ export function PullRequests(props: PullProps) {
         <div className="scroll fill" ref={list}>
           <div className="pr-page">
             <div className="pr-tools">
-              <label className="pr-search">
-                {loading ? <LoaderCircle className="spin" /> : <Search />}
-                <input
-                  ref={search}
-                  role="searchbox"
-                  maxLength={256}
-                  placeholder={target ? "Search pull requests" : "Search pull requests, or label:bug"}
-                  aria-label="Search pull requests"
-                  data-tip="Press Enter on a number or pull request URL to open it"
-                  value={filters.search}
-                  onChange={(e) => update({ search: e.target.value })}
-                  onKeyDown={(e) => {
-                    if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
-                    const ref = pullReference(filters.search, shown.current);
-                    if (ref) {
-                      e.preventDefault();
-                      choose(ref);
-                    }
-                  }}
-                  onPaste={(e) => {
-                    const ref = pullReference(e.clipboardData.getData("text"));
-                    if (ref) {
-                      e.preventDefault();
-                      choose(ref);
-                    }
-                  }}
-                />
+              <SearchField
+                className="pr-search"
+                ref={search}
+                role="searchbox"
+                maxLength={256}
+                placeholder={target ? "Search pull requests" : "Search pull requests, or label:bug"}
+                aria-label="Search pull requests"
+                data-tip="Press Enter on a number or pull request URL to open it"
+                value={filters.search}
+                onChange={(e) => update({ search: e.target.value })}
+                onKeyDown={(e) => {
+                  if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+                  const ref = pullReference(filters.search, shown.current);
+                  if (ref) {
+                    e.preventDefault();
+                    choose(ref);
+                  }
+                }}
+                onPaste={(e) => {
+                  const ref = pullReference(e.clipboardData.getData("text"));
+                  if (ref) {
+                    e.preventDefault();
+                    choose(ref);
+                  }
+                }}
+              >
+                {loading && <LoaderCircle className="spin" />}
                 {filters.search && (
                   <button data-tip aria-label="Clear search" onClick={() => update({ search: "" })}>
                     <X />
                   </button>
                 )}
-              </label>
+              </SearchField>
               <Menu
                 title="Sort pull requests"
                 button={
@@ -297,7 +297,7 @@ export function PullRequests(props: PullProps) {
                     e.currentTarget.closest<HTMLElement>("[popover]")?.hidePopover();
                   }}
                 >
-                  <input
+                  <TextField
                     name="name"
                     placeholder="View name"
                     aria-label="View name"

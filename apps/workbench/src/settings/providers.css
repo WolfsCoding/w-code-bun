@@ -240,23 +240,7 @@
 :is(.provider-editor, .wc-wizard-panel) .pref-tall > .pref-control {
   flex-basis: auto;
 }
-.pref-modal .provider-editor :is(.pref-control, .model-bar) input[type]:not(.wc-popover *),
-.pref-modal .provider-editor .pref-control .pref-model input,
-.pref-modal .provider-editor .wc-select,
-.pref-modal .wc-wizard :is(.pref-control, .provider-args, .provider-variables) input:not(.wc-popover *),
-:is(.model-new, .model-editor, .provider-variables, .provider-args) input,
-.registry-search {
-  height: 28px;
-  min-height: 28px;
-  padding: 0 10px;
-  border: 1px solid var(--input-edge);
-  border-radius: 8px;
-  background: var(--control);
-  color: var(--fg);
-  font-size: 14px;
-  line-height: 20px;
-}
-.pref-modal :is(.provider-editor, .wc-wizard) .pref-control input:not(.wc-popover *) {
+:is(.provider-editor, .wc-wizard) .pref-control .wc-field:not(.wc-popover *) {
   width: 224px;
 }
 /* Room for a path. The row is measured, not the page. */
@@ -267,7 +251,7 @@
   .pref-modal
     :is(#pref-provider-binary, #pref-provider-home, #pref-provider-args:not(.pref-tall))
     .pref-control
-    input {
+    .wc-field {
     width: min(384px, 50cqw);
   }
 }
@@ -277,46 +261,6 @@
 }
 .pref-modal .pref-row p > [role="alert"] {
   padding: 0;
-}
-.accent-dot {
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 15%, transparent);
-}
-.wc-popover.accent-popover {
-  width: 226px;
-  margin-top: 2px;
-  padding: 0;
-  overflow: hidden;
-  border-radius: 8px;
-}
-.accent-panel {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
-  padding: 12px;
-}
-.workbench .accent-panel > input {
-  min-height: 0;
-  width: 100%;
-  height: 28px;
-  padding: 0 8px;
-  border: 1px solid var(--input-edge);
-  border-radius: 6px;
-  background: var(--control);
-  font:
-    12px/16px var(--font-mono, "Cascadia Mono"),
-    Consolas,
-    monospace;
-}
-.accent-clear {
-  padding: 4px;
-  border-top: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
-}
-.workbench .accent-clear > .wc-button {
-  justify-content: flex-start;
-  width: 100%;
 }
 
 .provider-run {
@@ -348,11 +292,8 @@
   align-items: center;
   gap: 6px;
 }
-.workbench :is(.provider-variables, .provider-args) input {
+:is(.provider-variables, .provider-args) .wc-field {
   flex: 1;
-  width: 100%;
-  min-width: 0;
-  font-family: var(--font-mono, "Cascadia Mono"), Consolas, monospace;
 }
 .provider-variables > div {
   display: flex;
@@ -360,11 +301,8 @@
   gap: 4px 6px;
   align-items: center;
 }
-.workbench .provider-variables input:first-child {
+.provider-variables .wc-field:first-child {
   flex: 0 0 40%;
-}
-.workbench .provider-variables input:disabled {
-  opacity: 0.6;
 }
 .pref-modal .pref-row .provider-variables p {
   margin: 0;
@@ -374,10 +312,6 @@
 .pref-modal .pref-row .provider-variables > div > p {
   flex-basis: 100%;
   font-size: 11px;
-}
-.provider-editor input[aria-invalid="true"],
-.wc-wizard input[aria-invalid="true"] {
-  border-color: var(--negative);
 }
 
 /* The commands of a CLI: what runs, where it comes from and what it printed. */
@@ -432,14 +366,6 @@
   display: flex;
   gap: 8px;
 }
-.cli-run > form > input {
-  flex: 1;
-  min-width: 0;
-  height: 28px;
-  padding: 4px 10px;
-  border: 1px solid var(--input-edge);
-  border-radius: 7px;
-}
 
 /* The models of an account, after T3 Code's ProviderModelsSection. */
 .provider-editor section:has(> .pref-group > .provider-models) > .pref-heading {
@@ -465,7 +391,7 @@
   align-items: center;
   gap: 8px;
 }
-.pref-modal .model-bar > input[type] {
+.model-bar > .wc-field {
   width: 224px;
   max-width: 100%;
 }
@@ -555,18 +481,6 @@
 .model-row small {
   flex: none;
 }
-.pref-control button[role="switch"][data-small="true"] {
-  width: 26px;
-  min-height: 16px;
-  height: 16px;
-}
-.pref-control button[role="switch"][data-small="true"] span {
-  width: 12px;
-  height: 12px;
-}
-.pref-control button[data-small="true"][aria-checked="true"] span {
-  transform: translateX(10px);
-}
 .model-new {
   display: grid;
   gap: 12px;
@@ -582,7 +496,7 @@
   font-size: 12px;
   line-height: 16px;
 }
-.workbench .model-new input {
+.model-new .wc-field {
   width: 384px;
   max-width: 100%;
 }
@@ -607,7 +521,7 @@
   display: grid;
   gap: 4px;
 }
-.workbench .model-editor input {
+.model-editor .wc-field {
   width: 288px;
   max-width: 100%;
 }
@@ -754,7 +668,7 @@
   .provider-editor .pref-control > .pref-model {
     flex: 1;
   }
-  .pref-modal .provider-editor .pref-control > .pref-model input {
+  .pref-modal .provider-editor .pref-control > .pref-model .wc-field {
     width: 100%;
   }
 }

@@ -58,20 +58,14 @@
   border: 1px solid var(--input-edge);
   background: var(--raised);
 }
-.worktrees .wt-field:focus-within {
-  border-color: var(--blue);
-}
 .worktrees .wt-field svg,
 .worktrees code,
 .worktrees p {
   color: var(--muted);
 }
-.worktrees .wt-field :is(input, .wc-select) {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-}
 .worktrees .wt-field .wc-select {
+  flex: 1;
+  height: 100%;
   padding: 0;
   border: none;
   outline: none;
@@ -107,11 +101,11 @@
 .worktrees form {
   padding: 0 6px 5px;
 }
-.worktrees label {
+.worktrees form label {
   display: block;
   margin: 10px 0;
 }
-.worktrees label .wt-field {
+.worktrees label :is(.wt-field, .wc-field) {
   margin-top: 4px;
 }
 .worktrees .wt-actions {
@@ -171,10 +165,6 @@
   margin: 0 0 4px;
   cursor: pointer;
 }
-.worktrees .wt-context input {
-  margin: 0;
-  accent-color: var(--button);
-}
 .worktrees .wt-row {
   display: flex;
   align-items: center;
@@ -222,11 +212,6 @@
   align-items: center;
   gap: 8px;
   cursor: pointer;
-}
-.worktrees .wt-check input {
-  flex: none;
-  margin: 0;
-  accent-color: var(--button);
 }
 .worktrees .wt-cleanup {
   margin: 0;
@@ -315,11 +300,6 @@
 }
 .wt-repositories label:hover {
   background: var(--hover);
-}
-.wt-repositories input {
-  flex: none;
-  margin: 0;
-  accent-color: var(--button);
 }
 .wt-repositories .row {
   margin-top: 6px;

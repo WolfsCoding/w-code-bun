@@ -339,39 +339,6 @@
   color: var(--muted);
   font-size: 12px;
 }
-.workbench .theme-editor input:not([type="checkbox"], [type="range"]) {
-  height: 30px;
-  min-height: 30px;
-  padding: 4px 8px;
-  border: 1px solid var(--input-edge);
-  border-radius: 7px;
-  background: color-mix(in srgb, var(--fg) 5%, var(--menu));
-  color: var(--fg);
-  font-size: 13px;
-}
-.workbench .theme-editor input[aria-invalid="true"] {
-  border-color: var(--negative);
-}
-.theme-halves {
-  display: flex;
-  gap: 2px;
-  padding: 2px;
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--fg) 8%, transparent);
-}
-.workbench .theme-halves button {
-  flex: 1;
-  min-height: 26px;
-  border-radius: 6px;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 500;
-}
-.workbench .theme-halves button[aria-pressed="true"] {
-  background: var(--menu);
-  box-shadow: 0 1px 3px #0003;
-  color: var(--fg);
-}
 .theme-fields fieldset {
   display: grid;
   gap: 6px;
@@ -388,13 +355,9 @@
 }
 .theme-color {
   display: grid;
-  grid-template-columns: 1fr 30px 92px;
+  grid-template-columns: 1fr 28px 92px;
   align-items: center;
   gap: 8px;
-}
-.workbench .theme-color input:last-child {
-  font-family: Consolas, monospace;
-  font-size: 12px;
 }
 .theme-advanced {
   display: flex;
@@ -402,11 +365,6 @@
   justify-content: space-between;
   min-height: 28px;
   cursor: pointer;
-}
-.theme-advanced input {
-  width: 16px;
-  height: 16px;
-  accent-color: var(--button);
 }
 .theme-editor footer,
 .theme-import footer {
@@ -452,52 +410,14 @@
 .theme-drop button {
   gap: 6px;
 }
-.workbench .theme-import textarea {
-  padding: 10px;
-  border: 1px solid var(--input-edge);
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--fg) 4%, var(--bg));
-  color: var(--fg);
-  font:
-    12px/18px Consolas,
-    monospace;
-  resize: vertical;
-}
 .pref-modal .theme-import [role="alert"] {
   padding: 0;
 }
 
-.theme-search {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 36px;
-  padding: 0 10px;
-  border: 1px solid var(--input-edge);
-  border-radius: 8px;
-  background: var(--control);
-  color: var(--muted);
-}
-.theme-search:focus-within {
-  border-color: var(--blue);
-}
-.theme-search svg,
 .theme-found svg {
   flex: none;
   width: 16px;
   height: 16px;
-}
-.pref-modal .theme-search input:focus-visible {
-  outline: none;
-}
-.workbench .theme-search input {
-  width: 100%;
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--fg);
-  font-size: 13px;
 }
 .theme-search-bar {
   display: flex;
@@ -663,18 +583,8 @@
 .theme-css summary {
   cursor: pointer;
 }
-.workbench .theme-css textarea {
-  width: 100%;
+.theme-css .wc-field {
   margin: 8px 0;
-  padding: 8px;
-  border: 1px solid var(--input-edge);
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--fg) 4%, var(--bg));
-  color: var(--fg);
-  font:
-    12px/18px Consolas,
-    monospace;
-  resize: vertical;
 }
 /* The page behind it is what the user judges, so Settings steps aside. */
 .workbench:has(.theme-trial[open]) .pref-modal {

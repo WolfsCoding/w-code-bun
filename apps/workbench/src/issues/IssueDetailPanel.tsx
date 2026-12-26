@@ -12,7 +12,6 @@ import {
   PenLine,
   Plus,
   RefreshCw,
-  Search,
   Tag,
   Users,
 } from "@w-code/icons";
@@ -28,6 +27,8 @@ import {
   type IssueRef,
 } from "@w-code/issues/types";
 import { useWorkspace } from "../app/workspace";
+import { Segments } from "../ui/Segments";
+import { SearchField, TextArea, TextField } from "../ui/TextField";
 import { age } from "../app/state";
 import { RemoteMarkdown } from "../ui/RemoteMarkdown";
 import { useDraftText, writeDraft } from "../pulls/drafts";
@@ -93,19 +94,16 @@ function ThreadLinks({ state, change, select, d }: Links & { d: IssueDetail }) {
         }}
       >
         <div>
-          <div className="is-search row">
-            <Search />
-            <input
-              autoFocus
-              aria-label="Search threads to link"
-              placeholder="Search threads"
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && rows.length) only ? select(rows[0].id) : toggle(rows[0]);
-              }}
-            />
-          </div>
+          <SearchField
+            autoFocus
+            aria-label="Search threads to link"
+            placeholder="Search threads"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && rows.length) only ? select(rows[0].id) : toggle(rows[0]);
+            }}
+          />
           <div className="scroll">
             {rows.map((t) => (
               <div key={t.id} className="row">
@@ -165,14 +163,14 @@ function Editor({
       }}
     >
       {title ? (
-        <input
+        <TextField
           autoFocus
           aria-label="Issue title"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
         />
       ) : (
-        <textarea
+        <TextArea
           autoFocus
           aria-label="Description"
           rows={8}
@@ -568,14 +566,15 @@ export function IssueDetailPanel({
           />
           <div className="row">
             {d.serviceDesk && (
-              <div className="is-audience row" role="group" aria-label="Who sees this comment">
-                <button type="button" aria-pressed={!toCustomer} onClick={() => address(false)}>
-                  Internal note
-                </button>
-                <button type="button" aria-pressed={toCustomer} onClick={() => address(true)}>
-                  Reply to customer
-                </button>
-              </div>
+              <Segments
+                label="Who sees this comment"
+                value={toCustomer ? "customer" : "internal"}
+                options={[
+                  ["internal", "Internal note"],
+                  ["customer", "Reply to customer"],
+                ]}
+                onChange={(who) => address(who === "customer")}
+              />
             )}
             <button className="is-send" aria-label="Comment" disabled={!!busy || !comment.trim()}>
               <ArrowUp />

@@ -5,7 +5,9 @@ import { accessModes } from "@w-code/agents/access";
 import type { OutsideAction, OutsideAgent, OutsideReply } from "@w-code/remote/types";
 import { call, hostChanges } from "../app/api";
 import { permissionModes } from "../chat/permissions";
+import { Radio } from "../ui/Checkbox";
 import { Modal } from "../ui/dialogs";
+import { Switch } from "../ui/Switch";
 import { Row } from "./Connections";
 import "./guests.css";
 import "./outsideAgents.css";
@@ -90,8 +92,7 @@ function SignIn({
           <legend>What it may do</legend>
           {(["read-only", ...accessModes] as const).map((level) => (
             <label key={level}>
-              <input
-                type="radio"
+              <Radio
                 name="outside-access"
                 checked={access === level}
                 onChange={() => setAccess(level)}
@@ -172,11 +173,10 @@ export function OutsideAgents() {
               : "Let Claude Code or Codex in a terminal read, start and message your threads. Only agents on this computer, and only the ones you allow."
           }
         >
-          <button
-            role="switch"
-            aria-label="Use W Code from other agents (MCP)"
-            aria-checked={!!url}
-            onClick={() => act({ type: "turn", on: !url })}
+          <Switch
+            label="Use W Code from other agents (MCP)"
+            checked={!!url}
+            onChange={(on) => act({ type: "turn", on })}
           />
         </Row>
         {url && (

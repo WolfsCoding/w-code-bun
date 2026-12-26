@@ -23,7 +23,6 @@
   :where(
     .pr-bar,
     .pr-tools,
-    .pr-search,
     .pr-heading,
     .pr-meta,
     .pr-chips,
@@ -70,19 +69,12 @@
   font-size: 13px;
   margin-bottom: 16px;
 }
-.pr-tools > button,
-.pr-search,
-.pr-menu :is(input, .wc-select) {
+.pr-tools > button {
+  height: 32px;
+  padding: 0 10px;
   border: 1px solid var(--input-edge);
   border-radius: 7px;
-  height: 32px;
-}
-.pr-tools > button,
-.pr-search {
   background: color-mix(in srgb, var(--fg) 5%, transparent);
-}
-.pr-tools > button {
-  padding: 0 10px;
 }
 .pr-tools > button.pr-icon {
   width: 32px;
@@ -90,21 +82,12 @@
 }
 .pr-search {
   flex: 1 1 156px;
-  padding: 0 6px 0 10px;
-}
-.pr-search input {
-  height: 100%;
 }
 .pr-tools svg,
 .pr-caption,
 .pr-menu p,
 .pr-status {
   color: var(--muted);
-}
-.pr-search:focus-within,
-.pr-menu :is(input, .wc-select):focus {
-  outline: 1px solid var(--blue);
-  outline-offset: -1px;
 }
 .pulls .pr-menu {
   position: fixed;
@@ -124,12 +107,7 @@
   align-items: center;
   padding: 4px 4px 4px 8px;
 }
-.pr-menu :is(input, .wc-select) {
-  padding: 4px 8px;
-  min-width: 0;
-  background: none;
-}
-.pr-menu > input {
+.pr-menu > .wc-field {
   margin-bottom: 4px;
 }
 .pulls .pr-menu button {
@@ -719,32 +697,18 @@
 .pr-line + .pr-composer {
   padding: 12px;
 }
-.pr-composer textarea {
-  display: block;
+.pr-composer textarea.wc-field {
   resize: none;
   field-sizing: content;
   min-height: 64px;
   max-height: 240px;
-  padding: 8px 10px;
-  font-size: 13px;
-  line-height: 20px;
-  background: color-mix(in srgb, var(--fg) 4%, transparent);
-  border: 1px solid var(--input-edge);
-  border-radius: 8px;
 }
 .pr-edit {
   display: grid;
   gap: 8px;
   margin: 8px 0 16px;
 }
-.pr-edit > input {
-  height: 32px;
-  padding: 0 10px;
-  font-size: 13px;
-  border: 1px solid var(--input-edge);
-  border-radius: 8px;
-}
-.pr-composer.pr-edit > textarea {
+.pr-composer.pr-edit > textarea.wc-field {
   max-height: 50vh;
 }
 .pr-options {
@@ -756,9 +720,6 @@
 }
 .pr-menu > .pr-refused {
   margin: 4px 8px 8px;
-}
-.pr-composer :is(input, textarea):focus {
-  border-color: var(--blue);
 }
 .pr-buttons {
   display: flex;

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Blocks, ChevronDown, ExternalLink, LoaderCircle, Search } from "@w-code/icons";
+import { Blocks, ChevronDown, ExternalLink, LoaderCircle } from "@w-code/icons";
 import { searchRegistry, type RegistryAgent } from "@w-code/agents/registry";
 import { checkAccounts } from "../agents/accounts";
 import { call } from "../app/api";
@@ -7,6 +7,7 @@ import { t } from "../i18n";
 import { Alert } from "../ui/Alert";
 import { Button } from "../ui/Button";
 import { MenuButton } from "../ui/MenuButton";
+import { SearchField } from "../ui/TextField";
 import "./registry.css";
 
 type Props = {
@@ -73,27 +74,21 @@ export function RegistryList({ choose, manual }: Props) {
           <ChevronDown />
         </MenuButton>
       </div>
-      <label className="registry-search">
-        <Search />
-        <input
-          type="text"
-          role="searchbox"
-          aria-label={t("Search ACP Registry")}
-          placeholder={t("Search agents…")}
-          autoComplete="off"
-          spellCheck={false}
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing) return;
-            if (e.key === "Enter") e.preventDefault();
-            if (e.key !== "Escape" || !query) return;
-            e.preventDefault();
-            e.stopPropagation();
-            setQuery("");
-          }}
-        />
-      </label>
+      <SearchField
+        role="searchbox"
+        aria-label={t("Search ACP Registry")}
+        placeholder={t("Search agents…")}
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing) return;
+          if (e.key === "Enter") e.preventDefault();
+          if (e.key !== "Escape" || !query) return;
+          e.preventDefault();
+          e.stopPropagation();
+          setQuery("");
+        }}
+      />
       {failure && (
         <Alert
           tone="error"

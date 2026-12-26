@@ -5,6 +5,7 @@ import type { Act } from "./Actions";
 import { Failure, Labels, Menu } from "./Controls";
 import { reason, Refused } from "./Review";
 import { useWorkspace } from "../app/workspace";
+import { SearchField, TextArea, TextField } from "../ui/TextField";
 
 const pickers = {
   reviewers: ["Request a review", "Search people with access"],
@@ -81,7 +82,7 @@ function Choices({ kind, item, act }: { kind: keyof typeof pickers; item: PullDe
   }
   return (
     <>
-      <input
+      <SearchField
         autoFocus
         aria-label={pickers[kind][1]}
         placeholder={pickers[kind][1]}
@@ -182,7 +183,7 @@ function EditForm({
         if (!changed) close();
       }}
     >
-      <input
+      <TextField
         aria-label="Title"
         placeholder="Title"
         autoFocus
@@ -191,7 +192,7 @@ function EditForm({
         value={title}
         onChange={(e) => setTitle(e.target.value)}
       />
-      <textarea
+      <TextArea
         aria-label="Description"
         placeholder="Description"
         maxLength={65536}

@@ -30,6 +30,7 @@ import { commandOf } from "@w-code/preferences/keys";
 import { call } from "../app/api";
 import { usePreferences } from "../settings/context";
 import { ActionMenu, type MenuItem } from "../ui/popover";
+import { TextField } from "../ui/TextField";
 import { browser, useBrowserState } from "./client";
 import { AgentBar } from "./AgentBar";
 import { ChooseFiles, Downloads } from "./Files";
@@ -533,7 +534,13 @@ function PageDialog({ tab }: { tab: BrowserTab }) {
       <small>{siteName(tab.url)} says</small>
       <p>{type === "beforeunload" ? "Leave this page? Changes you made may not be saved." : message}</p>
       {type === "prompt" && (
-        <input autoFocus aria-label="Answer" value={text} onChange={(e) => write(e.target.value)} />
+        <TextField
+          size="sm"
+          autoFocus
+          aria-label="Answer"
+          value={text}
+          onChange={(e) => write(e.target.value)}
+        />
       )}
       <div className="row">
         {type !== "alert" && (

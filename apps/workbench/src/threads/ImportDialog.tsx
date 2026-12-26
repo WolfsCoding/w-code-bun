@@ -5,6 +5,7 @@ import type { Preferences } from "@w-code/preferences";
 import { call } from "../app/api";
 import { modelsOf, names } from "../chat/models";
 import { liveModels } from "../chat/useModels";
+import { Checkbox } from "../ui/Checkbox";
 import { Modal } from "../ui/dialogs";
 import { age } from "../app/state";
 import { byFolder, importedSessions, importedThread } from "./imports";
@@ -138,14 +139,9 @@ export function ImportDialog({ threads, preferencesOf, attach, done, close }: Pr
             return (
               <section key={folder} aria-label={folder}>
                 <label className="th-import-folder">
-                  <input
-                    type="checkbox"
-                    className="wc-check"
+                  <Checkbox
                     disabled={!ready.length}
-                    checked={!!ready.length && on === ready.length}
-                    ref={(node) => {
-                      if (node) node.indeterminate = on > 0 && on < ready.length;
-                    }}
+                    checked={on > 0 && (on === ready.length || "mixed")}
                     onChange={(e) => toggle(ready, e.target.checked)}
                   />
                   <span className="clip" data-tip={folder}>
@@ -155,9 +151,7 @@ export function ImportDialog({ threads, preferencesOf, attach, done, close }: Pr
                 </label>
                 {items.map((item) => (
                   <label key={item.id} className="th-import-row">
-                    <input
-                      type="checkbox"
-                      className="wc-check"
+                    <Checkbox
                       disabled={!available(item)}
                       checked={chosen.has(item.id)}
                       onChange={(e) => toggle([item], e.target.checked)}

@@ -32,6 +32,7 @@ import { StackMenu } from "./Stack";
 import { startWatch } from "@w-code/pulls/watch";
 import { withoutWatch } from "./usePullWatches";
 import { useWorkspace } from "../app/workspace";
+import { SearchField } from "../ui/TextField";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -169,7 +170,7 @@ function ThreadActions({ item, props }: { item: PullDetail; props: PullProps }) 
       }
     >
       <div className="pr-caption">Link to thread</div>
-      <input
+      <SearchField
         aria-label="Find thread"
         placeholder="Find thread"
         value={search}

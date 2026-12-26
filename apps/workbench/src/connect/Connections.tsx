@@ -14,6 +14,9 @@ import {
   Unplug,
 } from "@w-code/icons";
 import type { ConnectAction, ConnectSnapshot, Machine } from "@w-code/connect/types";
+import { Segments } from "../ui/Segments";
+import { Switch } from "../ui/Switch";
+import { TextField } from "../ui/TextField";
 import { RemoteAccess } from "./Access";
 import { GuestLinks } from "./Guests";
 import { OutsideAgents } from "./OutsideAgents";
@@ -99,12 +102,7 @@ function MachineRow({ m, run }: { m: Machine; run: Context["run"] }) {
             Cancel
           </button>
         ) : status === "online" ? (
-          <button
-            role="switch"
-            aria-label={"Use " + m.label}
-            aria-checked={true}
-            onClick={() => run({ type: "pause", id })}
-          />
+          <Switch label={"Use " + m.label} checked onChange={() => run({ type: "pause", id })} />
         ) : (
           <button className="wc-action" onClick={() => run({ type: "reconnect", id })}>
             Reconnect
@@ -196,14 +194,15 @@ export function Environments({ data, go, run, wide }: Context & { wide: boolean 
         <h2>
           Environments
           {wide && (
-            <span className="wc-segments" role="group" aria-label="Show environments as">
-              <button aria-pressed={map} onClick={() => show(true)}>
-                Map
-              </button>
-              <button aria-pressed={!map} onClick={() => show(false)}>
-                List
-              </button>
-            </span>
+            <Segments
+              label="Show environments as"
+              value={map ? "map" : "list"}
+              options={[
+                ["map", "Map"],
+                ["list", "List"],
+              ]}
+              onChange={(value) => show(value === "map")}
+            />
           )}
           <button className="wc-add" onClick={add}>
             <Plus />
@@ -344,7 +343,8 @@ export function Sharing({ data, go, run }: Context) {
               if (await run({ type: "rename", label: name })) edit(undefined);
             }}
           >
-            <input
+            <TextField
+              size="sm"
               autoFocus
               aria-label="Environment name"
               maxLength={80}
@@ -368,12 +368,11 @@ export function Sharing({ data, go, run }: Context) {
                 : "Window discovery requires the desktop app."
             }
           >
-            <button
-              role="switch"
-              aria-label="Discoverable on this desktop"
+            <Switch
+              label="Discoverable on this desktop"
               disabled={!data.desktop}
-              aria-checked={data.visible}
-              onClick={() => run({ type: "share", value: !data.visible })}
+              checked={data.visible}
+              onChange={(value) => run({ type: "share", value })}
             />
           </Row>
           <Row

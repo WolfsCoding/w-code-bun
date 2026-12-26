@@ -14,7 +14,6 @@ import {
   Plus,
   Clock,
   CalendarArrowDown,
-  Search,
   X,
 } from "@w-code/icons";
 import {
@@ -23,6 +22,7 @@ import {
   type IssuePreferences,
   type IssueScope,
 } from "@w-code/issues/types";
+import { SearchField, TextField } from "../ui/TextField";
 import { Candidates, Pop } from "./common";
 
 type Props = {
@@ -137,24 +137,23 @@ export function IssueControls({ prefs, save, scope }: Props) {
   const active = views.find((v) => JSON.stringify(v.filters) === JSON.stringify(f));
   return (
     <>
-      <div className="is-search row">
-        <Search />
-        <input
-          placeholder="Search issues"
-          aria-label="Search issues"
-          maxLength={200}
-          value={f.q}
-          onChange={(e) => update({ q: e.target.value })}
-          onKeyDown={(e) => {
-            if (e.key === "Escape") update({ q: "" });
-          }}
-        />
+      <SearchField
+        className="is-search"
+        placeholder="Search issues"
+        aria-label="Search issues"
+        maxLength={200}
+        value={f.q}
+        onChange={(e) => update({ q: e.target.value })}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") update({ q: "" });
+        }}
+      >
         {f.q && (
           <button aria-label="Clear search" onClick={() => update({ q: "" })}>
             <X />
           </button>
         )}
-      </div>
+      </SearchField>
       <Pop
         buttonClass="is-tool"
         label="Sort issues"
@@ -245,7 +244,7 @@ export function IssueControls({ prefs, save, scope }: Props) {
                 close();
               }}
             >
-              <input
+              <TextField
                 aria-label="View name"
                 placeholder="View name"
                 maxLength={60}

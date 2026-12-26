@@ -17,6 +17,7 @@ import { t } from "../i18n";
 import { models } from "../settings/Controls";
 import { clock, type TimeFormat } from "../app/time";
 import { Select, SuggestInput } from "../ui/Select";
+import { TextArea, TextField } from "../ui/TextField";
 import {
   continuable,
   agentOf,
@@ -173,7 +174,7 @@ function PromptField({ value, hint, change }: PromptProps) {
     <div className="st-field">
       <label className="st-field">
         <span className="pj-picker-label">{t("Prompt")}</span>
-        <textarea
+        <TextArea
           placeholder={t("What the agent should do on every run")}
           rows={4}
           maxLength={maxTaskPrompt}
@@ -416,8 +417,7 @@ export function TaskDialog(props: Props) {
         <div className="pj-picker-body">
           <label className="st-field">
             <span className="pj-picker-label">{t("Name")}</span>
-            <input
-              type="text"
+            <TextField
               data-initial-focus
               placeholder={t("Morning review")}
               autoComplete="off"
@@ -614,8 +614,7 @@ export function TaskDialog(props: Props) {
               {webhook || opened ? (
                 <>
                   <span>{t("up to")}</span>
-                  <input
-                    type="text"
+                  <TextField
                     inputMode="numeric"
                     aria-label={t("Runs an hour")}
                     maxLength={2}
@@ -627,8 +626,7 @@ export function TaskDialog(props: Props) {
               ) : draft.kind === "interval" ? (
                 <>
                   <span>{t("every")}</span>
-                  <input
-                    type="text"
+                  <TextField
                     inputMode="numeric"
                     aria-label={t("Interval")}
                     maxLength={6}

@@ -2,6 +2,7 @@ import { createContext, memo, use, useDeferredValue, useState, type ComponentPro
 import Markdown, { type Components, type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Code } from "@w-code/editor/language/widgets";
+import { Checkbox } from "../ui/Checkbox";
 import { firstPart, frontMatter, resolveLink, siblingUrl, slug } from "./links";
 
 /** Longer files take seconds to lay out, so the rest waits for a click. */
@@ -89,7 +90,12 @@ function Image({ src, alt = "" }: ComponentProps<"img">) {
     );
   return url ? <img src={siblingUrl(url, local.path)} alt={alt} loading="lazy" /> : null;
 }
-const components: Components = { pre: Pre, a: Link, img: Image };
+const components: Components = {
+  pre: Pre,
+  a: Link,
+  img: Image,
+  input: ({ checked }) => <Checkbox size="sm" checked={!!checked} disabled />,
+};
 
 type Node = NonNullable<ExtraProps["node"]>;
 /** Gives headings the anchors that links in the file use. */

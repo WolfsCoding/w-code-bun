@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { Plus, Tag } from "@w-code/icons";
 import { issueScope, type IssueLink, type IssueScope } from "@w-code/issues/types";
 import { useWorkspace } from "../app/workspace";
+import { TextArea, TextField } from "../ui/TextField";
 import { Candidates, Failure, Pop } from "./common";
 
 export function NewIssue({
@@ -63,7 +64,7 @@ export function NewIssue({
           <small className="clip">
             {service} · {scope.repository}
           </small>
-          <input
+          <TextField
             autoFocus
             aria-label="Title"
             placeholder="Title"
@@ -71,7 +72,7 @@ export function NewIssue({
             value={title}
             onChange={(e) => setTitle(e.target.value)}
           />
-          <textarea
+          <TextArea
             aria-label="Description"
             placeholder="Description"
             rows={8}

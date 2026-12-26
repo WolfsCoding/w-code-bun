@@ -12,20 +12,6 @@
   margin-top: 2px;
   line-height: 16px;
 }
-.registry-search {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--muted);
-}
-.registry-search:focus-within {
-  outline: 1px solid var(--blue);
-  outline-offset: -1px;
-}
-.workbench .registry-search input {
-  flex: 1;
-  outline: none;
-}
 .workbench .registry > .wc-alert {
   padding: 12px 14px;
   color: var(--fg);

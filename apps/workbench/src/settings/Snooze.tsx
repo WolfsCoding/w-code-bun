@@ -11,6 +11,7 @@ import {
   type SnoozePreset,
 } from "@w-code/preferences/snooze";
 import { clock, type TimeFormat } from "../app/time";
+import { TextField } from "../ui/TextField";
 import { Choice, NumberInput } from "./Controls";
 
 const units = { minutes: 1, hours: 60, days: 1440 };
@@ -44,7 +45,8 @@ function Fields({ preset, change }: { preset: SnoozePreset; change: (preset: Sno
     return (
       <>
         <When preset={preset} change={change} />
-        <input
+        <TextField
+          size="sm"
           type="time"
           aria-label={t("Snooze time")}
           value={preset.time}

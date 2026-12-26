@@ -4,18 +4,18 @@ import {
   ArrowUpRight,
   Check,
   GitBranch,
-  GitFork,
   LockKeyhole,
   Plus,
   RefreshCw,
-  Search,
   Trash2,
   X,
 } from "@w-code/icons";
 import type { Preferences } from "@w-code/preferences";
 import type { Worktree, WorktreeCatalog, WorktreeRequest } from "@w-code/protocol";
 import { useWorkspace } from "../app/workspace";
+import { Checkbox } from "../ui/Checkbox";
 import { Select } from "../ui/Select";
+import { SearchField, TextField } from "../ui/TextField";
 import { CleanUpWorktrees, removable, RemoveWorktree, type RemovalHost } from "./WorktreeRemoval";
 import "./worktrees.css";
 
@@ -233,22 +233,19 @@ export function Worktrees({
             </label>
             <label>
               New branch
-              <div className="row wt-field">
-                <GitFork />
-                <input
-                  ref={input}
-                  placeholder="w/feature-name"
-                  aria-label="New branch"
-                  autoComplete="off"
-                  spellCheck={false}
-                  value={branch}
-                  disabled={!!busy}
-                  onChange={(event) => {
-                    setBranch(event.target.value);
-                    setError("");
-                  }}
-                />
-              </div>
+              <TextField
+                ref={input}
+                placeholder="w/feature-name"
+                aria-label="New branch"
+                autoComplete="off"
+                spellCheck={false}
+                value={branch}
+                disabled={!!busy}
+                onChange={(event) => {
+                  setBranch(event.target.value);
+                  setError("");
+                }}
+              />
             </label>
             <small>Opens a fresh thread in the new worktree. Uncommitted changes stay here.</small>
             {catalog?.context && (
@@ -256,8 +253,7 @@ export function Worktrees({
                 <strong>Last request in this thread</strong>
                 <p>{catalog.context.text}</p>
                 <label>
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     checked={copyContext}
                     disabled={!!busy}
                     onChange={(event) => setCopyContext(event.target.checked)}
@@ -282,34 +278,31 @@ export function Worktrees({
           </form>
         ) : (
           <>
-            <div className="row wt-field">
-              <Search />
-              <input
-                ref={input}
-                placeholder="Search worktrees by branch or folder"
-                aria-label="Search worktrees"
-                value={query}
-                disabled={!!busy}
-                role="combobox"
-                aria-expanded="true"
-                aria-controls="wt-results"
-                aria-activedescendant={count ? "wt-" + index : undefined}
-                onChange={(e) => {
-                  search(e.target.value);
-                  highlight(0);
-                }}
-                onKeyDown={(e) => {
-                  if (!count || e.nativeEvent.isComposing) return;
-                  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-                    e.preventDefault();
-                    highlight((index + (e.key === "ArrowDown" ? 1 : -1) + count) % count);
-                  } else if (e.key === "Enter") {
-                    e.preventDefault();
-                    choose(choices[index]);
-                  }
-                }}
-              />
-            </div>
+            <SearchField
+              ref={input}
+              placeholder="Search worktrees by branch or folder"
+              aria-label="Search worktrees"
+              value={query}
+              disabled={!!busy}
+              role="combobox"
+              aria-expanded="true"
+              aria-controls="wt-results"
+              aria-activedescendant={count ? "wt-" + index : undefined}
+              onChange={(e) => {
+                search(e.target.value);
+                highlight(0);
+              }}
+              onKeyDown={(e) => {
+                if (!count || e.nativeEvent.isComposing) return;
+                if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                  e.preventDefault();
+                  highlight((index + (e.key === "ArrowDown" ? 1 : -1) + count) % count);
+                } else if (e.key === "Enter") {
+                  e.preventDefault();
+                  choose(choices[index]);
+                }
+              }}
+            />
             <div id="wt-results" className="scroll" role="listbox" aria-label="Worktrees">
               {filtered.map((tree) => {
                 const i = choices.indexOf(tree);

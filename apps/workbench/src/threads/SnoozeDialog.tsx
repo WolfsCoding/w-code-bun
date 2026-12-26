@@ -3,7 +3,9 @@ import { useId, useState } from "react";
 import { Settings2 } from "@w-code/icons";
 import { inputDate, inputTime, snoozeAt, snoozeFor } from "@w-code/preferences/snooze";
 import { Modal } from "../ui/dialogs";
+import { Segments } from "../ui/Segments";
 import { Select } from "../ui/Select";
+import { TextField } from "../ui/TextField";
 
 const units = { minutes: 1, hours: 60, days: 1440 };
 
@@ -59,26 +61,24 @@ export function SnoozeDialog({
           <p id={descriptionId}>Choose when snoozed threads return to your inbox.</p>
         </div>
         <div className="th-group-body">
-          <div className="th-snooze-mode" role="group" aria-label="Schedule type">
-            {(["date", "duration"] as const).map((key) => (
-              <button
-                key={key}
-                type="button"
-                aria-pressed={key === mode}
-                onClick={() => {
-                  choose(key);
-                  setError("");
-                }}
-              >
-                {key === "date" ? "Date and time" : "Duration"}
-              </button>
-            ))}
-          </div>
+          <Segments
+            fill
+            label="Schedule type"
+            value={mode}
+            options={[
+              ["date", "Date and time"],
+              ["duration", "Duration"],
+            ]}
+            onChange={(next) => {
+              choose(next);
+              setError("");
+            }}
+          />
           {mode === "date" ? (
             <div className="th-snooze-fields">
               <label>
                 Date
-                <input
+                <TextField
                   data-initial-focus
                   type="date"
                   min={inputDate(new Date())}
@@ -89,14 +89,19 @@ export function SnoozeDialog({
               </label>
               <label>
                 Time
-                <input type="time" value={time} onChange={(e) => setTime(e.target.value)} {...invalid} />
+                <TextField
+                  type="time"
+                  value={time}
+                  onChange={(e) => setTime(e.target.value)}
+                  {...invalid}
+                />
               </label>
             </div>
           ) : (
             <div className="th-snooze-fields">
               <label>
                 Snooze for
-                <input
+                <TextField
                   type="number"
                   min={0}
                   step="any"

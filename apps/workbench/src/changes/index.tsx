@@ -23,6 +23,7 @@ import { PublishDialog } from "./PublishDialog";
 import { dismissRun, publish, useRun } from "./publishRun";
 import { PullDialog } from "./Pull";
 import { RunSteps } from "./RunSteps";
+import { Checkbox } from "../ui/Checkbox";
 import { ConfirmDialog } from "../ui/dialogs";
 import { ActionMenu } from "../ui/popover";
 import "./changes.css";
@@ -61,15 +62,10 @@ function StageBox({
   change: (on: boolean) => void;
 }) {
   return (
-    <input
-      type="checkbox"
-      className="wc-check"
+    <Checkbox
       aria-label={label}
       data-tip={state === "partly" ? "Partly staged" : undefined}
-      ref={(node) => {
-        if (node) node.indeterminate = state === "partly";
-      }}
-      checked={state === true}
+      checked={state === "partly" ? "mixed" : state}
       disabled={disabled}
       onChange={(e) => change(e.target.checked)}
     />

@@ -17,7 +17,9 @@ import {
 import type { CommitOptions, Repo, Thread } from "@w-code/protocol";
 import type { PublishState } from "@w-code/protocol/publish";
 import type { PullLink } from "@w-code/pulls/model";
+import { Checkbox } from "../ui/Checkbox";
 import { ActionMenu, Popover } from "../ui/popover";
+import { TextArea, TextField } from "../ui/TextField";
 import { useWorkspace } from "../app/workspace";
 import type { Next, Plan } from "./next";
 
@@ -75,8 +77,7 @@ function CommitSettings({
           {title === "Git" && (
             <label className="changes-author">
               Author
-              <input
-                type="text"
+              <TextField
                 placeholder="Name <email> or Git default"
                 value={options.author ?? ""}
                 onChange={(e) => change({ author: e.target.value })}
@@ -87,12 +88,7 @@ function CommitSettings({
           {items.map(([id, label, help]) => (
             <div className="changes-option row" key={id}>
               <label className="row fill">
-                <input
-                  type="checkbox"
-                  className="wc-check"
-                  checked={!!options[id]}
-                  onChange={(e) => change({ [id]: e.target.checked })}
-                />
+                <Checkbox checked={!!options[id]} onChange={(e) => change({ [id]: e.target.checked })} />
                 {label}
               </label>
               <button type="button" aria-label={"About " + label} data-tip={help}>
@@ -217,7 +213,7 @@ export function CommitComposer(props: Props) {
 
   return (
     <div className="changes-commit">
-      <textarea
+      <TextArea
         ref={input}
         aria-label="Commit Message"
         disabled={busy}

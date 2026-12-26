@@ -189,23 +189,9 @@
     gap: 8px;
     min-height: 28px;
   }
-  & input:not([type]) {
-    height: 28px;
-    padding: 0 8px;
-    border: 1px solid var(--input-edge);
-    border-radius: 5px;
-  }
-  & input[type="checkbox"] {
-    width: 15px;
-    height: 15px;
-    accent-color: var(--button);
-  }
-  & section button {
+  & section button:not(.wc-segments *) {
     flex: none;
     border: 1px solid var(--input-edge);
-  }
-  & button[aria-pressed="true"] {
-    background: var(--active);
   }
   & code {
     text-align: right;

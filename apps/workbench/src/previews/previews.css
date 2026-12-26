@@ -113,8 +113,9 @@
 .preview-markdown .task-list-item {
   list-style: none;
 }
-.preview-markdown .task-list-item > input:first-child {
-  margin: 0 6px 0 -20px;
+.preview-markdown .task-list-item > .wc-check:first-child {
+  margin: 0 7px 0 -20px;
+  vertical-align: -2px;
 }
 .preview-markdown :where(h1, h2, h3, h4, h5, h6) {
   margin: 28px 0 12px;

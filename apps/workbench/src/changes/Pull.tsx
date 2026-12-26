@@ -2,8 +2,10 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { GitPullRequest, LoaderCircle, Sparkles } from "@w-code/icons";
 import type { Thread } from "@w-code/protocol";
 import { pullRef, type PullDraft, type PullLink } from "@w-code/pulls/model";
+import { Checkbox } from "../ui/Checkbox";
 import { Modal } from "../ui/dialogs";
 import { Select } from "../ui/Select";
+import { TextArea, TextField } from "../ui/TextField";
 import { useWorkspace } from "../app/workspace";
 
 const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
@@ -188,8 +190,7 @@ export function PullDialog({ thread, uncommitted, link, open, refresh, close }: 
               <div className="st-pair">
                 <label className="st-field">
                   <span className="pj-picker-label">{onBase ? "New branch" : "From"}</span>
-                  <input
-                    type="text"
+                  <TextField
                     readOnly={!onBase}
                     autoFocus={onBase}
                     spellCheck={false}
@@ -213,8 +214,7 @@ export function PullDialog({ thread, uncommitted, link, open, refresh, close }: 
               </div>
               <label className="st-field">
                 <span className="pj-picker-label">Title</span>
-                <input
-                  type="text"
+                <TextField
                   autoFocus={!onBase}
                   maxLength={256}
                   value={title}
@@ -223,7 +223,7 @@ export function PullDialog({ thread, uncommitted, link, open, refresh, close }: 
               </label>
               <label className="st-field">
                 <span className="pj-picker-label">Description</span>
-                <textarea
+                <TextArea
                   rows={7}
                   maxLength={65536}
                   value={body}
@@ -231,22 +231,12 @@ export function PullDialog({ thread, uncommitted, link, open, refresh, close }: 
                 />
               </label>
               <label className="changes-draft row">
-                <input
-                  type="checkbox"
-                  className="wc-check"
-                  checked={draft}
-                  onChange={(e) => setDraft(e.target.checked)}
-                />
+                <Checkbox checked={draft} onChange={(e) => setDraft(e.target.checked)} />
                 Create as draft
               </label>
               {found.below && (
                 <label className="changes-draft row">
-                  <input
-                    type="checkbox"
-                    className="wc-check"
-                    checked={stacks}
-                    onChange={(e) => setStacks(e.target.checked)}
-                  />
+                  <Checkbox checked={stacks} onChange={(e) => setStacks(e.target.checked)} />
                   <span>
                     Stack on #{found.below.number} {found.below.title}
                   </span>

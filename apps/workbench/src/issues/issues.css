@@ -26,7 +26,6 @@
   font-size: 14px;
   font-weight: 500;
 }
-.is-search,
 :where(.is-tools) .is-tool {
   background: color-mix(in srgb, var(--fg) 5%, transparent);
 }
@@ -40,10 +39,7 @@
   gap: 8px;
   margin: 0 0 18px;
 }
-.is-search,
-.issues-page .is-tool,
-.is-pop input,
-.is-edit :is(input, textarea) {
+.issues-page .is-tool {
   border: 1px solid var(--input-edge);
   border-radius: 7px;
   min-height: 32px;
@@ -57,16 +53,6 @@
 }
 .is-search {
   flex: 1 1 190px;
-  color: var(--muted);
-  padding-block: 2px;
-}
-.is-search input {
-  color: var(--fg);
-}
-.is-search:focus-within,
-.is-pop input:focus,
-.is-edit :is(input, textarea):focus {
-  border-color: var(--blue);
 }
 .issues-page .is-tool svg:last-child:not(:only-child),
 .is-count .lunicon,
@@ -113,9 +99,6 @@
 .is-new small {
   color: var(--muted);
   margin-top: -8px;
-}
-.is-new textarea {
-  resize: vertical;
 }
 .is-new .is-tool {
   max-width: 220px;
@@ -242,7 +225,7 @@
 .is-pop button small {
   text-align: right;
 }
-.is-pop input {
+.is-pop .wc-field {
   margin-bottom: 4px;
 }
 .is-pop [aria-pressed="true"]:after {
@@ -396,14 +379,6 @@
   border-radius: 50%;
   width: 30px;
   height: 30px;
-}
-.is-audience button {
-  font-size: 12px;
-  color: var(--muted);
-}
-.is-audience button[aria-pressed="true"] {
-  background: var(--active);
-  color: var(--fg);
 }
 .is-internal {
   border: 1px solid var(--edge);
