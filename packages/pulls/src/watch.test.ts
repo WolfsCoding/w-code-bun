@@ -93,6 +93,59 @@ test("required checks decide when it passed, and checks that were not read count
   expect(follow(pull(), pull({ runs: [] }))).toEqual([undefined]);
 });
 
+test("checks that wait for an approval are told once nothing else runs", () => {
+  const waits = pull({ runs: [run("Test", "SUCCESS"), run("Deploy", "WAITING")] });
+  const runs = pull({ runs: [run("Test", "IN_PROGRESS"), run("Deploy", "WAITING")] });
+  const news = follow(runs, runs, waits, waits, runs, waits, { ...waits, sha: "bbbbbbbbbb" });
+  const told = (sha: string) => [
+    `- Nothing else runs on ${sha}. These checks wait for someone to approve them:`,
+    "  - Deploy",
+  ];
+  expect(news.map((text) => text?.split("\n").slice(1, 3))).toEqual([
+    undefined,
+    told("aaaaaaa"),
+    ...Array(3).fill(undefined),
+    told("bbbbbbb"),
+  ]);
+  expect(follow(waits, waits)).toEqual([undefined]);
+});
+
+test("a review bot is told once it has a result, not while it works or waits", () => {
+  const codex = (status: string, findings: boolean | null) =>
+    pull({
+      events: [
+        remark(
+          "1",
+          "chatgpt-codex-connector",
+          `<!-- codex-pull-request-review-summary -->
+<!-- codex-review-state:v1 {"code_review":{"has_any_findings":${findings}}} -->
+<summary><strong>Codex Review Summary</strong>: ${status}</summary>`,
+        ),
+      ],
+    });
+  const [running, finding] = follow(pull(), codex("🔄 Running", null), codex("🔄 Running", true));
+  expect(running).toBeUndefined();
+  expect(finding).toContain("1 new comment");
+  const [, done] = follow(pull(), codex("🔄 Running", null), codex("✅ Completed", false));
+  expect(done).toContain("Completed");
+
+  const rabbit = (body: string) => pull({ events: [remark("1", "coderabbitai[bot]", body)] });
+  const limit = `<!-- This is an auto-generated comment: rate limited by coderabbit.ai -->
+
+> [!WARNING]
+> ## Review limit reached
+`;
+  const [limited, reviewed] = follow(pull(), rabbit(limit), rabbit("## Walkthrough"));
+  expect(limited).toBeUndefined();
+  expect(reviewed).toContain("Walkthrough");
+  expect(follow(pull(), rabbit(limit + "Failed checks (1 warning)"))[0]).toContain("1 new comment");
+  const triggered = `<!-- This is an auto-generated reply by CodeRabbit -->
+<details><summary>✅ Actions performed</summary>
+
+Review triggered.`;
+  expect(follow(pull(), rabbit(triggered))).toEqual([undefined]);
+});
+
 test("remarks of others are quoted, and those of the account are left out", () => {
   const long = "Please\n\n<!-- hidden -->trim " + "x".repeat(400);
   const [news, again] = follow(
