@@ -55,7 +55,7 @@ try {
   // Opened again while the closed app is still ending.
   const closing = (app = await openApp(profile, { WCB_FOLDER: root }));
   closing.close();
-  await run(async (window) => window.close());
+  await run(async (window) => void window.close());
   await closing.ended();
   console.log("The window opens where it was closed.");
 } finally {
