@@ -641,7 +641,7 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
     }
     if (turn) {
       take(turn, raw);
-      if (frame.type === "assistant") unblock();
+      if (frame.type === "assistant" || frame.type === "user") unblock();
     } else if (gone) return;
     else if (early.length) early.push(raw);
     else if (frame.type === "system" && frame.subtype === "init") {

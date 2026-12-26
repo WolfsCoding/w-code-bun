@@ -12,7 +12,7 @@ type Frame = {
   type?: string;
   subtype?: string;
   parent_tool_use_id?: string | null;
-  message?: { content?: string | Block[] };
+  message?: { id?: string; content?: string | Block[] };
   tool_use_result?: { backgroundTaskId?: string; backgroundOutputPath?: string } | string;
   task_id?: string;
   tool_use_id?: string;
@@ -28,6 +28,8 @@ type Call = {
   since: number;
   /** Claude reads nothing until it ends. */
   blocks: boolean;
+  /** The message of Claude's own turn it is in. */
+  batch?: string;
 };
 
 /** Follows the commands Claude has in the background, by the frames of Claude Code 2.1.355. */
@@ -39,18 +41,20 @@ export function claudeCommands() {
   let news: string | undefined;
 
   function blocks(frame: Frame) {
-    const { content } = frame.message ?? {};
+    const { id: message, content } = frame.message ?? {};
     if (!Array.isArray(content)) return;
+    const own = !frame.parent_tool_use_id;
     for (const { type, id, name = "", input, tool_use_id } of content) {
       if (type === "tool_use" && id) {
         const agent = name === "Agent" || name === "Task";
         const command = CLAUDE_COMMAND_TOOLS.includes(name);
-        if (!agent && !command && name !== "Monitor") continue;
+        if (!own && !agent && !command && name !== "Monitor") continue;
         calls.set(id, {
           name,
           ...(typeof input?.command === "string" ? { command: input.command } : {}),
           since: Date.now(),
-          blocks: !frame.parent_tool_use_id && (agent || command) && input?.run_in_background !== true,
+          blocks: own && (agent || command) && input?.run_in_background !== true,
+          ...(own ? { batch: message } : {}),
         });
       } else if (type === "tool_result" && tool_use_id) calls.delete(tool_use_id);
     }
@@ -97,8 +101,16 @@ export function claudeCommands() {
     running: () => running,
     /** What ended since Claude last began a turn. It then begins another one by itself. */
     news: () => news,
-    /** The calls of Claude's own turn that hold it up, oldest first. */
-    blocking: () => [...calls].flatMap(([id, { blocks, since }]) => (blocks ? [{ id, since }] : [])),
+    /**
+     * The calls of Claude's own turn that hold it up, oldest first. One in the background would let
+     * the later calls of its message start, which may need it to be done, so only the last counts.
+     */
+    blocking() {
+      const last = new Map([...calls].map(([id, { batch }]) => [batch ?? id, id]));
+      return [...calls].flatMap(([id, { blocks, since, batch }]) =>
+        blocks && last.get(batch ?? id) === id ? [{ id, since }] : [],
+      );
+    },
     /** The last part of what a command wrote. */
     async output(id: string, limit = 16000) {
       const path = files.get(id);
