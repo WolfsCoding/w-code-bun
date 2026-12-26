@@ -31,6 +31,7 @@ test("extracts only github.com owner/repo from common Git origins", () => {
     "https://user:password@github.com/",
     "git@github.com:",
     "ssh://git@github.com:22/",
+    "ssh://git@ssh.github.com:443/",
   ])
     expect(githubRepository(prefix + "org/my.repo.git")).toBe("org/my.repo");
   for (const remote of [

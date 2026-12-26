@@ -83,23 +83,26 @@ const branchRules = `baseRef {
         } }
       }`;
 // GitHub works these out one after the other, so they are read next to the rest. They all are
-// about the same commit. The comparison is refused when GitHub no longer has one of its ends.
+// about the same commit. The comparison is refused when GitHub no longer has one of its ends, and
+// the single checks to a fine-grained token that may only read the state of all of them.
 const standing = (
   comparison: string,
+  contexts: string,
 ) => `query WorkspacePullStanding($owner: String!, $name: String!, $number: Int!${comparison && ", $head: String!"}) {
   repository(owner: $owner, name: $name) { pullRequest(number: $number) {
     headRefOid headRef { target { oid } } mergeStateStatus viewerCanUpdateBranch ${comparison}
     commits(last: 1) { nodes { commit { statusCheckRollup {
-      state contexts(first: 100) {
-        totalCount nodes {
-          ... on CheckRun { name status conclusion detailsUrl isRequired(pullRequestNumber: $number) }
-          ... on StatusContext { context state targetUrl isRequired(pullRequestNumber: $number) }
-        }
-      }
+      state ${contexts}
     } } } }
   } }
 }`;
 const behind = "baseRef { compare(headRef: $head) { behindBy } }";
+const everyCheck = `contexts(first: 100) {
+        totalCount nodes {
+          ... on CheckRun { name status conclusion detailsUrl isRequired(pullRequestNumber: $number) }
+          ... on StatusContext { context state targetUrl isRequired(pullRequestNumber: $number) }
+        }
+      }`;
 
 type Nodes<T> = { nodes: T[] };
 type Page<T> = Nodes<T> & { totalCount: number };
@@ -165,7 +168,7 @@ type RepositoryRules = {
   viewerPermission: string | null;
   defaultBranchRef: { name: string } | null;
 };
-type Standing = Checked<Rollup & { contexts: Page<Context> }> & {
+type Standing = Checked<Rollup & { contexts?: Page<Context> }> & {
   headRefOid: string;
   headRef: { target: { oid: string } | null } | null;
   mergeStateStatus: string;
@@ -240,9 +243,10 @@ function row(item: Row, checks: Rollup | null | undefined): PullRow {
 }
 const rollup = <T>(item: Checked<T>) => item.commits.nodes[0]?.commit.statusCheckRollup;
 /** Reads again without what GitHub refused, so the rest of the page works. */
-async function readOr<T>(first: Promise<T>, plain: () => Promise<T>) {
+async function readOr<T>(first: Promise<T>, plain: (error: Error) => Promise<T>) {
   return first.catch((error: Error) => {
-    if (/^GitHub (?:could not find|request failed)/.test(error.message)) return plain();
+    if (/^GitHub (?:could not find|request failed|denied access)/.test(error.message))
+      return plain(error);
     throw error;
   });
 }
@@ -444,8 +448,12 @@ export async function pull(client: GitHub, ref: PullRef): Promise<PullDetail> {
       repository: (RepositoryRules & { pullRequest: Detail | null }) | null;
     }>(detail(client.host ? "" : branchRules), variables),
     readOr(
-      client.query<Stands>(standing(behind), { ...variables, head: `refs/pull/${ref.number}/head` }),
-      () => client.query<Stands>(standing(""), variables),
+      client.query<Stands>(standing(behind, everyCheck), {
+        ...variables,
+        head: `refs/pull/${ref.number}/head`,
+      }),
+      ({ message }) =>
+        client.query<Stands>(standing("", message.includes("denied") ? "" : everyCheck), variables),
     ),
     // Some accounts may not read stacks. The rest of the page works without them.
     readStack(client, ref.number).catch(() => null),
@@ -524,15 +532,24 @@ export async function pull(client: GitHub, ref: PullRef): Promise<PullDetail> {
         (page) => page.totalCount > page.nodes.length,
       ) || threads.some((thread) => thread.partial),
     partialChecks: !!contexts && contexts.totalCount > contexts.nodes.length,
-    runs: (contexts?.nodes ?? []).map((run) => {
-      const url = "name" in run ? run.detailsUrl : run.targetUrl;
-      return {
-        name: "name" in run ? run.name : run.context,
-        state: "name" in run ? (run.conclusion ?? run.status) : run.state,
-        url: url?.startsWith("https://") ? url : undefined,
-        required: run.isRequired,
-      };
-    }),
+    runs:
+      checks && !contexts
+        ? [
+            {
+              name: "All checks",
+              state: checks.state,
+              url: `${pullUrl(client.repository, ref.number)}/checks`,
+            },
+          ]
+        : (contexts?.nodes ?? []).map((run) => {
+            const url = "name" in run ? run.detailsUrl : run.targetUrl;
+            return {
+              name: "name" in run ? run.name : run.context,
+              state: "name" in run ? (run.conclusion ?? run.status) : run.state,
+              url: url?.startsWith("https://") ? url : undefined,
+              required: run.isRequired,
+            };
+          }),
   };
 }
 

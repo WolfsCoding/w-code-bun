@@ -1,6 +1,6 @@
 import type { LineComment } from "@w-code/pulls/model";
 import { edited, newer, outdated, sendReview, type ServiceAction } from "./actions";
-import { graphql, present, type Nodes, type Person } from "./gitlab";
+import { graphql, present, type Nodes, type Person, type Project } from "./gitlab";
 import { path, ServiceError } from "./http";
 import type { ServiceContext } from ".";
 import { lineIn } from "./patch";
@@ -100,8 +100,14 @@ export function gitlabActions({ api, repository, login }: ServiceContext) {
       throw Error("GitLab is still rebasing the branch. Refresh in a moment and merge it then.");
     }
     async function merge({ method, sha }: { method: string; sha: string }, auto: boolean) {
-      let current = await read();
+      const [now, { merge_trains_enabled: train }] = await Promise.all([
+        read(),
+        api.get<Project>(project),
+      ]);
+      let current = now;
       if (current.sha !== sha) throw newer();
+      // A plain merge skips the train, or is refused.
+      auto ||= !!train;
       const behind = !auto && current.detailed_merge_status === "need_rebase";
       if (behind) current = await rebase(sha);
       // The merge itself can only turn this on.

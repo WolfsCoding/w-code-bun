@@ -224,6 +224,15 @@ test("lets GitLab merge once the pipeline passes, and takes it back", async () =
   expect((await act({ kind: "cancelAutoMerge" })).merge.waiting).toBeUndefined();
 });
 
+test("adds to the merge train of a GitLab project that has one", async () => {
+  const { provider } = await gitlab({ project: { merge_trains_enabled: true } });
+  const act = after(provider, 41);
+  expect((await provider.detail({ ...provider.scope, number: 41 })).merge.queue).toBeTrue();
+  const added = await act({ kind: "merge", method: "merge", sha });
+  expect(added).toMatchObject({ state: "open", merge: { waiting: "queue" } });
+  expect(added.can).toContain("cancelAutoMerge");
+});
+
 async function forgejo(more?: Parameters<typeof fakeForgejo>[2]) {
   const made = await connected(
     "git@code.acme.com:team/orbit.git",

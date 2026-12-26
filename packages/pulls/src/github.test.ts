@@ -244,6 +244,29 @@ test("a page opens where GitHub cannot compare the branches, or has no branch ru
   await pull({ ...client, host }, { ...ref, host });
   expect(calls.map(([document]) => document).join()).not.toMatch(/\brules\b|refUpdateRule/);
 });
+test("a page opens for a token that may not read the single checks", async () => {
+  const [commit] = sample.commits.nodes;
+  const { client } = fixture(
+    found({ commits: { nodes: [{ commit: { statusCheckRollup: { state: "FAILURE" } } }] } }),
+  );
+  expect(commit.commit.statusCheckRollup.contexts.nodes).toHaveLength(2);
+  const { query } = client;
+  client.query = async (document, variables) => {
+    if (document.includes("contexts(")) throw Error("GitHub denied access. Check your account.");
+    return query(document, variables);
+  };
+  expect(await pull(client, ref)).toMatchObject({
+    checks: "FAILURE",
+    partialChecks: false,
+    runs: [
+      {
+        name: "All checks",
+        state: "FAILURE",
+        url: "https://github.com/example/orbit/pull/17/checks",
+      },
+    ],
+  });
+});
 test("links are read together, and an unknown number does not hold up the others", async () => {
   const node = (number: number, state = "OPEN") => ({
     ...{ number, title: "Part " + number, state, isDraft: true, headRefName: "part-" + number },

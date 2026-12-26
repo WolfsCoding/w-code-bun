@@ -47,7 +47,7 @@ export function fakeForgejo(
     user: user("maya") as { login: string } | null,
     labels: [labels[0]],
     assignees: [user("maya")],
-    requested_reviewers: null as { login: string }[] | null,
+    requested_reviewers: null as ({ login: string } | null)[] | null,
     comments: 1,
     additions: 34,
     deletions: 9,
@@ -63,7 +63,7 @@ export function fakeForgejo(
     pull(41, "Match tags in project search", "search-tags", { updated_at: ago(6), ...first }),
     pull(40, "WIP: Keep filters between projects", "filters", { user: user("sam") }),
     pull(38, "Rename the activity feed", "feed", {
-      requested_reviewers: [user("sam")],
+      requested_reviewers: [null, user("sam")],
       mergeable: false,
     }),
     pull(36, "Try another index", "index", { state: "closed" }),
@@ -185,7 +185,7 @@ export function fakeForgejo(
         return Response.json([], { status: 201 });
       case "DELETE /pulls/N/requested_reviewers":
         item.requested_reviewers = (item.requested_reviewers ?? []).filter(
-          ({ login }) => !(input.reviewers as string[]).includes(login),
+          (user) => user && !(input.reviewers as string[]).includes(user.login),
         );
         return done();
     }
