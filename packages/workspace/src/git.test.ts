@@ -1,8 +1,18 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdtempSync, renameSync, rmSync, writeFileSync, unlinkSync } from "node:fs";
+import {
+  lstatSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  unlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Workspace } from ".";
+import { savingStatus } from "./git";
 import { hunkId, textHunks } from "./git-hunks";
 
 let root: string, ws: Workspace;
@@ -31,6 +41,46 @@ beforeEach(() => {
     git("config", key, value);
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+test("a slow status saves what Git learned, and never hides a change or gets in Git's way", async () => {
+  const index = join(root, ".git/index");
+  const at = (path: string, time: number) => utimesSync(path, time, time);
+  const status = async () => (await savingStatus(root)).split("\0").filter((row) => !/^#|^$/.test(row));
+  for (const name of ["a.ts", "b.ts"]) {
+    write(name, "same\n");
+    at(join(root, name), 1e9);
+  }
+  git("add", ".");
+  git("commit", "-m", "First");
+  expect(await status()).toEqual([]);
+  const settled = readFileSync(index);
+
+  // New times, same contents: Git reads the files once, and its index knows them from then on.
+  at(join(root, "a.ts"), 1.1e9);
+  expect(git("diff-files", "--name-only")).toBe("a.ts\n");
+  expect(await status()).toEqual([]);
+  expect(readFileSync(index)).not.toEqual(settled);
+  expect(git("diff-files", "--name-only")).toBe("");
+  const saved = lstatSync(index).mtimeMs;
+  expect(await status()).toEqual([]);
+  expect(lstatSync(index).mtimeMs).toBe(saved);
+
+  // A change within the same moment and of the same size as what the index knows.
+  at(index, 1.1e9);
+  write("a.ts", "SAME\n");
+  at(join(root, "a.ts"), 1.1e9);
+  at(join(root, "b.ts"), 1.2e9);
+  for (let i = 0; i < 2; i++) expect(await status()).toEqual([expect.stringContaining(" a.ts")]);
+
+  // While a command of someone else holds the lock, nothing is saved and the lock stays.
+  at(join(root, "b.ts"), 1.3e9);
+  write(".git/index.lock", "theirs");
+  const locked = readFileSync(index);
+  expect(await status()).toEqual([expect.stringContaining(" a.ts")]);
+  expect(readFileSync(index)).toEqual(locked);
+  expect(readFileSync(index + ".lock", "utf8")).toBe("theirs");
+  unlinkSync(index + ".lock");
+});
 
 test("staged indentation uses a literal index entry independently of disk", async () => {
   const file = "-sample[1].ts";

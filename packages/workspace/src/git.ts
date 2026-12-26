@@ -1,4 +1,17 @@
-import { existsSync, lstatSync, realpathSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  lstatSync,
+  openSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+  type Stats,
+} from "node:fs";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stopProcess } from "@w-code/agents/process";
 import type { GitAction, GitEntry, GitScope, Repo } from "@w-code/contracts";
@@ -12,6 +25,8 @@ async function gitBytes(
   input?: string,
   allowDifferences = false,
   signal?: AbortSignal,
+  /** A copy of the repository's index, which this call may update. */
+  ownIndex?: string,
 ) {
   signal?.throwIfAborted();
   // A host launched by Git must never inherit a different index or working tree.
@@ -25,12 +40,12 @@ async function gitBytes(
   const proc = Bun.spawn(
     [
       gitProgram(),
-      "--no-optional-locks",
+      ...(ownIndex ? [] : ["--no-optional-locks"]),
       ...(args[0] === "check-ignore" ? [] : ["--literal-pathspecs"]),
       "-c",
       "core.fsmonitor=false",
       "-c",
-      "core.untrackedCache=false",
+      "core.untrackedCache=" + (ownIndex ? "keep" : "false"),
       ...args,
     ],
     {
@@ -39,6 +54,7 @@ async function gitBytes(
         ...env,
         LC_ALL: "C",
         GIT_TERMINAL_PROMPT: "0",
+        ...(ownIndex && { GIT_INDEX_FILE: ownIndex }),
         ...(args[0] === "cat-file" ? { GIT_NO_LAZY_FETCH: "1", GIT_NO_REPLACE_OBJECTS: "1" } : {}),
       },
       stdin: input === undefined ? "ignore" : Buffer.from(input),
@@ -49,7 +65,7 @@ async function gitBytes(
         ? 1_800_000
         : push || ["switch", "merge", "checkout", "rebase"].includes(args[0])
           ? 120_000
-          : args[0] === "commit"
+          : args[0] === "commit" || ownIndex
             ? 60_000
             : 10_000,
       maxBuffer: 4 * 1024 * 1024,
@@ -74,8 +90,9 @@ export async function git(
   input?: string,
   allowDifferences = false,
   signal?: AbortSignal,
+  ownIndex?: string,
 ) {
-  return new TextDecoder().decode(await gitBytes(root, args, input, allowDifferences, signal));
+  return new TextDecoder().decode(await gitBytes(root, args, input, allowDifferences, signal, ownIndex));
 }
 
 export async function ignoredPaths(root: string) {
@@ -122,8 +139,76 @@ const diffArgs = ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-
 export const patchArgs = [...diffArgs, "--src-prefix=a/", "--dst-prefix=b/", "--unified=3"];
 type Validate = (path: string) => string;
 
+const SLOW_STATUS = 200;
+const slowRoots = new Set<string>();
+
+/**
+ * A status that keeps what Git finds out. After files got new times, such as by a switch of
+ * branches, Git reads each one again on every call until its index has the new times. Git works on
+ * a copy, so its lock never gets in the way of a command of the user or an agent.
+ */
+export async function savingStatus(root: string) {
+  const find = ["rev-parse", "--path-format=absolute", "--git-path", "index"];
+  const index = (await git(root, find)).trimEnd();
+  const folder = await mkdtemp(join(tmpdir(), "w-code-index-"));
+  try {
+    const copy = join(folder, "index");
+    const before = lstatSync(index);
+    const bytes = await readFile(index);
+    // Saving would drop the file monitor the user set up, which W Code leaves out.
+    if (bytes.includes("FSMN")) return await git(root, [...statusArgs, "."]);
+    await writeFile(copy, bytes);
+    keepTime(copy, before);
+    const raw = await git(root, [...statusArgs, "."], undefined, false, undefined, copy);
+    const refreshed = await readFile(copy);
+    if (!refreshed.equals(bytes)) replaceIndex(index, before, refreshed, lstatSync(copy));
+    return raw;
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+}
+/** Git reads a file again when it is not older than the index, so a copy must never look newer. */
+const keepTime = (path: string, { mtimeMs }: Stats) =>
+  utimesSync(path, Math.floor(mtimeMs) / 1000, Math.floor(mtimeMs) / 1000);
+/** Changes the index the way Git does, unless Git changed it since or is about to. */
+function replaceIndex(index: string, before: Stats, bytes: Uint8Array, written: Stats) {
+  const lock = index + ".lock";
+  let file: number;
+  try {
+    file = openSync(lock, "wx", before.mode);
+  } catch {
+    return;
+  }
+  try {
+    try {
+      writeFileSync(file, bytes);
+    } finally {
+      closeSync(file);
+    }
+    keepTime(lock, written);
+    const { ino, size, mtimeMs } = lstatSync(index);
+    if (ino !== before.ino || size !== before.size || mtimeMs !== before.mtimeMs)
+      throw Error("The index changed");
+    renameSync(lock, index);
+  } catch {
+    // The status is right without it, and the next slow one tries again.
+    rmSync(lock, { force: true });
+  }
+}
+
+async function rawStatus(root: string) {
+  const start = performance.now();
+  try {
+    if (!slowRoots.has(root)) return await git(root, [...statusArgs, "."]);
+    return await savingStatus(root).catch(() => git(root, [...statusArgs, "."]));
+  } finally {
+    if (performance.now() - start > SLOW_STATUS) slowRoots.add(root);
+    else slowRoots.delete(root);
+  }
+}
+
 export async function gitStatus(root: string, validate: Validate): Promise<Repo> {
-  const raw = await git(root, [...statusArgs, "."]);
+  const raw = await rawStatus(root);
   const repo: Repo = { branch: "", changes: [] };
   if (!raw) return repo;
   if (!raw.endsWith("\0")) throw Error("Incomplete Git status");
