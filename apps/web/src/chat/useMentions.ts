@@ -5,6 +5,7 @@ import { mentionLink, referenceLink } from "@w-code/contracts/mentions";
 import type { Info, Project, Thread } from "@w-code/contracts";
 import { useWorkspace, type Workspace } from "../app/workspace";
 import { cliProviders } from "@w-code/agents/providers";
+import { lower } from "../palette/match";
 import type { Suggestion } from "./commands";
 import { modelsOf, names, searchModels } from "./models";
 import { loadModels, useLiveModels } from "./useModels";
@@ -12,9 +13,9 @@ import { loadModels, useLiveModels } from "./useModels";
 type Reference = Suggestion & { number: number; updated: number; linked?: boolean };
 type Found = { rows: Reference[]; problem?: string };
 
-const words = (text: string) => text.toLowerCase().split(/\s+/).filter(Boolean);
+const words = (text: string) => lower(text.normalize("NFC")).split(/\s+/).filter(Boolean);
 const matches = (text: string, query: string) => {
-  const folded = text.toLowerCase();
+  const folded = lower(text);
   return words(query).every((word) => folded.includes(word));
 };
 

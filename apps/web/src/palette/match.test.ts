@@ -52,6 +52,12 @@ test("characters that get longer in lower case do not move the marks", () => {
   expect(marked("İstanbul İzmir trip", "trip")).toEqual(["trip"]);
 });
 
+test("accents do not have to be typed, or typed the same way", () => {
+  expect(marked("Die Lösung für Zoë", "losung")).toEqual(["Lösung"]);
+  expect(marked("Die Lösung für Zoë", "Lo\u0308sung zoe")).toEqual(["Lösung", "Zoë"]);
+  expect(marked("Die Losung", "lösung")).toEqual(["Losung"]);
+});
+
 test("languages written without spaces match in the middle of a text", () => {
   expect(quality("検索を改善する", "改善")).toBeGreaterThan(0);
 });
