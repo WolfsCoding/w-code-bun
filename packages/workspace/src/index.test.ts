@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import * as fs from "node:fs";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -181,4 +182,19 @@ test("Git handles new branches, literal filenames, staged and unstaged edits, re
   expect(await sub.diff("fresh")).toContain("+fresh");
   git("switch", "--detach");
   expect((await ws.git()).branch).toBe("(detached)");
+});
+
+test("a new file that does not fit on the disk is not left behind half written", async () => {
+  const write = spyOn(fs, "writeFileSync").mockImplementationOnce((file, data) => {
+    fs.appendFileSync(file, (data as Buffer).subarray(0, 3));
+    throw Object.assign(Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" });
+  });
+  try {
+    await expect(ws.save("new.txt", "complete", null)).rejects.toThrow("ENOSPC");
+  } finally {
+    write.mockRestore();
+  }
+  expect(await ws.list()).toEqual([]);
+  await ws.save("new.txt", "complete", null);
+  expect((await ws.read("new.txt")).text).toBe("complete");
 });
