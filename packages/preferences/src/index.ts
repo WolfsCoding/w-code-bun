@@ -51,6 +51,8 @@ export type Preferences = {
   wordWrap: boolean;
   notifications: boolean;
   notificationMode: "off" | "notifications" | "sound" | "notifications-and-sound";
+  /** Threads that finish make no alert and no sound. */
+  alertsWhenNeeded: boolean;
   /** Sounds also play while W Code has the focus. */
   soundInFront: boolean;
   hiddenNavigationEntries: string[];
@@ -211,6 +213,7 @@ export const defaults: Preferences = {
   fontSmoothing: true,
   wordWrap: false,
   notificationMode: "off",
+  alertsWhenNeeded: false,
   soundInFront: false,
   hiddenNavigationEntries: [],
   showHiddenFiles: true,

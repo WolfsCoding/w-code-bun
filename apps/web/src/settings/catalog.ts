@@ -244,6 +244,13 @@ export const pages: Partial<Record<Page, Section[]>> = {
         },
         {
           kind: "switch",
+          id: "alertsWhenNeeded",
+          title: "Only when a thread needs you",
+          description: "Approvals, questions and failures. Threads that finish stay quiet.",
+          when: ({ preferences }) => preferences.notificationMode !== "off",
+        },
+        {
+          kind: "switch",
           id: "soundInFront",
           title: "Sounds while you use W Code",
           description: "Play the sounds also while this app has focus.",
