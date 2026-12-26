@@ -318,6 +318,13 @@ export const pages: Partial<Record<Page, Section[]>> = {
             "Fold working and monitoring threads into a Working section. They return to the top of the inbox when they need you. Folder view keeps them in their project.",
         },
         {
+          kind: "switch",
+          id: "showActivity",
+          title: "Activity graph",
+          description: "Show daily message counts below the thread list.",
+          terms: "heatmap calendar sidebar",
+        },
+        {
           kind: "rowLayout",
           id: "sidebarRowLayout",
           title: "Thread rows",

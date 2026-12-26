@@ -277,11 +277,16 @@ export function Workbench({ info }: { info: Info }) {
   const [shared, shareThread] = useState<Thread>();
   const [setupOpen, showSetup] = useState(!!info.setup);
   const limits = useLimits();
-  const [left, sidebar] = useState(() => {
-    const startup = info.preferences?.device.startSidebar ?? "auto";
-    return startup === "auto" ? innerWidth >= 980 : startup === "open";
-  });
+  const [docked, setDocked] = useState(info.preferences?.device.startSidebar !== "closed");
+  const [drawer, setDrawer] = useState(info.preferences?.device.startSidebar === "open");
+  const [viewport, setViewport] = useState(innerWidth);
+  useEffect(() => {
+    const update = () => setViewport(innerWidth);
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
+  }, []);
   const [right, rightPane] = useState(true);
+  const [filesWidth, setFilesWidth] = useState(310);
   const [widths, resize] = useState([
     Math.min(322, innerWidth * 0.208),
     Math.min(555, innerWidth * 0.329),
@@ -289,10 +294,11 @@ export function Workbench({ info }: { info: Info }) {
   const selected = state.threads.find((item) => item.id === state.current);
   const workspace = selected && workspaceOf(selected, projects);
   const at = workspace ? selected.id : "";
-  // The sidebar does not list a thread nothing was typed into, so to the user none is selected.
+  // Browsing a project's files doesn't require a message or a row in the thread list.
   const listed = !!workspace && !isBlank(selected);
+  const canBrowse = !!workspace && (listed || selected.project !== scratch);
   const kept = panels[at] ?? "Threads";
-  const panel = !listed && showsFiles(kept) ? "Threads" : kept;
+  const panel = !canBrowse && showsFiles(kept) ? "Threads" : kept;
   const requestedLine = useRef<{
     thread: string;
     path: string;
@@ -362,13 +368,13 @@ export function Workbench({ info }: { info: Info }) {
       return;
     }
     if (!id && needsThread(name) && name !== "Threads") return;
-    if (!listed && showsFiles(name)) return;
+    if (!canBrowse && showsFiles(name)) return;
     showUsage(false);
     if (name === "Search") focusSearch((old) => ({ ...old, [id]: { replace } }));
     if (name !== "Source Control") setReviews((old) => (old[id] ? { ...old, [id]: null } : old));
     setPanels((old) => ({ ...old, [id]: name }));
     if (isPage(name)) {
-      if (matchMedia("(max-width: 850px)").matches) sidebar(false);
+      setDrawer(false);
       return;
     }
     if (name !== "Threads")
@@ -378,6 +384,7 @@ export function Workbench({ info }: { info: Info }) {
   function select(id: string) {
     const target = state.threads.find((item) => item.id === id);
     if (!target) return;
+    setDrawer(false);
     if (target.side && target.parent) {
       sides.show(target.parent, target);
       if (target.parent !== at) select(target.parent);
@@ -448,6 +455,7 @@ export function Workbench({ info }: { info: Info }) {
     return () => window.removeEventListener("wcb:open-pulls", open);
   }, []);
   function start(next: Thread) {
+    setDrawer(false);
     set((s) => ({
       ...s,
       threads: [next, ...s.threads.filter((x) => x.id !== next.id)],
@@ -2031,7 +2039,26 @@ export function Workbench({ info }: { info: Info }) {
     browser.show(!browser.shown || !!page);
     if (page) view("Threads");
   }
+  const fullChat =
+    panel === "Threads" &&
+    !browser.shown &&
+    (s ? right && !s.thread.tabs.length && !s.review : !!opener);
+  const sideShown = fullChat || (right && !page && (!!s || !needsThread(panel)));
+  const fills = fullChat || (maximized && sideShown);
+  // An overlay has its own visibility so resizing back restores the user's docked layout.
+  const overlay = viewport <= 850 || (viewport < 1160 && sideShown && !fills);
+  const left = overlay ? drawer : docked;
+  const sidebar = overlay ? setDrawer : setDocked;
   const toggleLeft = () => sidebar(!left);
+  const closeDrawer = () => {
+    setDrawer(false);
+    document.querySelector<HTMLButtonElement>('[aria-controls="thread-sidebar"]')?.focus();
+  };
+  useEffect(() => {
+    if (!overlay) setDrawer(false);
+    else if (drawer)
+      document.querySelector<HTMLInputElement>('#thread-sidebar input[type="search"]')?.focus();
+  }, [overlay, drawer]);
   const toggleRight = () => rightPane(!right);
   function maximizePanel() {
     if (page || fullChat) return;
@@ -2103,7 +2130,7 @@ export function Workbench({ info }: { info: Info }) {
     toggleLeft,
     toggleRight,
     ...{ maximized, maximizePanel, changeTheme, switchAppearance, withoutProject, triage },
-    files: listed,
+    files: canBrowse,
     thread: s && {
       menu: threadMenu,
       goToFile,
@@ -2211,7 +2238,7 @@ export function Workbench({ info }: { info: Info }) {
           ]);
       if (canMove(s.thread))
         items.push(["Move to project…", () => askMove(s.thread), undefined, <FolderInput />]);
-      if (listed)
+      if (canBrowse)
         items.push([
           "Replace in files",
           () => view("Search", true),
@@ -2269,7 +2296,7 @@ export function Workbench({ info }: { info: Info }) {
         back: history.back,
         forward: history.forward,
         reopenTab,
-        sidebar: () => sidebar(!left),
+        sidebar: toggleLeft,
         // The issue list has a side panel of its own.
         panel: panel === "Issues" ? undefined : () => rightPane(!right),
         explorer: () => view("Explorer"),
@@ -2326,9 +2353,13 @@ export function Workbench({ info }: { info: Info }) {
     window.addEventListener("keydown", listener, true);
     return () => window.removeEventListener("keydown", listener, true);
   }, []);
+  const sidebarWidth = overlay ? 312 : Math.min(widths[0], viewport * 0.24);
   const panelWidth = Math.min(
-    (!preferences.sharedPanelWidth && s?.thread.panelWidth) || widths[1],
-    innerWidth * 0.48,
+    panel === "Explorer"
+      ? filesWidth
+      : (!preferences.sharedPanelWidth && s?.thread.panelWidth) || widths[1],
+    viewport * (overlay ? 0.4 : 0.46),
+    Math.max(300, viewport - (left && !overlay ? sidebarWidth + 6 : 0) - 72 - 440),
   );
   function divider(index: number) {
     return (
@@ -2339,9 +2370,12 @@ export function Workbench({ info }: { info: Info }) {
         }}
         onPointerMove={(e) => {
           if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
-          // The gap or --pane-inset, and half the gap, so the pointer holds the divider's middle.
-          const value = index === 0 ? e.clientX - 9 : innerWidth - e.clientX - 55;
+          const pane =
+            index === 0 ? e.currentTarget.previousElementSibling : e.currentTarget.nextElementSibling;
+          const bounds = pane!.getBoundingClientRect();
+          const value = index === 0 ? e.clientX - bounds.left - 3 : bounds.right - e.clientX - 3;
           const width = Math.min(innerWidth * 0.48, Math.max(index === 0 ? 195 : 300, value));
+          if (index === 1 && panel === "Explorer") return setFilesWidth(width);
           if (index === 1 && s && !preferences.sharedPanelWidth) return patch({ panelWidth: width });
           const next = widths.slice();
           next[index] = width;
@@ -2351,14 +2385,6 @@ export function Workbench({ info }: { info: Info }) {
     );
   }
   const chatThread = s?.thread ?? opener;
-  const fullChat =
-    panel === "Threads" &&
-    !browser.shown &&
-    (s ? right && !s.thread.tabs.length && !s.review : !!opener);
-  // The side pane holds the conversation and the panels. It stays mounted while hidden, so
-  // every thread finds its search, files and changes as it left them.
-  const sideShown = fullChat || (right && !page && (!!s || !needsThread(panel)));
-  const fills = fullChat || (maximized && sideShown);
   const mounted = Object.entries(visited).flatMap(([id, names]) => {
     const thread = state.threads.find((x) => x.id === id);
     const ws = thread && workspaceOf(thread, projects);
@@ -2380,7 +2406,13 @@ export function Workbench({ info }: { info: Info }) {
         {...attributes}
         style={{ ...style, ...paletteVars(settings.look) }}
       >
-        <Titlebar windows={info.windows} menus={menus} projects={projectActions}>
+        <Titlebar
+          windows={info.windows}
+          menus={menus}
+          projects={projectActions}
+          sidebarOpen={left}
+          toggleSidebar={toggleLeft}
+        >
           {listed && branchTools && s.repo.branch && (
             <BranchSwitcher
               key={s.ws.root}
@@ -2408,8 +2440,26 @@ export function Workbench({ info }: { info: Info }) {
               {...{ addProject, report }}
             />
           )}
-          <div className="sidebar-host" hidden={!left} style={{ width: widths[0] }}>
+          {overlay && left && <div className="sidebar-shade" onClick={closeDrawer} />}
+          <div
+            className="sidebar-host"
+            id="thread-sidebar"
+            data-overlay={overlay || undefined}
+            hidden={!left}
+            style={{ width: sidebarWidth }}
+            onKeyDown={(e) => {
+              if (
+                !overlay ||
+                e.key !== "Escape" ||
+                e.defaultPrevented ||
+                (e.target instanceof HTMLInputElement && e.target.value)
+              )
+                return;
+              closeDrawer();
+            }}
+          >
             <Sidebar
+              closeDrawer={overlay ? closeDrawer : undefined}
               {...{ info, status, state, select, order, preferences, fork, titles, canMove }}
               {...{ openMatch, askMove, canPopOut, popOut }}
               editSnoozes={() => settings.openPage("Threads")}
@@ -2432,7 +2482,7 @@ export function Workbench({ info }: { info: Info }) {
               />
             </Sidebar>
           </div>
-          {left && divider(0)}
+          {left && !overlay && divider(0)}
           {s ? (
             <>
               {page === "Issues" && (
@@ -2529,7 +2579,7 @@ export function Workbench({ info }: { info: Info }) {
                   <div className="welcome">
                     <img src="/mark.svg" alt="W Code" />
                     <strong>{s.ws.name}</strong>
-                    {listed && (
+                    {canBrowse && (
                       <button onClick={() => view("Explorer")}>
                         <Files />
                         Browse files<kbd>{shortcutText(shownKey("explorer"))}</kbd>
@@ -2835,7 +2885,7 @@ export function Workbench({ info }: { info: Info }) {
             panel={right ? panel : null}
             tools={tools}
             thread={!!s}
-            files={listed}
+            files={canBrowse}
             notice={<LowOn show={(row) => settings.openPage("Maintenance", undefined, row)} />}
             toggle={(name) => (panel === name && right ? rightPane(false) : view(name))}
           />
@@ -2845,10 +2895,10 @@ export function Workbench({ info }: { info: Info }) {
             <Breadcrumbs
               ws={s.ws}
               path={statusPath || undefined}
-              explore={listed ? () => view("Explorer") : undefined}
+              explore={canBrowse ? () => view("Explorer") : undefined}
               // The explorer follows the open file, which a diff need not be of.
               reveal={
-                s.review || !listed
+                s.review || !canBrowse
                   ? undefined
                   : () => {
                       view("Explorer");

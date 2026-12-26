@@ -57,7 +57,7 @@ export async function snapshot(
   // Read one after another, a large repository takes seconds before every turn.
   for (let i = 0; i < readable.length; i += 16) {
     const batch = readable.slice(i, i + 16);
-    const read = await Promise.allSettled(batch.map((path) => workspace.readCheckpoint(path)));
+    const read = await workspace.readCheckpointBatch(batch);
     if (signal.aborted) return null;
     for (const [index, path] of batch.entries()) {
       if (files.size >= 3000 || bytes >= 16 * 1024 * 1024 || performance.now() > end)

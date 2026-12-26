@@ -37,6 +37,8 @@ const turn = (id: string, steps: ToolStep[]): Message[] => [
   const state: State = JSON.parse(data);
   const [first, second] = state.threads;
   first.messages = [
+    ...turn("earlier", [command("old", "bun test earlier", "passed")]),
+    ...Array.from({ length: 38 }, (_, i) => turn("note-" + i, [])).flat(),
     ...turn("tests", [command("a", "bun test search", "12 pass"), command("b", "bun lint", "clean")]),
     ...turn("build", [command("c", "bun run build", "built in 3 s")]),
   ];
@@ -88,21 +90,25 @@ try {
   const first = settled();
   await page.goto(host.url);
   await chat.getByText("Finished build").waitFor();
-  assert.deepEqual(loaded, [["tests", "build"]]);
   await first;
+  // Only the two turns on the opening page should be in the first request.
+  assert.deepEqual(loaded, [["tests", "build"], ["earlier"]]);
   // Showing a thread arranges its editor, and the other four stay out of it.
   assert.deepEqual([...new Set(sent.flat())], ["Improve project search"]);
   await work.first().locator("summary").first().click();
   await chat.locator(".chat-tool-group > summary").first().click();
   await chat.getByText("bun test search").first().waitFor();
   await shot("work");
+  await chat.getByText("Load earlier messages").click();
+  await work.first().locator("summary").first().click();
+  await chat.getByText("bun test earlier").first().waitFor();
 
   // Another thread brings its own, and going back asks for nothing.
   await open("Add keyboard shortcuts");
   await chat.getByText("Finished deploy").waitFor();
   await open("Improve project search");
   await chat.getByText("Finished build").waitFor();
-  assert.deepEqual(loaded, [["tests", "build"], ["deploy"]]);
+  assert.deepEqual(loaded, [["tests", "build"], ["earlier"], ["deploy"]]);
 
   // Without a session the conversation goes along with what its commands printed.
   await open("Add keyboard shortcuts");
@@ -135,7 +141,7 @@ try {
   const threads = savedThreads(db);
   assert.equal(threads.length, 5);
   assert.ok(threads.every(({ messages }) => messages.every(({ steps }) => !steps?.length)));
-  assert.equal(db.query("SELECT 1 FROM turnSteps").all().length, 4);
+  assert.equal(db.query("SELECT 1 FROM turnSteps").all().length, 5);
   assert.deepEqual(db.query("PRAGMA journal_mode").values(), [["wal"]]);
   console.log("Saved threads verified. Screenshots in " + shots);
 } catch (error) {

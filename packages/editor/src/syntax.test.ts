@@ -2,9 +2,23 @@ import { expect, test } from "bun:test";
 import { registerLanguage } from "./languages";
 import { lineStarts } from "./model";
 import { parsers } from "./parsers";
-import { syntax } from "./syntax";
+import { openingSyntax, syntax } from "./syntax";
 
 const color = (text: string, path: string) => syntax(text, path, lineStarts(text));
+
+test("first-screen colors give way to the complete file and are reused only for unchanged text", () => {
+  const text = "const value = [1, 2, 3];\n".repeat(1500);
+  const starts = lineStarts(text);
+  const path = "large.ts";
+  const preview = openingSyntax(text, path, starts)!;
+  const full = syntax(text, path, starts);
+  expect(preview.rows.slice(0, 80)).toEqual(full.rows.slice(0, 80));
+  expect(full.rows.length).toBe(starts.length);
+  expect(openingSyntax(text, path, starts)).toBeUndefined();
+  expect(color(text, path)).toBe(full);
+  expect(color(text + "()", path).pairs.get(text.length)).toBe(text.length + 1);
+  expect(openingSyntax("x".repeat(400001), path, [0])).toBeUndefined();
+});
 // Each line as "text:kind" pieces, so a failure reads like the painted code.
 const paint = (text: string, path: string) =>
   color(text, path).rows.map((row) =>

@@ -3,6 +3,14 @@ import type { ExplorerEntry } from "@w-code/contracts";
 export const treePath = (e: ExplorerEntry) => e.path + (e.directory ? "/" : "");
 export const bare = (path: string) => path.replace(/\/$/, "");
 export const parent = (path: string) => path.slice(0, path.lastIndexOf("/") + 1);
+export type PathMatches = { needle: string; entries: ExplorerEntry[] };
+
+/** When the new query contains the last complete query, every possible hit is local. */
+export function refinePaths(previous: PathMatches | undefined, value: string) {
+  const needle = value.trim().toLowerCase().slice(0, 256);
+  if (!previous || !needle.includes(previous.needle)) return;
+  return previous.entries.filter((entry) => entry.path.toLowerCase().includes(needle));
+}
 export const absolute = (root: string, path: string) =>
   root.replace(/[\\/]$/, "") + (root.includes("\\") ? "\\" + path.replaceAll("/", "\\") : "/" + path);
 

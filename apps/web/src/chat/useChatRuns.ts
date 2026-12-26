@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import type { AgentRequest, AgentReply } from "@w-code/agents";
+import type { AgentRequest, AgentReply, ToolStep } from "@w-code/agents";
 import { accountId } from "@w-code/agents/accounts";
 import { optionsFor } from "@w-code/agents/modelOptions";
 import type {
@@ -33,6 +33,7 @@ import { enqueue, nextQueued, removeQueued } from "./queue";
 import { threadEffort, threadModel } from "./models";
 import { liveModels } from "./useModels";
 import { wholeMessages } from "./turnSteps";
+import { updateSteps } from "./toolGroups";
 
 type Patch = (changes: Partial<Thread> | ((t: Thread) => Partial<Thread>), id?: string) => void;
 /**
@@ -211,6 +212,17 @@ export function useChatRuns(
         id,
       );
     }
+    // A replay can deliver hundreds of tool events in the same task. Patch
+    // the thread once, flushing before text/steers anchor to a step count.
+    let tools = new Map<string, ToolStep>();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    function flushTools() {
+      if (!tools.size) return;
+      clearTimeout(timer);
+      const batch = tools;
+      tools = new Map();
+      reply((m) => ({ ...m, steps: updateSteps(m.steps, batch) }));
+    }
     const providerStatuses: ProviderStatus[] = [];
     const asking = new Set<string>();
     const told = new Set<string>();
@@ -248,6 +260,7 @@ export function useChatRuns(
           folders,
         },
         (event) => {
+          if (event.type !== "tool") flushTools();
           if (event.type === "status") {
             const status = event.value;
             if (status === "running" || status === "done" || status === "reasoning")
@@ -286,17 +299,8 @@ export function useChatRuns(
           // A subagent's steps stay in the journal and out of the thread's own work.
           if (event.type === "tool" && !event.value.agent) {
             working("Working…");
-            const step = event.value;
-            reply((m) => {
-              const steps = m.steps ?? [];
-              const exists = steps.some((item) => item.id === step.id);
-              return {
-                ...m,
-                steps: exists
-                  ? steps.map((item) => (item.id === step.id ? step : item))
-                  : [...steps, step],
-              };
-            });
+            if (!tools.size) timer = setTimeout(flushTools, 0);
+            tools.set(event.value.id, event.value);
           }
           if (event.type === "approval" || event.type === "input") {
             working(event.type === "approval" ? "Needs approval" : "Waiting for input");
@@ -323,6 +327,8 @@ export function useChatRuns(
         !!resume,
         // The connection dropped, and the whole turn comes again.
         () => {
+          clearTimeout(timer);
+          tools.clear();
           reply(() => assistant);
           asking.clear();
           updateRequests((prev) => ({ ...prev, [id]: [] }));
@@ -338,6 +344,7 @@ export function useChatRuns(
       failure = e instanceof Error ? e.message : String(e);
       refused = !resume && [threadBusy, wouldEndCommands].includes(failure);
     } finally {
+      flushTools();
       const finishedAt = timing?.finishedAt ?? Date.now();
       if (failure === wouldEndCommands) {
         report(failure);

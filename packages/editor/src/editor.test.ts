@@ -130,6 +130,51 @@ test("W Midnight typography, colors and native accessible input", async () => {
   await press("Tab");
   expect(await input().evaluate((e) => e === document.activeElement)).toBe(false);
 });
+test("a large file opens with editable text and colors beyond the opening screen", async () => {
+  await page.click("#long");
+  await page.locator('[data-row="0"] .we-string').waitFor();
+  await press("Control+End");
+  await page.locator('[data-row="499"] .we-string').waitFor();
+  await type(" // end");
+  expect(await content()).toEndWith(" // end");
+  await page.click("#search");
+  await page.click("#long");
+  await page.locator('[data-row="499"] .we-comment').waitFor();
+  expect(await content()).toEndWith(" // end");
+});
+test("wrapped blocks stay aligned through blank lines, edits, jumps and resizing", async () => {
+  await page.click("#wrap");
+  await input().focus();
+  await press("Control+a");
+  const lines = Array.from({ length: 512 }, (_, i) =>
+    i % 16 === 15 ? "" : "const sample" + i + " = '\t" + "漢字 word ".repeat(i % 23) + "';",
+  );
+  await page.keyboard.insertText(lines.join("\n"));
+  const checkEnd = async () => {
+    await input().evaluate((node) => (node.scrollTop = node.scrollHeight));
+    await page.waitForFunction(() => {
+      const area = document.querySelector(".we-input")!;
+      const last = document.querySelector('[data-row="511"]');
+      return (
+        last &&
+        Math.abs(
+          area.getBoundingClientRect().top + area.clientHeight - last.getBoundingClientRect().bottom,
+        ) < 1
+      );
+    });
+    expect(await page.locator(".we-row").count()).toBeLessThan(80);
+  };
+  await checkEnd();
+  await page.click("#reveal");
+  await page.locator('[data-row="409"] .we-sel').waitFor();
+  expect(await selection()).toBe("sample409");
+  await page.keyboard.insertText("changed".repeat(50));
+  await page.locator("#frame").evaluate((n) => (n.style.width = "480px"));
+  await checkEnd();
+  await press("Control+Home");
+  await page.locator('[data-row="0"]').waitFor();
+  expect(await input().evaluate((node) => node.scrollTop)).toBeLessThanOrEqual(1);
+});
 test("typing, tab switch, undo, redo, closing and reopening", async () => {
   const original = await content();
   await type("// unsaved");

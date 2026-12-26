@@ -23,8 +23,10 @@
   height: 32px;
   border-radius: 4px;
 }
-.wc-titlebar .wc-hamburger {
+.wc-titlebar .wc-hamburger,
+.wc-titlebar .wc-sidebar-toggle {
   width: 38px;
+  color: var(--muted);
 }
 .workbench .wc-hamburger svg.lunicon {
   width: 18px;
@@ -326,16 +328,17 @@ html.wc-maximized .workbench [data-window-action="maximize"] {
   align-items: center;
   gap: 6px;
   padding: 1px 4px;
-  width: 40px;
+  width: var(--rail-width);
   flex: none;
   margin-left: var(--pane-gap);
   overflow-y: auto;
   scrollbar-width: none;
 }
 .wc-thread-tools button {
-  flex: 0 0 32px;
+  flex: 0 0 40px;
   width: 100%;
   padding: 0;
+  border-radius: 7px;
   color: var(--muted);
 }
 .workbench .wc-thread-tools button:hover {
@@ -349,6 +352,18 @@ html.wc-maximized .workbench [data-window-action="maximize"] {
 .workbench[data-theme="midnight"] .wc-thread-tools button[aria-expanded="true"] {
   background: #47494d;
 }
+.wc-thread-tools button.selected {
+  position: relative;
+}
+.wc-thread-tools button.selected::before {
+  content: "";
+  position: absolute;
+  inset: 8px auto 8px 0;
+  width: 3px;
+  border-radius: 3px;
+  background: var(--blue);
+  pointer-events: none;
+}
 .wc-pages {
   flex: none;
   gap: 2px;
@@ -358,23 +373,20 @@ html.wc-maximized .workbench [data-window-action="maximize"] {
   display: none;
 }
 .threadbar .wc-pages button {
-  min-width: 32px;
+  width: 32px;
   height: 32px;
-  padding: 0 7px;
+  padding: 0;
 }
 .threadbar .wc-pages button:not(:disabled):hover {
   background: var(--tb-hover);
-}
-.wc-pages button.fill {
-  justify-content: flex-start;
 }
 .workbench .wc-pages svg.lunicon {
   width: 17px;
   height: 17px;
 }
 .workbench .wc-thread-tools svg.lunicon {
-  width: 19px;
-  height: 19px;
+  width: 24px;
+  height: 24px;
 }
 .wc-low svg {
   color: #f59e0b;

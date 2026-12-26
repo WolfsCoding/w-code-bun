@@ -1,4 +1,4 @@
-// Run after build:web. Approvals that are remembered for a thread or a project, and Cancel. A real
+// Run after build:web. Approvals that are remembered for a thread or a project, and Stop turn. A real
 // adapter drives a fake CLI for commands, and a scripted agent calls W Code's own tools.
 import { chromium } from "playwright";
 import { mkdir, rm } from "node:fs/promises";
@@ -54,11 +54,8 @@ try {
     await capture(name + "-light");
     await theme(before!);
     await page.setViewportSize({ width: 420, height: 800 });
-    // Narrow windows lay the thread list over the chat.
-    const list = !(await page.getByRole("dialog").count());
-    if (list) await page.keyboard.press("Control+B");
+    await page.locator(".sidebar-host").waitFor({ state: "hidden" });
     await capture(name + "-narrow");
-    if (list) await page.keyboard.press("Control+B");
     await page.setViewportSize({ width: 1450, height: 900 });
   }
   async function mode(name: string) {
@@ -81,7 +78,7 @@ try {
   await send("Run the tests");
   await card.getByText("“Always allow” covers this exact command.").waitFor();
   assert.deepEqual(await card.getByRole("button").allTextContents(), [
-    ...["Approve", "Always allow this session", "Decline", "Cancel"],
+    ...["Approve", "Always allow this session", "Decline", "Stop turn"],
   ]);
   await captureAll("command");
   await button("Always allow this session").click();
@@ -98,9 +95,10 @@ try {
   await send("Run the tests");
   await card.waitFor();
 
-  // Cancel says no and stops the agent.
-  await button("Cancel").click();
+  // Stop turn says no and stops the agent.
+  await button("Stop turn").click();
   await card.waitFor({ state: "detached" });
+  await chat.getByText("Stopped by user", { exact: true }).waitFor();
   await idle();
   assert.equal(await chat.getByText("First second", { exact: true }).count(), 0);
   await capture("cancelled");
@@ -122,7 +120,7 @@ try {
     .getByText("covers every use of start_thread that stays in W Code and this folder")
     .waitFor();
   assert.deepEqual(await card.getByRole("button").allTextContents(), [
-    ...["Approve", "Always allow this session", "Always allow in this project", "Decline", "Cancel"],
+    ...["Approve", "Always allow this session", "Always allow in this project", "Decline", "Stop turn"],
   ]);
   await captureAll("tool");
   await button("Always allow in this project").click();

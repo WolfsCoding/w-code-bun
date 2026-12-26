@@ -28,7 +28,7 @@ import { branchChanges, comparison, pushBranch, remoteBranches } from "./publish
 import { checkoutPull, type PullCheckout } from "./pullCheckout";
 import { detectIndentation } from "@w-code/editor/model";
 import type { BranchAction, GitAction, GitScope, TurnChange } from "@w-code/contracts";
-import { changeEntry, explorerEntries, findPaths, listFiles } from "./explorer";
+import { changeEntry, explorerReader, findPaths, listFiles } from "./explorer";
 import type { ExplorerOperation } from "@w-code/contracts";
 import { locateFiles } from "./locate";
 import type { SourceRequest } from "@w-code/contracts/sourceFiles";
@@ -64,27 +64,38 @@ function decode(bytes: Uint8Array) {
 
 export class Workspace {
   private readonly root: string;
+  private readonly explorer: ReturnType<typeof explorerReader>;
 
   constructor(absoluteDir: string) {
     if (!isAbsolute(absoluteDir)) throw new Error("Workspace root must be absolute");
     this.root = realpathSync(absoluteDir);
+    this.explorer = explorerReader(this.root);
     if (!lstatSync(this.root).isDirectory()) throw new Error("Invalid workspace directory");
   }
 
   // Inspect each component, including dangling links and Windows junctions.
-  private target(path: string, kind: "file" | "directory" | "create" | "entry" = "file") {
-    if (!lstatSync(this.root).isDirectory()) throw new Error("Workspace root changed");
+  private target(
+    path: string,
+    kind: "file" | "directory" | "create" | "entry" = "file",
+    directories?: Set<string>,
+  ) {
+    if (!directories?.has(this.root)) {
+      if (!lstatSync(this.root).isDirectory()) throw new Error("Workspace root changed");
+      directories?.add(this.root);
+    }
     if (kind === "directory" && path === "") return this.root;
     const parts = path.split("/");
     if (!parts.every(validName)) throw new Error("Invalid workspace path");
     let file = this.root;
     for (const [i, part] of parts.entries()) {
       file = join(file, part);
+      if (i < parts.length - 1 && directories?.has(file)) continue;
       const stat = lstatSync(file, { throwIfNoEntry: false });
       if (stat?.isSymbolicLink()) throw new Error("Symlinks are not allowed");
       if (i < parts.length - 1 || kind === "directory") {
         if (!stat && kind === "create") mkdirSync(file);
         else if (stat && !stat.isDirectory()) throw new Error("Expected directory");
+        else if (stat) directories?.add(file);
       } else if (stat && kind !== "entry") {
         if (!stat.isFile()) throw new Error("Expected regular file");
         if (stat.size > MAX_BYTES) throw new Error("File too large (1 MiB maximum)");
@@ -106,7 +117,7 @@ export class Workspace {
   }
 
   async explore(path: string) {
-    return explorerEntries(this.root, await this.list(path));
+    return this.explorer(await this.list(path));
   }
 
   async findPaths(query: string, showHidden = true) {
@@ -146,17 +157,27 @@ export class Workspace {
   }
 
   async read(path: string) {
-    const file = this.target(path);
+    return this.readText(this.target(path));
+  }
+
+  private async readText(file: string) {
     const bytes = await Bun.file(file)
       .slice(0, MAX_BYTES + 1)
       .bytes();
     return { text: decode(bytes), version: versionOf(bytes) };
   }
 
-  async readCheckpoint(path: string) {
-    const file = await this.read(path);
-    if (process.platform === "win32") return file;
-    return { ...file, mode: lstatSync(this.target(path)).mode & 0o777 };
+  /** Sibling files share their parent checks only during this synchronous
+   * pass. No path or contents are reused after yielding to the event loop. */
+  readCheckpointBatch(paths: string[]) {
+    const directories = new Set<string>();
+    return Promise.allSettled(
+      paths.map(async (path) => {
+        const file = await this.readText(this.target(path, "file", directories));
+        if (process.platform === "win32") return file;
+        return { ...file, mode: lstatSync(this.target(path)).mode & 0o777 };
+      }),
+    );
   }
 
   async save(path: string, text: string, version: string | null) {

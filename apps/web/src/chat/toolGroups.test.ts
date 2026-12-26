@@ -7,6 +7,7 @@ import {
   needsToolGroup,
   summarizeTools,
   toolLabel,
+  updateSteps,
 } from "./toolGroups";
 import { liveActivity } from "./work";
 
@@ -18,6 +19,21 @@ const prep: ToolStep = {
   status: "completed",
 };
 const failure: ToolStep = { ...command, id: "failure", status: "failed", exitCode: 1 };
+
+test("a burst preserves first-seen tool order and replaces earlier statuses without mutating them", () => {
+  const running: ToolStep = { ...command, status: "running" };
+  const before = [prep, running];
+  const updates = new Map([
+    [read.id, read],
+    [command.id, command],
+    [failure.id, failure],
+  ]);
+  expect(updateSteps(before, updates)).toEqual([prep, command, read, failure]);
+  expect(updateSteps(before, new Map([[command.id, command]]))).toEqual([prep, command]);
+  expect(updateSteps(before, new Map([[read.id, read]]))).toEqual([prep, running, read]);
+  expect(before).toEqual([prep, running]);
+  expect(updates.size).toBe(3);
+});
 
 test("folds split around failures first seen after an answer, including a zero cutoff", () => {
   const early = { ...failure, id: "early" };

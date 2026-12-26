@@ -8,11 +8,11 @@ import { searchSettings } from "@w-code/web/settings/catalog";
 
 const builtin = (root: string) => root;
 
-test("both scopes start with 13px fonts and project overrides cannot mask device typography", () => {
+test("both scopes start with a 13px editor and 14px chat and inherit device typography", () => {
   using db = new Database(":memory:");
   const prefs = preferenceStore(db, builtin);
   for (const scope of ["device", "project"] as const) {
-    expect(resolvePreferences(prefs.read("A"), scope)).toMatchObject({ fontSize: 13, chatFontSize: 13 });
+    expect(resolvePreferences(prefs.read("A"), scope)).toMatchObject({ fontSize: 13, chatFontSize: 14 });
   }
   prefs.update("device", { fontSize: 14, chatFontSize: 15 });
   expect(() => prefs.update("project", { fontSize: 18 }, "A")).toThrow();

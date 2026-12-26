@@ -1,4 +1,4 @@
-import { highlight } from "./highlight";
+import { hasColors, highlight } from "./highlight";
 import { languageOf } from "./languages";
 
 export type Token = { start: number; end: number; kind: string };
@@ -20,6 +20,21 @@ const types = new Set(
 const lexeme =
   /\/\/.*|\/\*|#|["'\x60]|[a-zA-Z_$][\w$]*|(?:0[xob][\da-fA-F_]+|\d[\d_]*(?:\.\d+)?(?:e[+-]?\d+)?)n?|[()[\]{}]|=>|[=!?&|+*%<>:-]+/g;
 const closer: Record<string, string> = { "(": ")", "[": "]", "{": "}" };
+
+/** Paint the first screen before parsing the rest of a large, newly opened file.
+ * A separate key keeps this provisional tree out of incremental edits. */
+export function openingSyntax(text: string, path: string, starts: number[]) {
+  if (text.length < 32_000 || text.length > 400_000 || !starts[80] || starts[80] > 16_000) return;
+  const language = languageOf(path);
+  if (!language?.parser || hasColors(path, text, language)) return;
+  return highlight(
+    text.slice(0, starts[80]),
+    "\0opening",
+    starts.slice(0, 81),
+    language,
+    language.parser,
+  );
+}
 
 export function syntax(text: string, path: string, starts: number[]) {
   const rows: Token[][] = [];

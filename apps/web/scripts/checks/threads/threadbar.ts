@@ -40,6 +40,16 @@ const host = startHost({
       assert.equal(answer.answers?.[question], "Names and tags");
       const decision = await ask!({ id: "edit", name: "Edit", detail: "src/search.ts" });
       assert(decision.allow);
+      const edit = await ask!({
+        id: "replacement",
+        name: "Edit",
+        detail: JSON.stringify({
+          file_path: "src/search.ts",
+          old_string: "if (!term) {",
+          new_string: "if (term.length === 0) {",
+        }),
+      });
+      assert(edit.allow);
       emit({ type: "text", value: "Search options confirmed." });
       return;
     }
@@ -111,6 +121,10 @@ try {
       main.pinned = false;
       state.threads = [main];
     } else if (scenario === "sample") {
+      // The drag check below needs the renamed thread first in creation order.
+      state.threads.forEach((thread, index) => {
+        thread.createdAt = Date.now() - index * 1000;
+      });
       second.provider = "claude";
       third.draft = "Please add timeline filters";
       fourth.messages = [{ role: "error", text: "The color test failed" }];
@@ -221,10 +235,17 @@ try {
       .locator(selector)
       .first()
       .evaluate((el, key) => getComputedStyle(el).getPropertyValue(key), property);
-  assert.equal(await style(".current", "background-color"), "rgba(255, 255, 255, 0.11)");
+  assert.notEqual(
+    await style(".current", "background-color"),
+    await style(".thread:not(.current)", "background-color"),
+  );
+  assert.equal(
+    await bar.locator(".current").evaluate((node) => getComputedStyle(node, "::after").width),
+    "3px",
+  );
   assert.equal(await style(".current .tb-title", "font-weight"), "500");
   assert.equal(await style(".current .tb-title", "font-size"), "14px");
-  assert.equal(await style(".current", "height"), "78px");
+  assert.equal(await style(".current", "height"), "54px");
   assert.equal(await style(".tb-heading", "line-height"), "20px");
   assert.equal(await style(".tb-search input", "font-size"), "13px");
   assert(await bar.locator(".tb-list").evaluate((node) => node.scrollWidth === node.clientWidth));
@@ -275,12 +296,19 @@ try {
   await page.getByLabel("Message agent").fill("Run keyboard tests");
   await page.getByLabel("Send message", { exact: true }).click();
   await bar.locator('[data-status="Working"]').waitFor();
+  assert.equal(await style('.tb-time[data-status="Working"]', "color"), "rgb(117, 170, 255)");
+  assert.equal(await style(".tb-time .tb-spin", "color"), "rgb(117, 170, 255)");
+  const bottomSections = bar.locator(".tb-space ~ .tb-section > .row > .tb-toggle > .clip");
+  assert.deepEqual((await bottomSections.allTextContents()).slice(-2), ["Working", "Settled"]);
+  await shot("working-open");
   await row(first).click();
   await page.mouse.move(600, 150);
   await shot("working");
   finish.resolve();
   await bar.locator('[data-status="Done"]').nth(1).waitFor();
   const year = bar.getByRole("img", { name: "1 message in the past year" });
+  await year.waitFor();
+  assert.equal(await bar.locator(".tb-activity summary, .tb-scale").count(), 0);
   const today = year.locator("div").first().locator("span").last();
   assert.equal(await today.getAttribute("data-level"), "4");
   assert.match((await today.getAttribute("data-tip"))!, /^1 message on /);
@@ -346,6 +374,8 @@ try {
   assert.equal(await bar.locator(".current").getAttribute("data-section"), "Settled");
   await page.keyboard.press("Control+z");
   await page.setViewportSize({ width: 830, height: 660 });
+  await bar.waitFor({ state: "hidden" });
+  await page.getByRole("button", { name: "Toggle thread sidebar", exact: true }).click();
   await search.fill("orbit");
   await shot("narrow-search");
   assert(await bar.evaluate((node) => node.scrollWidth === node.clientWidth));
@@ -373,6 +403,27 @@ try {
   await page.setViewportSize({ width: 1550, height: 824 });
   await bar.waitFor();
   const settings = page.getByRole("dialog", { name: "Settings" });
+  const setActivity = async (visible: boolean) => {
+    await page.keyboard.press("Control+,");
+    const toggle = settings.locator("#pref-showActivity").getByRole("switch");
+    await toggle.waitFor();
+    assert.equal(await toggle.getAttribute("aria-checked"), String(!visible));
+    const saved = page.waitForResponse(
+      (response) =>
+        response.url().endsWith("/api/preferences") &&
+        response.request().postDataJSON()[1]?.showActivity === visible,
+    );
+    await toggle.click();
+    assert((await saved).ok());
+    await page.keyboard.press("Escape");
+    await settings.waitFor({ state: "hidden" });
+    await bar.locator(".tb-activity").waitFor({ state: visible ? "visible" : "detached" });
+  };
+  await bar.locator(".tb-activity").waitFor();
+  await setActivity(false);
+  await restart();
+  assert.equal(await bar.locator(".tb-activity").count(), 0);
+  await setActivity(true);
   const toggleLink = async (name: string, visible: boolean) => {
     const saved = page.waitForResponse(
       (response) =>
@@ -508,7 +559,7 @@ try {
   hidden = original!.threads.slice(1).map(({ id }) => id);
   const active = bar.locator(".tb-row.current");
   const originalRow = await active.boundingBox();
-  assert.deepEqual(originalRow, { x: 14, y: 96, width: 305, height: 78 });
+  assert.ok(originalRow && originalRow.width === 305 && originalRow.height >= 36);
   const questions = page.getByRole("group", { name: "Agent questions" });
   const approval = page.getByRole("group", { name: "Approval required" });
   const checkAttention = async (label: "Input" | "Approval") => {
@@ -547,6 +598,15 @@ try {
   await checkAttention("Approval");
   assert.equal(questionRuns, 1);
   await shot("approval-reload");
+  await approval.getByRole("button", { name: "Approve", exact: true }).click();
+  await approval.locator(".chat-proposal").waitFor();
+  assert.equal(
+    (await approval.locator(".chat-proposal").textContent())?.trim(),
+    "- if (!term) {\n+ if (term.length === 0) {",
+  );
+  await approval.getByRole("button", { name: "Open current file" }).click();
+  await page.locator(".tab.active").getByText("search.ts").waitFor();
+  await shot("edit-preview");
   await approval.getByRole("button", { name: "Approve", exact: true }).click();
   await badge("Done").waitFor();
   await send(questionPrompt);

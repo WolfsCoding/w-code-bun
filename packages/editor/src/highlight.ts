@@ -58,8 +58,27 @@ const highlighter = {
   },
 };
 
-type Parse = { parser: Parser; text: string; tree: Tree; from: number };
+type Parse = {
+  parser: Parser;
+  text: string;
+  tree: Tree;
+  from: number;
+  language?: string;
+  colors?: { rows: Token[][]; pairs: Map<number, number> };
+};
 const parses = new Map<string, Parse>();
+// Bound retained token arrays as well as file count, including very dense JSON.
+const maxCachedText = 600_000;
+
+export function hasColors(path: string, text: string, language: Language) {
+  const last = parses.get(path);
+  return (
+    last?.text === text &&
+    last.parser === language.parser &&
+    last.language === language.id &&
+    !!last.colors
+  );
+}
 
 function changed({ text: a, tree, from }: Parse, b: string) {
   if (from) return;
@@ -103,7 +122,11 @@ const openings: Record<string, [RegExp, string][]> = {
 function parse(path: string, { id }: Language, parser: Parser, text: string) {
   const last = parses.get(path);
   const same = last?.parser === parser ? last : undefined;
-  if (same?.text === text) return same;
+  if (same?.text === text) {
+    parses.delete(path);
+    parses.set(path, same);
+    return same;
+  }
   let best: Parse = { parser, text, tree: parser.parse(text, same && changed(same, text)), from: 0 };
   if (text.length < 20_000 && /^\s*?[ \t]+\S/.test(text) && Object.hasOwn(openings, id)) {
     let fewest = errors(best.tree);
@@ -120,7 +143,13 @@ function parse(path: string, { id }: Language, parser: Parser, text: string) {
   }
   parses.delete(path);
   parses.set(path, best);
-  if (parses.size > 8) parses.delete(parses.keys().next().value!);
+  let size = 0;
+  for (const parse of parses.values()) size += parse.text.length;
+  while (parses.size > 8 || size > maxCachedText) {
+    const oldest = parses.keys().next().value!;
+    size -= parses.get(oldest)!.text.length;
+    parses.delete(oldest);
+  }
   return best;
 }
 
@@ -140,6 +169,10 @@ export function highlight(
   language: Language,
   parser: Parser,
 ) {
+  const parsed = parse(path, language, parser, text);
+  // The tree and its colors have the same lifetime. Switching tabs and opening
+  // a split editor should not walk the whole tree again.
+  if (parsed.colors && parsed.language === language.id) return parsed.colors;
   const rows: Token[][] = starts.map(() => []);
   const pairs = new Map<number, number>();
   const stack: { at: number; close: string }[] = [];
@@ -177,7 +210,7 @@ export function highlight(
     return pattern.test(text);
   };
 
-  const { tree, from } = parse(path, language, parser, text);
+  const { tree, from } = parsed;
   highlightTree(
     tree,
     highlighter,
@@ -214,5 +247,6 @@ export function highlight(
     },
     from,
   );
-  return { rows, pairs };
+  parsed.language = language.id;
+  return (parsed.colors = { rows, pairs });
 }

@@ -12,9 +12,29 @@
 .we-group .tab-strip {
   height: 100%;
 }
+.we-group .tabs {
+  container-type: inline-size;
+}
+.we-action-name {
+  font-size: 12px;
+}
+@container (width < 470px) {
+  .we-action-name {
+    display: none;
+  }
+}
 .workbench .we-group .tabs > button {
   padding: 3px;
   min-width: 24px;
+}
+.workbench .we-group .tabs .we-wrap-toggle {
+  font-size: 12px;
+  padding-inline: 7px;
+  color: var(--muted);
+}
+.workbench .we-group .tabs .we-wrap-toggle[aria-pressed="true"] {
+  color: color-mix(in srgb, var(--blue) 55%, var(--fg));
+  background: color-mix(in srgb, var(--blue) 14%, transparent);
 }
 .workbench .we-group .tab[data-pinned="true"] button + button {
   opacity: 1;

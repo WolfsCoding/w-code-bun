@@ -25,7 +25,6 @@ import {
   ListPlus,
   Minimize2,
   LoaderCircle,
-  Monitor,
   Paperclip,
   Pencil,
   Play,
@@ -37,7 +36,6 @@ import { placement } from "@w-code/contracts/placement";
 import { isTriage } from "@w-code/contracts/triage";
 import type { AgentRequest } from "@w-code/agents";
 import { accountId } from "@w-code/agents/accounts";
-import { heldAccess } from "@w-code/agents/providers";
 import { accountLabel, accountTrouble, useAccounts } from "../agents/accounts";
 import { call } from "../app/api";
 import { useWorkspace, type ProjectActions } from "../app/workspace";
@@ -389,6 +387,7 @@ export function Chat(props: ChatProps) {
   const actions = useMemo(
     () => ({
       root: ws.root,
+      openTabs: t.tabs,
       open: (path: string, line?: number) => latest.current.open(path, line),
       fork: (through?: number) => latest.current.fork(through),
       openSender: (id: string) => latest.current.openSender?.(id),
@@ -412,7 +411,7 @@ export function Chat(props: ChatProps) {
         : undefined,
       rewind: isClosed(t) ? undefined : (index: number, edit: boolean) => void rewind(index, edit),
     }),
-    [ws.root, !!props.onReviewTurn, !!props.runCommand, isClosed(t)],
+    [ws.root, t.tabs, !!props.onReviewTurn, !!props.runCommand, isClosed(t)],
   );
   const reuse = useCallback((text: string, before?: number) => {
     const { thread, patch } = latest.current;
@@ -486,6 +485,7 @@ export function Chat(props: ChatProps) {
   const permissionButton = (
     <button
       className="chat-permission"
+      data-access={t.access}
       data-tip={queued ? "Can change once the agent is done" : "Permissions"}
       aria-keyshortcuts={ariaKey("permissions")}
       aria-label={"Permissions: " + permission.label}
@@ -899,8 +899,8 @@ export function Chat(props: ChatProps) {
           <strong className={"clip fill" + (props.titling ? " titling" : "")} aria-busy={props.titling}>
             {t.title}
           </strong>
-          {pending && (
-            <button data-tip aria-label="Stop agent" onClick={cancel}>
+          {(request?.secret || !!request?.questions?.length) && (
+            <button className="chat-stop-turn" data-tip aria-label="Stop agent" onClick={cancel}>
               <Square />
             </button>
           )}
@@ -921,9 +921,11 @@ export function Chat(props: ChatProps) {
               >
                 <Ellipsis />
               </button>
-              <button data-tip aria-label="Fork thread with context" onClick={() => props.fork()}>
-                <GitFork />
-              </button>
+              {!draft && (
+                <button data-tip aria-label="Fork thread with context" onClick={() => props.fork()}>
+                  <GitFork />
+                </button>
+              )}
             </>
           )}
           {props.tools}
@@ -1165,7 +1167,7 @@ export function Chat(props: ChatProps) {
             <PromptEditor
               ref={input}
               label={t.side ? "Message side chat" : "Message agent"}
-              placeholder="Ask anything. @ mention, # pull request, $ skill, / command"
+              placeholder="Ask or request a change…"
               suggestion={offered}
               rich={preferences.richComposer}
               value={t.draft}
@@ -1273,16 +1275,8 @@ export function Chat(props: ChatProps) {
                 onClick={() => pick("attach")}
               >
                 <Paperclip />
+                <span className="chat-attach-label">Attach</span>
               </button>
-              {draft && !t.side && (
-                <span className="row chat-local">
-                  <Monitor />
-                  Local
-                </span>
-              )}
-              {t.messages.length > 0 &&
-                t.access !== heldAccess(t.provider, preferences.defaultAccess) &&
-                permissionButton}
               <span className="fill" />
               {stale && (
                 <button
@@ -1318,6 +1312,7 @@ export function Chat(props: ChatProps) {
                 </button>
               )}
               <button
+                aria-description={context?.tip}
                 data-tip={queued ? "Can change once the agent is done" : "Select agent and model"}
                 aria-expanded={picker === "model" || picker === "effort"}
                 className="model"
@@ -1332,7 +1327,7 @@ export function Chat(props: ChatProps) {
                 {!several.length && t.account !== undefined && (
                   <span className="clip chat-account">{accountLabel(accounts, t)}</span>
                 )}
-                <span className="clip">
+                <span className="clip" data-tip={context?.tip}>
                   {several.length > 1 ? several.length + " models" : modelName(several[0] ?? t, live)}
                 </span>
                 {effort &&
@@ -1375,7 +1370,7 @@ export function Chat(props: ChatProps) {
               )}
               {busy && !pending && (
                 <button
-                  className="submit"
+                  className="submit chat-stop"
                   data-tip={stopPhase === "stopping" ? "Stopping…" : true}
                   aria-label="Stop agent"
                   aria-keyshortcuts={stopPhase === "stopping" ? undefined : ariaKey("stopThread")}
@@ -1384,6 +1379,7 @@ export function Chat(props: ChatProps) {
                   onClick={stop}
                 >
                   <Square />
+                  <span>Stop</span>
                 </button>
               )}
             </div>
@@ -1459,54 +1455,24 @@ export function Chat(props: ChatProps) {
               </>
             )}
           </div>
-          <div
-            className="row chat-context"
-            hidden={pending || (!showContext && !context && t.messages.length > 0)}
-          >
-            {showContext ? (
-              <ThreadPlace
-                {...{ thread: t, patch }}
-                threads={props.threads}
-                home={props.projects.list.find((project) => project.id === t.project)?.root}
-                branch={props.branch}
-                head={props.checkedOut}
-                several={several.length > 0}
-                busy={starting || !!props.preparing}
-                tools={props.branchTools}
-                links={props.links}
-              />
-            ) : (
-              <span className="fill" />
-            )}
-            {context && (
-              <span
-                className="row chat-window"
-                role="meter"
-                aria-label="Context window"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={context.percent ?? 0}
-                aria-valuetext={context.tip}
-                data-tip={context.tip}
-                data-level={context.level}
-              >
-                {context.percent !== undefined && (
-                  <svg viewBox="0 0 16 16" aria-hidden="true">
-                    <circle cx="8" cy="8" r="6" />
-                    <circle
-                      cx="8"
-                      cy="8"
-                      r="6"
-                      pathLength="100"
-                      strokeDasharray={`${context.percent} 100`}
-                    />
-                  </svg>
-                )}
-                {context.label}
-              </span>
-            )}
-            {t.messages.length === 0 && permissionButton}
-          </div>
+          {(showContext || draft) && (
+            <div className="row chat-context" hidden={pending}>
+              {showContext && (
+                <ThreadPlace
+                  {...{ thread: t, patch }}
+                  threads={props.threads}
+                  home={props.projects.list.find((project) => project.id === t.project)?.root}
+                  branch={props.branch}
+                  head={props.checkedOut}
+                  several={several.length > 0}
+                  busy={starting || !!props.preparing}
+                  tools={props.branchTools}
+                  links={props.links}
+                />
+              )}
+              {draft && permissionButton}
+            </div>
+          )}
         </div>
       )}
       {secret && (

@@ -11,6 +11,7 @@ export function Answered({ asked, actions }: { asked: Asked[]; actions: ReplyAct
           <dt>
             <MessageCircleQuestionMark aria-hidden />
             <ReplyMarkdown className="fill" text={question} actions={actions} />
+            {answer || files?.length ? <span className="chat-answered-label">Answered</span> : null}
           </dt>
           {answer && <dd className="scroll">{answer}</dd>}
           {files?.map(({ name }, n) => (

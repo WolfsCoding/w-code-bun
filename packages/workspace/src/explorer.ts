@@ -1,7 +1,7 @@
 import { existsSync, lstatSync, mkdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { Entry, ExplorerEntry, ExplorerOperation } from "@w-code/contracts";
-import { checkIgnoredPaths, trackedIgnored } from "./git";
+import { checkIgnoredPaths, ignoreWalk, trackedPaths } from "./git";
 import { deleteTree } from "./removeTree";
 
 // Don't recurse into large generated directories, including in non-Git workspaces.
@@ -19,14 +19,35 @@ const generated = new Set([
 const searchExcluded =
   /^(node_modules|bower_components|\.svn|\.hg|\.jj|\.DS_Store|Thumbs\.db|.*\.code-search)$/;
 
-export async function explorerEntries(root: string, entries: Entry[]): Promise<ExplorerEntry[]> {
-  const ignored = await checkIgnoredPaths(
-    root,
-    entries.map((e) => e.path),
-  ).catch(() => new Set<string>());
-  return entries.map((e) =>
-    ignored.has(e.path) || (e.directory && generated.has(e.name)) ? { ...e, ignored: true } : e,
-  );
+/** On refresh, all expanded folders ask at once. Share the Git process for
+ * listings that arrive together, without retaining results across refreshes. */
+export function explorerReader(root: string) {
+  let pending: Entry[][] = [];
+  let checking: Promise<Set<string>> | undefined;
+  const check = (entries: Entry[]) =>
+    checkIgnoredPaths(
+      root,
+      entries.map((e) => e.path),
+    );
+  return async (entries: Entry[]): Promise<ExplorerEntry[]> => {
+    if (!entries.length) return [];
+    const batch = pending;
+    batch.push(entries);
+    checking ??= Bun.sleep(1).then(() => {
+      pending = [];
+      checking = undefined;
+      return check(batch.flat());
+    });
+    const ignored = await checking.catch((error: Error) => {
+      // Git can reject the paths inside one submodule. Keep its failure local.
+      if (batch.length > 1 && error.message.includes("submodule"))
+        return check(entries).catch(() => new Set<string>());
+      return new Set<string>();
+    });
+    return entries.map((e) =>
+      ignored.has(e.path) || (e.directory && generated.has(e.name)) ? { ...e, ignored: true } : e,
+    );
+  };
 }
 
 type List = (path: string) => Promise<Entry[]>;
@@ -40,56 +61,61 @@ async function entriesIn(folders: string[], list: List) {
   return found.flat();
 }
 
-/** Searches level by level, since a Git process for every few folders takes seconds. */
+// File listings respect ignore rules even for tracked files. Explorer search includes
+// tracked paths and is best effort when Git is unavailable.
+async function* walk(root: string, list: List, search?: { showHidden: boolean; needle: string }) {
+  const tracked = search && trackedPaths(root).catch(() => new Set<string>());
+  let rules: ReturnType<typeof ignoreWalk> | undefined;
+  try {
+    rules = ignoreWalk(root);
+  } catch (error) {
+    if (!search) throw error;
+  }
+  try {
+    for (let level = [""]; level.length;) {
+      // Only directories can lead to more matches. Avoid asking Git about
+      // thousands of files whose names already rule them out.
+      const found = (await entriesIn(level, list)).filter(({ name, path, directory }) =>
+        search
+          ? (search.showHidden || !name.startsWith(".")) &&
+            (directory ? !generated.has(name) : path.toLowerCase().includes(search.needle))
+          : !searchExcluded.test(name),
+      );
+      const ignored = await rules?.check(found.map((e) => e.path)).catch(async (error) => {
+        if (!search) throw error;
+        await rules?.close();
+        rules = undefined;
+      });
+      level = [];
+      for (const entry of found) {
+        if (ignored?.has(entry.path) && !(await tracked)?.has(entry.path)) continue;
+        if (!search || !entry.directory || entry.path.toLowerCase().includes(search.needle)) yield entry;
+        if (entry.directory) level.push(entry.path);
+      }
+    }
+  } finally {
+    // Windows holds a process's working directory open until it has exited.
+    await Promise.all([rules?.close(), tracked]);
+  }
+}
+
 export async function findPaths(root: string, list: List, query: string, showHidden: boolean) {
   const needle = query.trim().toLowerCase().slice(0, 256);
   const entries: ExplorerEntry[] = [];
   if (!needle) return { entries, truncated: false };
-  const tracked = trackedIgnored(root).catch(() => new Set<string>());
-  for (let level = [""]; level.length;) {
-    const found = await entriesIn(level, list);
-    const paths = found.map((e) => e.path);
-    const ignored = await checkIgnoredPaths(root, paths, "--no-index").catch(() => new Set<string>());
-    level = [];
-    for (const entry of found) {
-      if (ignored.has(entry.path) && !(await tracked).has(entry.path)) continue;
-      if (entry.directory && generated.has(entry.name)) continue;
-      if (!showHidden && entry.name.startsWith(".")) continue;
-      if (entry.path.toLowerCase().includes(needle)) {
-        if (entries.length === 200) return { entries, truncated: true };
-        entries.push(entry);
-      }
-      if (entry.directory) level.push(entry.path);
-    }
+  for await (const entry of walk(root, list, { showHidden, needle })) {
+    if (entries.length === 200) return { entries, truncated: true };
+    entries.push(entry);
   }
   return { entries, truncated: false };
 }
 
-// Like W Code's file search, ignore rules win over the index. That also keeps Git from
-// rejecting a whole batch for one path inside a submodule. Without a repository there
-// are no rules; any other failure must not pass ignored files off as found.
-async function searchIgnored(root: string, paths: string[]) {
-  return checkIgnoredPaths(root, paths, "--no-index").catch((error: Error) => {
-    if (error.message.includes("not a git repository")) return new Set<string>();
-    throw error;
-  });
-}
-
 export async function listFiles(root: string, list: List, limit = 10_000) {
   const paths: string[] = [];
-  for (let level = [""]; level.length;) {
-    const entries = await entriesIn(level, list);
-    const ignored = await searchIgnored(
-      root,
-      entries.map((e) => e.path),
-    );
-    level = [];
-    for (const entry of entries) {
-      if (ignored.has(entry.path) || searchExcluded.test(entry.name)) continue;
-      if (entry.directory) level.push(entry.path);
-      else if (paths.length === limit) return { paths, truncated: true };
-      else paths.push(entry.path);
-    }
+  for await (const entry of walk(root, list)) {
+    if (entry.directory) continue;
+    if (paths.length === limit) return { paths, truncated: true };
+    paths.push(entry.path);
   }
   return { paths, truncated: false };
 }

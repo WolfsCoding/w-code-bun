@@ -6,6 +6,27 @@ import { isPreparation } from "./work";
 type WorkMessage = NonNullable<Message["workMessages"]>[number];
 export type WorkItem = ToolStep | WorkMessage;
 
+/** Apply one burst in first-seen order, keeping the latest status of each tool. */
+export function updateSteps(steps: ToolStep[] = [], updates: Map<string, ToolStep>) {
+  if (!steps.length) return [...updates.values()];
+  if (updates.size === 1) {
+    const step = updates.values().next().value!;
+    const index = steps.findLastIndex((item) => item.id === step.id);
+    return index < 0 ? [...steps, step] : steps.with(index, step);
+  }
+  const next = steps.slice();
+  const pending = new Map(updates);
+  for (let i = steps.length - 1; i >= 0 && pending.size; i--) {
+    const step = pending.get(steps[i].id);
+    if (step) {
+      next[i] = step;
+      pending.delete(step.id);
+    }
+  }
+  for (const step of pending.values()) next.push(step);
+  return next;
+}
+
 /**
  * Messages and answers the user sent into the turn, and what the agent sent with `send_to_user`.
  * They stay in sight like the conversation.

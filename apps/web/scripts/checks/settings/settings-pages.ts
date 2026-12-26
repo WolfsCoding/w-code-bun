@@ -329,7 +329,7 @@ export async function everyPage(browser: Browser, shots?: string) {
     assert(root.startsWith(join(folder, "orbit")), root);
     assert.equal(project.git("rev-parse", "team/tags"), project.ahead);
     await page.getByLabel("Message agent").fill("Add tags");
-    await page.getByRole("button", { name: "Branch: team/tags" }).waitFor();
+    await page.getByRole("banner").getByRole("button", { name: "Branch: team/tags" }).waitFor();
 
     await settings("Labs");
     await flip("Boring sidebar");

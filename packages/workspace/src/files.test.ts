@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, symlinkSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { listFiles } from "./explorer";
@@ -13,6 +13,38 @@ beforeEach(() => {
   ws = new Workspace(root);
 });
 afterEach(() => rmSync(sandbox, { recursive: true, force: true }));
+
+test("checkpoint reads check every leaf and check shared parents again for the next batch", async () => {
+  await ws.save("src/a", "a", null);
+  await ws.save("src/b", "b", null);
+  const paths = ["src/a", "src/b", "src", "src/../b", "src/.git/config"];
+  const statuses = async () => (await ws.readCheckpointBatch(paths)).map((r) => r.status);
+  expect(await statuses()).toEqual(["fulfilled", "fulfilled", "rejected", "rejected", "rejected"]);
+  const moved = join(sandbox, "moved");
+  renameSync(join(root, "src"), moved);
+  symlinkSync(moved, join(root, "src"), process.platform === "win32" ? "junction" : "dir");
+  expect(await statuses()).toEqual(paths.map(() => "rejected"));
+});
+
+test("one ignore walk handles negations, nested rules and split records, then reloads rules", async () => {
+  expect(Bun.spawnSync(["git", "init", "-q"], { cwd: root }).exitCode).toBe(0);
+  const rules = await ws.save(".gitignore", "*.log\n!keep.log\n\\!secret\n", null);
+  await ws.save("!secret", "", null);
+  await ws.save("src/.gitignore", "hide.ts\n", null);
+  await ws.save("src/hide.ts", "", null);
+  await ws.save("src/keep.log", "", null);
+  await ws.save("src/other.log", "", null);
+  const paths = (await ws.files()).paths;
+  expect(paths.sort()).toEqual([".gitignore", "src/.gitignore", "src/keep.log"]);
+  await ws.save(".gitignore", "", rules.version);
+  expect((await ws.files()).paths).toContain("src/other.log");
+
+  const many = Array.from({ length: 4500 }, (_, i) => {
+    const name = `résumé with spaces ${i}.ts`;
+    return { name, path: name, directory: false };
+  });
+  expect((await listFiles(root, async () => many)).paths).toEqual(many.map((file) => file.path));
+});
 
 test("file listing applies Git's ignore rules and uses forward slashes", async () => {
   expect(Bun.spawnSync(["git", "init", "-q"], { cwd: root }).exitCode).toBe(0);

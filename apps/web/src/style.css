@@ -58,7 +58,7 @@ body,
   --input-edge: var(--border);
   --placeholder: var(--muted);
   --composer-edge: var(--edge);
-  --thread-active: var(--active);
+  --thread-active: rgb(0 0 0 / 9%);
   --thread-hover: rgb(0 0 0 / 8%);
   --thread-secondary: var(--muted);
   --positive: #227344;
@@ -258,8 +258,8 @@ main {
 .workbench {
   --pane-header: 41px;
   --pane-gap: 6px;
-  /* From the window's right edge to the last pane: the 40px rail with a gap on each side. */
-  --pane-inset: calc(40px + 2 * var(--pane-gap));
+  --rail-width: 48px;
+  --pane-inset: calc(var(--rail-width) + 2 * var(--pane-gap));
 }
 .workbench
   :is(
@@ -882,6 +882,7 @@ footer {
   padding: 2px 4px;
 }
 .status-bar {
+  color: color-mix(in srgb, var(--muted) 55%, var(--fg));
   height: 36px;
   font-size: 13px;
   line-height: 1.3;
@@ -928,19 +929,24 @@ footer {
 .crumb.file {
   flex-shrink: 0.01;
 }
+.sidebar-shade {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  background: #0008;
+  backdrop-filter: blur(2px);
+}
+.workbench .sidebar-host[data-overlay] {
+  grid-area: auto;
+  position: absolute;
+  left: var(--pane-gap);
+  top: 0;
+  bottom: 0;
+  z-index: 9;
+  box-shadow: 0 6px 15px var(--shadow);
+  max-width: 85vw;
+}
 @media (max-width: 850px) {
-  .sidebar-host {
-    position: absolute;
-    left: var(--pane-gap);
-    top: 0;
-    bottom: 0;
-    z-index: 9;
-    box-shadow: 0 6px 15px var(--shadow);
-    max-width: 85vw;
-  }
-  .sidebar-host + .divider {
-    display: none;
-  }
   .crumb:not(.file),
   .crumb:not(.file) + svg {
     display: none;

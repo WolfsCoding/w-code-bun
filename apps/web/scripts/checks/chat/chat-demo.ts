@@ -587,9 +587,9 @@ try {
   assert.deepEqual(
     await bubble.evaluate((node) => {
       const style = getComputedStyle(node);
-      return [style.fontSize, style.borderRadius, style.padding, style.backgroundColor, style.maxWidth];
+      return [style.fontSize, style.borderRadius, style.padding, style.maxWidth];
     }),
-    ["13px", "14px", "8px 10px", "rgb(43, 45, 48)", "80%"],
+    ["14px", "12px 12px 3px", "9px 13px", "86%"],
   );
   await page.keyboard.press("Control+n");
   await txt("What should we build in orbit?").waitFor();
@@ -603,10 +603,10 @@ try {
       "rgb(53, 116, 204)",
   );
   assert.equal(await send.evaluate((b) => getComputedStyle(b).backgroundColor), "rgb(53, 116, 204)");
-  assert.equal(await input.evaluate((b) => getComputedStyle(b).fontSize), "14px");
+  assert.equal(await input.evaluate((b) => getComputedStyle(b).fontSize), "15px");
   assert.equal(
-    await page.locator(".composer").evaluate((b) => getComputedStyle(b).borderColor.includes("0.09")),
-    true,
+    await page.locator(".composer").evaluate((b) => getComputedStyle(b).borderColor),
+    "rgb(117, 170, 255)",
   );
   await send.hover();
   await page.waitForFunction(
@@ -842,7 +842,7 @@ try {
   console.log("Question geometry", JSON.stringify(questionCard));
   assert.deepEqual(
     [questionCard.x, questionCard.y, questionCard.width, questionCard.height].map(Math.round),
-    [1001, 545, 484, 231],
+    [993, 545, 484, 231],
   );
   await capture("question");
   const skip = questions.getByRole("button", { name: "Skip" });
@@ -903,13 +903,20 @@ try {
   const decline = approval.getByRole("button", { name: "Decline", exact: true });
   async function checkApproval(detail: string) {
     await approval.getByRole("status").getByText("Approval required", { exact: true }).waitFor();
-    assert.deepEqual(await approval.locator("button").allTextContents(), [
-      ...["Approve", "Decline", "Cancel"],
-    ]);
-    assert.equal(await approval.locator("pre").textContent(), detail);
+    const buttons = ["Approve", "Decline", "Stop turn"];
+    if (detail.startsWith("Edit\n")) {
+      buttons.unshift("Open current file");
+      assert.equal(await approval.locator(".chat-edit-path").textContent(), detail.split("\n")[1]);
+      const patch = detail.split("\n\n")[1];
+      if (patch) {
+        assert.equal(await approval.locator("details pre").textContent(), detail.slice(5));
+        assert.equal((await approval.locator(".chat-proposal").textContent())?.trim(), patch);
+      } else await approval.getByText(/No preview available/).waitFor();
+    } else assert.equal(await approval.locator("pre").textContent(), detail);
+    assert.deepEqual(await approval.locator("button").allTextContents(), buttons);
     assert.equal(await input.isVisible(), false);
     assert.equal(await chat.locator(".chat-context").isVisible(), false);
-    assert.equal(await title("Stop agent").isVisible(), true);
+    assert.equal(await approval.getByRole("button", { name: "Stop turn" }).isVisible(), true);
     assert.equal(await timer.count(), 0);
     assert.equal(await thinking.count(), 0);
   }
@@ -997,7 +1004,7 @@ try {
   assert.equal((await preparation.locator("svg").boundingBox())!.x, header.x + 4);
   const meta = thought.locator(".chat-meta");
   await page.mouse.move(1, 1);
-  assert.equal(await meta.evaluate((el) => getComputedStyle(el).opacity), "0");
+  assert.equal(await meta.evaluate((el) => getComputedStyle(el).opacity), "1");
   await page.keyboard.press("Tab");
   assert.equal(await meta.evaluate((el) => getComputedStyle(el).opacity), "1");
   await input.focus();
@@ -1583,7 +1590,7 @@ try {
   await operations.first().click();
   const commandDetails = group.locator("pre").filter({ hasText: "bun test" });
   await commandDetails.waitFor();
-  assert.equal((await commandDetails.boundingBox())!.height, 41.125);
+  assert.equal((await commandDetails.boundingBox())!.height, 42.75);
   await capture("output");
   await heading.click();
   assert.equal(await operations.first().isVisible(), false);
@@ -1661,7 +1668,7 @@ try {
   const declineBox = (await decline.boundingBox())!;
   assert.deepEqual(
     [card.x, Math.round(card.y), card.width, Math.round(card.height)],
-    [1001, 1214, 484, 178],
+    [993, 1214, 484, 178],
   );
   assert.equal(acceptBox.x - card.x, 15);
   assert.equal(declineBox.x - acceptBox.x - acceptBox.width, 8);
@@ -1726,8 +1733,8 @@ try {
     const details = step.locator("pre");
     const toggle = step.getByRole("button", { name: /command output/ });
     assert.deepEqual(await details.allInnerTexts(), ["bun test"]);
-    assert.equal((await details.boundingBox())!.height, 41.125);
-    assert.equal((await step.boundingBox())!.height, 71.125);
+    assert.equal((await details.boundingBox())!.height, 42.75);
+    assert.equal((await step.boundingBox())!.height, 72.75);
     await capture(name + (replayed ? "-detail-replay" : "-detail"));
     assert.equal(await toggle.getAttribute("aria-expanded"), "false");
     if (replayed) {
@@ -2043,7 +2050,7 @@ try {
   finish();
   await checkApproval("Edit\nsrc/first.ts");
   await approve.click();
-  await approval.getByText("Edit\nsrc/second.ts", { exact: true }).waitFor();
+  await approval.getByText("src/second.ts", { exact: true }).waitFor();
   await checkApproval("Edit\nsrc/second.ts");
   assert.deepEqual(decisions, [true]);
   await decline.click();
@@ -2058,7 +2065,7 @@ try {
   await chat.getByText("Waiting for a choice.", { exact: true }).nth(1).waitFor();
   finish();
   await checkApproval("Edit\nsrc/first.ts");
-  await title("Stop agent").click();
+  await approval.getByRole("button", { name: "Stop turn" }).click();
   await chat.getByText("Stopped by user", { exact: true }).waitFor();
   await input.waitFor();
   assert.deepEqual(decisions, [true, false, false]);

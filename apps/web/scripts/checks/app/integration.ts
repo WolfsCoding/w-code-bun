@@ -77,23 +77,23 @@ try {
     [".rail", "background-color", "rgb(38, 40, 44)"],
     [".rail .selected", "background-color", "rgb(71, 73, 77)"],
     [".rail .selected", "color", "rgb(223, 225, 229)"],
-    ["footer", "color", "rgb(168, 173, 189)"],
-    [".chat-log", "font-size", "13px"],
-    [".composer .cm-content", "font-size", "14px"],
+    [".chat-log", "font-size", "14px"],
+    [".composer .cm-content", "font-size", "15px"],
     [".composer", "border-radius", "15px"],
     [".tab.active", "background-color", "rgb(37, 54, 83)"],
-    [".thread.current", "background-color", "rgba(255, 255, 255, 0.11)"],
-    [".submit:disabled", "background-color", "rgb(43, 45, 48)"],
   ] as const) {
     await checkStyle(selector, property, expected);
   }
   await checkMixedColor(".composer", "background-color", [43, 45, 48, 204]);
-  await checkMixedColor(".thread .meta", "color", [140, 142, 145, 255]);
+  await checkMixedColor("footer", "color", [193, 196, 207, 255]);
+  await checkMixedColor(".thread.current", "background-color", [255, 255, 255, 28]);
+  await checkMixedColor(".submit:disabled", "background-color", [223, 225, 229, 43]);
+  await checkMixedColor(".thread .meta", "color", [223, 225, 229, 255]);
   await checkMixedColor(".tab.active", "border-top-color", [117, 170, 255, 97]);
-  await checkStyle(".chat-bubble", "background-color", "rgb(43, 45, 48)");
-  await checkStyle(".chat-bubble", "border-radius", "14px");
-  await checkStyle(".chat-bubble", "padding", "8px 10px");
-  await checkStyle(".chat-bubble", "max-width", "80%");
+  await checkMixedColor(".chat-bubble", "background-color", [50, 58, 69, 255]);
+  await checkStyle(".chat-bubble", "border-radius", "12px 12px 3px");
+  await checkStyle(".chat-bubble", "padding", "8px 11px");
+  await checkStyle(".chat-bubble", "max-width", "92%");
   await checkStyle(".subject", "font-weight", "500");
   await page.locator(".thread:not(.current)").first().hover();
   await checkStyle(".thread:not(.current):hover", "background-color", "rgba(255, 255, 255, 0.08)");
@@ -104,7 +104,7 @@ try {
   const composer = page.getByLabel("Message agent");
   await composer.fill("Draft for visual verification");
   await checkStyle(".submit:enabled", "background-color", "rgb(53, 116, 204)");
-  await checkMixedColor(".composer:focus-within", "border-top-color", [223, 225, 229, 23]);
+  await checkMixedColor(".composer:focus-within", "border-top-color", [117, 170, 255, 255]);
   await checkStyle(".submit:enabled", "color", "rgb(255, 255, 255)");
   await page.locator(".submit:enabled").hover();
   await checkStyle(".submit:enabled", "background-color", "rgb(47, 102, 180)");
@@ -178,9 +178,10 @@ try {
   await create.click();
   await page.getByText("What should we build in orbit?").waitFor();
   assert.equal(await tabs.count(), 0);
-  assert(await title("Explorer").isDisabled());
-  await composer.fill("Look around");
+  assert(await title("Explorer").isEnabled());
   await title("Explorer").click();
+  const src = page.locator('.explorer:visible [data-item-path="src/"]');
+  if ((await src.getAttribute("aria-expanded")) !== "true") await src.click();
   await page.locator('.explorer:visible [data-item-path="src/project.ts"]').click();
   await tabs.waitFor();
   await title("Conversation").click();

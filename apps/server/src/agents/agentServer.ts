@@ -212,8 +212,9 @@ export function agentServer(version = "0.1.0", about = instructions) {
       name?: string;
       arguments?: Record<string, unknown>;
     };
-    const tool = offered(caller).find((item) => item.name === name);
-    if (!tool) return text(`This thread has no tool named ${name}.`, true);
+    const tool = typeof name === "string" ? tools.get(name) : undefined;
+    if (!tool || (tool.offered && !tool.offered(caller)))
+      return text(`This thread has no tool named ${name}.`, true);
     const args = Object.fromEntries(Object.entries(given ?? {}).filter(([, value]) => value != null));
     const wrong = problem(tool, args);
     if (wrong) return text(wrong, true);

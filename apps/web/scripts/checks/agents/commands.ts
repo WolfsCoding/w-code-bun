@@ -157,18 +157,17 @@ try {
   await chat.getByText("Goal set: Reach the end").waitFor();
   await shot("codex-goal");
 
-  // How full the context window is, once the agent has said so.
-  const context = chat.getByRole("meter", { name: "Context window" });
-  assert.equal(await context.count(), 0);
+  // Context usage is available on the model without a meter below the composer.
+  const context = chat.locator(".compose-tools .model");
+  assert.equal(await context.getAttribute("aria-description"), null);
   await send("How full");
-  await context.waitFor();
   await idle();
-  assert.equal(await context.innerText(), "84%");
+  assert.equal(await chat.getByRole("meter", { name: "Context window" }).count(), 0);
   assert.equal(
-    await context.getAttribute("aria-valuetext"),
+    await context.getAttribute("aria-description"),
     "Context: 84% used · 229,000 of 272,000 tokens",
   );
-  await context.hover();
+  await context.locator("[data-tip^='Context:']").hover();
   await page.getByRole("tooltip").getByText("229,000 of 272,000", { exact: false }).waitFor();
   await page.screenshot({ path: join(shots, "context.png"), animations: "disabled" });
 
@@ -204,7 +203,7 @@ try {
   await note.waitFor({ state: "detached" });
   await send("/clear");
   await note.waitFor();
-  assert.equal(await context.count(), 0);
+  assert.equal(await context.getAttribute("aria-description"), null);
   assert.equal(await draftOf(input), "");
   await shot("clear");
   const before = runs.length;

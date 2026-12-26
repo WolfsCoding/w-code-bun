@@ -90,7 +90,8 @@
   box-sizing: border-box;
 }
 .we-editor .we-input,
-.we-source {
+.we-source,
+.we-blocks {
   position: absolute;
   inset: 0 0 0 var(--we-gutter);
   margin: 0;
@@ -103,9 +104,21 @@
   overflow-wrap: normal;
   word-break: normal;
 }
-.we-editor[data-wrap="true"] :is(.we-input, .we-source) {
+.we-editor[data-wrap="true"] :is(.we-input, .we-source, .we-blocks) {
   white-space: pre-wrap;
   overflow-wrap: break-word;
+}
+/* Chromium treats hard breaks differently for hanging indents in a textarea
+   and a block of text. Keep virtualized rows aligned with the native input. */
+.we-editor[data-wrap="true"]:not(:has(> .we-blocks)) :is(.we-input, .we-source) {
+  text-indent: 2ch hanging each-line;
+}
+.we-blocks {
+  visibility: hidden;
+  pointer-events: none;
+  user-select: none;
+  overflow: hidden;
+  unicode-bidi: plaintext;
 }
 .we-editor .we-input {
   width: calc(100% - var(--we-gutter));
@@ -169,10 +182,10 @@
 .we-active {
   background: var(--we-line);
 }
-.we-editor {
+.we-source {
   --we-sel-bg: var(--we-muted);
 }
-.we-editor:has(> .we-input:focus) {
+.we-editor:has(> .we-input:focus) > .we-source {
   --we-sel-bg: var(--we-select);
 }
 /* Padding fills the line height. W Code paints its range highlight over the selection. */
@@ -308,10 +321,10 @@
   color: #4ec9b0;
 }
 .we-editor[data-theme="light"] .we-flow {
-  color: #af00db;
+  color: #9008ae;
 }
 .we-editor[data-theme="light"] .we-named {
-  color: #267f99;
+  color: #17637a;
 }
 .we-editor[data-theme="midnight"] .we-operator {
   color: #d4d4d4;
@@ -359,7 +372,10 @@
   color: #0431fa;
 }
 .we-editor[data-theme="light"] .we-bracket1 {
-  color: #319331;
+  color: #195725;
+}
+.we-editor[data-theme="light"] .we-bracket2 {
+  color: #006692;
 }
 .we-pair {
   background: #3994bc55;

@@ -382,9 +382,8 @@ try {
   await ui.footer("comet").waitFor();
   assert.equal(await rowsOf("comet"), comets);
   assert.deepEqual(await ui.tabs(), []);
-  // The sidebar does not list the thread yet, so its files are out of reach until something is typed.
-  assert(await ui.tool("Thread Files").isDisabled());
-  await ui.composer.fill("look around");
+  // A new project thread can browse without creating a draft in the list.
+  assert(await ui.tool("Thread Files").isEnabled());
   await ui.tool("Thread Files").click();
   // Its row moves down once the folder above it opens.
   await ui.file("lib/rocket.ts").waitFor();

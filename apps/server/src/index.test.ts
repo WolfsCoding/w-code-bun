@@ -270,6 +270,35 @@ test("queued follow-ups return with their thread after a restart and start no tu
   expect(again.activeTurns).toEqual([]);
   expect(await (await api("turns", [root, first.id])).json()).toEqual([]);
 });
+test("live tool bursts arrive before the next reply and match the journal across pages", async () => {
+  await host.close();
+  const resume = Promise.withResolvers<void>();
+  const step = (i: number) => ({ id: String(i), name: "Read", detail: "file-" + i });
+  host = startHost({
+    ...project,
+    assets,
+    run: async (_, emit) => {
+      for (let i = 0; i < 510; i++) emit({ type: "tool", value: { ...step(i), status: "running" } });
+      await resume.promise;
+      emit({ type: "text", value: "Checking" });
+      for (let i = 0; i < 510; i++)
+        emit({ type: "tool", value: { ...step(i), status: "completed", output: "文".repeat(150) } });
+    },
+  });
+  const key = { workspace: root, id: "burst", turnId: "tools" };
+  const live = events(
+    await api("run", { ...key, provider: "codex", access: "read-only", prompt: "read" }),
+  );
+  try {
+    await live.until((event) => event.type === "tool" && event.value.id === "509");
+  } finally {
+    resume.resolve();
+  }
+  await live.until((event) => event.type === "end");
+  const replay = (await (await api("follow", key)).text()).trim().split("\n");
+  expect(live.seen.filter((event) => event.type === "tool")).toHaveLength(1020);
+  expect(replay.map((line) => JSON.parse(line))).toEqual(live.seen);
+});
 test("provider JSONL, live text, follow and reopened journals agree on the final answer", async () => {
   await host.close();
   const fake = resolve(import.meta.dir, "../../../packages/agents/src/fixtures/fake-cli.ts");
@@ -604,14 +633,14 @@ test("cancelling while reading the initial checkpoint records cancellation witho
   expect(Bun.spawnSync(["git", "init", "-q"], { cwd: project.root }).exitCode).toBe(0);
   const started = Promise.withResolvers<void>();
   const resume = Promise.withResolvers<void>();
-  const read = Workspace.prototype.read;
-  const blocked = spyOn(Workspace.prototype, "read").mockImplementation(async function (
+  const read = Workspace.prototype.readCheckpointBatch;
+  const blocked = spyOn(Workspace.prototype, "readCheckpointBatch").mockImplementation(async function (
     this: Workspace,
-    path: string,
+    paths: string[],
   ) {
     started.resolve();
     await resume.promise;
-    return read.call(this, path);
+    return read.call(this, paths);
   });
   try {
     const request = api("run", {

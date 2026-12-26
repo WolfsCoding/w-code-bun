@@ -244,7 +244,8 @@ async function run(input: RunInput, emitFirst: Emit, launch: Launch) {
 
   const emit: Emit = (event) => now?.emit(event);
   const say = (text: string, extra: { startsMessage?: true; commentary?: true } = {}) => {
-    if (!now) return;
+    // A reply to a declined request can arrive while the interrupt is still in flight.
+    if (!now || now.input.signal.aborted) return;
     emit({ type: "text", value: (extra.startsMessage && now.said ? "\n\n" : "") + text, ...extra });
     now.said = true;
   };

@@ -19,6 +19,15 @@ import { gitProgram } from "./gitProgram";
 import { hunkId, isolatedHunk, selectedPatch, textHunks } from "./git-hunks";
 import { looksSecret } from "./secrets";
 
+function gitEnvironment(network: boolean) {
+  // A host launched by Git must never inherit a different index or working tree.
+  return Object.fromEntries(
+    Object.entries(process.env).filter(
+      ([key]) => !/^GIT_/i.test(key) || (network && /^GIT_SSH/i.test(key)),
+    ),
+  );
+}
+
 async function gitBytes(
   root: string,
   args: string[],
@@ -29,14 +38,8 @@ async function gitBytes(
   ownIndex?: string,
 ) {
   signal?.throwIfAborted();
-  // A host launched by Git must never inherit a different index or working tree.
   const push = args[0] === "push";
   const download = args[0] === "clone" || args[0] === "fetch";
-  const env = Object.fromEntries(
-    Object.entries(process.env).filter(
-      ([key]) => !/^GIT_/i.test(key) || ((push || download) && /^GIT_SSH/i.test(key)),
-    ),
-  );
   const proc = Bun.spawn(
     [
       gitProgram(),
@@ -51,7 +54,7 @@ async function gitBytes(
     {
       cwd: root,
       env: {
-        ...env,
+        ...gitEnvironment(push || download),
         LC_ALL: "C",
         GIT_TERMINAL_PROMPT: "0",
         ...(ownIndex && { GIT_INDEX_FILE: ownIndex }),
@@ -114,9 +117,84 @@ export async function checkIgnoredPaths(root: string, paths: string[], ...flags:
   const result = await git(root, args, paths.join("\0") + "\0", true);
   return new Set(result.split("\0"));
 }
-/** The paths ignore rules match and Git tracks all the same, with the folders they are in. */
-export async function trackedIgnored(root: string) {
-  const files = await git(root, ["ls-files", "-z", "--cached", "--ignored", "--exclude-standard"]);
+
+/** One check-ignore process per walk. --non-matching gives one four-field record
+ * per path, so a level can finish without closing stdin or probing ignored folders. */
+export function ignoreWalk(root: string) {
+  const proc = Bun.spawn(
+    [
+      gitProgram(),
+      "--no-optional-locks",
+      "-c",
+      "core.fsmonitor=false",
+      "check-ignore",
+      "--no-index",
+      "--stdin",
+      "-z",
+      "--verbose",
+      "--non-matching",
+    ],
+    {
+      cwd: root,
+      env: { ...gitEnvironment(false), LC_ALL: "C", GIT_FLUSH: "1", GIT_TERMINAL_PROMPT: "0" },
+      stdin: "pipe",
+      stdout: "pipe",
+      stderr: "pipe",
+      timeout: 10_000,
+    },
+  );
+  const errors = new Response(proc.stderr).text().catch(() => "");
+  const reader = proc.stdout.getReader();
+  const decoder = new TextDecoder();
+  let outside = false;
+  return {
+    async check(paths: string[]) {
+      const ignored = new Set<string>();
+      if (outside || !paths.length) return ignored;
+      try {
+        proc.stdin.write(paths.join("\0") + "\0");
+        // Drain stdout while Git is still reading a large batch.
+        const flushed = Promise.resolve(proc.stdin.flush()).catch(() => proc.kill());
+        let fields = 0;
+        let partial = "";
+        let matched = false;
+        while (fields < paths.length * 4) {
+          const { value, done } = await reader.read();
+          if (done) throw Error("Git stopped checking ignore rules");
+          const parts = (partial + decoder.decode(value, { stream: true })).split("\0");
+          partial = parts.pop()!;
+          for (const part of parts) {
+            if (fields % 4 === 2) matched = !!part && !part.startsWith("!");
+            if (fields % 4 === 3 && matched) ignored.add(part);
+            fields++;
+          }
+        }
+        await flushed;
+        return ignored;
+      } catch (error) {
+        proc.kill();
+        const message = (await errors).trim();
+        if (message.includes("not a git repository")) {
+          outside = true;
+          return new Set<string>();
+        }
+        throw message ? Error(message) : error;
+      }
+    },
+    async close() {
+      await proc.stdin.end();
+      await proc.exited;
+    },
+  };
+}
+/** The Explorer already checks ignore rules. Read the index without checking
+ * every tracked file a second time. Include parents of force-added files. */
+export async function trackedPaths(root: string) {
+  const files = await git(root, ["ls-files", "-z", "--cached", "--", "."]).catch((error: Error) => {
+    if (error.message.includes("not a git repository")) return "";
+    // The full index can exceed the output limit. Ask for the smaller subset then.
+    return git(root, ["ls-files", "-z", "--cached", "--ignored", "--exclude-standard"]);
+  });
   const found = new Set<string>();
   for (let path of files.split("\0"))
     for (; path && !found.has(path); path = path.slice(0, Math.max(0, path.lastIndexOf("/"))))

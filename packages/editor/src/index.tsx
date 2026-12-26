@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -39,7 +40,7 @@ import { replaceMatches } from "./replacement";
 import { selectionScope, useFindScope } from "./findScope";
 import { FindSpace } from "./findSpace";
 import { buffersOf } from "./bufferEdits";
-import { positionBounds, Source } from "./source";
+import { positionBounds, Source, wrappedBlockTop } from "./source";
 import { LanguageLayer, useLanguage } from "./language/useLanguage";
 import type { FileEdits } from "./language/protocol";
 import { projectChanged } from "./language/services";
@@ -152,7 +153,7 @@ export function showInEditor(controller: Controller) {
     if (mounted === controller) mounted = undefined;
   };
 }
-/** Wrapped rows are all in the page at once, because only the browser knows their heights. */
+/** Bound the amount of plain text laid out for wrapping. */
 const maxWrapped = 5000;
 
 export function Editor(props: EditorProps) {
@@ -220,6 +221,7 @@ function EditorView(props: EditorProps & { session: FindSession }) {
     if (search && search.mode !== "goto") session.last = search;
   }, [search, session]);
   const input = useRef<HTMLTextAreaElement>(null);
+  const inputId = useId();
   const [tabFocus, setTabFocus] = useState(false);
   const { unit, tabSize } = buffer.indentation;
   const before = useRef<Selection>(initial);
@@ -398,7 +400,7 @@ function EditorView(props: EditorProps & { session: FindSession }) {
   // An inline background covers only the font's content area. Pad the painted
   // selection to the full line height of each visual line.
   useLayoutEffect(() => {
-    const root = input.current!.parentElement!;
+    const root = input.current!.parentElement!.querySelector<HTMLElement>(".we-source")!;
     const code = root.querySelector(".we-code");
     if (!code) return;
     const probe = document.createElement("span");
@@ -466,7 +468,8 @@ function EditorView(props: EditorProps & { session: FindSession }) {
     const rect = positionBounds(node, starts, pos);
     if (!rect) {
       const row = lineAt(starts, pos);
-      node.scrollTop = viewport.inset + row * lineHeight - node.clientHeight / 2;
+      node.scrollTop =
+        viewport.inset + (wrappedBlockTop(node, row) ?? row * lineHeight - node.clientHeight / 2);
       measure();
       if (node.clientHeight === 0 || node.scrollTop === viewport.top + viewport.inset) setPending(null);
       return;
@@ -849,6 +852,9 @@ function EditorView(props: EditorProps & { session: FindSession }) {
       <textarea
         ref={input}
         className="we-input"
+        // Chromium keys its style cache on inherited variables. Keep the line
+        // breaks of previous large textareas out of this instance's lookup.
+        style={starts.length > 512 ? ({ "--we-input-id": inputId } as CSSProperties) : undefined}
         aria-label={"Code editor, " + path}
         aria-description={
           shownKey("tabFocus") && "Use " + shownKey("tabFocus") + " to toggle Tab focus navigation."

@@ -67,6 +67,7 @@ type Props = {
   current: boolean;
   selected: boolean;
   variant: RowVariant;
+  compact?: boolean;
   layout: RowLayout;
   facts: RowFacts;
   links: RowLinks;
@@ -195,7 +196,14 @@ export function ThreadRow(p: Props) {
   const items: Partial<Record<RowItem, ReactNode>> = {
     ...rowItems(shown, p.links),
     title: <span className={"subject tb-title clip" + (p.titling ? " titling" : "")}>{t.title}</span>,
-    time: <Time {...{ row, now, timeFormat, variant, busy }} />,
+    time:
+      draft && !row.label && section === "Active" && variant !== "outline" ? (
+        <span className="tb-time" data-status="Draft">
+          Draft
+        </span>
+      ) : (
+        <Time {...{ row, now, timeFormat, variant, busy }} />
+      ),
   };
   const layout = completeRowLayout(p.layout);
   // A hidden time still leaves the thread's status, which needs the user.
@@ -319,6 +327,13 @@ export function ThreadRow(p: Props) {
               ))}
             </span>
           ))}
+          {p.compact && card && t.active && !row.hit && (
+            <span className="row tb-environment">
+              <span className="clip">{t.active}</span>
+              <span className="fill" />
+              {t.tabs.length > 1 && <span>{t.tabs.length} tabs</span>}
+            </span>
+          )}
           {row.hit && <span className="tb-excerpt">{marked(row.hit.excerpt, row.hit.spans)}</span>}
         </button>
       )}

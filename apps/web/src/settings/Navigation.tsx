@@ -119,7 +119,7 @@ export function Navigation({ page, context, go }: Props) {
         <input
           role="combobox"
           aria-label={t("Search settings")}
-          placeholder={t("Search")}
+          placeholder={t("Search settings")}
           autoComplete="off"
           ref={input}
           aria-expanded={!!results.length}

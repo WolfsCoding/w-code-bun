@@ -235,9 +235,11 @@ export function history(db: Database, scope: string, workspace: Workspace) {
       return;
     }
     const time = event.type === "end" || event.type === "error" ? event.finishedAt : undefined;
-    insert.run(scope, thread, id, time ?? Date.now(), JSON.stringify(event));
+    const payload = JSON.stringify(event);
+    insert.run(scope, thread, id, time ?? Date.now(), payload);
     if (event.type === "session") recordSession.run(event.value, scope, thread, id);
     for (const notify of listeners) notify(thread, id);
+    return payload;
   }
   const clearBaseline = db.query("DELETE FROM turnBaselines WHERE scope=? AND thread=? AND id=?");
   let closed = false;
@@ -322,17 +324,16 @@ export function history(db: Database, scope: string, workspace: Workspace) {
       wake?.();
     }
     function page() {
-      const rows = turnEvents(thread, id, cursor);
+      // The journal already stores one JSON object per line. Only the last
+      // event can close this page, even when it contains hundreds of tools.
+      const rows = events.all(scope, thread, id, cursor);
       const last = rows.at(-1);
+      const type = last && (JSON.parse(last.payload) as WireEvent).type;
       if (last) {
         cursor = last.sequence;
-        controller.enqueue(encoder.encode(rows.map((row) => JSON.stringify(row.event) + "\n").join("")));
+        controller.enqueue(encoder.encode(rows.map((row) => row.payload).join("\n") + "\n"));
       }
-      if (
-        last?.event.type === "error" ||
-        last?.event.type === "end" ||
-        (!last && active.get(thread) !== id)
-      ) {
+      if (type === "error" || type === "end" || (!last && active.get(thread) !== id)) {
         detach();
         controller.close();
       }
@@ -407,7 +408,7 @@ export function history(db: Database, scope: string, workspace: Workspace) {
         ]);
       },
       append(event: WireEvent) {
-        if (active.get(job.id) === id) append(job.id, id, event);
+        if (active.get(job.id) === id) return append(job.id, id, event);
       },
       /** Keeps the output of a command that is too long for its step. */
       keepOutput(step: string, output: OutputFrame) {

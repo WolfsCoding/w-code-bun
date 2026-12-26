@@ -72,6 +72,8 @@ try {
   assert.equal((await trigger.textContent())?.trim(), "Full access");
   assert.equal(await trigger.getAttribute("aria-label"), "Permissions: Full access");
   assert.equal(await trigger.getAttribute("aria-keyshortcuts"), "Control+Shift+A");
+  const composer = (await chat.locator(".composer").boundingBox())!;
+  assert((await trigger.boundingBox())!.y >= composer.y + composer.height);
   await capture("trigger", chat.locator(".chat-context"));
 
   // The popup: a heading, four icon segments, and the name and description of the shown mode.
@@ -90,7 +92,7 @@ try {
   const popup = (await menu.boundingBox())!;
   assert.ok(popup.y + popup.height <= below.y, "The popup opens upward from its trigger");
   assert.ok(
-    Math.abs(popup.x + popup.width - (below.x + below.width)) < 12,
+    Math.abs(popup.x + popup.width - below.x - below.width) < 12,
     "aligned to the trigger's end",
   );
   await capture("menu");
@@ -129,10 +131,9 @@ try {
   assert.equal(runs[0].input.access, "approval-required");
   assert.equal(runs[0].approvals, 1);
 
-  // With a message in the thread, the mode is in the model picker. The composer shows it only while
-  // it is not the default.
-  assert.equal(await chat.locator(".chat-context").locator(trigger).count(), 0);
-  await chat.locator(".compose-tools").getByText("Supervised", { exact: true }).waitFor();
+  // Only the model picker shows the mode after the first turn.
+  assert.equal(await trigger.count(), 0);
+  assert.equal(await chat.locator(".chat-permission").count(), 0);
   await title("Select agent and model").click();
   await page
     .getByRole("dialog", { name: "Choose model" })

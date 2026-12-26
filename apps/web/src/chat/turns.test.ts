@@ -2,6 +2,15 @@ import { expect, test } from "bun:test";
 import type { Message } from "@w-code/contracts";
 import { CONTINUE_PROMPT } from "@w-code/contracts/transcript";
 import { markCount, markOf, seen, turnAt, turnsOf } from "./turns";
+import { initialCount, keepPlace } from "./readingPlace";
+
+test("the first load includes the page the reader left open", () => {
+  expect(initialCount("large", 900)).toBe(80);
+  keepPlace("large", { index: 125, offset: 2 });
+  expect(initialCount("large", 900)).toBe(775);
+  keepPlace("large", undefined);
+  expect(initialCount("large", 900)).toBe(80);
+});
 
 test("a turn is a message of the user with the last answer before the next one", () => {
   const messages: Message[] = [

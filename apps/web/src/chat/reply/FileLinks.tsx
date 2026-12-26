@@ -120,6 +120,7 @@ export function FileButton({ file, children }: { file: FileLink; children: React
   return (
     <button
       className="chat-link"
+      data-tip={"Open " + file.named}
       onClick={() => open(file)}
       onContextMenu={(e) => {
         e.preventDefault();

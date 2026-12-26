@@ -13,6 +13,18 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(sandbox, { recursive: true, force: true }));
 
+test("expanded folders refresh together without sharing results with the next refresh", async () => {
+  expect(Bun.spawnSync(["git", "init", "-q"], { cwd: root }).exitCode).toBe(0);
+  const rules = await ws.save(".gitignore", "first/*.ts\n", null);
+  await ws.save("first/main.ts", "", null);
+  await ws.save("second/main.ts", "", null);
+  const ignored = async () =>
+    (await Promise.all([ws.explore("first"), ws.explore("second")])).map((rows) => !!rows[0].ignored);
+  expect(await ignored()).toEqual([true, false]);
+  await ws.save(".gitignore", "second/*.ts\n", rules.version);
+  expect(await ignored()).toEqual([false, true]);
+});
+
 test("rename moves subtrees without replacing existing entries, deletion takes the whole folder", async () => {
   await ws.changeEntry({ kind: "mkdir", path: "src" });
   await ws.save("src/a.txt", "source", null);

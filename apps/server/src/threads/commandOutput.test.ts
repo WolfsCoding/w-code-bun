@@ -20,6 +20,20 @@ function reader(stream: ReadableStream<Uint8Array>) {
 }
 const print = (value: string, whole?: true) => ({ type: "output" as const, step: "s", value, whole });
 
+test("a reader joining between trims sees a bounded tail, then a replacement and a clean end", async () => {
+  const outputs = commandOutputs();
+  outputs.write("a", print("x".repeat(70000)));
+  outputs.write("b", print("other"));
+  const page = reader(outputs.follow("a", "s"));
+  await page.next();
+  expect(page.shown).toEqual({ text: "x".repeat(65536), cut: true });
+  outputs.write("a", print("replacement", true));
+  outputs.close("a");
+  while (await page.next());
+  expect(page.shown).toEqual({ text: "replacement", cut: false });
+  expect(outputs.end("b", "s")?.value).toBe("other");
+});
+
 test("a page that opens a running command gets what it printed so far and then the rest", async () => {
   const outputs = commandOutputs();
   outputs.write("t", print("one\n"));

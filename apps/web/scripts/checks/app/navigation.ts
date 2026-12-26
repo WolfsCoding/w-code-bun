@@ -405,7 +405,8 @@ export async function verifyNavigation(page: Page, native = false) {
   await page.mouse.move(600, 22);
   assert.equal((await page.locator(".wc-titlebar").boundingBox())?.height, 44);
   const tools = page.getByRole("navigation", { name: "Thread Tools" });
-  assert.equal((await tools.boundingBox())?.width, 40);
+  assert.equal((await tools.boundingBox())?.width, 48);
+  await tools.getByRole("button", { name: "Git Changes" }).waitFor();
   if (native) {
     assert.equal(await page.locator(".wc-window-controls button:visible").count(), 3);
     assert.equal((await button("Maximize").boundingBox())?.width, 46);
@@ -618,7 +619,7 @@ if (import.meta.main) {
     await page.getByRole("menuitem", { name: "Help" }).hover();
     const box = await page.getByRole("menu", { name: "Help" }).boundingBox();
     assert(box && box.x >= 0 && box.x + box.width <= 360);
-    await page.mouse.click(100, 400);
+    await page.keyboard.press("Escape");
     await page.getByRole("menu").waitFor({ state: "hidden" });
     console.log(
       "Navigation passed in Chromium with three projects and a linked worktree in one window, and a fourth added",

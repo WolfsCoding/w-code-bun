@@ -1,5 +1,11 @@
 /** The message at the top of the view, and how much of it is above. */
 export type Place = { index: number; offset: number };
+export const timelinePage = 80;
+
+/** Reopening a thread must include the row the reader left at the top. */
+export function initialCount(thread: string, length: number) {
+  return Math.max(timelinePage, length - (placeOf(thread)?.index ?? Infinity));
+}
 
 const places = new Map<string, Place>();
 export const placeOf = (thread: string) => places.get(thread);

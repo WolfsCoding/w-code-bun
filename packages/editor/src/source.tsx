@@ -1,7 +1,56 @@
-import { memo, useMemo, type CSSProperties } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { head, lineAt, type Selection } from "./model";
-import { syntax, type Token } from "./syntax";
+import { openingSyntax, syntax, type Token } from "./syntax";
 import type { Mark } from "./occurrences";
+
+// Let the browser wrap plain text in small blocks. Only blocks intersecting the
+// viewport need React elements for individual tokens, selections and gutters.
+const blockSize = 16;
+function useWrappedBlocks(
+  text: string,
+  starts: number[],
+  width: number | undefined,
+  lineHeight: number,
+  tabSize: number,
+) {
+  const ref = useRef<HTMLDivElement>(null);
+  const enabled = width !== undefined && starts.length > 128;
+  const blocks = useMemo(() => {
+    if (!enabled) return;
+    const nodes = [];
+    for (let i = 0; i < starts.length; i += blockSize) {
+      const end = (starts[i + blockSize] ?? text.length + 1) - 1;
+      // pre-wrap drops the trailing empty line without a character on it.
+      const blank = end === starts[Math.min(i + blockSize, starts.length) - 1];
+      nodes.push(<div key={i}>{text.slice(starts[i], end) + (blank ? "\u200b" : "")}</div>);
+    }
+    return nodes;
+  }, [enabled, starts, text]);
+  const [offsets, setOffsets] = useState<number[]>([]);
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    const next = Array.from(node.children, (block) => (block as HTMLElement).offsetTop);
+    setOffsets((prev) =>
+      prev.length === next.length && next.every((y, i) => y === prev[i]) ? prev : next,
+    );
+  }, [blocks, width, lineHeight, tabSize]);
+  return {
+    offsets: blocks && offsets.length === blocks.length ? offsets : undefined,
+    // Mount alongside the textarea. Inserting a sibling later can restyle
+    // every line break in a large, focused native input.
+    measure: blocks && (
+      <div ref={ref} aria-hidden="true" className="we-blocks" style={{ width: width || undefined }}>
+        {blocks}
+      </div>
+    ),
+  };
+}
+
+export function wrappedBlockTop(node: HTMLTextAreaElement, row: number) {
+  const blocks = node.parentElement!.querySelector(".we-blocks");
+  return (blocks?.children[Math.floor(row / blockSize)] as HTMLElement | undefined)?.offsetTop;
+}
 
 // Measure a caret against the painted tokens, including wrapped segments.
 // A virtualized row may need to be scrolled into the rendered range first.
@@ -226,14 +275,51 @@ export const Source = memo(function Source({
   marks: Mark[];
   selectLine: (line: number, extend: boolean) => void;
 }) {
-  const { rows, pairs } = useMemo(() => syntax(text, path, starts), [text, path, starts]);
+  const [opening, finish] = useState(() => {
+    if (top) return;
+    const colors = openingSyntax(text, path, starts);
+    if (colors) return { text, colors };
+  });
+  useEffect(() => {
+    if (!opening) return;
+    // Let the browser paint once. A quick switch away cancels the full parse.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const frame = requestAnimationFrame(() => {
+      timer = setTimeout(() => finish(undefined), 0);
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+    };
+  }, [opening]);
+  const preview = opening?.text === text && !top ? opening.colors : undefined;
+  const { rows, pairs } = useMemo(
+    () => preview ?? syntax(text, path, starts),
+    [preview, text, path, starts],
+  );
   const pos = head(selection);
   const active = lineAt(starts, pos);
   const empty = selection.start === selection.end;
   const bracket = pairs.has(pos) ? pos : pos - 1;
   const pair = empty && pairs.has(bracket) ? [bracket, pairs.get(bracket)!] : [];
-  const from = wrap ? 0 : Math.max(0, Math.floor(top / lineHeight) - 4);
-  const to = wrap ? starts.length : Math.min(starts.length, Math.ceil((top + height) / lineHeight) + 4);
+  const { offsets, measure } = useWrappedBlocks(
+    text,
+    starts,
+    wrap ? width : undefined,
+    lineHeight,
+    tabSize,
+  );
+  const first = top - 4 * lineHeight;
+  const last = top + height + 4 * lineHeight;
+  const block = offsets ? lineAt(offsets, first) : 0;
+  const from = wrap ? block * blockSize : Math.max(0, Math.floor(first / lineHeight));
+  const limit = offsets ? (lineAt(offsets, last) + 1) * blockSize : blockSize;
+  const to = wrap
+    ? measure
+      ? Math.min(starts.length, limit)
+      : starts.length
+    : Math.min(starts.length, Math.ceil(last / lineHeight));
+  const origin = offsets?.[block] ?? from * lineHeight;
   const shown = marks.filter((m) => m.end > starts[from] && m.start < (starts[to] ?? text.length));
   const lines = [];
   for (let i = from; i < to; i++) {
@@ -301,18 +387,21 @@ export const Source = memo(function Source({
     );
   }
   return (
-    <div
-      aria-hidden="true"
-      className="we-source"
-      style={
-        {
-          width: width + scrollbar,
-          "--we-scrollbar": scrollbar + "px",
-          transform: "translateY(" + (from * lineHeight - top) + "px)",
-        } as CSSProperties
-      }
-    >
-      {lines}
-    </div>
+    <>
+      {measure}
+      <div
+        aria-hidden="true"
+        className="we-source"
+        style={
+          {
+            width: width + scrollbar,
+            "--we-scrollbar": scrollbar + "px",
+            transform: "translateY(" + (origin - top) + "px)",
+          } as CSSProperties
+        }
+      >
+        {lines}
+      </div>
+    </>
   );
 });

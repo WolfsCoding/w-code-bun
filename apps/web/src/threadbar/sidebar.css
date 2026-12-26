@@ -1,7 +1,7 @@
 /* Adapted from W Code wc-threads/media/sidebar.css. See licenses/code-oss.txt. */
 .workbench .threadbar {
   --tb-contrast: white;
-  --tb-secondary: var(--thread-secondary, color-mix(in srgb, var(--fg) 58%, var(--surface)));
+  --tb-secondary: color-mix(in srgb, var(--thread-secondary, var(--muted)) 48%, var(--fg));
   --tb-hover: var(--thread-hover, rgb(255 255 255 / 8%));
   --tb-warning: #fbbf24;
   --tb-input: #ad80d7;
@@ -17,7 +17,7 @@
 .workbench[data-theme="light"] .threadbar {
   --tb-contrast: black;
   --tb-hover: rgb(0 0 0 / 8%);
-  --tb-secondary: var(--muted);
+  --tb-secondary: color-mix(in srgb, var(--muted) 80%, var(--fg));
   --tb-warning: #b45309;
   --tb-input: #652d90;
 }
@@ -52,10 +52,6 @@
   margin-right: 2px;
   border-radius: 5px;
 }
-.tb-search:hover,
-.tb-search:focus-within {
-  background: var(--raised);
-}
 .tb-search:focus-within,
 .threadbar .tb-rename {
   outline: 1px solid var(--blue);
@@ -68,11 +64,12 @@
   min-width: 0;
   flex: 1;
   padding: 0 6px 0 0;
-  color: var(--fg);
+  color: color-mix(in srgb, var(--tb-contrast) 92%, var(--surface));
   font-size: 13px;
 }
-.tb-search input::placeholder {
-  font-weight: 500;
+.threadbar .tb-search input::placeholder {
+  color: color-mix(in srgb, var(--tb-contrast) 70%, var(--surface));
+  opacity: 1;
 }
 .tb-list {
   display: flex;
@@ -89,6 +86,12 @@
 .tb-section {
   display: flow-root;
 }
+.tb-subheading {
+  color: var(--tb-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  margin: 10px 10px 5px;
+}
 .tb-section > div:not(.row) {
   display: flow-root;
 }
@@ -101,7 +104,7 @@
   color: var(--fg);
 }
 .tb-row[data-variant="card"] {
-  margin-block: 5px;
+  margin-block: 2px;
 }
 .tb-row[data-variant="outline"],
 .tb-row.tb-nested {
@@ -145,6 +148,15 @@
 }
 .tb-row.current {
   background: var(--thread-active);
+}
+.tb-row.current:not([data-drop])::after {
+  content: "";
+  position: absolute;
+  inset: 7px auto 7px 0;
+  width: 3px;
+  background: var(--blue);
+  border-radius: 3px;
+  pointer-events: none;
 }
 [data-theme="light"] .tb-row.current {
   box-shadow: inset 0 0 0 1px var(--edge);
@@ -263,6 +275,7 @@
   background: var(--negative);
 }
 .tb-time {
+  font-size: 12px;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -275,7 +288,7 @@
 .tb-time[data-status] {
   font-weight: 500;
 }
-.tb-time:is([data-status="Working"], [data-status="Setting up"], [data-status="Woke"], .tb-wake) {
+.tb-time:is([data-status="Woke"], .tb-wake) {
   color: var(--blue);
 }
 .tb-time:is([data-status="Approval"], [data-status="Limited"]) {
@@ -427,10 +440,18 @@
 }
 .tb-recede:not(.current, .tb-selected, .tb-draft, :hover, :focus-within, [data-variant="slim"])
   .tb-title {
-  opacity: 0.75;
+  opacity: 0.9;
 }
-.tb-recede:not(.current, .tb-selected, :hover, :focus-within):has(.tb-spin) {
-  opacity: 0.7;
+.threadbar .tb-row:has(.tb-spin) .tb-title {
+  opacity: 1;
+  font-weight: 550;
+}
+.threadbar .tb-row:not(.current, .tb-selected, :hover):has(.tb-spin) {
+  background: color-mix(in srgb, var(--tb-contrast) 5%, transparent);
+}
+.tb-time:has(.tb-spin) {
+  color: var(--blue);
+  font-weight: 600;
 }
 .tb-open img {
   width: 13px;
@@ -578,31 +599,13 @@
   justify-content: space-between;
   gap: 2px 8px;
   margin-bottom: 6px;
+  font-size: 12px;
   font-weight: 500;
 }
 .tb-activity header small {
   color: var(--tb-secondary);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 400;
-}
-.tb-scale {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 3px;
-  margin-top: 6px;
-  color: var(--tb-secondary);
-  font-size: 10px;
-}
-.tb-scale i {
-  width: 8px;
-  height: 8px;
-}
-.tb-scale i:first-of-type {
-  margin-left: 1px;
-}
-.tb-scale i:last-of-type {
-  margin-right: 1px;
 }
 /* The newest week comes first, so the row starts at its right end and scrolls back in time. */
 .tb-weeks {
@@ -622,7 +625,7 @@
 }
 .tb-weeks small {
   color: var(--tb-secondary);
-  font-size: 10px;
+  font-size: 12px;
   line-height: 14px;
   white-space: nowrap;
 }
@@ -749,9 +752,6 @@
   font-size: 11px;
 }
 /* Sizes follow T3 Code's project scope menu and its "New thread in..." palette view. */
-.tb-header > button {
-  width: 28px;
-}
 .tb-scope-pair {
   display: flex;
 }

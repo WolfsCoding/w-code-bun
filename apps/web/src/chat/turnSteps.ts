@@ -3,6 +3,7 @@ import type { ToolStep } from "@w-code/agents";
 import type { Message, Thread } from "@w-code/contracts";
 import { turnsApart, withSteps } from "@w-code/contracts/transcript";
 import { call } from "../app/api";
+import { initialCount } from "./readingPlace";
 
 type Loaded = {
   /** By turn. A turn whose tool calls are gone has none. */
@@ -30,14 +31,25 @@ export async function wholeMessages(messages: Message[]) {
   return messages.map((message) => withSteps(message, (turn) => steps[turn]));
 }
 
-/** The thread with all its tool calls. Undefined until they are there. */
+/** Load the opening page first. Older calls can arrive after the timeline is visible. */
 export function useWholeThread(thread: Thread): Thread | undefined {
   const loaded = useMemo(() => open(thread.id), [thread.id]);
   const [version, update] = useState(0);
-  const missing = turnsApart(thread.messages).filter((turn) => !loaded.steps.has(turn));
-  const key = missing.join();
+  const { messages } = thread;
+  const turns = useMemo(() => turnsApart(messages), [messages]);
+  const missing = useMemo(() => {
+    const absent = (turn: string) => !loaded.steps.has(turn);
+    if (!loaded.ready) {
+      const count = initialCount(thread.id, messages.length);
+      const visible = turnsApart(messages.slice(-count)).filter(absent);
+      if (visible.length) return visible;
+      loaded.ready = true;
+    }
+    return turns.filter(absent);
+  }, [loaded, turns, version]);
+  const key = JSON.stringify(missing);
   useEffect(() => {
-    if (!key) return;
+    if (!missing.length) return;
     let shown = true;
     void call("turnSteps", missing)
       .catch((): Record<string, ToolStep[]> => {
@@ -53,17 +65,17 @@ export function useWholeThread(thread: Thread): Thread | undefined {
       shown = false;
     };
   }, [loaded, key]);
-  loaded.ready ||= !missing.length;
-  return useMemo(() => {
+  const whole = useMemo(() => {
     if (!loaded.ready) return;
-    if (!turnsApart(thread.messages).length) return thread;
-    const messages = thread.messages.map((message) => {
+    if (!turns.length) return messages;
+    return messages.map((message) => {
+      if (!message.stepCount || message.steps) return message;
       const known = loaded.whole.get(message);
       if (known) return known;
       const whole = withSteps(message, (turn) => loaded.steps.get(turn));
       if (whole !== message) loaded.whole.set(message, whole);
       return whole;
     });
-    return { ...thread, messages };
-  }, [loaded, loaded.ready, thread, version]);
+  }, [loaded, messages, turns, version]);
+  if (whole) return whole === messages ? thread : { ...thread, messages: whole };
 }

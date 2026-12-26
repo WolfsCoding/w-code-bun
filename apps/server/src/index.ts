@@ -2370,15 +2370,26 @@ export function startHost(options: HostOptions) {
     let finish: (event: WireEvent) => void;
     const stream = new ReadableStream<Uint8Array>({
       start(controller) {
-        const send = (event: WireEvent) => {
-          if (!closed) {
-            try {
-              controller.enqueue(new TextEncoder().encode(JSON.stringify(event) + "\n"));
-            } catch {
-              closed = true;
-            }
+        const encoder = new TextEncoder();
+        let pending = "";
+        function flush() {
+          if (!pending || closed) return;
+          try {
+            controller.enqueue(encoder.encode(pending));
+          } catch {
+            closed = true;
           }
-        };
+          pending = "";
+        }
+        // The journal commits each event synchronously. Share its JSON and
+        // send a burst of tool updates in one chunk, keeping every line.
+        function send(event: WireEvent, payload = JSON.stringify(event)) {
+          if (closed) return;
+          const first = !pending;
+          pending += payload + "\n";
+          if (event.type !== "tool" || pending.length >= 64 * 1024) flush();
+          else if (first) queueMicrotask(flush);
+        }
         finish = (event) => {
           writers.delete(finish);
           send(event);
@@ -2443,10 +2454,10 @@ export function startHost(options: HostOptions) {
               console.error("Could not record a turn's usage.", error);
             }
           }
-          turn.append(event);
+          const payload = turn.append(event);
           // Recorded for rewinds only, so a live stream still equals its replay.
           if (event.type === "cursor") messageRecorded = true;
-          else if (event.type !== "patches") send(event);
+          else if (event.type !== "patches") send(event, payload);
           if (event.type === "approval" || event.type === "input") alertPhones("asks");
         };
         // A thread rebuilt from the journal then still hides what came before from the agent.

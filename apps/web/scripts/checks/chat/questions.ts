@@ -91,10 +91,8 @@ try {
     await capture(name + "-light");
     await theme(before!);
     await page.setViewportSize({ width: 420, height: 800 });
-    // Narrow windows lay the thread list over the chat.
-    await page.keyboard.press("Control+B");
+    await page.locator(".sidebar-host").waitFor({ state: "hidden" });
     await capture(name + "-narrow");
-    await page.keyboard.press("Control+B");
     await page.setViewportSize({ width: 1450, height: 900 });
   }
   async function send(text: string) {

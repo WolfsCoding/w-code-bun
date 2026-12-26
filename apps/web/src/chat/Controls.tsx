@@ -137,7 +137,9 @@ export function Request({
   if (request.secret)
     return <SecretRequest detail={request.detail} secret={request.secret} reply={reply} />;
   if (request.questions?.length) return <Questions request={request} reply={reply} actions={actions} />;
-  return <Approval request={request} reply={reply} redirect={redirect} cancel={cancel} />;
+  return (
+    <Approval request={request} reply={reply} redirect={redirect} cancel={cancel} actions={actions} />
+  );
 }
 
 const labelOf = ({ text, attachments }: FollowUp) => plainMentions(text) || attachedNames(attachments);

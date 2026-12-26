@@ -78,13 +78,17 @@ try {
     (await picker.locator('[role="option"][aria-selected="true"] .clip').allInnerTexts())
       .map((name) => name.trim())
       .sort();
-  // A selected thread is one the sidebar shows. Without it nothing that shows files can open.
+  // A new thread can browse its project even before it appears in the sidebar.
   const tools = page.getByRole("navigation", { name: "Thread Tools" });
-  const unselected = async () => {
+  const unselected = async (hasWorkspace = false) => {
     assert.equal(await branch.count(), 0);
     for (const name of ["Thread Files", "Search in Files", "Git Changes"])
-      assert(await tools.getByRole("button", { name, exact: true }).isDisabled(), name);
-    // Neither can their shortcuts.
+      assert.equal(
+        await tools.getByRole("button", { name, exact: true }).isEnabled(),
+        hasWorkspace,
+        name,
+      );
+    if (hasWorkspace) return;
     for (const keys of ["Control+Shift+e", "Control+Shift+f", "Control+Shift+g"])
       await page.keyboard.press(keys);
     assert.equal(await page.locator(".panel-view:visible").count(), 0);
@@ -208,12 +212,12 @@ try {
   await page.keyboard.press("Control+n");
   await heading("What should we build in comet?").waitFor();
   assert.equal(await bar.locator('[aria-current="true"], .tb-row.current').count(), 0);
-  await unselected();
+  await unselected(true);
   await shot("3-new-thread");
   await opened;
   await page.reload();
   await heading("What should we build in comet?").waitFor();
-  await unselected();
+  await unselected(true);
 
   // It can start without a project, and takes the message along.
   await composer.fill("plan a trip");
@@ -267,7 +271,7 @@ try {
   await page.getByRole("button", { name: "No project", exact: true }).click();
   await page.getByRole("option", { name: "nova", exact: true }).click();
   await heading("What should we build in nova?").waitFor();
-  await unselected();
+  await unselected(true);
   await send("nova flare check");
   await onBranch("flare");
   assert.equal(runs.at(-1)?.cwd, nova);

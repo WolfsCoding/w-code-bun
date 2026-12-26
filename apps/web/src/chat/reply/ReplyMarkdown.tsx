@@ -2,7 +2,7 @@ import { createContext, memo, use, useRef, useState, type ComponentProps } from 
 import Markdown, { type Components, type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Parents, RootContent } from "mdast";
-import { ChevronRight } from "@w-code/icons";
+import { ChevronRight, FileCode } from "@w-code/icons";
 import { findMentions } from "@w-code/contracts/mentions";
 import { pullReference } from "@w-code/pulls/model";
 import { Checkbox } from "../../ui/Checkbox";
@@ -28,6 +28,7 @@ import "./reply.css";
 
 export type ReplyActions = FileActions & {
   root: string;
+  openTabs?: readonly string[];
   /** Types a command from a code block into a new terminal. Absent where there is none. */
   runCommand?: (command: string, language: string) => void;
 };
@@ -68,6 +69,18 @@ function Pre({ node, children }: Tag<"pre">) {
 
 function Code({ node, className, children }: Tag<"code">) {
   const source = useSource(node);
+  const { openTabs } = use(ActionsContext);
+  const insideLink = !use(GalleryContext);
+  // Only link exact matches to open files. Other code may be a command or a sample path.
+  if (!insideLink && !className && typeof children === "string" && openTabs?.includes(children))
+    return (
+      <FileButton file={{ named: children, path: children }}>
+        <code className="chat-file-ref">
+          <FileCode />
+          {children}
+        </code>
+      </FileButton>
+    );
   // A double-click would stop at the first dot or dash of a name or a path.
   if (!className?.includes("math-inline"))
     return (

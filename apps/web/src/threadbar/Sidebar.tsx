@@ -46,6 +46,7 @@ import {
   TimerOff,
   Trash2,
   Ungroup,
+  X,
 } from "@w-code/icons";
 import type { IssueLink } from "@w-code/issues/types";
 import { defaults } from "@w-code/preferences";
@@ -95,6 +96,7 @@ import { useSweep } from "./useSweep";
 import "./sidebar.css";
 
 type Props = {
+  closeDrawer?: () => void;
   info: Info;
   state: State;
   projects: ProjectActions;
@@ -137,11 +139,18 @@ type Props = {
   children?: ReactNode;
 };
 type Shelf = "Pinned" | "Active" | "Settled" | "Archived";
+const singleProjectLayout: typeof defaults.sidebarRowLayout = {
+  top: ["title", "time"],
+  middle: [],
+  bottom: ["terminals", "subagents", "pullRequest", "issues"],
+  hidden: ["projectIcon", "projectName", "environment", "agent", "branch"],
+};
 const verbs = { Pinned: "Pinned", Active: "Moved to active", Settled: "Settled", Archived: "Archived" };
 const initialLimit = 10;
 const rootOf = (project: Project) => project.root;
 
 export function Sidebar({
+  closeDrawer,
   info,
   state,
   projects,
@@ -175,6 +184,11 @@ export function Sidebar({
   const { scope } = projects;
   const kept = useMemo(() => inScope(state.threads, scope).filter(isListed), [state.threads, scope]);
   const threads = useMemo(() => kept.filter((t) => !t.archivedAt && !isUnsent(t)), [kept]);
+  // The title bar already names the only project. Preserve saved row layouts verbatim.
+  const simpleRows =
+    preferences.sidebarRowLayout === defaults.sidebarRowLayout &&
+    projects.list.length === 1 &&
+    threads.every((t) => t.project === projects.list[0].id);
   const unsent = useDrafts(state.threads, current);
   const listed = projects.groups.flatMap((group) => {
     const [first, ...rest] = group.filter((project) => !scope?.length || scope.includes(project.id));
@@ -279,7 +293,10 @@ export function Sidebar({
   const visible = [...drafts, ...sections.flatMap(shown).map((r) => r.thread)].map((t) => t.id);
   useLayoutEffect(() => {
     if (!order) return;
-    order.current = (["Pinned", "Active", "Working"] as const).flatMap(shown).map((r) => r.thread.id);
+    order.current = sections
+      .filter((section) => section !== "Snoozed" && section !== "Settled")
+      .flatMap(shown)
+      .map((r) => r.thread.id);
   });
   const buttons = () => Array.from(list.current?.querySelectorAll<HTMLButtonElement>(".tb-open") ?? []);
   const configure = (patch: Preferences) =>
@@ -883,7 +900,10 @@ export function Sidebar({
         selected={selection.includes(t.id) || swept.includes(t.id)}
         sweep={sweep}
         variant={variantOf(row)}
-        layout={preferences.sidebarRowLayout ?? defaults.sidebarRowLayout}
+        compact={simpleRows}
+        layout={
+          simpleRows ? singleProjectLayout : (preferences.sidebarRowLayout ?? defaults.sidebarRowLayout)
+        }
         facts={rowFacts(t)}
         links={{
           openPull: (link) => openPullRequest(link, t.id),
@@ -1060,10 +1080,18 @@ export function Sidebar({
     const count = rows(section).length;
     const zone = dragging.length > 0 && (section === "Pinned" || section === "Active");
     const folders = grouped(section) && listed.length > 0;
-    if (!count && !zone && !folders && !(section === "Settled" && !searching && !empty)) return null;
+    if (!count && !zone && !folders) return null;
     const more = Math.min(25, count - paged(section).length);
     return (
       <div key={section} className={folders ? undefined : "tb-section"}>
+        {simpleRows &&
+          !searching &&
+          !folders &&
+          !zone &&
+          count > 0 &&
+          (section === "Pinned" || section === "Active") && (
+            <h3 className="tb-subheading">{section === "Pinned" ? "Pinned" : "Recent"}</h3>
+          )}
         {zone && (
           <div
             className="tb-zone"
@@ -1144,14 +1172,17 @@ export function Sidebar({
           <input
             ref={input}
             type="search"
-            placeholder="Search"
+            placeholder="Search threads"
             aria-label="Filter projects and threads"
             value={query}
             onChange={(e) => search(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Escape") {
                 search("");
-                e.currentTarget.blur();
+                if (query && e.currentTarget.closest("[data-overlay]")) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                } else e.currentTarget.blur();
               }
               if (e.key === "ArrowDown" || e.key === "Enter") {
                 e.preventDefault();
@@ -1178,6 +1209,11 @@ export function Sidebar({
           shortcut={shownKey("newThread")}
           start={startThread}
         />
+        {closeDrawer && (
+          <button aria-label="Close threads" data-tip onClick={closeDrawer}>
+            <X />
+          </button>
+        )}
       </div>
       <div
         ref={list}
@@ -1208,8 +1244,7 @@ export function Sidebar({
             <div className="tb-divider" />
           </>
         )}
-        {renderSection("Pinned")}
-        {renderSection("Active")}
+        {sections.slice(0, 2).map(renderSection)}
         <div className="tb-space" />
         {notice && (
           <div className="tb-notice row" role="status">
@@ -1219,7 +1254,7 @@ export function Sidebar({
         )}
         {sections.slice(2).map(renderSection)}
       </div>
-      <ActivityGraph threads={kept} now={now} />
+      {preferences.showActivity !== false && <ActivityGraph threads={kept} now={now} />}
       {children}
       {menu && <Menu menu={menu} close={() => show(null)} />}
     </aside>

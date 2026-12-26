@@ -49,7 +49,15 @@ import { Handoff } from "./Handoff";
 import { SentAttachments, type View } from "./AttachmentChips";
 import { Minimap } from "./Minimap";
 import { inset } from "./turns";
-import { keepPlace, placeIn, placeOf, scrollTopFor, type Place } from "./readingPlace";
+import {
+  initialCount,
+  keepPlace,
+  placeIn,
+  placeOf,
+  scrollTopFor,
+  timelinePage,
+  type Place,
+} from "./readingPlace";
 import { isClosed } from "../app/state";
 import { clock } from "../app/time";
 import { useWorkspace } from "../app/workspace";
@@ -690,6 +698,9 @@ const Row = memo(function Row({
               {(m.usage.input + m.usage.output).toLocaleString()} tokens
             </span>
           )}
+          {!user && m.text && finished && !terminal && (
+            <span className="chat-reply-state"><Bot />Completed</span>
+          )}
           {m.text && <Copy text={m.text} />}
           {link && <Copy text={link} title="Copy prompt link" icon={<Link />} />}
           {user ? (
@@ -774,10 +785,9 @@ export function Timeline({
   const [away, setAway] = useState(false);
   /** Where the thread opened, until something else scrolls. What loads late can grow above it. */
   const opened = useRef<Place>(undefined);
-  const [count, show] = useState(() => {
-    const left = readOnly ? undefined : placeOf(thread.id);
-    return Math.max(80, thread.messages.length - (left?.index ?? Infinity));
-  });
+  const [count, show] = useState(() =>
+    readOnly ? timelinePage : initialCount(thread.id, thread.messages.length),
+  );
   const start = Math.max(0, thread.messages.length - count);
   const load = (from: number) => show(thread.messages.length - from);
   const { messages } = thread;
@@ -876,7 +886,7 @@ export function Timeline({
             onClick={() => {
               const el = log.current!;
               const before = el.scrollHeight;
-              show(count + 80);
+              show(count + timelinePage);
               requestAnimationFrame(() => {
                 el.scrollTop += el.scrollHeight - before;
               });

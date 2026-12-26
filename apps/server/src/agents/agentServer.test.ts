@@ -1,6 +1,39 @@
 import { expect, test } from "bun:test";
 import { agentServer, agentTool, type Caller } from "./agentServer";
 
+test("dispatch checks availability for just the requested tool on every call", async () => {
+  const server = agentServer();
+  const offered: string[] = [];
+  let allowed = false;
+  for (const name of ["first", "last"]) {
+    server.register(
+      agentTool({
+        name,
+        description: "",
+        effect: "read",
+        fields: {},
+        offered: () => {
+          offered.push(name);
+          return allowed;
+        },
+        run: async () => "ran tool",
+      }),
+    );
+  }
+  const caller = { signal: new AbortController().signal } as Caller;
+  async function call() {
+    const request = new Request("http://localhost/mcp", {
+      method: "POST",
+      body: JSON.stringify({ id: 1, method: "tools/call", params: { name: "last" } }),
+    });
+    return (await server.fetch(request, caller)).text();
+  }
+  expect(await call()).toContain("no tool named last");
+  allowed = true;
+  expect(await call()).toContain("ran tool");
+  expect(offered).toEqual(["last", "last"]);
+});
+
 test("a call is checked once, and again only after the user answered", async () => {
   const server = agentServer();
   const checks: string[] = [];

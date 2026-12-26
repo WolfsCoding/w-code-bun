@@ -1,5 +1,15 @@
 import { useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
-import { Files, CopyMinus, FilePlus2, FolderPlus, RotateCw, Maximize, Minimize, X } from "@w-code/icons";
+import {
+  Files,
+  CopyMinus,
+  FilePlus2,
+  FolderPlus,
+  RotateCw,
+  Maximize,
+  Minimize,
+  Search,
+  X,
+} from "@w-code/icons";
 import { FileTree } from "@pierre/trees/react";
 import { ariaKey, commandOf } from "@w-code/preferences/keys";
 import type { FileGroups } from "@w-code/preferences/fileGroups";
@@ -224,11 +234,45 @@ export function Explorer({
       }}
     >
       <div className="explorer-toolbar row">
+        <strong className="fill">Files</strong>
+        <button
+          data-tip
+          aria-label="New file"
+          onClick={() => show({ kind: "New file", path: selected() })}
+        >
+          <FilePlus2 /> File
+        </button>
+        <button
+          data-tip
+          aria-label="New folder"
+          onClick={() => show({ kind: "New folder", path: selected() })}
+        >
+          <FolderPlus /> Folder
+        </button>
+        <button data-tip="Refresh" aria-label="Refresh workspace files" onClick={refresh}>
+          <RotateCw className={state.pending ? "spin" : ""} />
+        </button>
+        {state.hasFolders && (
+          <button data-tip aria-label={toggleLabel} disabled={searching} onClick={state.toggleAll}>
+            <Toggle />
+          </button>
+        )}
+        <span className="explorer-separator" />
+        <button
+          data-tip
+          aria-label={maximized ? "Restore Files" : "Maximize Files"}
+          onClick={() => maximize(!maximized)}
+        >
+          {maximized ? <Minimize /> : <Maximize />}
+        </button>
+      </div>
+      <div className="explorer-filter row">
+        <Search />
         <input
           ref={search}
           role="searchbox"
           name="project-files-search"
-          placeholder={editing ? "Search files" : "Files"}
+          placeholder="Search files"
           data-tip="Search files"
           aria-keyshortcuts={ariaKey("find")}
           onFocus={() => edit(true)}
@@ -250,36 +294,6 @@ export function Explorer({
             <X />
           </button>
         )}
-        <button
-          data-tip
-          aria-label="New file"
-          onClick={() => show({ kind: "New file", path: selected() })}
-        >
-          <FilePlus2 />
-        </button>
-        <button
-          data-tip
-          aria-label="New folder"
-          onClick={() => show({ kind: "New folder", path: selected() })}
-        >
-          <FolderPlus />
-        </button>
-        <button data-tip="Refresh" aria-label="Refresh workspace files" onClick={refresh}>
-          <RotateCw className={state.pending ? "spin" : ""} />
-        </button>
-        {state.hasFolders && (
-          <button data-tip aria-label={toggleLabel} disabled={searching} onClick={state.toggleAll}>
-            <Toggle />
-          </button>
-        )}
-        <span className="explorer-separator" />
-        <button
-          data-tip
-          aria-label={maximized ? "Restore Files" : "Maximize Files"}
-          onClick={() => maximize(!maximized)}
-        >
-          {maximized ? <Minimize /> : <Maximize />}
-        </button>
       </div>
       {state.error && (
         <button className="explorer-error" onClick={refresh}>

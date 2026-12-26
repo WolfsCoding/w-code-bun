@@ -139,17 +139,17 @@ try {
   assert.ok(await button("Send message").isDisabled());
   await input.fill("");
 
-  // Permissions show in a started thread once they are not the default ones.
-  const permissions = chat.locator(".compose-tools .chat-permission");
+  // An existing thread keeps the shortcut without a button in the composer.
+  const permissions = chat.locator(".chat-permission");
   assert.equal(await permissions.count(), 0);
   await input.press("Control+Shift+A");
   await page.getByRole("menuitemradio", { name: "Supervised" }).click();
-  await page.keyboard.press("Escape");
-  await permissions.getByText("Supervised").waitFor();
+  assert.equal(await permissions.count(), 0);
+  await input.press("Control+Shift+A");
+  await page.getByRole("menuitemradio", { name: "Supervised", checked: true }).waitFor();
   await shot("permissions");
-  await permissions.click();
   await page.getByRole("menuitemradio", { name: "Full access" }).click();
-  await permissions.waitFor({ state: "detached" });
+  assert.equal(await permissions.count(), 0);
 
   // The model picker: Ctrl+Shift+Down goes to the next provider, Ctrl and a number picks.
   const picker = page.getByRole("dialog", { name: "Choose model" });

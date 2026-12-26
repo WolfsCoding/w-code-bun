@@ -5,7 +5,7 @@ import type { ExplorerEntry, Repo } from "@w-code/contracts";
 import { useWorkspace } from "../app/workspace";
 import { arrange, compareRows, iconName, type Arrange, type PlacedRow } from "./arrange";
 import { fileIcon, folderIcon } from "./icons";
-import { bare, parent, treePath, within } from "./paths";
+import { bare, parent, refinePaths, treePath, within, type PathMatches } from "./paths";
 import { PIERRE_TREE_ICONS, PIERRE_TREE_UNSAFE_CSS } from "./theme";
 
 function gitStatus(status: string): GitStatus {
@@ -339,6 +339,11 @@ export function useExplorerTree(
     };
   }, [active, visible, revealId, revealRequest]);
 
+  // Keep only a complete result for this search, under the same visibility rules.
+  const previousSearch = useRef<PathMatches>(undefined);
+  useEffect(() => {
+    previousSearch.current = undefined;
+  }, [ws, revision, showHidden, showIgnored, chosenKey, searching]);
   useEffect(() => {
     const value = query.trim();
     setSearchError("");
@@ -346,11 +351,16 @@ export function useExplorerTree(
     setFinding(!!value);
     if (!value) return;
     let live = true;
-    const timer = setTimeout(() => {
-      void ws
-        .call("findPaths", value, showHidden)
+    const local = refinePaths(previousSearch.current, value);
+    function search() {
+      const request = local
+        ? Promise.resolve({ entries: local, truncated: false })
+        : ws.call("findPaths", value, showHidden);
+      void request
         .then(({ entries, truncated }) => {
           if (!live) return;
+          if (!local && !truncated)
+            previousSearch.current = { needle: value.toLowerCase().slice(0, 256), entries };
           const known = [...entries, ...[...listings.values()].flat()];
           const paths = new Set(known.filter(shown).map(treePath));
           syncing.current = true;
@@ -369,12 +379,14 @@ export function useExplorerTree(
         .finally(() => {
           if (live) setFinding(false);
         });
-    }, 150);
+    }
+    if (local) search();
+    const timer = local ? undefined : setTimeout(search, 80);
     return () => {
       live = false;
       clearTimeout(timer);
     };
-  }, [query, revision, showHidden, showIgnored, chosenKey]);
+  }, [ws, query, revision, showHidden, showIgnored, chosenKey]);
 
   const directories = [...listings.values()].flatMap((entries) =>
     entries.filter((e) => e.directory && !e.ignored).map(treePath),

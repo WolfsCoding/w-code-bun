@@ -11,7 +11,7 @@ import { placement } from "@w-code/contracts/placement";
 
 export { placement };
 
-export const sections = ["Pinned", "Active", "Working", "Snoozed", "Settled"] as const;
+export const sections = ["Pinned", "Active", "Snoozed", "Working", "Settled"] as const;
 export type Section = (typeof sections)[number];
 export type Preferences = NonNullable<State["threadbar"]>;
 // Device settings are inputs only. Never copy them into the per-project overrides.
@@ -19,6 +19,7 @@ export type SidebarPreferences = {
   projectOrder?: "updated_at" | "created_at" | "manual";
   projectGrouping?: boolean;
   workingSection?: boolean;
+  showActivity?: boolean;
   confirmUnpin?: boolean;
   confirmArchive?: boolean;
   confirmDelete?: boolean;

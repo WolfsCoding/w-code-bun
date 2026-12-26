@@ -71,6 +71,7 @@ export type Preferences = {
   defaultActions: ProjectAction[];
   projectOrder: "updated_at" | "created_at" | "manual";
   workingSection: boolean;
+  showActivity: boolean;
   sidebarRowLayout: RowLayout;
   startSidebar: "auto" | "open" | "closed";
   language: "system" | Language;
@@ -208,7 +209,7 @@ export const defaults: Preferences = {
   panelAnimations: 0,
   composerContext: false,
   interfaceFont: "",
-  chatFontSize: 13,
+  chatFontSize: 14,
   separateFonts: false,
   promptFont: "",
   promptFontSize: 14,
@@ -233,6 +234,7 @@ export const defaults: Preferences = {
   defaultActions: [],
   projectOrder: "updated_at",
   workingSection: true,
+  showActivity: true,
   sidebarRowLayout: defaultRowLayout,
   notifications: false,
   startSidebar: "auto",

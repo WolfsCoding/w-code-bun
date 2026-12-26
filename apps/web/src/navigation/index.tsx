@@ -9,6 +9,7 @@ import {
   Insights,
   Menu as MenuIcon,
   MessagesSquare,
+  PanelLeft,
   Search,
   Settings,
   Smartphone2,
@@ -17,6 +18,7 @@ import {
 import type { Page, Panel } from "../app/state";
 import { ProjectSwitcher } from "../threadbar/ProjectMenus";
 import { shortcutText } from "../ui/shortcut";
+import { ariaKey } from "@w-code/preferences/keys";
 import type { ProjectActions } from "../app/workspace";
 import type { Menu, NavigationTools } from "./commands";
 import "./navigation.css";
@@ -229,11 +231,15 @@ const captions = [
 ];
 export function Titlebar({
   windows,
+  sidebarOpen,
+  toggleSidebar,
   menus,
   projects,
   children,
 }: {
   windows: boolean;
+  sidebarOpen: boolean;
+  toggleSidebar: () => void;
   menus: Menu[];
   projects: ProjectActions;
   children?: ReactNode;
@@ -242,6 +248,17 @@ export function Titlebar({
     <header className="wc-titlebar row">
       {windows && <span className="wc-mark" role="img" aria-label="W Code" />}
       <ApplicationMenu menus={menus} />
+      <button
+        className="wc-sidebar-toggle"
+        aria-label="Toggle thread sidebar"
+        data-tip
+        aria-expanded={sidebarOpen}
+        aria-controls="thread-sidebar"
+        aria-keyshortcuts={ariaKey("sidebar")}
+        onClick={toggleSidebar}
+      >
+        <PanelLeft />
+      </button>
       <ProjectSwitcher projects={projects} />
       {children}
       <span className="fill" />
@@ -284,9 +301,8 @@ export function PageLinks({
   return (
     <nav className="wc-pages row" aria-label="Pages">
       {page ? (
-        <button className="fill" onClick={back}>
+        <button data-tip aria-label="Back" onClick={back}>
           <ArrowLeft />
-          Back
         </button>
       ) : (
         pages.map(
@@ -334,7 +350,7 @@ export function ActivityRail({
   tools: NavigationTools;
   /** Whether a thread is open, be it one nothing was typed into. */
   thread: boolean;
-  /** Without a selected thread there is no workspace to show files, search or changes for. */
+  /** A new thread can browse its project before it has a message. */
   files: boolean;
   notice?: ReactNode;
 }) {

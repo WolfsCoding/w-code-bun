@@ -44,13 +44,6 @@ const Graph = memo(
             );
           })}
         </div>
-        <div className="tb-scale" aria-hidden>
-          Less
-          {[0, 1, 2, 3, 4].map((level) => (
-            <i key={level} data-level={level} />
-          ))}
-          More
-        </div>
       </section>
     );
   },

@@ -15,6 +15,7 @@ import {
   PinOff,
   Save,
   SquareX,
+  WrapText,
   X,
 } from "@w-code/icons";
 import { Editor, FindSession, type EditorProps, type FindOptions } from "@w-code/editor";
@@ -104,6 +105,15 @@ function GroupView({
   const ws = useWorkspace();
   const { id, active, tabs, pinned } = group;
   const input = useRef<HTMLDivElement>(null);
+  const [narrow, setNarrow] = useState(false);
+  const [wrapOverride, setWrapOverride] = useState<boolean>();
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver(([entry]) => setNarrow(entry.contentRect.width < 600));
+    observer.observe(input.current!);
+    return () => observer.disconnect();
+  }, []);
+  useLayoutEffect(() => setWrapOverride(undefined), [state.wordWrap]);
+  const wrapped = wrapOverride ?? (state.wordWrap || narrow);
   const strip = useRef<HTMLDivElement>(null);
   const wasFocused = useRef(focused);
   const [more, showMore] = useState(false);
@@ -275,9 +285,21 @@ function GroupView({
             })}
           />
         )}
+        {file && !preview && (
+          <button
+            data-tip
+            aria-label="Wrap lines in this editor"
+            aria-pressed={wrapped}
+            className="we-wrap-toggle"
+            onClick={() => setWrapOverride(!wrapped)}
+          >
+            <WrapText /> Wrap
+          </button>
+        )}
         {(file || preview) && (
           <button data-tip aria-label="Split Editor Right" onClick={split}>
             <Columns2 />
+            <span className="we-action-name">Split</span>
           </button>
         )}
         <button
@@ -288,6 +310,7 @@ function GroupView({
           onClick={() => showMore(!more)}
         >
           <Ellipsis />
+          <span className="we-action-name">More</span>
         </button>
       </nav>
       {tabMenu && (
@@ -385,7 +408,7 @@ function GroupView({
             onCursor={(line, col, selected) => cursor(positionLabel(line, col, selected))}
             theme={state.theme}
             fontSize={state.fontSize}
-            wordWrap={state.wordWrap}
+            wordWrap={wrapped}
           />
         ) : failed && /^(File too large|Binary file)/.test(failed) ? (
           <TextFile
