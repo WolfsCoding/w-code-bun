@@ -165,7 +165,7 @@ const isClaudePrompt = (record: ClaudeRecord) =>
   );
 
 const codexContext =
-  /^(?:\s*(?:<(recommended_plugins|environment_context|user_instructions|INSTRUCTIONS|in-app-browser-context|external_codex_apps_open_page|image|user_action|skill|turn_aborted|subagent_notification|user_shell_command)(?:\s[^>]*)?>[\s\S]*?<\/\1>|# AGENTS\.md instructions\b[^\n]*|# Context from my IDE setup:[\s\S]*?(?=## My request for Codex:)|## My request for Codex:))+/;
+  /^(?:\s*(?:<(recommended_plugins|environment_context|user_instructions|INSTRUCTIONS|in-app-browser-context|external_codex_apps_open_page|image|user_action|skill|turn_aborted|subagent_notification|user_shell_command)(?:\s[^>]*)?>[\s\S]*?<\/\1>|# AGENTS\.md instructions\b[^\n]*|# Context from my IDE setup:[\s\S]*?(?=## My request for Codex:)|## My request for Codex:|Codex could not read the local image at `[^`\n]*`:[^\n]*))+/;
 /** What the user typed, without the setup Codex records as user messages. */
 const codexPrompt = (record: CodexRecord) =>
   record.type === "response_item" && record.payload?.type === "message" && record.payload.role === "user"

@@ -137,7 +137,8 @@ test("a Codex conversation that was rewound is read without the turns that were 
   const turn = (text: string) => [said("user", text), said("assistant", text + " done")];
   const from = (thread_id: string, kept: Parameters<typeof codexFile>[0]) =>
     meta({ thread_id, end_byte_offset: Buffer.byteLength(codexFile(kept)) });
-  const first = [meta(), ...turn("One")];
+  const lost = "Codex could not read the local image at `C:/shot.png`: Not found (os error 2)\n";
+  const first = [meta(), said("user", lost + "One"), said("assistant", "One done")];
   const second = [from(id, first), ...turn("Three")];
   const files = {
     [id]: [...first, ...turn("Two")],
