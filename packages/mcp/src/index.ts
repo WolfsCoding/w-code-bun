@@ -208,9 +208,8 @@ export type McpDraft = {
   project?: string;
   type: "stdio" | "http";
   command: string;
-  /** One argument per line, so an argument can hold spaces. */
-  args: string;
-  /** Kept exactly while the text above is unchanged. */
+  /** A row left empty is dropped, unless nothing changed. */
+  args: string[];
   savedArgs: string[];
   url: string;
   values: McpValueDraft[];
@@ -244,7 +243,7 @@ export function draftOf(server?: McpServerInput): McpDraft {
     project: server?.project,
     type: transport?.type ?? "stdio",
     command: stdio?.command ?? "",
-    args: stdio?.args.join("\n") ?? "",
+    args: stdio?.args ?? [],
     savedArgs: stdio?.args ?? [],
     url: transport?.type === "http" ? transport.url : "",
     values: draftValues(transport ? valuesOf(transport) : []),
@@ -290,9 +289,9 @@ export function inputOf(draft: McpDraft): McpServerInput {
             type: "stdio",
             command: draft.command.trim(),
             args:
-              draft.args === draft.savedArgs.join("\n")
+              JSON.stringify(draft.args) === JSON.stringify(draft.savedArgs)
                 ? draft.savedArgs
-                : draft.args.split("\n").filter((arg) => arg.trim()),
+                : draft.args.filter((arg) => arg.trim()),
             env: values,
           }
         : { type: "http", url: draft.url.trim(), headers: values },

@@ -145,7 +145,10 @@ try {
   await button("Add server…").click();
   await add.getByLabel("Name", { exact: true }).fill("notes");
   await add.getByLabel("Command", { exact: true }).fill("notes-mcp");
-  await add.getByLabel("Arguments, one per line").fill("--root\nC:/My Notes");
+  for (const [i, arg] of ["--root", "C:/My Notes"].entries()) {
+    await add.getByRole("button", { name: "Add argument" }).click();
+    await add.getByLabel(`Argument ${i + 1}`, { exact: true }).fill(arg);
+  }
   await add.getByRole("button", { name: "Add variable" }).click();
   await add.getByLabel("Name of variable 1").fill("NOTES_TOKEN");
   await add.getByLabel("Value of variable 1").fill(TOKEN);
@@ -164,7 +167,8 @@ try {
   await button("Add server…").click();
   await add.getByLabel("Name", { exact: true }).fill("broken");
   await add.getByLabel("Command", { exact: true }).fill("broken-mcp");
-  await add.getByLabel("Arguments, one per line").fill("fail");
+  await add.getByRole("button", { name: "Add argument" }).click();
+  await add.getByLabel("Argument 1", { exact: true }).fill("fail");
   await choose(add.getByRole("combobox", { name: "Available in" }), comet);
   await add.getByRole("button", { name: "Add server", exact: true }).click();
   await add.waitFor({ state: "detached" });

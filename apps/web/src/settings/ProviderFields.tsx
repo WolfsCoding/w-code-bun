@@ -1,5 +1,5 @@
 import { useState, type ComponentProps } from "react";
-import { Plus, X } from "@w-code/icons";
+import { Plus } from "@w-code/icons";
 import { takesArgs, type AccountInput } from "@w-code/agents/accounts";
 import { providerInfo, type Provider } from "@w-code/agents/providers";
 import { sameValue } from "@w-code/preferences";
@@ -7,7 +7,7 @@ import { joinArgs, splitArgs } from "@w-code/preferences/shells";
 import { t } from "../i18n";
 import { Button } from "../ui/Button";
 import { useSaveMark } from "../ui/SaveMark";
-import { TextField } from "../ui/TextField";
+import { ArgumentRows } from "./ArgumentRows";
 import { Row, TextInput } from "./Controls";
 
 export const commands: Record<Provider, string> = {
@@ -75,36 +75,15 @@ function Arguments({ args, save }: ArgsProps) {
       description={t("One per row, in order. Each is passed exactly as written, so leave out quotes.")}
       below={
         rows.length > 0 && (
-          <div className="provider-args">
-            {rows.map((arg, i) => (
-              <div key={i}>
-                <TextField
-                  size="sm"
-                  code
-                  aria-label={t("Argument {number}", { number: i + 1 })}
-                  placeholder="acp"
-                  autoComplete="off"
-                  spellCheck={false}
-                  value={arg}
-                  onChange={(e) => setRows(rows.with(i, e.target.value))}
-                  onBlur={() => publish(rows)}
-                />
-                <Button
-                  size="icon-sm"
-                  variant="danger"
-                  data-tip
-                  aria-label={t("Remove argument {number}", { number: i + 1 })}
-                  onClick={() => {
-                    const next = rows.toSpliced(i, 1);
-                    setRows(next);
-                    publish(next);
-                  }}
-                >
-                  <X />
-                </Button>
-              </div>
-            ))}
-          </div>
+          <ArgumentRows
+            rows={rows}
+            placeholder="acp"
+            change={(next, removed) => {
+              setRows(next);
+              if (removed) publish(next);
+            }}
+            blur={() => publish(rows)}
+          />
         )
       }
     >
