@@ -1,6 +1,7 @@
 import { copyFile, lstat, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { gitProgram } from "./gitProgram";
 import { looksSecret } from "./secrets";
 import { addWorktree, checkoutRoot, dropWorktree, type WorktreeOptions } from "./worktrees";
 
@@ -20,7 +21,7 @@ async function bytes(root: string, args: string[], { input, index }: Options = {
   const who = { NAME: "W Code", EMAIL: "w-code@localhost", DATE: "@0 +0000" };
   const child = Bun.spawn(
     [
-      "git",
+      gitProgram(),
       "--no-optional-locks",
       "-c",
       "core.fsmonitor=false",
@@ -34,7 +35,6 @@ async function bytes(root: string, args: string[], { input, index }: Options = {
     ],
     {
       cwd: root,
-      windowsHide: true,
       env: {
         ...env,
         // The same work gives the same commits, so a repeated move is recognized.

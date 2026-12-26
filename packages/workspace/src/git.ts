@@ -2,6 +2,7 @@ import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { stopProcess } from "@w-code/agents/process";
 import type { GitAction, GitEntry, GitScope, Repo } from "@w-code/contracts";
+import { gitProgram } from "./gitProgram";
 import { hunkId, isolatedHunk, selectedPatch, textHunks } from "./git-hunks";
 import { looksSecret } from "./secrets";
 
@@ -23,7 +24,7 @@ async function gitBytes(
   );
   const proc = Bun.spawn(
     [
-      "git",
+      gitProgram(),
       "--no-optional-locks",
       ...(args[0] === "check-ignore" ? [] : ["--literal-pathspecs"]),
       "-c",

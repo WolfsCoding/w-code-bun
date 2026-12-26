@@ -7,6 +7,7 @@ import { basename, dirname, isAbsolute, join, normalize, relative } from "node:p
 import type { Worktree, WorktreeCatalog, WorktreeRequest } from "@w-code/contracts";
 import type { WorktreeStart } from "@w-code/contracts/worktree";
 import type { Preferences } from "@w-code/preferences";
+import { gitProgram } from "./gitProgram";
 
 const execute = promisify(execFile);
 export const same = (left: string, right: string) => relative(left, right) === "";
@@ -25,8 +26,9 @@ async function run(root: string, args: string[], protocols = "", input?: string)
       ([key]) => !/^GIT_/i.test(key) || (protocols && /^GIT_SSH/i.test(key)),
     ),
   );
+  const [command, part] = args[0] === "-c" ? args.slice(2) : args;
   const work = execute(
-    "git",
+    gitProgram(),
     [
       "--no-optional-locks",
       "-c",
@@ -39,9 +41,8 @@ async function run(root: string, args: string[], protocols = "", input?: string)
     ],
     {
       cwd: root,
-      windowsHide: true,
       timeout:
-        protocols || args[1] === "add" || ["status", "switch", "merge", "checkout"].includes(args[0])
+        protocols || part === "add" || ["status", "switch", "merge", "checkout"].includes(command)
           ? 120000
           : 10000,
       maxBuffer: 8 * 1024 * 1024,
@@ -57,6 +58,12 @@ async function run(root: string, args: string[], protocols = "", input?: string)
   );
   if (input !== undefined) work.child.stdin?.end(input);
   return (await work).stdout;
+}
+
+/** Writes a checkout with one process per core, unless the user told Git how many to use. */
+export async function checkoutGit(root: string, ...args: string[]) {
+  const chosen = await git(root, "config", "--get", "checkout.workers").catch(() => "");
+  return git(root, ...(chosen ? [] : ["-c", "checkout.workers=0"]), ...args);
 }
 
 export async function repository(root: string) {
@@ -279,12 +286,12 @@ async function place(
 ) {
   const sparse = options?.sparsePatterns;
   if (sparse !== undefined) flags = [...flags, "--no-checkout"];
-  await git(root, "worktree", "add", ...flags, "--", folder, start);
+  await checkoutGit(root, "worktree", "add", ...flags, "--", folder, start);
   created?.(await realpath(folder));
   if (sparse !== undefined)
     try {
       await run(folder, ["sparse-checkout", "set", "--no-cone", "--stdin"], "", sparse);
-      await git(folder, "checkout", "--quiet");
+      await checkoutGit(folder, "checkout", "--quiet");
     } catch {
       throw Error(
         "The worktree was created, but its files could not be checked out with the sparse checkout patterns of the project.",
@@ -346,7 +353,7 @@ export async function addWorktree(
   const common = await repository(root);
   const main = await verified(root, (await checkouts(root))[0].path, common);
   const folder = await freshFolder(main, options);
-  await git(root, "worktree", "add", "-b", branch, "--", folder, commit);
+  await checkoutGit(root, "worktree", "add", "-b", branch, "--", folder, commit);
   return verified(root, folder, common);
 }
 /** Takes back a worktree that addWorktree just made, with its branch. */

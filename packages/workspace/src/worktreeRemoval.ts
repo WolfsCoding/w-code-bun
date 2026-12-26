@@ -5,7 +5,7 @@ import type { WorktreeLoss, WorktreeRemoval } from "@w-code/contracts/worktree";
 import { pending } from "./git";
 import { deleteTree, readTree, type Tree } from "./removeTree";
 import { requireRepository } from "./repositories";
-import { checkouts, git, repository, same } from "./worktrees";
+import { checkoutGit, checkouts, git, repository, same } from "./worktrees";
 
 /** Whether `path` is `folder` or lies in it. */
 export function inside(folder: string, path: string) {
@@ -343,7 +343,7 @@ export async function restoreWorktree(root: string, path: string, branch: string
   const target = exists ? [branch] : [head];
   const how = exists ? [] : branch ? ["-b", branch] : ["--detach"];
   try {
-    await git(root, "worktree", "add", ...how, "--", path, ...target);
+    await checkoutGit(root, "worktree", "add", ...how, "--", path, ...target);
   } catch (error) {
     const reason = String((error as { stderr?: string }).stderr ?? "").trim();
     throw Error("The worktree could not be restored. " + reason.replace(/^.*fatal: /s, ""));
