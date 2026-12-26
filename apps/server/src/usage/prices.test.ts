@@ -10,12 +10,14 @@ const table = {
   },
   plain: { input_cost_per_token: 1, output_cost_per_token: 2 },
   image: { input_cost_per_token: 1 },
+  latest: { alias_of: "opus" },
 };
 
 test("a model's price is found by its name, and one without a full price has none", () => {
   const opus = { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6 };
   expect(priceOf(table, "opus")).toEqual(opus);
   expect(priceOf(table, "Opus[1m]")).toEqual(opus);
+  expect(priceOf(table, "latest")).toEqual(opus);
   expect(priceOf(table, "plain")).toEqual({ input: 1, output: 2, cacheRead: 1, cacheWrite: 1 });
   for (const model of ["image", "unknown", "", "constructor"])
     expect(priceOf(table, model)).toBeUndefined();
