@@ -664,7 +664,8 @@ export function startHost(options: HostOptions) {
     if (!checkout) checkouts.set(root, (checkout = openCheckout(root)));
     return checkout;
   }
-  async function checkout(place: unknown) {
+  /** `likely` is the project a worktree is said to belong to. The others are asked only if it is not. */
+  async function checkout(place: unknown, likely?: string) {
     if (typeof place !== "string" || !isAbsolute(place)) throw Error("Unknown workspace");
     // The id of a project whose folder moved is the path it had before.
     const root = owner(place) ? place : (store.find(place)?.root ?? place);
@@ -673,15 +674,21 @@ export function startHost(options: HostOptions) {
       worktreeOwners.set(root, scratch);
     if (!owner(root) && !(await holdsRepository(root))) {
       // A thread saved in an earlier session names its worktree. Ask Git before trusting it.
-      const verified = await Promise.all(
-        (worktreeSupport ? store.open() : []).map((project) =>
-          resolveWorktree(project.root, { kind: "open", path: root }).then(
-            (path) => path === root && project.id,
-            () => false as const,
+      const verify = async (projects: Project[]) => {
+        const verified = await Promise.all(
+          projects.map((project) =>
+            resolveWorktree(project.root, { kind: "open", path: root }).then(
+              (path) => path === root && project.id,
+              () => false as const,
+            ),
           ),
-        ),
-      );
-      const project = verified.find(Boolean);
+        );
+        return verified.find(Boolean);
+      };
+      const open = worktreeSupport && existsSync(root) ? store.open() : [];
+      const project =
+        (await verify(open.filter(({ id }) => id === likely))) ??
+        (await verify(open.filter(({ id }) => id !== likely)));
       requireOpen();
       created?.requireKept(root);
       if (!project)
@@ -707,15 +714,24 @@ export function startHost(options: HostOptions) {
     for (const thread of threads)
       if (thread.worktree)
         owners.set(thread.worktree, { project: thread.project, worktree: thread.worktree });
+    // Asking Git about one worktree after another would hold up the start.
+    const found = new Map<string, Checkout>();
+    const queue = [...owners];
+    async function look() {
+      for (let next = queue.shift(); next; next = queue.shift())
+        try {
+          const [root, { project }] = next;
+          found.set(root, await checkout(root, project));
+        } catch {
+          // Its threads stay listed without it.
+        }
+    }
+    await Promise.all(Array.from({ length: 4 }, look));
+    requireOpen();
     const activeTurns: ActiveTurn[] = [];
     for (const [root, belongs] of owners) {
-      let at: Checkout;
-      try {
-        at = await checkout(root);
-      } catch {
-        requireOpen();
-        continue;
-      }
+      const at = found.get(root);
+      if (!at) continue;
       await at.recovered;
       requireOpen();
       const mine = threads.filter((thread) => rootOf(thread) === root);
