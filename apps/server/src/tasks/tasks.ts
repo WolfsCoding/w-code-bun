@@ -14,6 +14,7 @@ import {
 } from "@w-code/tasks";
 import {
   due,
+  graceMs,
   nextRun,
   onOpened,
   parseSchedule,
@@ -740,7 +741,7 @@ export function scheduledTasks(db: Database, deps: Deps) {
     cancel = undefined;
     if (closed) return;
     flows.retry();
-    let missed = false;
+    let moved = false;
     if (!paused()) {
       const now = clock.now();
       const zone = clock.zone();
@@ -748,14 +749,19 @@ export function scheduledTasks(db: Database, deps: Deps) {
         if (!task.enabled || firing.has(task.id)) continue;
         const looks = lookingFor(task);
         if (looks) void opened.look(looks);
+        // The clock was ahead when this was settled. Runs that are repeated by going back are `taken`.
+        if (task.cursor - now > graceMs && task.schedule.kind !== "once") {
+          moveCursor.run((task.cursor = now), task.id);
+          moved = true;
+        }
         const owed = due(task.schedule, task.cursor, now, zone);
         if (owed.kind === "run") void fire(task, owed);
         if (owed.kind !== "missed") continue;
         skip(task, owed, "W Code was closed or scheduled tasks were paused at that time.");
-        missed = true;
+        moved = true;
       }
     }
-    if (missed) changed();
+    if (moved) changed();
     else arm();
   }
   function run({ id, slot, started, outcome, reason, thread, hook, about }: RunRow): TaskRun {

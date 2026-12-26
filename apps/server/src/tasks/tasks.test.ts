@@ -507,14 +507,8 @@ test("a clock or time zone change never starts a burst of runs", async () => {
     ["running"],
     ["skipped"],
   ]);
-  // Set back to where it was, nothing runs again.
-  await s.advance(start, false);
-  await s.advance(start + 60 * MINUTE, false);
-  expect(s.world.started.length).toBe(1);
 
   // The computer moves from UTC to Tokyo, where 09:00 of 13 August comes nine hours sooner.
-  await s.finish(s.world.started[0]);
-  s.world.time = ahead;
   s.world.zone = "Asia/Tokyo";
   listed = (await s.tasks()).tasks;
   expect(listed.map((item) => item.next)).toEqual([
@@ -524,6 +518,33 @@ test("a clock or time zone change never starts a burst of runs", async () => {
   ]);
   expect(listed.every((item) => item.runs.length === 1)).toBeTrue();
   expect((await s.tasks()).zone).toBe("Asia/Tokyo");
+
+  // Set back to where it was, nothing runs again.
+  s.world.zone = "UTC";
+  await s.advance(start);
+  await s.advance(start + 60 * MINUTE, false);
+  expect(s.world.started.length).toBe(1);
+});
+
+test("a clock that was ahead for a while does not hold schedules up once it is right", async () => {
+  const s = session();
+  await s.saveTask(task({ name: "Daily", schedule: daily }));
+  const nine = start + 60 * MINUTE;
+  await s.advance(nine);
+  await s.finish(s.world.started[0]);
+  s.world.time = at("2026-08-12T09:30:00Z");
+  await s.saveTask(task({ name: "Every hour", schedule: { kind: "interval", minutes: 60 } }));
+  await s.advance(s.world.time);
+  const next = async () => (await s.tasks()).tasks.map((item) => item.next);
+  expect(await next()).toEqual([at("2026-08-13T09:00:00Z"), at("2026-08-12T10:30:00Z")]);
+
+  // Right again, a little before the time the daily task already ran at.
+  await s.advance(nine - 30 * MINUTE);
+  expect(await next()).toEqual([nine, nine + 30 * MINUTE]);
+  await s.advance(nine, false);
+  await s.advance(nine + 30 * MINUTE);
+  expect(s.world.started.length).toBe(2);
+  expect(await next()).toEqual([nine + 24 * 60 * MINUTE, nine + 90 * MINUTE]);
 });
 
 test("saving keeps a task's place in its schedule unless the schedule changes", async () => {
