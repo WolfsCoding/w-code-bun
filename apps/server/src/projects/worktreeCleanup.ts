@@ -9,13 +9,17 @@ import {
   type WorktreeLoss,
   type WorktreeRemoval,
 } from "@w-code/contracts/worktree";
+import { formatBytes } from "@w-code/diagnostics";
 import {
+  deletePackages,
   finishRemoval,
   folderIdentity,
   inside,
   inspectWorktree,
+  installedPackages,
   removeWorktree,
   restoreWorktree,
+  sweepPackages,
 } from "@w-code/workspace/worktreeRemoval";
 import { systemClock, type TaskClock } from "../tasks/tasks";
 
@@ -44,6 +48,8 @@ type Deps = {
 };
 const day = 86_400_000;
 const hour = 3_600_000;
+// Packages can share their files with the package manager's store, and then deleting them frees little.
+const WORTH_INSTALLING_AGAIN = 50 * 1024 * 1024;
 
 export const within = (folder: string) => (path: string) => inside(folder, path);
 
@@ -114,7 +120,12 @@ export function worktreeCleanup(db: Database, { clock = systemClock, ...deps }: 
       const warning = await removeWorktree(reviewed, request, (aside) => {
         const reason = closed ? "W Code is closing." : inUse(root);
         if (reason) throw Error(reason);
-        db.run("UPDATE createdWorktrees SET aside=? WHERE root=?", [aside, root]);
+        try {
+          db.run("UPDATE createdWorktrees SET aside=? WHERE root=?", [aside, root]);
+        } catch (error) {
+          // The note is only for a crash. On a full disk, removing the worktree is what makes room.
+          if ((error as { code?: string }).code !== "SQLITE_FULL") throw error;
+        }
       });
       if (!closed) {
         const { aside } = find.get(root)!;
@@ -128,6 +139,21 @@ export function worktreeCleanup(db: Database, { clock = systemClock, ...deps }: 
       }
       deps.release(root);
       return { removed: { root, project, branch }, warning };
+    } finally {
+      removing.delete(root);
+    }
+  }
+
+  /** Deletes the packages in a worktree that stays. Nothing starts in it meanwhile. */
+  async function free(root: string, packages: { path: string }[]) {
+    removing.add(root);
+    try {
+      const reason = inUse(root);
+      if (reason) throw Error(reason);
+      await deletePackages(
+        root,
+        packages.map(({ path }) => path),
+      );
     } finally {
       removing.delete(root);
     }
@@ -185,16 +211,34 @@ export function worktreeCleanup(db: Database, { clock = systemClock, ...deps }: 
             report.kept.push({ root, branch, reason });
             continue;
           }
-          const { loss } = await inspect(project.id, root);
+          const reviewed = await inspect(project.id, root);
+          const { loss } = reviewed;
           if (closed) break;
           state = deps.state();
-          reason = loss.blocked ?? due(threadsIn(state.threads, root), state, project, loss, row);
-          const lost = lossSummary(loss);
-          if (!reason && lost.length) reason = "Has " + lost.join(", ");
+          const threads = threadsIn(state.threads, root);
+          reason = loss.blocked ?? due(threads, state, project, loss, row);
           if (!reason) {
-            const { removed } = await remove(project.id, root, { fingerprint: loss.fingerprint });
-            report.removed.push(removed);
-            continue;
+            const packages = installedPackages(reviewed);
+            const lost = lossSummary({
+              ...loss,
+              ignored: loss.ignored.filter(({ path }) => !packages.some((item) => item.path === path)),
+            });
+            if (!lost.length) {
+              const { removed } = await remove(project.id, root, { fingerprint: loss.fingerprint });
+              report.removed.push(removed);
+              continue;
+            }
+            reason = "Has " + lost.join(", ");
+            const active = Math.max(
+              row.created,
+              loss.activity,
+              ...threads.map(({ updated }) => updated),
+            );
+            const bytes = packages.reduce((sum, { frees }) => sum + frees, 0);
+            if (bytes >= WORTH_INSTALLING_AGAIN && clock.now() - active >= day) {
+              await free(root, packages);
+              reason += `. Its installed packages were deleted, ${formatBytes(bytes)}`;
+            }
           }
         } catch (error) {
           reason = error instanceof Error ? error.message : String(error);
@@ -210,6 +254,8 @@ export function worktreeCleanup(db: Database, { clock = systemClock, ...deps }: 
 
   async function recover() {
     for (const { root, project, aside, removed } of rows.all()) {
+      await sweepPackages(root).catch(() => {});
+      if (closed) return;
       const home = deps.find(project)?.root;
       if (!aside || !home || closed) continue;
       await finishRemoval(home, root, aside).catch((error) =>

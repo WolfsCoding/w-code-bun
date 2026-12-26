@@ -14,6 +14,8 @@ const excludedFolders = new Set([
   "coverage",
   "target",
 ]);
+/** How many files are read at once. One after another takes minutes in a large repository. */
+const READ_AHEAD = 32;
 // A bare glob applies at any depth. "./" anchors to this checkout. Keep brace lists intact.
 function patterns(input = "") {
   const globs = input
@@ -66,6 +68,21 @@ export async function searchContents(
   const ignored = useIgnore
     ? await ignoredPaths(root).catch(() => new Set<string>())
     : new Set<string>();
+  const reading: { path: string; file: Promise<{ text: string; version: string } | null> }[] = [];
+  /** Scans the file that has waited longest. True when there is nothing left to look for. */
+  async function scanNext() {
+    const { path, file } = reading.shift()!;
+    const read = await file;
+    signal?.throwIfAborted();
+    if (!read) return false;
+    if (bufferPaths.delete(path)) {
+      (results.bufferPaths ??= []).push(path);
+      return diskFull && !bufferPaths.size;
+    }
+    if (diskFull || !scan(path, read.text, read.version)) return false;
+    diskFull = results.truncated = true;
+    return !bufferPaths.size;
+  }
   async function visit(dir: string, git: Rules, local: Rules, included: boolean): Promise<boolean> {
     signal?.throwIfAborted();
     const entries = await ws.list(dir);
@@ -108,18 +125,13 @@ export async function searchContents(
           return true;
         continue;
       }
-      const file = await ws.read(path).catch(() => null);
-      if (!file) continue;
-      if (bufferPaths.delete(path)) {
-        (results.bufferPaths ??= []).push(path);
-        if (diskFull && !bufferPaths.size) return true;
-      } else if (scan(path, file.text, file.version)) {
-        if (!bufferPaths.size) return true;
-        diskFull = results.truncated = true;
-      }
+      reading.push({ path, file: ws.read(path).catch(() => null) });
+      if (reading.length === READ_AHEAD && (await scanNext())) return true;
     }
     return false;
   }
-  if (await visit("", [], [], !options.include?.trim())) results.truncated = true;
+  let done = await visit("", [], [], !options.include?.trim());
+  while (!done && reading.length) done = await scanNext();
+  if (done) results.truncated = true;
   return results;
 }

@@ -21,6 +21,8 @@ const maxSockets = 64;
 const maxShells = 32;
 const maxLayout = 64 * 1024;
 const backpressureLimit = 8 * 1024 * 1024;
+/** How much output may wait for a page before it gets the screen instead, so Ctrl+C shows soon. */
+const maxBehind = 256 * 1024;
 const scrollback = 5000;
 
 type Session = {
@@ -38,10 +40,17 @@ type Session = {
   device?: string;
 };
 /**
- * `waiting` holds output that arrives while the page's first screen is being made. `device` is set
- * for a paired device, which the gateway signed in before it opened the socket.
+ * `waiting` holds output that arrives while a screen is being made. `behind` leaves output out until
+ * a slow page has read what was sent. `device` is set for a paired device, which the gateway signed
+ * in before it opened the socket.
  */
-type Client = { timer?: Timer; session?: Session; waiting?: Uint8Array[]; device?: string };
+type Client = {
+  timer?: Timer;
+  session?: Session;
+  waiting?: Uint8Array[];
+  behind?: boolean;
+  device?: string;
+};
 type Socket = ServerWebSocket<Client>;
 
 /** `argv` so that the shell runs one command and ends with its exit code. */
@@ -149,8 +158,10 @@ export function terminalServer(
               // xterm refuses output it cannot keep up with. Only a later screen misses it.
             }
             const viewer = session.viewer;
-            if (viewer?.data.waiting) viewer.data.waiting.push(data);
-            else if (viewer?.readyState === 1) viewer.sendBinary(data);
+            if (!viewer || viewer.data.behind) return;
+            if (viewer.data.waiting) viewer.data.waiting.push(data);
+            else if (viewer.getBufferedAmount() > maxBehind) viewer.data.behind = true;
+            else if (viewer.readyState === 1) viewer.sendBinary(data);
           },
         },
       });
@@ -169,8 +180,8 @@ export function terminalServer(
       session.exit = code;
       child.terminal?.close();
       const viewer = session.viewer;
-      // While its screen is being made, `show` closes the socket after sending it.
-      if (viewer && !viewer.data.waiting) {
+      // A page that waits for its screen is closed by `restore`, after sending it.
+      if (viewer && !viewer.data.waiting && !viewer.data.behind) {
         detach(viewer);
         viewer.close(1000, String(code));
       }
@@ -186,8 +197,8 @@ export function terminalServer(
     session.viewer = ws;
     ws.data.session = session;
   }
-  function restore(ws: Socket, session: Session) {
-    show(ws, session);
+  /** Sends the screen as it is now. `before` goes ahead of it. */
+  function restore(ws: Socket, session: Session, before = "") {
     const waiting: Uint8Array[] = [];
     ws.data.waiting = waiting;
     // Runs once everything printed so far is on the screen, and before anything printed later.
@@ -200,7 +211,7 @@ export function terminalServer(
         if (screen.length < backpressureLimit / 4) break;
       }
       const { cols, rows } = session.screen;
-      ws.send(JSON.stringify({ screen, cols, rows } satisfies TerminalScreen));
+      ws.send(JSON.stringify({ screen: before + screen, cols, rows } satisfies TerminalScreen));
       for (const data of waiting) ws.sendBinary(data);
       if (session.exit === undefined) return;
       detach(ws);
@@ -244,6 +255,7 @@ export function terminalServer(
         else {
           const running = sessions.get(msg.id);
           if (!running) throw Error();
+          show(ws, running);
           restore(ws, running);
         }
         clearTimeout(ws.data.timer);
@@ -251,6 +263,13 @@ export function terminalServer(
         detach(ws);
         ws.close(1008, error instanceof ShellError ? error.message : "Terminal request failed");
       }
+    },
+    drain(ws) {
+      const { session, behind } = ws.data;
+      if (!session || !behind || ws.getBufferedAmount()) return;
+      ws.data.behind = false;
+      // The page still shows the output from before the gap, so its terminal starts over.
+      restore(ws, session, "\x1bc");
     },
     close: detach,
   };

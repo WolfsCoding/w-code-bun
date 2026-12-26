@@ -74,7 +74,7 @@ export function agentApp(db: Database, deps: Deps, tools: AgentTool[] = []) {
         report: () => {},
         ...others,
         servers: [own.server, ...(others?.servers ?? [])],
-        secrets: deps.secrets,
+        secrets: () => [...deps.secrets(), ...(others?.secrets?.() ?? [])],
       };
       return {
         servers,

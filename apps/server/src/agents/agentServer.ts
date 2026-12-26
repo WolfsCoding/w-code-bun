@@ -159,6 +159,44 @@ const text = (value: string, isError = false) => ({
   ...(isError ? { isError } : {}),
 });
 
+/** Answers over a stream, so a call that waits for minutes does not run into a header timeout. */
+export function streamAnswer(
+  id: string | number,
+  work: (
+    gone: AbortSignal,
+    notify: (message: object) => void,
+  ) => Promise<{ result: unknown } | { error: { code: number; message: string } }>,
+) {
+  const gone = new AbortController();
+  let beat: Timer | undefined;
+  const encoder = new TextEncoder();
+  const body = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const send = (line: string) => {
+        try {
+          controller.enqueue(encoder.encode(line));
+        } catch {
+          gone.abort();
+        }
+      };
+      const message = (value: object) => send(`event: message\ndata: ${JSON.stringify(value)}\n\n`);
+      send(": working\n\n");
+      beat = setInterval(() => send(": working\n\n"), 10000);
+      const answer = await work(gone.signal, message);
+      clearInterval(beat);
+      message({ jsonrpc: "2.0", id, ...answer });
+      if (!gone.signal.aborted) controller.close();
+    },
+    cancel() {
+      clearInterval(beat);
+      gone.abort();
+    },
+  });
+  return new Response(body, {
+    headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-store" },
+  });
+}
+
 /**
  * The MCP server W Code gives to each run. A run gets a token of its own, which ends with the
  * run, so what a tool may do always follows from the thread that calls it.
@@ -204,7 +242,7 @@ export function agentServer(version = "0.1.0", about = instructions) {
       const result = await tool.run(args, caller, signal, checked);
       if (typeof result === "string") return text(result);
       if (result && typeof result === "object" && "content" in result) return result;
-      return text(JSON.stringify(result, null, 1));
+      return text(JSON.stringify(result));
     } catch (error) {
       return text(error instanceof Error ? error.message : String(error), true);
     }
@@ -239,36 +277,6 @@ export function agentServer(version = "0.1.0", about = instructions) {
           ...(tool.always ? { _meta: { "anthropic/alwaysLoad": true } } : {}),
         })),
       };
-  }
-  /** Answers over a stream, so a call that waits for minutes does not run into a header timeout. */
-  function stream(id: Message["id"], work: (gone: AbortSignal) => Promise<unknown>) {
-    const gone = new AbortController();
-    let beat: Timer | undefined;
-    const encoder = new TextEncoder();
-    const body = new ReadableStream<Uint8Array>({
-      async start(controller) {
-        const send = (line: string) => {
-          try {
-            controller.enqueue(encoder.encode(line));
-          } catch {
-            gone.abort();
-          }
-        };
-        send(": working\n\n");
-        beat = setInterval(() => send(": working\n\n"), 10000);
-        const result = await work(gone.signal);
-        clearInterval(beat);
-        send(`event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", id, result })}\n\n`);
-        if (!gone.signal.aborted) controller.close();
-      },
-      cancel() {
-        clearInterval(beat);
-        gone.abort();
-      },
-    });
-    return new Response(body, {
-      headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-store" },
-    });
   }
 
   return {
@@ -332,7 +340,8 @@ export function agentServer(version = "0.1.0", about = instructions) {
       if (typeof method !== "string") return fail(-32600, "Invalid request", 400);
       // A notification asks for no answer.
       if (id === undefined) return new Response(null, { status: 202 });
-      if (method === "tools/call") return stream(id, (gone) => call(caller, params, gone));
+      if (method === "tools/call")
+        return streamAnswer(id, async (gone) => ({ result: await call(caller, params, gone) }));
       const result = answer(caller, message!);
       return result
         ? Response.json({ jsonrpc: "2.0", id, result })

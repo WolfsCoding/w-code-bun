@@ -180,7 +180,13 @@ export class Workspace {
     if (version === null) {
       if (stat) throw new Error("Conflict: file already exists");
       const mode = process.platform !== "win32" && createMode != null ? createMode & 0o777 : 0o666;
-      writeFileSync(file, bytes, { flag: "wx", mode });
+      try {
+        writeFileSync(file, bytes, { flag: "wx", mode });
+      } catch (error) {
+        // On a full disk a part of it is there, and would refuse the next try.
+        if ((error as NodeJS.ErrnoException).code === "ENOSPC") unlinkSync(file);
+        throw error;
+      }
     } else {
       if (!stat?.isFile() || stat.size > MAX_BYTES) throw new Error("Conflict: file missing or changed");
       const name = "." + crypto.randomUUID() + ".tmp";

@@ -1,3 +1,4 @@
+import { dlopen } from "bun:ffi";
 import {
   appendFileSync,
   existsSync,
@@ -39,6 +40,10 @@ export async function serve({ profile, assets, kind, log, remote }: ServeOptions
   if (log) {
     console.error = (...values: unknown[]) => say(values.map((value) => Bun.inspect(value)).join(" "));
     console.log = console.warn = console.error;
+    // `start` leaves this process without a console, and then every Git or agent process opens a
+    // window of its own. This one stays hidden, as `start` asks for that. A service has one already.
+    if (process.platform === "win32")
+      dlopen("kernel32.dll", { AllocConsole: { args: [], returns: "i32" } }).symbols.AllocConsole();
   }
   const database = join(profile, "state.sqlite");
   const marker = markerOf(profile);

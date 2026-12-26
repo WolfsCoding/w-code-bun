@@ -17,10 +17,11 @@ import { stepCountOf, titleSeed } from "@w-code/contracts/transcript";
 import { defaults as pullDefaults, linkOf } from "@w-code/pulls/model";
 import type { PullProvider } from "@w-code/pulls/provider";
 import type { Workspace } from "@w-code/workspace";
+import { clip, issueDetail, issuePage, pullDetail, pullPage } from "./agentRows";
 import { agentTool, within, type AgentTool, type Caller } from "./agentServer";
 import type { agentThreads } from "./agentThreads";
 import { joinStack } from "./pullTools";
-import { listForAgent, patchesForAgent, pullForAgent } from "./readPull";
+import { patchesForAgent } from "./readPull";
 import { describe, type Delegate } from "./delegatedTasks";
 import { leavesControl, listTargets, pickTarget, targetFields } from "./runTargets";
 
@@ -50,11 +51,6 @@ type Deps = {
   link: (link: AgentLink) => void;
 };
 
-const maxText = 8000;
-const clip = (text: string) =>
-  text.length > maxText
-    ? `${text.slice(0, maxText)}\n… ${text.length - maxText} more characters were cut off.`
-    : text;
 const time = (value?: number) => (value === undefined ? undefined : new Date(value).toISOString());
 
 const runFields = {
@@ -160,13 +156,9 @@ export function agentTools(deps: Deps): AgentTool[] {
   const row = (thread: Thread) => ({
     id: thread.id,
     title: thread.title,
-    project: thread.project,
-    ...(thread.worktree ? { worktree: thread.worktree } : {}),
     state: deps.activity(thread.id),
     provider: thread.provider,
-    ...(thread.account === undefined ? {} : { account: thread.account }),
     ...(thread.model ? { model: thread.model } : {}),
-    access: thread.access,
     ...(thread.agent === "delegate" ? { delegatedBy: thread.parent } : {}),
     ...(thread.archivedAt ? { archived: true } : thread.settled ? { settled: true } : {}),
     ...(thread.group ? { group: thread.group.name } : {}),
@@ -196,7 +188,7 @@ export function agentTools(deps: Deps): AgentTool[] {
     agentTool({
       name: "list_threads",
       description:
-        "List W Code threads, the latest first. Leaves out settled and archived ones unless `all` is true.",
+        "List W Code threads, the latest first. Leaves out settled and archived ones unless `all` is true. A thread without a project is in the one you asked for, or else in yours. read_thread also tells its folder and permission mode.",
       effect: "read",
       fields: {
         project: { type: "string", description: "A project id. Without it, every open project." },
@@ -220,7 +212,10 @@ export function agentTools(deps: Deps): AgentTool[] {
           .sort((a, b) => b.updated - a.updated);
         return {
           you: caller.thread,
-          threads: found.slice(0, limit).map(row),
+          threads: found.slice(0, limit).map((thread) => ({
+            ...row(thread),
+            ...(thread.project === (wanted ?? caller.project) ? {} : { project: thread.project }),
+          })),
           ...(found.length > limit ? { more: found.length - limit } : {}),
         };
       },
@@ -246,7 +241,16 @@ export function agentTools(deps: Deps): AgentTool[] {
         const first = Math.max(0, end - limit);
         const asked = { ...thread, messages: thread.messages.slice(first, end) };
         return {
-          ...row(thread),
+          // An older page needs no more than its messages.
+          ...(before === undefined
+            ? {
+                ...row(thread),
+                project: thread.project,
+                ...(thread.worktree ? { worktree: thread.worktree } : {}),
+                ...(thread.account === undefined ? {} : { account: thread.account }),
+                access: thread.access,
+              }
+            : { id }),
           total: thread.messages.length,
           messages: (work ? deps.whole(asked) : asked).messages.map((message, i) => ({
             index: first + i,
@@ -436,18 +440,18 @@ export function agentTools(deps: Deps): AgentTool[] {
       },
       async run({ project, after, ...filters }, caller) {
         const service = await deps.pulls(rootFor(project, caller));
-        return listForAgent(await service.list({ ...pullDefaults, ...filters }, after ?? null));
+        return pullPage(await service.list({ ...pullDefaults, ...filters }, after ?? null));
       },
     }),
     agentTool({
       name: "read_pull_request",
       description:
-        "Read a pull request: description, checks, reviews and comments. Passed checks are only counted, and folded parts of a bot's report are left out. Pass `files` with a page number, from 1, for its changes instead.",
+        "Read a pull request: description, checks, reviews and comments. Passed checks and resolved threads are only counted, and folded parts of comments left out, unless `all` is true. Pass `files` with a page number, from 1, for its changes instead.",
       effect: "read",
       fields: {
         number: { type: "integer", minimum: 1 },
         project: { type: "string" },
-        all: { type: "boolean", description: "Also passed checks and whole reports of bots." },
+        all: { type: "boolean" },
         files: { type: "integer", minimum: 1, maximum: 100 },
         path: { type: "string", description: "One file on that page of `files`, with all its changes." },
       },
@@ -455,7 +459,7 @@ export function agentTools(deps: Deps): AgentTool[] {
       async run({ number, project, all, files, path }, caller) {
         const service = await deps.pulls(rootFor(project, caller));
         const ref = { ...service.scope, number };
-        if (files === undefined) return pullForAgent(await service.detail(ref), all);
+        if (files === undefined) return pullDetail(await service.detail(ref), all);
         return { files: patchesForAgent(await service.files(ref, files), path) };
       },
     }),
@@ -508,11 +512,10 @@ export function agentTools(deps: Deps): AgentTool[] {
         labels: { type: "array", items: { type: "string" }, maxItems: 20 },
         after: { type: "string", description: "`next` of the previous page." },
       },
-      run: async ({ project, search = "", after, ...filters }, caller) =>
-        issuesAt(rootFor(project, caller)).issueList(
-          { ...defaultFilters, ...filters, q: search },
-          after,
-        ),
+      async run({ project, search = "", after, ...filters }, caller) {
+        const issues = issuesAt(rootFor(project, caller));
+        return issuePage(await issues.issueList({ ...defaultFilters, ...filters, q: search }, after));
+      },
     }),
     agentTool({
       name: "read_issue",
@@ -523,7 +526,7 @@ export function agentTools(deps: Deps): AgentTool[] {
       async run({ number, project }, caller) {
         const root = rootFor(project, caller);
         const { scope } = await deps.issues(root);
-        return issuesAt(root).issueDetail({ ...scope, number });
+        return issueDetail(await issuesAt(root).issueDetail({ ...scope, number }));
       },
     }),
     agentTool({

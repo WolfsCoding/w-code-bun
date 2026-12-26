@@ -1,5 +1,5 @@
 // Follows T3 Code's BranchToolbarEnvModeSelector and BranchToolbarBranchSelector.
-import { useEffect, useId, useLayoutEffect, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Check, ChevronDown, Folder, FolderGit2, GitBranch, Search } from "@w-code/icons";
 import type { Thread } from "@w-code/contracts";
 import type { WorktreeStart } from "@w-code/contracts/worktree";
@@ -62,6 +62,20 @@ export function ThreadPlace({
       stale = true;
     };
   }, [ws, head, needed, opened]);
+  const ref = chosen && !several && !busy ? (pickedBase(thread) ?? start?.base) : undefined;
+  const { id, draft } = thread;
+  const opening = useRef({ id, draft });
+  const asked = useRef({ at: 0, ref: "", ws });
+  useEffect(() => {
+    // A draft that is only looked at makes none.
+    if (opening.current.id !== id) opening.current = { id, draft };
+    if (!movable || !start || !ref || !draft.trim() || draft === opening.current.draft) return;
+    const last = asked.current;
+    // The host keeps it for five minutes after the last time it is asked.
+    if (last.ws === ws && last.ref === ref && Date.now() - last.at < 60_000) return;
+    asked.current = { at: Date.now(), ref, ws };
+    ws.call("prepareWorktree", ref).catch(() => {});
+  }, [ws, movable, start, ref, id, draft]);
 
   const name = thread.worktree ? nameOf(thread.worktree) : "Current checkout";
   if (!movable || !(start || head))

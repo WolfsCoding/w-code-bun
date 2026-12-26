@@ -6,6 +6,8 @@ Open a repository root and choose **Worktrees** in the footer or **Manage Worktr
 
 A new thread can also get one from the message box. The line under it picks the current checkout, a new worktree, or the worktree another thread used last, and the branch a new one starts from. `Thread.start` holds that choice until the first message is sent. **Settings → Threads → Workspace** decides without one, for all projects or for one. On sending, `useWorktreeStarts` keeps the message in the box, asks a small model for a branch name (`generateBranchName`), makes the worktree and then sends. If no name comes back in 15 seconds, the message itself gives one. A project without Git or without a commit uses its folder.
 
+The files are written earlier, while you type. `prepareWorktree` makes a worktree without a branch in the usual place and locks it with a reason of ours, which hides it from every list. `openWorktree` takes it if the start commit and the worktree settings are still the same, and only adds the branch. One that is not sent is deleted five minutes after the last edit that asked for it, or at the next start.
+
 **Settings → Worktrees → Worktree branch naming** picks who adds the prefix: the setting below it, the model (`feat/`, `fix/`), or your own instructions.
 
 Other repositories inside the project can come along, all of them unless there are more than eight. `openWorktree` takes their paths as `repositories`, and `packages/workspace/src/worktreeRepositories.ts` adds a worktree of each at the same path inside the new one, on a branch of the same name. It starts from the thread's base branch where the repository has it, otherwise from its own default branch. When one fails, all of them and the project's worktree go again. Submodules follow **Settings → Worktrees → Submodules**, and repositories without a commit are left out. The project's own folder has to be a repository: a plain folder has no worktree that could hold the others.
@@ -24,7 +26,7 @@ The review carries a fingerprint of every name, size and time in the folder. Rem
 
 Other repositories that came along go with the worktree. The review names those with files no commit has, commits on no branch, or a merge or rebase in progress, and the cleanup rules keep such a worktree. Their branches always stay, also when the project's branch is deleted, and restoring the worktree brings back each repository that still has the branch.
 
-**Settings → Worktrees → Cleanup** can do this on its own. It is off by default. Once an hour it takes the worktrees its rules pick, and only those with nothing to lose: an ignored folder such as `node_modules` keeps a worktree too, and branches always stay. The open thread, pinned threads and threads with an unsent message keep theirs.
+**Settings → Worktrees → Cleanup** can do this on its own. It is off by default. Once an hour it takes the worktrees its rules pick, and only those with nothing to lose: an ignored file such as `.env` keeps a worktree too, and branches always stay. Ignored `node_modules` folders do not count, since they can be installed again. From a worktree that stays for something else they are deleted, if that frees 50 MB and nothing happened there for a day. Files that share their space with a package manager's store free nothing, and a folder with a Git repository in it stays. The open thread, pinned threads and threads with an unsent message keep theirs.
 
 ## Integration and verification
 

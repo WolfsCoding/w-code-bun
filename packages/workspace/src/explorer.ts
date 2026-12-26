@@ -1,7 +1,7 @@
 import { existsSync, lstatSync, mkdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { Entry, ExplorerEntry, ExplorerOperation } from "@w-code/contracts";
-import { checkIgnoredPaths } from "./git";
+import { checkIgnoredPaths, trackedIgnored } from "./git";
 import { deleteTree } from "./removeTree";
 
 // Don't recurse into large generated directories, including in non-Git workspaces.
@@ -29,28 +29,37 @@ export async function explorerEntries(root: string, entries: Entry[]): Promise<E
   );
 }
 
-export async function findPaths(
-  root: string,
-  list: (path: string) => Promise<Entry[]>,
-  query: string,
-  showHidden: boolean,
-) {
+type List = (path: string) => Promise<Entry[]>;
+/** What is in these folders, a few of them at a time. */
+async function entriesIn(folders: string[], list: List) {
+  const found: Entry[][] = [];
+  for (let i = 0; i < folders.length; i += 16) {
+    const batch = folders.slice(i, i + 16);
+    found.push(...(await Promise.all(batch.map((p) => (p ? list(p).catch(() => []) : list(p))))));
+  }
+  return found.flat();
+}
+
+/** Searches level by level, since a Git process for every few folders takes seconds. */
+export async function findPaths(root: string, list: List, query: string, showHidden: boolean) {
   const needle = query.trim().toLowerCase().slice(0, 256);
   const entries: ExplorerEntry[] = [];
   if (!needle) return { entries, truncated: false };
-  const queue = [""];
-  // Bound directory fan-out and batch ignore checks across siblings.
-  for (let index = 0; index < queue.length;) {
-    const paths = queue.slice(index, index + 16);
-    index += paths.length;
-    const batches = await Promise.all(paths.map((p) => (p ? list(p).catch(() => []) : list(p))));
-    for (const entry of await explorerEntries(root, batches.flat())) {
-      if (entry.ignored || (!showHidden && entry.name.startsWith("."))) continue;
+  const tracked = trackedIgnored(root).catch(() => new Set<string>());
+  for (let level = [""]; level.length;) {
+    const found = await entriesIn(level, list);
+    const paths = found.map((e) => e.path);
+    const ignored = await checkIgnoredPaths(root, paths, "--no-index").catch(() => new Set<string>());
+    level = [];
+    for (const entry of found) {
+      if (ignored.has(entry.path) && !(await tracked).has(entry.path)) continue;
+      if (entry.directory && generated.has(entry.name)) continue;
+      if (!showHidden && entry.name.startsWith(".")) continue;
       if (entry.path.toLowerCase().includes(needle)) {
         if (entries.length === 200) return { entries, truncated: true };
         entries.push(entry);
       }
-      if (entry.directory) queue.push(entry.path);
+      if (entry.directory) level.push(entry.path);
     }
   }
   return { entries, truncated: false };
@@ -66,22 +75,18 @@ async function searchIgnored(root: string, paths: string[]) {
   });
 }
 
-export async function listFiles(root: string, list: (path: string) => Promise<Entry[]>, limit = 10_000) {
+export async function listFiles(root: string, list: List, limit = 10_000) {
   const paths: string[] = [];
-  const queue = [""];
-  for (let index = 0; index < queue.length;) {
-    const batch = queue.slice(index, index + 16);
-    index += batch.length;
-    const entries = (
-      await Promise.all(batch.map((p) => (p ? list(p).catch(() => []) : list(p))))
-    ).flat();
+  for (let level = [""]; level.length;) {
+    const entries = await entriesIn(level, list);
     const ignored = await searchIgnored(
       root,
       entries.map((e) => e.path),
     );
+    level = [];
     for (const entry of entries) {
       if (ignored.has(entry.path) || searchExcluded.test(entry.name)) continue;
-      if (entry.directory) queue.push(entry.path);
+      if (entry.directory) level.push(entry.path);
       else if (paths.length === limit) return { paths, truncated: true };
       else paths.push(entry.path);
     }

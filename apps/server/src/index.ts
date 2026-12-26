@@ -123,6 +123,7 @@ import type { Machine } from "./system/resources";
 import { storage } from "./system/storage";
 import { describeError } from "@w-code/diagnostics";
 import { mcpStore, noSecrets, type McpSecrets } from "./mcp/mcp";
+import { mcpRelay, relayPath } from "./mcp/relay";
 import type { AgentConfigs } from "./agents/agentConfigs";
 import { findServers } from "./mcp/mcpImport";
 import { findSkills } from "./agents/skills";
@@ -144,6 +145,7 @@ import { outsideServer } from "./agents/outsideTools";
 import { htmlRender } from "./pages/htmlRender";
 import { isPutAway, leftCommands, waitTool, type Kept } from "./agents/background";
 import type { Outcome } from "./agents/delegatedTasks";
+import { worktreesAhead } from "./projects/worktreeAhead";
 import { within, worktreeCleanup } from "./projects/worktreeCleanup";
 import { isRunAccess, savedAccess } from "@w-code/agents/access";
 import { isAgentOptions } from "@w-code/agents/agentOptions";
@@ -187,6 +189,7 @@ import { threadCommands, type Sender } from "./threads/threadCommands";
 import { threadMoves } from "@w-code/remote/move";
 import { createRemote, type Remote, type RemoteOptions } from "@w-code/remote";
 import type { AlertEvent } from "@w-code/remote/alerts";
+import { sendAsset } from "@w-code/remote/assets";
 import { announceHost } from "@w-code/remote/control";
 import { protocolHeader, socketToken, type SocketData } from "@w-code/remote/gateway";
 import { localOnly } from "@w-code/remote/policy";
@@ -529,6 +532,7 @@ export function startHost(options: HostOptions) {
     return clis;
   }
   const apps = mcpApps(frames, async (project) => mcp?.forTurn(project, "claude"));
+  const relay = mcpRelay();
   // The token of a service belongs to the user, so a custom frontend cannot use or replace one.
   const forgeAccess = builtin ? forgeStore(db, options.forges ?? { secrets: noSecrets }) : undefined;
   function forges() {
@@ -680,7 +684,8 @@ export function startHost(options: HostOptions) {
     if (!checkout) checkouts.set(root, (checkout = openCheckout(root)));
     return checkout;
   }
-  async function checkout(place: unknown) {
+  /** `likely` is the project a worktree is said to belong to. The others are asked only if it is not. */
+  async function checkout(place: unknown, likely?: string) {
     if (typeof place !== "string" || !isAbsolute(place)) throw Error("Unknown workspace");
     // The id of a project whose folder moved is the path it had before.
     const root = owner(place) ? place : (store.find(place)?.root ?? place);
@@ -689,15 +694,21 @@ export function startHost(options: HostOptions) {
       worktreeOwners.set(root, scratch);
     if (!owner(root) && !(await holdsRepository(root))) {
       // A thread saved in an earlier session names its worktree. Ask Git before trusting it.
-      const verified = await Promise.all(
-        (worktreeSupport ? store.open() : []).map((project) =>
-          resolveWorktree(project.root, { kind: "open", path: root }).then(
-            (path) => path === root && project.id,
-            () => false as const,
+      const verify = async (projects: Project[]) => {
+        const verified = await Promise.all(
+          projects.map((project) =>
+            resolveWorktree(project.root, { kind: "open", path: root }).then(
+              (path) => path === root && project.id,
+              () => false as const,
+            ),
           ),
-        ),
-      );
-      const project = verified.find(Boolean);
+        );
+        return verified.find(Boolean);
+      };
+      const open = worktreeSupport && existsSync(root) ? store.open() : [];
+      const project =
+        (await verify(open.filter(({ id }) => id === likely))) ??
+        (await verify(open.filter(({ id }) => id !== likely)));
       requireOpen();
       created?.requireKept(root);
       if (!project)
@@ -725,15 +736,24 @@ export function startHost(options: HostOptions) {
     for (const { project, worktree, access, provider } of threads)
       if (worktree && (isAhead(store.scope(worktree)) || savedAccess(access, provider) !== access))
         owners.set(worktree, { project, worktree });
+    // Asking Git about one worktree after another would hold up the start.
+    const found = new Map<string, Checkout>();
+    const queue = [...owners];
+    async function look() {
+      for (let next = queue.shift(); next; next = queue.shift())
+        try {
+          const [root, { project }] = next;
+          found.set(root, await checkout(root, project));
+        } catch {
+          // Its threads stay listed without it.
+        }
+    }
+    await Promise.all(Array.from({ length: 4 }, look));
+    requireOpen();
     const activeTurns: ActiveTurn[] = [];
     for (const [root, belongs] of owners) {
-      let at: Checkout;
-      try {
-        at = await checkout(root);
-      } catch {
-        requireOpen();
-        continue;
-      }
+      const at = found.get(root);
+      if (!at) continue;
       await at.recovered;
       requireOpen();
       const mine = threads.filter((thread) => rootOf(thread) === root);
@@ -933,6 +953,7 @@ export function startHost(options: HostOptions) {
         },
       })
     : undefined;
+  const ahead = worktreeSupport ? worktreesAhead(db, options.clock) : undefined;
   function createdWorktrees() {
     if (!created) throw Error("Worktrees require the built-in workbench.");
     return created;
@@ -1068,6 +1089,12 @@ export function startHost(options: HostOptions) {
       const repositories = await joinable(home, configs.read(home).ignored);
       return { ...start, ...(repositories.length && { repositories }) };
     },
+    async prepareWorktree(at, ref) {
+      const home = homeOf(at.root);
+      if (typeof ref !== "string") throw Error("Unknown branch");
+      if (home) await ahead?.prepare(home, ref, worktreeSettings(at));
+      return null;
+    },
     async openWorktree(at, request) {
       const project = owner(at.root);
       const home = homeOf(at.root);
@@ -1078,10 +1105,19 @@ export function startHost(options: HostOptions) {
       if (context !== undefined && (!reviewed || reviewed.text !== context.text))
         throw Error("The request changed or is unavailable. Refresh and review the context again.");
       const options = request.kind === "create" ? worktreeSettings(at) : undefined;
-      const root = await resolveWorktree(at.root, request, options, (root, commit) => {
-        requireOpen();
-        if (request.kind === "create") created?.record(root, project, request.branch, commit);
-      });
+      const root = await resolveWorktree(
+        at.root,
+        request,
+        options,
+        (root, commit) => {
+          requireOpen();
+          if (request.kind === "create") created?.record(root, project, request.branch, commit);
+        },
+        async (commit) =>
+          request.kind === "create" && options
+            ? ahead?.take(home, request, options, request.branch, commit)
+            : undefined,
+      );
       if (request.kind === "create" && request.repositories?.length)
         try {
           const { branch, ref } = request;
@@ -2469,8 +2505,16 @@ export function startHost(options: HostOptions) {
             let send: (event: AgentEvent) => void = emit;
             if (process) send = kept.app?.renew(caller, emit) ?? emit;
             else if (mcp && access !== "read-only") {
-              kept.app = agents.join(caller, origin, emit, others);
-              send = kept.app.emit;
+              const relayed = others && relay.join(others, provider, root, origin);
+              const app = agents.join(caller, origin, emit, relayed?.mcp);
+              kept.app = {
+                ...app,
+                end() {
+                  app.end();
+                  relayed?.end();
+                },
+              };
+              send = app.emit;
             }
             const servers = kept.app?.servers;
             const { disabledSkills } = resolvePreferences(
@@ -2706,25 +2750,22 @@ export function startHost(options: HostOptions) {
           ownPorts: () => [server.port!],
           left: terminals.closeDevice,
           // The bundled workbench, never a custom frontend: that one was trusted for this window.
-          asset(path, host) {
+          async asset(path, host, request) {
             if (path.startsWith(framePath))
               return frames.serve(path.slice(framePath.length), "http://" + host);
             const file = path === "/" ? "/index.html" : path;
             try {
-              return new Response(
-                Bun.file(
-                  assetPath(
-                    assets,
-                    file === "/pair" || file === "/guest"
-                      ? file.slice(1) + "/index.html"
-                      : decodeURIComponent(file.slice(1)),
-                  ),
+              return await sendAsset(
+                request,
+                assetPath(
+                  assets,
+                  file === "/pair" || file === "/guest"
+                    ? file.slice(1) + "/index.html"
+                    : decodeURIComponent(file.slice(1)),
                 ),
-                {
-                  headers: pageHeaders(
-                    `; connect-src 'self' ws://${host} wss://${host}; frame-src http://${host}${framePath}`,
-                  ),
-                },
+                pageHeaders(
+                  `; connect-src 'self' ws://${host} wss://${host}; frame-src http://${host}${framePath}`,
+                ),
               );
             } catch {
               return new Response(null, { status: 404 });
@@ -2766,6 +2807,10 @@ export function startHost(options: HostOptions) {
       if (url.pathname === "/mcp") {
         server.timeout(req, 0);
         return agents.fetch(req);
+      }
+      if (url.pathname === relayPath) {
+        server.timeout(req, 0);
+        return relay.fetch(req);
       }
       if (req.method === "GET" && url.pathname.startsWith(framePath))
         return frames.serve(url.pathname.slice(framePath.length), "http://" + host);
@@ -2905,6 +2950,7 @@ export function startHost(options: HostOptions) {
       sync?.close();
       connections?.close();
       apps.close();
+      relay.close();
       secrets.close();
       mcp?.close();
       attachments.close();
@@ -2919,6 +2965,7 @@ export function startHost(options: HostOptions) {
       texts.close();
       tasks.close();
       created?.close();
+      ahead?.close();
       agents.close();
       options.snapShots?.close();
       void devices.close();

@@ -26,7 +26,7 @@ const LISTED = 10;
 const SNIPPET = 200;
 
 export const failures = ["FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "STARTUP_FAILURE"];
-const successes = ["SUCCESS", "NEUTRAL", "SKIPPED"];
+export const successes = ["SUCCESS", "NEUTRAL", "SKIPPED"];
 /** Someone has to approve the run or its deployment. */
 const holds = ["WAITING", "ACTION_REQUIRED"];
 

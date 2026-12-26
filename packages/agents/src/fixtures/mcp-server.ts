@@ -6,6 +6,7 @@ if (process.argv[2] === "fail") {
   process.exit(1);
 }
 const log = process.env.PROBE_LOG;
+if (process.env.PROBE_STARTS) appendFileSync(process.env.PROBE_STARTS, "started\n");
 const schema = { type: "object", properties: { text: { type: "string" } } };
 const tools = [
   { name: "echo", description: "Repeats a text", inputSchema: schema },
