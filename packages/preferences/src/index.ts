@@ -95,6 +95,8 @@ export type Preferences = {
   onePasswordAccount: string;
   openAtLastMessage: boolean;
   toolCalls: "showAll" | "hideSuccessful" | "hideAll" | "zen";
+  /** Edits in a thread start with their diff open. */
+  chatDiffs: boolean;
   announcements: "status" | "messages" | "everything";
   announceTitle: boolean;
   diffLayout: "auto" | "stacked" | "split";
@@ -252,6 +254,7 @@ export const defaults: Preferences = {
   onePasswordAccount: "",
   openAtLastMessage: false,
   toolCalls: "showAll",
+  chatDiffs: false,
   announcements: "status",
   announceTitle: false,
   diffLayout: "auto",

@@ -10,6 +10,7 @@ import { lightMode } from "@w-code/testing/ui";
 import { startHost } from "@w-code/server";
 import type { AgentGoal, ToolStep } from "@w-code/agents";
 import { repoPath } from "@w-code/testing/repo";
+import { textPatch } from "@w-code/workspace/textPatch";
 
 const shots = resolve(process.argv[2] ?? "artifacts/goal-and-edits");
 await mkdir(shots, { recursive: true });
@@ -22,6 +23,7 @@ for (const args of [
   assert.equal(Bun.spawnSync(["git", ...args], { cwd: join(project.profile, "orbit") }).exitCode, 0);
 const objective = "Make every search find tags, and keep the tests green";
 const prompts: string[] = [];
+const { promise: held, resolve: finish } = Promise.withResolvers<void>();
 const host = startHost({
   ...project,
   assets: repoPath("dist"),
@@ -33,7 +35,10 @@ const host = startHost({
     const edit = async (id: string, path: string, text: string, added: number, removed: number) => {
       const step: ToolStep = { id, name: "Edit", detail: path, status: "running" };
       send({ type: "tool", value: step });
-      await Bun.write(join(input.cwd, path), text);
+      const file = Bun.file(join(input.cwd, path));
+      const patch = textPatch(path, await file.text(), text);
+      await file.write(text);
+      send({ type: "patches", value: { step: id, files: [{ path, status: "M", patch }] } });
       const changes = [{ path, kind: "update", added, removed }];
       send({ type: "tool", value: { ...step, status: "completed", changes } });
     };
@@ -55,6 +60,8 @@ const host = startHost({
     } else {
       await edit("1", "src/search.ts", "export const search = 1;\nexport const tags = 2;\n", 2, 26);
       await edit("2", "src/project.ts", "export type Project = { tags: string[] };\n", 1, 4);
+      // The diffs are there before the turn is over.
+      await held;
       say("Both files are changed.");
     }
     send({ type: "status", value: "done" });
@@ -110,18 +117,47 @@ try {
   assert.deepEqual(prompts.slice(2), ["/goal resume", "/goal clear"]);
   assert.equal(await input.innerText(), "My unsent draft");
 
-  // Each edit says how much it changed and opens its own diff.
+  // Each edit says how much it changed and opens to its own diff, also while the agent works.
   await send("Change both files");
-  await chat.getByText("Both files are changed.").waitFor();
   const reply = chat.locator(".chat-agent").last();
+  const second = reply.locator(".chat-step").filter({ hasText: "src/project.ts" });
+  const inline = second.locator(".chat-diff").getByText("tags: string[]").first();
+  await reply.locator('.chat-tool-group > [data-live="true"]').getByText("project.ts").waitFor();
+  await reply.locator(".chat-tool-group > summary").click();
+  await second.getByLabel("1 added, 4 removed").waitFor();
+  await second.locator("summary").click();
+  await inline.waitFor();
+  // What the turn locks keeps its color.
+  const model = chat.locator(".compose-tools .model");
+  assert(await model.isDisabled());
+  assert.equal(await model.evaluate((button) => getComputedStyle(button).opacity), "1");
+  await shot("edits-running-light");
+  finish();
+  await chat.getByText("Both files are changed.").waitFor();
+
+  // The list of changed files shows or hides the diffs of all edits, and that is kept.
+  const files = reply.locator(".chat-changes");
+  const diffs = files.locator(".chat-diff");
+  await files.getByLabel("2 added, 26 removed").waitFor();
+  assert.equal(await diffs.count(), 0);
+  await shot("edits-light");
+  await files.getByRole("button", { name: "Show diffs" }).click();
+  await diffs.getByText("const search = 1").waitFor();
+  await diffs.getByText("tags: string[]").first().waitFor();
+  await shot("diffs-light");
+  await page.reload();
+  await diffs.getByText("const search = 1").waitFor();
+  await files.getByRole("button", { name: "Hide diffs" }).click();
+  await diffs.first().waitFor({ state: "hidden" });
+
   await reply.getByText(/^Worked/).click();
   await reply.locator(".chat-tool-group > summary").click();
-  const second = reply.locator("button.chat-step").filter({ hasText: "src/project.ts" });
-  await second.getByLabel("1 added, 4 removed").waitFor();
-  await reply.locator(".chat-changes").getByLabel("2 added, 26 removed").waitFor();
-  await shot("edits-light");
-  await second.click();
-  const review = page.getByRole("article", { name: "src/project.ts", exact: true });
+  await second.locator("summary").click();
+  await inline.waitFor();
+  await second.getByRole("button", { name: "Open diff" }).click();
+  const review = page
+    .getByRole("region", { name: "Turn history" })
+    .getByRole("article", { name: "src/project.ts", exact: true });
   await review.getByText("tags: string[]").first().waitFor();
   await shot("edit-diff-light");
   await page.getByRole("button", { name: "Close diff" }).click();

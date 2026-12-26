@@ -41,6 +41,7 @@ export type PopoutActions = {
   review: (turn: string, step?: string, file?: string) => void;
   restored: (removed: string[]) => void;
   favorites: (models: string[]) => void;
+  chatDiffs: (show: boolean) => void;
 };
 export type PopoutCall = {
   [Name in keyof PopoutActions]: { name: Name; args: Parameters<PopoutActions[Name]> };

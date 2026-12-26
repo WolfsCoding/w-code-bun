@@ -160,6 +160,8 @@ type ChatProps = {
   patch: (change: Partial<Thread> | ((thread: Thread) => Partial<Thread>), id?: string) => void;
   /** Saves the models starred in the model picker. */
   setFavoriteModels: (keys: string[]) => void;
+  /** Saves whether edits start with their diff open. */
+  setChatDiffs: (show: boolean) => void;
   send: (how?: SendMode) => void;
   /**
    * Plans where to go once this message is sent. Sending can move the thread in the list, so
@@ -391,6 +393,7 @@ export function Chat(props: ChatProps) {
       openSender: (id: string) => latest.current.openSender?.(id),
       view: (items: Attachment[], index: number) => setViewed({ items, index }),
       quoteMissing: () => warn("The quoted reply is not in this thread."),
+      setChatDiffs: (show: boolean) => latest.current.setChatDiffs(show),
       onReviewTurn: props.onReviewTurn
         ? (id: string, step?: string) => latest.current.onReviewTurn?.(id, step)
         : undefined,
@@ -482,7 +485,7 @@ export function Chat(props: ChatProps) {
   const permissionButton = (
     <button
       className="chat-permission"
-      data-tip="Permissions"
+      data-tip={queued ? "Can change once the agent is done" : "Permissions"}
       aria-keyshortcuts={ariaKey("permissions")}
       aria-label={"Permissions: " + permission.label}
       aria-haspopup="menu"
@@ -1306,7 +1309,7 @@ export function Chat(props: ChatProps) {
                 </button>
               )}
               <button
-                data-tip="Select agent and model"
+                data-tip={queued ? "Can change once the agent is done" : "Select agent and model"}
                 aria-expanded={picker === "model" || picker === "effort"}
                 className="model"
                 disabled={queued || starting || props.preparing}

@@ -82,7 +82,7 @@ try {
       .or(live.filter({ hasText: label }))
       .first()
       .waitFor();
-    assert.equal(await live.innerText(), label);
+    assert.equal(await live.textContent(), label);
     assert.deepEqual(await animated(), ["chat-live"]);
     const { x, y } = (await live.boundingBox())!;
     assert.deepEqual({ x, y }, line ?? { x, y }, label + " moved the line");

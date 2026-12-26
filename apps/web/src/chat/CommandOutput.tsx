@@ -8,26 +8,29 @@ import {
   useState,
   type CSSProperties,
 } from "react";
-import type { ToolStep } from "@w-code/agents";
+import type { StepPatches, ToolStep } from "@w-code/agents";
+import type { TurnChange } from "@w-code/contracts";
 import { followOutput } from "../app/api";
 import { useWorkspace } from "../app/workspace";
 import { readAnsi, type AnsiStyle } from "./ansi";
 import { grown } from "./reply/grown";
 
+export type RecordedTurn = {
+  id: string;
+  turnId: string;
+  openSubagent: (step: string) => void;
+  /** Shows what a step changed in a file of the project, once the turn is over. */
+  diffOf: (path: string, step: string) => (() => void) | undefined;
+  /** The edits as the agent reported them, also while the turn runs. */
+  patches: () => Promise<StepPatches[]>;
+  /** The files before and after the turn. Empty until it is over, and outside a Git repository. */
+  changes: () => Promise<TurnChange[]>;
+};
 /**
  * Where the host keeps what the steps below did. Absent for a turn recorded
  * elsewhere.
  */
-export const TurnContext = createContext<
-  | {
-      id: string;
-      turnId: string;
-      openSubagent: (step: string) => void;
-      /** Shows what a step changed in a file of the project, once the turn is over. */
-      diffOf: (path: string, step: string) => (() => void) | undefined;
-    }
-  | undefined
->(undefined);
+export const TurnContext = createContext<RecordedTurn | undefined>(undefined);
 
 /** How much of an output is kept from its end once it is twice as long. The host keeps as much. */
 const kept = 64 * 1024;

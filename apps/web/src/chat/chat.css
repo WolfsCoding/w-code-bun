@@ -422,17 +422,31 @@
     background-position-x: calc(100% + 72px);
   }
 }
-.chat-log .chat-step pre {
+.chat-log .chat-step > pre {
   font: inherit;
   font-family: var(--font-mono, Consolas, "Courier New", monospace);
 }
-.chat-step[open]:has(> .chat-command-output) {
+.chat-log .chat-path {
+  display: flex;
+}
+.chat-log .chat-path > .clip {
+  white-space: pre;
+}
+.chat-log .chat-path > :last-child {
+  flex: none;
+  max-width: 100%;
+}
+.chat-tool-group > summary > .chat-path {
+  flex: 0 1 auto;
+}
+.chat-log details[open]:has(> :is(.chat-command-output, .chat-row-action)) {
   position: relative;
 }
-.chat-step[open]:has(> .chat-command-output) > summary {
+.chat-log details[open]:has(> :is(.chat-command-output, .chat-row-action)) > summary {
   padding-right: 32px;
 }
-.chat-command-output {
+.chat-command-output,
+.chat-row-action {
   position: absolute;
   top: 1px;
   right: 4px;
@@ -441,6 +455,7 @@
   padding: 4px;
   color: var(--muted);
 }
+.chat-row-action:is(:hover, :focus-visible),
 .chat-command-output:is(:hover, :focus-visible, [aria-expanded="true"]) {
   background: var(--chat-widget);
   color: var(--fg);
@@ -450,7 +465,7 @@
     opacity: 0;
   }
 }
-.chat-step pre {
+.chat-step > pre {
   margin: 4px;
   padding: 10px;
   white-space: pre-wrap;
@@ -472,29 +487,63 @@
   display: block;
   padding: 2px 14px 0;
 }
+.chat-log .chat-changes {
+  position: relative;
+}
 .chat-log .chat-changes > summary {
   padding: 10px 12px;
   font-weight: 500;
   color: var(--fg);
 }
-.chat-log .chat-changes button {
-  width: 100%;
-  justify-content: space-between;
+.chat-log .chat-changes-toggle {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  min-height: 24px;
+  padding: 2px 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.chat-log .chat-changed-file > summary {
+  gap: 8px;
+  min-height: 30px;
+  padding: 4px 12px;
+  color: color-mix(in srgb, var(--fg) 80%, var(--muted));
+}
+.chat-log .chat-changed-file > summary:hover {
+  background: var(--hover);
+}
+.chat-log .chat-changed-file[open] > summary > svg:first-child {
+  transform: rotate(90deg);
+}
+.chat-changed-file > .chat-row-action {
+  top: 3px;
+}
+.chat-changed-file small {
+  flex: none;
+  color: var(--muted);
+}
+/* What a row opens to. A long diff scrolls in its own box, like the output of a command. */
+.chat-diff {
+  max-height: 320px;
+  overflow: auto;
+  background: var(--surface);
+  user-select: text;
+}
+.chat-step > .chat-diff {
+  margin: 4px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+}
+.chat-diff p,
+.chat-diff-name {
+  display: block;
+  margin: 0;
   padding: 6px 12px;
-  font-family: var(--font-mono, Consolas, monospace);
+  color: var(--muted);
 }
-.chat-changes .chat-counts {
-  margin-inline-start: auto;
-}
-.chat-log button.chat-step {
-  width: 100%;
-  text-align: start;
-}
-.chat-log button.chat-step:hover {
-  color: var(--fg);
-}
-.chat-log .chat-changes small {
-  color: var(--positive);
+.workbench .chat-diff .patch-code {
+  margin: 0;
 }
 .chat-log .failed {
   color: var(--negative);
@@ -827,7 +876,9 @@
   padding-bottom: 4px;
   border-radius: 0 0 6px 6px;
 }
+/* Inline, since the caret is as tall as the box next to it, and a suggestion can have more lines. */
 .agent-chat .prompt-editor .cm-placeholder {
+  display: inline;
   color: var(--placeholder);
 }
 .agent-chat .prompt-editor .cm-placeholder kbd {
@@ -888,6 +939,10 @@ a.chat-mention:hover {
   font-weight: 550;
   white-space: nowrap;
   min-width: 0;
+}
+/* A running turn locks these. Faded, they would change color with every turn. */
+.workbench .agent-chat :is(.model, .chat-permission):disabled {
+  opacity: 1;
 }
 .agent-chat .compose-tools .chat-limit-ring {
   flex: none;

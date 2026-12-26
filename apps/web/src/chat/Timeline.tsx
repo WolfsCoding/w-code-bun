@@ -19,6 +19,7 @@ import {
   Eraser,
   Eye,
   FileCode,
+  FileSymlink,
   GitFork,
   Globe,
   Hammer,
@@ -42,6 +43,7 @@ import { promptLink } from "../threads/promptLinks";
 import { upcoming } from "../usage/LimitsTab";
 import { ChangeCounts } from "./ChangeCounts";
 import { CommandOutput, TurnContext } from "./CommandOutput";
+import { DiffRow } from "./Diffs";
 import { limitReset } from "./limitStop";
 import { Handoff } from "./Handoff";
 import { SentAttachments, type View } from "./AttachmentChips";
@@ -95,6 +97,8 @@ type Actions = ReplyActions & {
   /** Called when the reply a quote is from is not in this conversation. */
   quoteMissing: () => void;
   onReviewTurn?: (turnId: string, step?: string) => void;
+  /** Saves whether edits start with their diff open. */
+  setChatDiffs: (show: boolean) => void;
   rewind?: (index: number, edit: boolean) => void;
 };
 function WorkingTimer({ started }: { started?: number }) {
@@ -126,6 +130,20 @@ function WorkIcon({ name, failed }: { name: keyof typeof workIcons; failed?: boo
   return <Icon className={failed ? "chat-work-icon failed" : "chat-work-icon"} />;
 }
 
+/** A long path loses the end of its folders, not the name of the file. */
+function FileName({ path, verb, className = "" }: { path: string; verb?: string; className?: string }) {
+  const at = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1;
+  return (
+    <span className={"chat-path fill " + className}>
+      <span className="clip">
+        {verb && verb + " "}
+        {path.slice(0, at)}
+      </span>
+      <span className="clip">{path.slice(at)}</span>
+    </span>
+  );
+}
+
 type StepProps = { step: ToolStep; live?: boolean; grouped?: boolean };
 function StepLabel({ step, live }: StepProps) {
   const { root } = useWorkspace();
@@ -155,13 +173,21 @@ function StepLabel({ step, live }: StepProps) {
   }
   if (failed || !isPreparation(step)) {
     const { icon, verb, detail } = toolLabel(step, live && running);
-    const file = (icon === "read" || icon === "edit") && projectPath(detail, root);
+    const files = icon === "edit" && step.changes?.length ? step.changes : [{ path: detail }];
     return (
       <>
         <WorkIcon name={icon} />
-        <span className="chat-label clip fill">
-          {verb} {file || detail}
-        </span>
+        {icon === "read" || icon === "edit" ? (
+          <FileName
+            className="chat-label"
+            verb={verb}
+            path={files.map(({ path }) => projectPath(path, root) ?? path).join(", ")}
+          />
+        ) : (
+          <span className="chat-label clip fill">
+            {verb} {detail}
+          </span>
+        )}
         {step.changes && <ChangeCounts changes={step.changes} />}
       </>
     );
@@ -204,18 +230,19 @@ function Step(props: StepProps) {
       </details>
     );
   const [changed] = (step.status === "completed" && step.changes) || [];
-  const openDiff = changed && turn?.diffOf(changed.path, step.id);
-  if (openDiff)
+  if (turn && changed) {
+    const run = turn.diffOf(changed.path, step.id);
     return (
-      <button
-        className={"chat-step " + rowClass}
-        data-status={step.status}
-        data-tip="Open diff"
-        onClick={openDiff}
+      <DiffRow
+        of={{ step: step.id }}
+        className="chat-step"
+        rowClass={rowClass}
+        action={run && { label: "Open diff", icon: <PanelRightOpen />, run }}
       >
         {label}
-      </button>
+      </DiffRow>
     );
+  }
   if (!details)
     return (
       <div className={"chat-step " + rowClass} data-status={step.status} data-tip={title ?? step.output}>
@@ -478,19 +505,25 @@ const Row = memo(function Row({
   );
   const { turnId } = message;
   const reviewable = !!openDiff && !!message.finishedAt;
-  const recorded = useMemo(
-    () =>
-      rewindable && turnId
-        ? {
-            id: thread,
-            turnId,
-            openSubagent,
-            diffOf: (path: string, step: string) =>
-              reviewable && projectPath(path, root) ? () => openDiff(turnId, step) : undefined,
-          }
-        : undefined,
-    [rewindable, thread, turnId, reviewable, root, openSubagent, openDiff],
-  );
+  const ws = useWorkspace();
+  const finished = !!message.finishedAt;
+  const recorded = useMemo(() => {
+    if (!rewindable || !turnId) return;
+    /** The rows of a finished turn share one answer. */
+    const shared = <T,>(ask: () => Promise<T>) => {
+      let answer: Promise<T> | undefined;
+      return () => (finished ? (answer ??= ask()) : ask());
+    };
+    return {
+      id: thread,
+      turnId,
+      openSubagent,
+      diffOf: (path: string, step: string) =>
+        reviewable && projectPath(path, root) ? () => openDiff(turnId, step) : undefined,
+      patches: shared(() => ws.call("turnPatches", thread, turnId)),
+      changes: shared(() => ws.call("turnChanges", thread, turnId)),
+    };
+  }, [rewindable, thread, turnId, finished, reviewable, root, ws, openSubagent, openDiff]);
   // The files of a turn sent elsewhere are recorded with the other thread or folder.
   const openSender = m.fromThread ? actions.openSender?.(m.fromThread) : undefined;
   const review =
@@ -610,27 +643,43 @@ const Row = memo(function Row({
         )
       )}
       {changes.size > 0 && toolCalls !== "zen" && (
-        <details className="chat-changes" open>
-          <summary>
-            {changes.size} file{changes.size !== 1 ? "s" : ""} changed
-            <ChevronRight />
-          </summary>
-          {Array.from(changes, ([path, list]) => {
-            const relative = projectPath(path, root);
-            const { kind } = list.at(-1)!;
-            return (
-              <button
-                key={path}
-                disabled={(!relative || kind === "delete") && !review}
-                onClick={() => (relative && kind !== "delete" ? open(relative) : review?.())}
-              >
-                <span className="clip">{relative || path}</span>
-                <ChangeCounts changes={list} />
-                <small>{kind}</small>
-              </button>
-            );
-          })}
-        </details>
+        <TurnContext value={recorded}>
+          <details className="chat-changes" open>
+            <summary>
+              {changes.size} file{changes.size !== 1 ? "s" : ""} changed
+              <ChevronRight />
+            </summary>
+            <button
+              type="button"
+              className="chat-changes-toggle"
+              onClick={() => actions.setChatDiffs(!preferences.chatDiffs)}
+            >
+              {preferences.chatDiffs ? "Hide diffs" : "Show diffs"}
+            </button>
+            {Array.from(changes, ([path, list]) => {
+              const relative = projectPath(path, root);
+              const deleted = list.at(-1)!.kind === "delete";
+              const added = !deleted && list.some(({ kind }) => kind === "add");
+              return (
+                <DiffRow
+                  key={path}
+                  of={{ path }}
+                  className="chat-changed-file"
+                  action={
+                    relative && !deleted
+                      ? { label: "Open file", icon: <FileSymlink />, run: () => open(relative) }
+                      : review && { label: "Review turn", icon: <PanelRightOpen />, run: review }
+                  }
+                >
+                  <ChevronRight />
+                  <FileName path={relative ?? path} />
+                  {(added || deleted) && <small>{added ? "New" : "Deleted"}</small>}
+                  <ChangeCounts changes={list} />
+                </DiffRow>
+              );
+            })}
+          </details>
+        </TurnContext>
       )}
       {thinking && <div className="chat-status chat-thinking">{thinkingLabel}</div>}
       {!busy && (

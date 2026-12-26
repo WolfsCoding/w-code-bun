@@ -49,10 +49,11 @@ function eventLabel({ event }: TurnEvent) {
 }
 const fileCount = (n: number) => n + (n === 1 ? " file" : " files");
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
-const statusOf = ({ before, after }: TurnChange) => (before === null ? "A" : after === null ? "D" : "M");
+export const statusOf = ({ before, after }: TurnChange) =>
+  before === null ? "A" : after === null ? "D" : "M";
 
 /** The files of one edit, named as in the project when they are in it. */
-function editOf({ files }: StepPatches, root: string) {
+export function editOf({ files }: StepPatches, root: string) {
   const entries = new Map<string, GitEntry>();
   const patches = new Map<string, string>();
   for (const { path: reported, status, patch } of files) {
@@ -68,8 +69,12 @@ function editOf({ files }: StepPatches, root: string) {
           ? "Not kept, because the edit is large or the file may hold credentials."
           : undefined,
     });
-    // An agent can report several edits of a file in one call.
-    if (patch !== null) patches.set(path, [patches.get(path), patch].filter(Boolean).join("\n"));
+    // An agent can report several edits of a file in one call. Without its first line, the file
+    // names of a second patch would read as changed lines.
+    if (patch !== null) {
+      const whole = patch.startsWith("diff ") ? patch : `diff --git a/${path} b/${path}\n` + patch;
+      patches.set(path, [patches.get(path), whole].filter(Boolean).join("\n"));
+    }
   }
   return { files: [...entries.values()], patches };
 }

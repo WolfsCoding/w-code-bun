@@ -1254,7 +1254,7 @@ try {
   );
   const labels = () =>
     commandRows.evaluateAll((rows) =>
-      rows.map((row) => Array.from(row.querySelectorAll("span"), (span) => span.textContent)),
+      rows.map((row) => Array.from(row.querySelectorAll(":scope > span"), (span) => span.textContent)),
     );
   const stopRows = [["bun test"], ["Stopped", "Stopped by user"]];
   async function checkCommandRows() {
@@ -1484,7 +1484,7 @@ try {
   const failedRead = running.locator(".chat-step > summary.failed");
   async function checkReadFailure() {
     await chat.locator(".chat-error.failed").getByText(assertion, { exact: true }).waitFor();
-    assert.deepEqual(await failedRead.locator("span").allTextContents(), ["Failed Read notes.md"]);
+    assert.deepEqual(await failedRead.locator("> span").allTextContents(), ["Failed Read notes.md"]);
     assert.equal(await failedRead.locator("svg.chat-work-icon:first-child").count(), 1);
     assert.equal(await running.locator(".chat-work").count(), 0);
     assert.equal(await chat.locator(".chat-work").count(), 2);
@@ -1524,7 +1524,7 @@ try {
   /** `states` are the ones of the steps, which are only there once the group was opened. */
   async function checkLiveGroup(labels: string[], states: string[] = []) {
     await heading.getByText(labels.at(-1)!, { exact: true }).waitFor();
-    assert.deepEqual(await heading.locator("span").allTextContents(), labels);
+    assert.deepEqual(await heading.locator("> span").allTextContents(), labels);
     assert.deepEqual(await statuses(), states);
     assert.equal(await thinking.count(), 0);
     assert.equal(await timer.count(), 1);
@@ -1539,7 +1539,7 @@ try {
   async function checkDetails() {
     assert.deepEqual(
       await operations.evaluateAll((rows) =>
-        rows.map((row) => Array.from(row.querySelectorAll("span"), (span) => span.textContent)),
+        rows.map((row) => Array.from(row.querySelectorAll(":scope > span"), (span) => span.textContent)),
       ),
       [["bun test"], ["git status"], ["Read src/search.ts"], ["Read src/project.ts"]],
     );
@@ -1616,7 +1616,7 @@ try {
     await singleShot(name + "-running");
     await heading.click();
     await operations.waitFor();
-    assert.deepEqual(await operations.locator("span").allTextContents(), settled);
+    assert.deepEqual(await operations.locator("> span").allTextContents(), settled);
     await singleShot(name + "-live-open");
     finish();
     await group.locator('[data-status="completed"]').waitFor();
@@ -1627,7 +1627,7 @@ try {
     await singleShot(name + "-answer");
     await fold.click();
     await operations.waitFor();
-    assert.deepEqual(await operations.locator("span").allTextContents(), settled);
+    assert.deepEqual(await operations.locator("> span").allTextContents(), settled);
     assert.equal(await operations.locator("svg:first-child path").getAttribute("d"), edit ? pen : eye);
     await singleShot(name + "-finished");
     if (edit) {
@@ -1695,7 +1695,7 @@ try {
     await chat.locator(".chat-error.failed").getByText(assertion, { exact: true }).waitFor();
     assert.equal(await group.count(), 0);
     assert.equal(await operations.count(), 2);
-    assert.deepEqual(await operations.first().locator("span").allTextContents(), ["Read notes.md"]);
+    assert.deepEqual(await operations.first().locator("> span").allTextContents(), ["Read notes.md"]);
     assert.equal(await operations.first().locator("path").getAttribute("d"), eye);
     const tops = await chat
       .locator(".chat-agent:last-of-type .chat-step, .chat-error.failed")
@@ -1704,7 +1704,7 @@ try {
       tops.map((y) => y - tops[0]),
       [0, 34, 68],
     );
-    assert.deepEqual(await failedOperation.locator("span").allTextContents(), ["Exit 1", "bun test"]);
+    assert.deepEqual(await failedOperation.locator("> span").allTextContents(), ["Exit 1", "bun test"]);
     assert.equal(await thinking.count(), 0);
     await singleShot(replayed ? "failed-replay" : "failed");
     await checkCommandOutput(
@@ -1777,7 +1777,7 @@ try {
   await liveRead.getByText("Reading test.ts", { exact: true }).waitFor();
   await capture("read-running");
   await timer.filter({ hasText: /^Working for 4s$/ }).waitFor();
-  assert.deepEqual(await liveRead.locator("span").allTextContents(), ["Read test.ts"]);
+  assert.deepEqual(await liveRead.locator("> span").allTextContents(), ["Read test.ts"]);
   assert.equal(await thinking.count(), 0);
   assert.equal(await running.locator(".answer").count(), 0);
   await capture("read-completed");
@@ -1793,7 +1793,7 @@ try {
   assert.equal(readReplay[1].steps?.[0].status, "completed");
   await running.locator(".chat-work > summary").click();
   await operations.getByText("Read test.ts", { exact: true }).waitFor();
-  assert.deepEqual(await operations.locator("span").allTextContents(), ["Read test.ts"]);
+  assert.deepEqual(await operations.locator("> span").allTextContents(), ["Read test.ts"]);
   assert.equal(await operations.getByText("Reading test.ts", { exact: true }).count(), 0);
 
   // Distinguish an update to an earlier tool from one first seen after the answer.
@@ -1805,7 +1805,7 @@ try {
     await row.locator(".chat-meta").waitFor();
     const external = row.locator(":scope > .chat-work-list > .chat-step > summary.failed");
     await external.waitFor();
-    assert.deepEqual(await external.locator("span").allTextContents(), ["Exit 2", "bun run lint"]);
+    assert.deepEqual(await external.locator("> span").allTextContents(), ["Exit 2", "bun run lint"]);
     assert.equal(await row.locator(":scope > .chat-work-list + .answer").count(), 1);
     assert.equal(await row.locator(".chat-work").count(), withEarlier ? 1 : 0);
     if (withEarlier) {
@@ -1996,7 +1996,7 @@ try {
     await prose.getByText("Checking tags.", { exact: true }).waitFor();
     if (resumed) await thinking.waitFor();
     assert.equal(await group.count(), 0);
-    assert.deepEqual(await operations.locator("span").allTextContents(), ["Read src/search.ts"]);
+    assert.deepEqual(await operations.locator("> span").allTextContents(), ["Read src/search.ts"]);
     assert.equal(await running.locator(".chat-step + .chat-work-message:last-child").count(), 1);
     assert.equal(await timer.count(), 1);
     assert.equal(await thinking.count(), resumed ? 1 : 0);
@@ -2292,7 +2292,9 @@ try {
 
     // A restore can fail after later turns were already put back. history.test.ts covers
     // the host. Here its error is simulated, and an open editor must show the disk again.
-    await chat.locator(".chat-changes button").filter({ hasText: "notes.md" }).last().click();
+    const changed = chat.locator(".chat-changed-file").filter({ hasText: "notes.md" }).last();
+    await changed.locator("summary").click();
+    await changed.getByRole("button", { name: "Open file" }).click();
     const notes = page.getByRole("textbox", { name: "Code editor, notes.md", exact: true });
     await notes.waitFor();
     assert.equal(await notes.inputValue(), "three");

@@ -149,6 +149,7 @@ export function Popout({ id }: { id: string }) {
                 ask("patch", changes);
               }}
               setFavoriteModels={(models) => ask("favorites", models)}
+              setChatDiffs={(show) => ask("chatDiffs", show)}
               send={(how) => ask("send", how)}
               sendQueued={(item) => ask("sendQueued", item)}
               resume={(prompt) => ask("resume", prompt)}

@@ -684,6 +684,14 @@ export const pages: Partial<Record<Page, Section[]>> = {
             zen: "Zen",
           },
         },
+        {
+          kind: "switch",
+          id: "chatDiffs",
+          title: "Show file diffs in chat",
+          description:
+            "Start edits and changed files with their diff open. The list of changed files switches this too.",
+          terms: "edits changes inline",
+        },
       ],
     },
     {
