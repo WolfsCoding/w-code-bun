@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { mkdtemp, realpath, rm, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { kinds, readFrame } from "@w-code/contracts/calls";
 import { fixture } from "@w-code/testing/fixture";
 import { startHost } from "@w-code/server";
 import type { Info } from "@w-code/contracts";
@@ -201,10 +202,11 @@ test("revoking a device cuts its running stream and its sockets", async () => {
   await reader.read();
   const terminal = socket(gateway.replace("http", "ws") + "/api/terminal", ["w-code", token]);
   const live = socket(gateway.replace("http", "ws") + "/api/live?page=phone", ["w-code", token]);
-  expect(await Promise.all([terminal.opened, live.opened])).toEqual([true, true]);
+  const calls = socket(gateway.replace("http", "ws") + "/api/calls?page=phone", ["w-code", token]);
+  expect(await Promise.all([terminal.opened, live.opened, calls.opened])).toEqual([true, true, true]);
   expect((await access({ type: "snapshot" })).devices[0].online).toBeTrue();
   await access({ type: "revoke", id: device.id });
-  expect(await Promise.all([terminal.closed, live.closed])).toEqual([4001, 4001]);
+  expect(await Promise.all([terminal.closed, live.closed, calls.closed])).toEqual([4001, 4001, 4001]);
   let ended = false;
   while (!ended) ended = (await reader.read()).done;
   // The turn itself goes on, as it does when a window closes.
@@ -334,6 +336,17 @@ test("a device cannot let others in or open dialogs on the computer", async () =
     "connect",
   ])
     expect(await (await remote(gateway, token, method, [""])).text()).toContain("Only W Code on that");
+  const { ws, opened } = socket(gateway.replace("http", "ws") + "/api/calls?page=phone", ["w-code", token]);
+  ws.binaryType = "arraybuffer";
+  expect(await opened).toBeTrue();
+  const refused = new Promise<string>((done) => {
+    ws.onmessage = ({ data }) => {
+      const { kind, data: part } = readFrame(data);
+      if (kind === kinds.part) done(new TextDecoder().decode(part));
+    };
+  });
+  ws.send(JSON.stringify({ id: 1, call: "access", args: [{ type: "code" }] }));
+  expect(await refused).toContain("Only W Code on that computer");
   // The command's own address answers on the window's listener only.
   expect((await fetch(gateway + "/control/window", { method: "POST", body: "[]" })).status).toBe(401);
   expect((await remote(gateway, token, "../control/window")).status).toBe(404);

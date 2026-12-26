@@ -192,6 +192,23 @@ test("runs separate threads, blocks duplicate turns and cancels one stream", asy
   expect(await (await api("cancel", ["a"])).json()).toBeTrue();
   expect(await a.text()).toContain("Stopped");
 });
+test("Stop ends a turn whose agent never lets go, and the thread takes the next one", async () => {
+  host.close();
+  host = startHost({
+    ...project,
+    assets,
+    run: async ({ prompt }, emit) => {
+      emit({ type: "text", value: prompt });
+      if (prompt === "never") await new Promise(() => {});
+    },
+  });
+  const job = { workspace: root, provider: "codex", access: "read-only", id: "a" };
+  const stuck = await api("run", { ...job, prompt: "never" });
+  expect(await (await api("cancel", ["a"])).json()).toBeTrue();
+  expect(await stuck.text()).toContain('"stoppedByUser":true');
+  const next = await api("run", { ...job, prompt: "next" });
+  expect(await next.text()).toContain('"type":"end"');
+}, 10_000);
 test("an attached folder is one that exists, and a turn gets the folders of its thread", async () => {
   const lib = resolve(project.profile, "lib");
   await mkdir(lib);

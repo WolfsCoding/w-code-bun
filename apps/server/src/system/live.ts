@@ -1,18 +1,29 @@
 import type { ServerWebSocket, WebSocketHandler } from "bun";
 import type { SocketData } from "@w-code/remote/gateway";
 import type { stateSync } from "../threads/sync";
+import { pageCalls } from "./calls";
 
-type Data = SocketData & { unlisten?: () => void };
+type Caller = NonNullable<SocketData["caller"]>;
+type Data = SocketData & { unlisten?: () => void; calls?: ReturnType<typeof pageCalls> };
 
-/** Tells a page that others changed something. The page then asks what. Every other socket is a terminal. */
+/**
+ * Tells a page that others changed something, which then asks what, and answers the calls of a
+ * page. Every other socket is a terminal.
+ */
 export function liveSockets(
   sync: ReturnType<typeof stateSync> | undefined,
+  answer: (method: string, args: unknown, caller: Caller) => Promise<Response>,
   terminal: WebSocketHandler<Data>,
 ): WebSocketHandler<Data> {
   const isPage = (ws: ServerWebSocket<Data>) => ws.data.page !== undefined;
   return {
     ...terminal,
     open(ws) {
+      const { caller } = ws.data;
+      if (caller) {
+        ws.data.calls = pageCalls(ws, (method, args) => answer(method, args, caller));
+        return;
+      }
       if (!isPage(ws)) return terminal.open?.(ws);
       try {
         ws.data.unlisten = sync!.listen(ws.data.page!, () => ws.send("changed"));
@@ -22,9 +33,15 @@ export function liveSockets(
       }
     },
     message(ws, message) {
+      if (ws.data.calls) return ws.data.calls.message(String(message));
       if (!isPage(ws)) return terminal.message?.(ws, message);
     },
+    drain(ws) {
+      if (ws.data.calls) return ws.data.calls.drain();
+      return terminal.drain?.(ws);
+    },
     close(ws, code, reason) {
+      if (ws.data.calls) return ws.data.calls.close();
       if (!isPage(ws)) return terminal.close?.(ws, code, reason);
       ws.data.unlisten?.();
     },

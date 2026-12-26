@@ -2,6 +2,8 @@ import "./insecure";
 import type { Job, Methods, OutputFrame, WireEvent, WorkspaceMethods } from "@w-code/contracts";
 import type { TerminalRequest, TerminalSize } from "@w-code/contracts/terminal";
 import { serveProjectFiles } from "@w-code/editor/language/services";
+import { LONGEST_CALL } from "@w-code/contracts/calls";
+import { socketCalls } from "./calls";
 import { connected, Disconnected, keepConnected, noAnswer, untilLost } from "./connection";
 
 /** Names this load of the page to the host, which keeps apart what each page has. */
@@ -111,13 +113,42 @@ function lost(error?: unknown): never {
   if (!(error instanceof DOMException && error.name === "AbortError")) noAnswer();
   throw new Disconnected();
 }
+/** Calls the host answers for as long as something goes on, or once something happens. */
+const OPEN_CALLS = new Set([
+  "run",
+  "follow",
+  "commandOutput",
+  "taskEvents",
+  "agentEvents",
+  "cliRun",
+  "snapShots",
+  "deviceVideo",
+]);
+// A browser keeps at most six requests to a host open, from all its windows together, and every
+// other one waits behind them: files, threads and even Stop.
+const MOST_REQUESTS = 4;
+let requests = 0;
+const overSocket = socketCalls(() => new WebSocket("/api/calls?page=" + page, protocols));
+async function send(name: string, body: BodyInit, type: string, signal?: AbortSignal) {
+  if (typeof body === "string" && body.length <= LONGEST_CALL)
+    if (OPEN_CALLS.has(name) || requests >= MOST_REQUESTS) {
+      const answer = await overSocket(name, body, signal);
+      if (answer) return answer;
+    }
+  requests++;
+  try {
+    return await fetch("/api/" + name, {
+      method: "POST",
+      headers: { authorization: "Bearer " + token, "Content-Type": type, "x-w-code-page": page },
+      body,
+      signal,
+    });
+  } finally {
+    requests--;
+  }
+}
 async function request(name: string, body: BodyInit, type: string, signal?: AbortSignal) {
-  const res = await fetch("/api/" + name, {
-    method: "POST",
-    headers: { authorization: "Bearer " + token, "Content-Type": type, "x-w-code-page": page },
-    body,
-    signal,
-  }).catch(lost);
+  const res = await send(name, body, type, signal).catch(lost);
   // A proxy in between, such as Tailscale Serve, answers for a host that is gone.
   if ([502, 503, 504].includes(res.status)) lost();
   if (res.status === 401) signedOut();
@@ -145,10 +176,7 @@ export async function call<M extends Exclude<keyof Methods, keyof WorkspaceMetho
 ): Promise<ReturnType<Methods[M]>> {
   return (await post(name, args)).json();
 }
-/**
- * Waits until the host has events after `seen`. Stop it when nobody waits for them any more: a
- * browser keeps at most six requests to a host open, and all others wait behind them.
- */
+/** Waits until the host has events after `seen`. Stop it when nobody waits for them any more. */
 export async function nextEvents<M extends "taskEvents" | "agentEvents">(
   name: M,
   seen: number,
