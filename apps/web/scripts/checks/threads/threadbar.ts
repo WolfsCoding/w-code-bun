@@ -134,7 +134,7 @@ try {
     hidden = [];
     return route.continue({ postData });
   });
-  const bar= page.locator(".threadbar");
+  const bar = page.locator(".threadbar");
   const repository = "example/orbit";
   const shared = { repository, author: "maya", updatedAt: new Date().toISOString(), labels: [] };
   const pullTitle = "Improve keyboard navigation in search";

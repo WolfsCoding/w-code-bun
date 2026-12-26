@@ -81,6 +81,15 @@ function createTables(db: Database) {
     db.run("ALTER TABLE turns ADD COLUMN account TEXT");
 }
 
+/** Tells whether a checkout's journal has turns that its saved threads can lack, or still show. */
+export function journalsAhead(db: Database) {
+  createTables(db);
+  const ahead = db.query(
+    "SELECT 1 FROM turns WHERE scope=? AND (pending=1 OR status='rolled_back') LIMIT 1",
+  );
+  return (scope: string) => !!ahead.get(scope);
+}
+
 /** A deleted thread keeps no transcript, prompt or checkpoint contents. Its folder can be gone. */
 export function forgetTurns(db: Database, scope: string, thread: string) {
   createTables(db);

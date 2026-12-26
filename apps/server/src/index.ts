@@ -144,7 +144,7 @@ import { htmlRender } from "./pages/htmlRender";
 import { isPutAway, leftCommands, waitTool, type Kept } from "./agents/background";
 import type { Outcome } from "./agents/delegatedTasks";
 import { within, worktreeCleanup } from "./projects/worktreeCleanup";
-import { isRunAccess } from "@w-code/agents/access";
+import { isRunAccess, savedAccess } from "@w-code/agents/access";
 import { isAgentOptions } from "@w-code/agents/agentOptions";
 import { createDevices, type Devices } from "@w-code/devices/host";
 import { deviceTools } from "@w-code/devices/tools";
@@ -168,7 +168,7 @@ import { attachmentFiles } from "./threads/attachments";
 import { secretFiles } from "./agents/secrets";
 import { clip, LONGEST } from "@w-code/agents/activity";
 import { commandOutputs, endedOutput } from "./threads/commandOutput";
-import { forgetTurns, history, NEW_SESSION } from "./threads/history";
+import { forgetTurns, history, journalsAhead, NEW_SESSION } from "./threads/history";
 import { changes, snapshot } from "./threads/checkpoints";
 import { canContinue } from "./threads/continuations";
 
@@ -368,7 +368,7 @@ export function lockDatabase(database: string) {
   };
 }
 
-function openDatabase(file: string) {
+export function openDatabase(file: string) {
   const db = new Database(file, { create: true });
   // Only the first statement of a new file can choose it. An older file keeps its free pages.
   db.run("PRAGMA auto_vacuum=INCREMENTAL");
@@ -706,8 +706,10 @@ export function startHost(options: HostOptions) {
     return mount(root);
   }
   const rootOf = (thread: Thread) => thread.worktree ?? store.find(thread.project)?.root;
-  // Mounts the checkouts of these projects' threads and merges what their journals recorded
-  // since the threads were last saved. A missing folder keeps its threads listed.
+  const isAhead = journalsAhead(db);
+  // Mounts the folders of these projects and merges what the journals recorded since the threads
+  // were last saved. A worktree whose journal has nothing new waits until something works in it.
+  // A missing folder keeps its threads listed.
   async function restore(projects: Project[], threads: Thread[]) {
     // A scheduled run's thread is the host's to hand over until a saved state holds it.
     // So is a thread an agent started.
@@ -715,9 +717,9 @@ export function startHost(options: HostOptions) {
     const owners = new Map<string, Pick<Thread, "project" | "worktree">>(
       projects.map((project) => [project.root, { project: project.id }]),
     );
-    for (const thread of threads)
-      if (thread.worktree)
-        owners.set(thread.worktree, { project: thread.project, worktree: thread.worktree });
+    for (const { project, worktree, access, provider } of threads)
+      if (worktree && (isAhead(store.scope(worktree)) || savedAccess(access, provider) !== access))
+        owners.set(worktree, { project, worktree });
     const activeTurns: ActiveTurn[] = [];
     for (const [root, belongs] of owners) {
       let at: Checkout;
@@ -1885,8 +1887,14 @@ export function startHost(options: HostOptions) {
     },
     async checkedOut() {
       requireBuiltin();
+      const roots = new Set([
+        ...checkouts.keys(),
+        ...store
+          .read()
+          .threads.flatMap(({ worktree }) => (worktree && existsSync(worktree) ? worktree : [])),
+      ]);
       const found = await Promise.all(
-        [...checkouts.keys()].map(async (root) => [root, await checkedOutBranch(root)] as const),
+        [...roots].map(async (root) => [root, await checkedOutBranch(root)] as const),
       );
       return Object.fromEntries(found.filter((entry): entry is [string, string] => !!entry[1]));
     },
