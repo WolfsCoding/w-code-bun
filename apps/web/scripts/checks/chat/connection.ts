@@ -1,7 +1,7 @@
 // Run after build:web. The connection to the host drops while agents work: turns go on and are
 // caught up with, nothing is sent twice, and a notice says so. The agent is scripted. Screenshots
 // go to the folder given, or artifacts/connection.
-import { chromium } from "playwright";
+import { chromium, type WebSocket } from "playwright";
 import { mkdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
@@ -65,10 +65,22 @@ try {
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({ path: join(shots, name + ".png"), animations: "disabled" });
   }
+  let calls: WebSocket;
+  page.on("websocket", (socket) => {
+    if (socket.url().includes("/api/calls")) calls = socket;
+  });
   async function cut() {
-    const lost = page.waitForEvent("requestfailed").catch(() => {});
+    const lost = calls.waitForEvent("close");
     line.cut();
     await lost;
+  }
+  /** Lets this much time pass, until the page has tried to reach the host in vain. */
+  async function tryAgain(ms: number) {
+    const attempt = page.waitForEvent("websocket", (socket) => socket.url().includes("/api/live"));
+    await page.clock.runFor(ms);
+    const socket = await attempt;
+    // Waiting for the event would fail, as the socket reports an error before it closes.
+    if (!socket.isClosed()) await new Promise((closed) => socket.once("close", closed));
   }
 
   // A turn that writes and ends while the page is away.
@@ -84,13 +96,7 @@ try {
   await input.fill("Typed while it was gone");
   await shot("reconnecting");
   // It gives up saying "reconnecting" in time, and still tries.
-  for (let tries = 0; tries < 4; tries++) {
-    const attempt = page.waitForEvent("websocket");
-    await page.clock.runFor(15_000);
-    const socket = await attempt;
-    // Waiting for the event would fail, as the socket reports an error before it closes.
-    if (!socket.isClosed()) await new Promise((closed) => socket.once("close", closed));
-  }
+  for (let tries = 0; tries < 4; tries++) await tryAgain(15_000);
   await notice.getByText("W Code is offline").waitFor();
   await shot("offline");
   line.join();
@@ -127,7 +133,7 @@ try {
   // A message sent while the host is away arrives once.
   await cut();
   await send("Quick");
-  await page.clock.runFor(2100);
+  await tryAgain(2100);
   await button("Stop agent").waitFor();
   assert.equal(runs.length, 2);
   line.join();

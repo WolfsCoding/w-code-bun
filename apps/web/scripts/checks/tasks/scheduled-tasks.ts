@@ -8,7 +8,7 @@ import { join, resolve } from "node:path";
 import { Database } from "bun:sqlite";
 import assert from "node:assert/strict";
 import { fixture } from "@w-code/testing/fixture";
-import { tip } from "@w-code/testing/ui";
+import { callOverRequests, tip } from "@w-code/testing/ui";
 import { createThread } from "../../../src/app/state";
 import { startHost } from "@w-code/server";
 import type { TaskClock } from "@w-code/server/tasks/tasks";
@@ -85,6 +85,7 @@ try {
     colorScheme: "dark",
   });
   page.setDefaultTimeout(6000);
+  await callOverRequests(page);
   page.on("pageerror", (error) => errors.push(error.message));
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.clock.setFixedTime(world.time);

@@ -12,6 +12,13 @@ export function tip(scope: Page | Locator, text: string) {
   );
 }
 
+/**
+ * Makes the page call its host with requests only, as it does when it gets no socket for them, so
+ * that a check sees every call and can answer it.
+ */
+export const callOverRequests = (page: Page) =>
+  page.routeWebSocket(/\/api\/calls/, (socket) => socket.close());
+
 /** Picks an option of the app's Select by value. */
 export async function choose(select: Locator, value: string) {
   await select.click();

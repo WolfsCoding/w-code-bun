@@ -21,8 +21,12 @@ serveProjectFiles({
 });
 // A browser cannot send an Authorization header with a WebSocket.
 const protocols = ["w-code", token || "none"];
+let signingOut = false;
 /** Forgets a paired device's session, which has ended, and asks for a new code. */
 function signedOut() {
+  // Each socket and each open request says so.
+  if (signingOut) return;
+  signingOut = true;
   sessionStorage.removeItem("session");
   localStorage.removeItem("device");
   location.replace("/pair");

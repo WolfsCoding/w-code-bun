@@ -6,7 +6,7 @@ import { mkdir, realpath, rm } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 import assert from "node:assert/strict";
 import { fixture, keepProjectOrder } from "@w-code/testing/fixture";
-import { tip } from "@w-code/testing/ui";
+import { callOverRequests, tip } from "@w-code/testing/ui";
 import { startHost } from "@w-code/server";
 import { runAgentWith } from "@w-code/agents";
 import { createThread } from "../../../src/app/state";
@@ -64,6 +64,7 @@ const errors: string[] = [];
 async function open(url: string, clock = false) {
   const page = await browser.newPage({ viewport: { width: 1450, height: 850 } });
   page.setDefaultTimeout(6000);
+  await callOverRequests(page);
   if (clock) await page.clock.install();
   page.on("pageerror", (error) => errors.push(error.message));
   await page.route("**/api/init", async (route) => {
