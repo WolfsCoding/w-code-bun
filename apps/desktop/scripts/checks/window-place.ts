@@ -52,6 +52,11 @@ try {
     assert.ok(x < 20_000, "A place on a screen that is gone is not used");
     window.close();
   });
+  // Opened again while the closed app is still ending.
+  const closing = (app = await openApp(profile, { WCB_FOLDER: root }));
+  closing.close();
+  await run(async (window) => window.close());
+  await closing.ended();
   console.log("The window opens where it was closed.");
 } finally {
   app?.stop();
