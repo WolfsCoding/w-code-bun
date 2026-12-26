@@ -176,13 +176,18 @@ const commands: Record<string, () => Promise<unknown>> = {
       say(`Added ${name} (${root}).`);
     }
     const { url, kind } = await control(profile, "window");
-    if (kind === "app") say("W Code is open in its own window.");
-    else browse(url);
+    if (kind === "app") {
+      await control(profile, "show");
+      say("W Code is open in its own window.");
+    } else browse(url);
   },
   async stop() {
     const state = await running();
     if (!state) return say("W Code is not running.");
-    if (state.kind === "app") throw Error("W Code runs in its window. Close that window instead.");
+    if (state.kind === "app")
+      throw Error(
+        "W Code runs in its window. Close that window instead, or choose Quit in its File menu if closing only hides it.",
+      );
     if (state.kind === "service")
       throw Error("The background service would start it again. Use: w-code service uninstall");
     await stop(state);

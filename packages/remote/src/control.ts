@@ -10,6 +10,8 @@ export type ControlMethods = {
   /** `running` counts the turns agents work on. */
   status: () => AccessReply & { pid: number; running: number; kind: HostKind };
   access: (action: AccessAction) => AccessReply;
+  /** Brings the window of the app to the front, also from the tray. False when there is none. */
+  show: () => boolean;
   /** The private address of the host's workbench. */
   window: () => { url: string; kind: HostKind };
   /** Adds a folder to the project list. */

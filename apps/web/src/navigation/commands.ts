@@ -23,6 +23,7 @@ import {
   PanelLeft,
   PanelRight,
   PanelTop,
+  Power,
   Redo2,
   Replace,
   RotateCcwSquare,
@@ -53,6 +54,8 @@ export type NavigationTools = {
   browser?: { run: () => void; active: boolean };
   connect?: () => void;
   usage?: () => void;
+  /** Ends the app. Absent where closing the window does that. */
+  quit?: () => void;
   /** Only where the window can show a custom frontend. Without one there is nothing to restore. */
   frontend?: { use: () => void; restore?: () => void };
 };
@@ -131,6 +134,7 @@ export function navigationMenus(o: Options): Menu[] {
             ]
           : []),
         [[Settings, "Settings", () => view("Settings"), shownKey("settings")]],
+        ...(tools.quit ? [[[Power, "Quit", tools.quit]] as Action[]] : []),
       ],
     },
   ];

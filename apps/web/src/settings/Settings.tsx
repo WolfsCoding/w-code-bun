@@ -168,6 +168,7 @@ export function Settings({
   const context: Context = {
     desktop: info.desktop,
     snapShots: !!info.snapShots,
+    windows: info.windows,
     mac,
     scope: selected,
     preferences: resolvePreferences(controller.stored, selected),

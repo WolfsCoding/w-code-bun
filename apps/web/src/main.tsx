@@ -2034,6 +2034,7 @@ export function Workbench({ info }: { info: Info }) {
       s && browser.enabled ? { run: () => toggleBrowser(), active: browser.shown && !page } : undefined,
     connect: () => view("W Connect"),
     usage: () => showUsage(!usageOpen),
+    quit: info.windows && preferences.closeToTray ? () => void call("quit").catch(report) : undefined,
     frontend: info.frontend && {
       use: () => void call("useFrontend").catch(report),
       restore: info.frontend.saved ? () => void call("restoreFrontend").catch(report) : undefined,

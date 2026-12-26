@@ -38,6 +38,8 @@ export type RemoteOptions = {
   /** Shows another machine's workbench in a window of its own. */
   openMachine?: (url: string, title: string) => void;
   now?: () => number;
+  /** Brings the window of the app to the front. */
+  show?: () => void;
   /** Ends the process, for a host that is one. */
   stop?: () => void;
   bind?: GatewayDeps["bind"];

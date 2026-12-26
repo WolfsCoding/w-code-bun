@@ -84,6 +84,8 @@ export type Context = {
   desktop: boolean;
   mac: boolean;
   snapShots?: boolean;
+  /** The window of the Windows app. */
+  windows?: boolean;
   scope: Scope;
   preferences: Preferences;
 };
@@ -262,6 +264,20 @@ export const pages: Partial<Record<Page, Section[]>> = {
           title: "In-app notifications",
           description:
             "Show a toast when another thread finishes, fails or needs you while this app has focus.",
+        },
+      ],
+    },
+    {
+      title: "Window",
+      fields: [
+        {
+          kind: "switch",
+          id: "closeToTray",
+          title: "Keep running when the window closes",
+          description:
+            "Closing the window hides it, and agents and terminals keep working. Click the W Code icon in the notification area of the taskbar to open it again. Quit is in the File menu.",
+          terms: "tray background minimize hide quit exit system icon",
+          when: ({ windows }) => !!windows,
         },
       ],
     },
@@ -628,6 +644,20 @@ export const pages: Partial<Record<Page, Section[]>> = {
       ],
     },
     {
+      title: "Files",
+      fields: [
+        {
+          kind: "choice",
+          id: "fileLinks",
+          title: "Open file links in",
+          description:
+            "Where a click on a file in a reply shows it. Files the dialog cannot show open in the editor.",
+          options: { dialog: "Dialog", editor: "Editor" },
+          terms: "viewer preview link click path",
+        },
+      ],
+    },
+    {
       title: "Opening threads",
       fields: [
         {
@@ -643,20 +673,6 @@ export const pages: Partial<Record<Page, Section[]>> = {
       title: "Activity",
       fields: [
         {
-    {
-      title: "Files",
-      fields: [
-        {
-          kind: "choice",
-          id: "fileLinks",
-          title: "Open file links in",
-          description:
-            "Where a click on a file in a reply shows it. Files the dialog cannot show open in the editor.",
-          options: { dialog: "Dialog", editor: "Editor" },
-          terms: "viewer preview link click path",
-        },
-      ],
-    },
           kind: "choice",
           id: "toolCalls",
           title: "Tool calls in chat",

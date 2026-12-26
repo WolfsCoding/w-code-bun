@@ -176,6 +176,8 @@ export type Preferences = {
   branchNaming: BranchNaming;
   branchInstructions: string;
   branchPrefix: string;
+  /** Closing the window keeps the app and its agents running behind an icon. Only on Windows. */
+  closeToTray: boolean;
   keepAwake: boolean;
   continueAfterRestart: boolean;
   resumeAfterLimits: boolean;
@@ -244,9 +246,9 @@ export const defaults: Preferences = {
   terminalShells: [],
   sendShortcut: "enter",
   followUpBehavior: "steer",
+  fileLinks: "dialog",
   resizeImages: true,
   skillsInSlashMenu: true,
-  fileLinks: "dialog",
   disabledSkills: [],
   onePasswordAccount: "",
   openAtLastMessage: false,
@@ -324,6 +326,7 @@ export const defaults: Preferences = {
   branchNaming: "static",
   branchInstructions: "",
   branchPrefix: "",
+  closeToTray: false,
   keepAwake: true,
   continueAfterRestart: true,
   resumeAfterLimits: true,

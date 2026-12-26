@@ -7,7 +7,7 @@ import { delimiter, join } from "node:path";
 import { fakeProgram } from "@w-code/agents/fixtures/program";
 import { fixture } from "@w-code/testing/fixture";
 import { discard, eventually, openApp } from "../nativeWindow";
-import { terminalPage } from "@w-code/testing/terminalPage";
+import { promptIn, terminalPage } from "@w-code/testing/terminalPage";
 import { tip } from "@w-code/testing/ui";
 
 const { profile, root } = await fixture();
@@ -28,14 +28,14 @@ try {
   {
     const { window, page, output } = await start();
     await page.keyboard.press(openTerminal);
-    await output("orbit>");
+    await output(promptIn("orbit"));
     window.close();
     await window.ended();
   }
   {
     const { window, page, command, output } = await start();
     await page.keyboard.press(openTerminal);
-    await output("orbit>");
+    await output(promptIn("orbit"));
     await command("ping.exe -n 60 127.0.0.1");
     await output("127.0.0.1:");
     const draft = page.getByLabel("Message agent");
