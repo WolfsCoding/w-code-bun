@@ -431,6 +431,7 @@ test("what Claude asks the user holds no secret, and Claude gets its own input b
     {
       ...{ id: "Bash", name: "Command", detail: "curl -H notes:•••• tracker:••••" },
       ...{ session: "this exact command", grant: expect.stringMatching(/^[0-9a-f]{64}$/) },
+      feedback: true,
     },
     {
       id: "AskUserQuestion",
