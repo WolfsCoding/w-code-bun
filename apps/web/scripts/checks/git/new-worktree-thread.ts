@@ -194,7 +194,9 @@ try {
       response
         .request()
         .postDataJSON()[0]
-        .threads.filter((thread: Thread) => thread.worktree).length === 4,
+        .threads.some(
+          ({ worktree, messages }: Thread) => worktree && messages[0]?.text === "Pin a project",
+        ),
   );
   await send("Pin a project");
   assert.equal(git("rev-parse", branchOf((await ran.promise).cwd)), git("rev-parse", "stable"));
