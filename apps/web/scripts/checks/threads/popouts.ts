@@ -113,9 +113,10 @@ try {
   // Its answer was read in its own window.
   assert.equal(await main.locator(".threadbar").getByText("Done").count(), 1);
 
-  // A file opens next to its thread in the main window.
+  // A file goes on to the editor next to its thread in the main window.
   const shownBefore = mainShown;
   await popped.locator(".chat-log").getByText("the tags").click();
+  await popped.locator(".chat-viewer").getByRole("button", { name: "Open in editor" }).click();
   await placeholder.waitFor();
   await main.locator(".tab.active", { hasText: "project.ts" }).waitFor();
   assert.equal(mainShown, shownBefore + 1);
