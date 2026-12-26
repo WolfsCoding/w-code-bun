@@ -712,8 +712,11 @@ export function Timeline({
   }
   function scrolled(el: HTMLDivElement) {
     if (el.scrollTop !== top.current) opened.current = undefined;
-    // The event of our own scroll can come after more text. Only going up leaves the end.
-    if (!pinned.current || el.scrollTop < top.current) updatePosition(el);
+    // The event of our own scroll can come after more text. Only going up leaves the end, even by
+    // a little: the next text would pull a slow scroll back.
+    const up = el.scrollTop < top.current;
+    if (!pinned.current || up) updatePosition(el);
+    if (up) pinned.current = el.scrollHeight - el.clientHeight - el.scrollTop < 2;
   }
   useLayoutEffect(() => {
     if (pinned.current) bottom();
