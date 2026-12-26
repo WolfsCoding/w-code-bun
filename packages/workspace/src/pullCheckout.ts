@@ -100,6 +100,9 @@ export async function checkoutPull(
     });
 
   const trees = await checkouts(root);
+  // Git keeps a branch reserved for a worktree whose folder was deleted by hand.
+  const gone = trees.find((tree) => tree.branch === branch && tree.status === "Missing");
+  if (gone && !gone.locked) await run(root, "worktree", "remove", "--", gone.path);
   const open = trees.find((tree) => tree.branch === branch && !tree.unavailable);
   if (place === "worktree" && open && same(open.path, trees[0].path))
     throw Error(
