@@ -29,6 +29,15 @@ test("finds the user's and the projects' skills with every name an agent knows t
   expect(await findSkills(undefined, [])).toEqual([]);
 });
 
+test("reads headers that Claude Code takes although they are no valid YAML", async () => {
+  await skill(".claude/skills/a", "---\nname: ask\ndescription: Use when: asked\r\n---\n");
+  await skill(".claude/skills/b", '---\nargument-hint: [file] [mode]\ndescription: "Reads it"\n---\n');
+  expect(await findSkills(agentConfigs({}, home), [])).toEqual([
+    { names: ["a"], description: "Use when: asked", agent: "claude" },
+    { names: ["b"], description: "Reads it", agent: "claude" },
+  ]);
+});
+
 test("follows the folders the agents were given", () => {
   expect(agentConfigs({ CLAUDE_CONFIG_DIR: "/c", CODEX_HOME: "/x" }, home)).toEqual({
     claude: { servers: join("/c", ".claude.json"), skills: [join("/c", "skills")] },
