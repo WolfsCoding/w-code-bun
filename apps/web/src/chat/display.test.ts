@@ -25,6 +25,12 @@ test("streaming holds back unfinished text only while the agent works", () => {
   expect(streamedMessage(reply, "Streaming…", live)).toBe(reply);
   expect(streamedMessage(reply, "Streaming…", paragraph).text).toBe("First.");
   expect(streamedMessage({ ...reply, text: "One" }, "Streaming…", paragraph).text).toBe("");
+  // The agent went on to a tool, and what was shown for it stays when more text follows.
+  expect(streamedMessage(reply, "Working…", paragraph)).toBe(reply);
+  const longer = { ...reply, text: reply.text + " open" };
+  expect(streamedMessage(longer, "Streaming…", paragraph, reply.text).text).toBe(reply.text);
+  const progress = { ...reply, text: "", workMessages: [{ stepIndex: 2, text: "Now the" }] };
+  expect(streamedMessage(progress, "Streaming…", paragraph).workMessages).toEqual([]);
   expect(streamedMessage(reply, "Working…", turn)).toMatchObject({ text: "", steps: reply.steps });
   expect(streamedMessage(reply, "Working…", { ...live, toolCalls: "zen" }).text).toBe("");
   for (const busy of [undefined, "", "Needs approval", "Waiting for input"])

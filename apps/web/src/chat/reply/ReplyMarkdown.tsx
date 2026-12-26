@@ -261,16 +261,19 @@ export function ReplyMarkdown({
   actions,
   className = "",
   written,
+  arriving,
 }: {
   text: string;
   actions: ReplyActions;
   className?: string;
   written?: boolean;
+  /** Fades in each block that is added. */
+  arriving?: boolean;
 }) {
   const [gallery, setGallery] = useState<Gallery | null>(null);
   return (
     <FileLinks actions={actions}>
-      <div className={className + " chat-markdown"}>
+      <div className={className + " chat-markdown"} data-arriving={arriving || undefined}>
         <ActionsContext value={actions}>
           <GalleryContext value={setGallery}>
             {splitBlocks(text).map((source, index) => (

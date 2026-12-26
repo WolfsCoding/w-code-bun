@@ -18,12 +18,13 @@ export function commandText(detail: string) {
   );
 }
 
-export function runningCommand(command: string) {
+export function liveCommand(command: string, running: boolean) {
   const first = command.match(/^(?:"([^"]+)"|'([^']+)'|([^\s;&|<>]+))(?=$|[\s;&|<>])/);
   const program = (first?.[1] ?? first?.[2] ?? first?.[3])?.split(/[\\/]/).at(-1);
+  const verb = running ? "Running " : "Ran ";
   if (!program || !/^[\w][\w.+-]*$/.test(program) || /^(cd|env|export|set|sudo|exec)$/i.test(program))
-    return "Running command";
-  return "Running " + program;
+    return verb + "command";
+  return verb + program;
 }
 
 export function commandFailure(exitCode?: number) {
@@ -34,7 +35,8 @@ export function commandFailure(exitCode?: number) {
 export const waitingForCommand = "Waiting for a command";
 
 // A settled tool can stay live only while it is the last entry in the turn.
-// Later messages don't affect operations that are actually still running.
+// Later messages don't affect operations that are actually still running. Thinking
+// between two tools stays in their line, so nothing moves.
 export function liveActivity(items: WorkItem[] | undefined, busy?: string, trailingAnswer = false) {
   const liveIds = new Set<string>();
   if (!busy || ["Needs approval", "Waiting for input", waitingForCommand].includes(busy))
@@ -45,7 +47,7 @@ export function liveActivity(items: WorkItem[] | undefined, busy?: string, trail
   const last = trailingAnswer ? undefined : items?.at(-1);
   if (
     !liveIds.size &&
-    busy === "Working…" &&
+    busy !== "Streaming…" &&
     last &&
     "status" in last &&
     !isPreparation(last) &&

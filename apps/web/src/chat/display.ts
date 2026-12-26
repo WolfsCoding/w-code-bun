@@ -1,6 +1,7 @@
 import type { Preferences } from "@w-code/preferences";
 import type { Message } from "@w-code/contracts";
 import { saidDuring, sentMessage } from "@w-code/contracts/sent";
+import { finishedText } from "./reply/blocks";
 import { staysInSight, toolLabel, type WorkItem } from "./toolGroups";
 import { isPreparation, isUserStop, waitingForCommand } from "./work";
 
@@ -8,11 +9,22 @@ type ToolCalls = Preferences["toolCalls"];
 export const isPending = (busy?: string) =>
   busy === "Needs approval" || busy === "Waiting for input" || busy === waitingForCommand;
 
-/** The part of a running reply the response streaming setting lets through. */
+/** The text of a running reply that can still grow. */
+export function openText({ text, steps = [], workMessages, answerWorkIndex }: Message) {
+  if (text && answerWorkIndex === undefined) return text;
+  const last = workMessages?.at(-1);
+  return last && !last.steer && last.stepIndex >= steps.length ? last.text : "";
+}
+
+/**
+ * The part of a running reply the response streaming setting lets through. `shown` is the open text
+ * of it that is already on screen.
+ */
 export function streamedMessage(
   message: Message,
   busy: string | undefined,
   { streaming, toolCalls }: Pick<Preferences, "streaming" | "toolCalls">,
+  shown = "",
 ): Message {
   // A question often refers to the text above it.
   if (message.role !== "assistant" || !busy || isPending(busy)) return message;
@@ -21,19 +33,17 @@ export function streamedMessage(
     return { ...message, text: "", workMessages: message.workMessages?.filter((item) => item.steer) };
   // Text can still turn out to be progress, so Zen holds it back until the turn ends.
   if (toolCalls === "zen") return { ...message, text: "" };
-  if (streaming === "live") return message;
-  const finished = (text: string) => text.slice(0, Math.max(0, text.lastIndexOf("\n\n")));
-  const { text, steps = [], workMessages } = message;
-  const last = workMessages?.at(-1);
-  // Progress ends once the answer or another tool follows it.
-  const open = last && !last.steer && !text && last.stepIndex >= steps.length;
-  return {
-    ...message,
-    text: finished(text),
-    workMessages: open
-      ? [...workMessages!.slice(0, -1), { ...last, text: finished(last.text) }]
-      : workMessages,
-  };
+  // The agent went on to something else, so what it wrote is all there is for now.
+  if (streaming === "live" || busy !== "Streaming…") return message;
+  const whole = openText(message);
+  const finished = finishedText(whole);
+  const text = shown.length > finished.length && whole.startsWith(shown) ? shown : finished;
+  const { workMessages, answerWorkIndex } = message;
+  if (!whole) return message;
+  if (message.text && answerWorkIndex === undefined) return { ...message, text };
+  const before = workMessages!.slice(0, -1);
+  const last = workMessages!.at(-1)!;
+  return { ...message, workMessages: text ? [...before, { ...last, text }] : before };
 }
 
 /** The work items the tool call setting shows. */

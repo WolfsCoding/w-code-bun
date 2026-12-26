@@ -302,7 +302,7 @@ export const defaults: Preferences = {
   devices: false,
   agentDevices: false,
   deviceMachines: [],
-  streaming: "live",
+  streaming: "paragraph",
   textProvider: "thread",
   codexTextModel: "",
   claudeTextModel: "",

@@ -117,7 +117,12 @@ test("lone live operations expand, completed reads flatten, and edits keep their
   expect(summarizeTools([edit])).toEqual({ icon: "edit", text: "Changed 1 file" });
   expect(toolLabel(edit)).toEqual({ icon: "edit", verb: "Edited", detail: "search.ts" });
   expect(toolLabel(edit, true).verb).toBe("Editing");
-  expect(toolLabel(read)).toEqual({ icon: "tool", verb: "Used", detail: "Read search.ts" });
+  expect(toolLabel(read)).toEqual({ icon: "read", verb: "Read", detail: "search.ts" });
+  expect(toolLabel({ ...read, name: "mcp__issues__list_open", detail: undefined })).toEqual({
+    icon: "tool",
+    verb: "Used",
+    detail: "issues list open",
+  });
   expect(toolLabel({ ...read, name: "Grep" })).toEqual({
     icon: "search",
     verb: "Searched",
@@ -155,7 +160,7 @@ test("failed final tool moves Thinking into its group only while waiting for the
   }
 });
 
-test("summaries retain first-use order, distinct paths, and specific actions over generic tools", () => {
+test("summaries retain first-use order, distinct paths, and changes over lookups over generic tools", () => {
   const edit: ToolStep = {
     id: "edit",
     name: "Edit",
@@ -169,7 +174,7 @@ test("summaries retain first-use order, distinct paths, and specific actions ove
   expect(summarizeTools([edit, repeat])).toEqual({ icon: "edit", text: "Changed 2 files" });
   expect(summarizeTools([read, command])).toEqual({
     icon: "mixed",
-    text: "Used 1 tool and ran 1 command",
+    text: "Read 1 file and ran 1 command",
   });
   expect(summarizeTools([read, repeat, command]).text).toBe(
     "Changed 1 file, ran 1 command, and performed 1 other action",
@@ -177,7 +182,7 @@ test("summaries retain first-use order, distinct paths, and specific actions ove
   expect(summarizeTools([command, failure])).toEqual({ icon: "command", text: "Ran 2 commands" });
   expect(
     summarizeTools([read, { ...read, name: "Glob" }, { ...read, name: "Search" }, command]).text,
-  ).toBe("Searched code 1 time, searched the web 1 time, and performed 2 other actions");
+  ).toBe("Read 1 file, ran 1 command, and performed 2 other actions");
 });
 
 test("a message sent into the turn stays outside the work fold, where it was sent", () => {

@@ -6,30 +6,31 @@ import {
   completedText,
   isUserStop,
   liveActivity,
+  liveCommand,
   liveDuration,
-  runningCommand,
   stepDetails,
   transcriptRows,
   workDuration,
 } from "./work";
 
 test("command labels use the reported program, command and exit status", () => {
-  expect(runningCommand("bun test")).toBe("Running bun");
-  expect(runningCommand("/usr/local/bin/rg -l query")).toBe("Running rg");
-  expect(runningCommand('"C:\\Program Files\\Bun\\bun.exe" test')).toBe("Running bun.exe");
+  expect(liveCommand("bun test", true)).toBe("Running bun");
+  expect(liveCommand("/usr/local/bin/rg -l query", true)).toBe("Running rg");
+  expect(liveCommand('"C:\\Program Files\\Bun\\bun.exe" test', true)).toBe("Running bun.exe");
+  expect(liveCommand("bun test", false)).toBe("Ran bun");
   expect(commandText('/bin/bash -lc "bun test"')).toBe("bun test");
   expect(commandText("pwsh -NoProfile -Command 'bun test'")).toBe("bun test");
   expect(commandText("sh -c 'bun test' && echo done")).toBe("sh -c 'bun test' && echo done");
   expect(commandText("echo \x1b[0m")).toBe("echo ␛[0m");
-  expect(runningCommand("")).toBe("Running command");
-  expect(runningCommand("KEY=secret bun test")).toBe("Running command");
+  expect(liveCommand("", true)).toBe("Running command");
+  expect(liveCommand("KEY=secret bun test", true)).toBe("Running command");
   expect(commandFailure(1)).toBe("Exit 1");
   expect(commandFailure(-1)).toBe("Exit -1");
   expect(commandFailure(0)).toBe("Failed");
   expect(commandFailure()).toBe("Failed");
 });
 
-test("the last completed command stays live only during the tool wait", () => {
+test("the last completed command stays live until the agent goes on", () => {
   const command = { id: "c", name: "Command", status: "completed", exitCode: 0 } as const;
   const pending = { id: "r", name: "Read", status: "running" } as const;
   const idle = { liveIds: new Set<string>(), thinking: true };
@@ -42,7 +43,7 @@ test("the last completed command stays live only during the tool wait", () => {
     thinking: false,
   });
   expect(liveActivity([{ ...command, id: "workspace-preparation:1" }], working)).toEqual(idle);
-  expect(liveActivity([command], "Thinking")).toEqual(idle);
+  expect(liveActivity([command], "Thinking").liveIds).toEqual(new Set(["c"]));
   expect(liveActivity([command], "Streaming…")).toEqual(quiet);
   for (const busy of ["Needs approval", "Waiting for input", undefined]) {
     expect(liveActivity([command], busy)).toEqual(quiet);
