@@ -163,7 +163,11 @@ try {
   // Another screen in between loses no answer.
   await button(phone, "Back").click();
   await row("Improve project search").click();
+  // An option takes the place of a typed answer, which then stands in the message.
+  await phone.getByLabel("Answer to: Where should the filter go?").fill("Next to the title");
   await phone.getByText("2 of 2").waitFor();
+  assert.equal(await message.inputValue(), "Next to the title");
+  await message.fill("");
   await phone.getByLabel("Answer to: What is it called?").fill("Finder");
   await button(phone, "Send answer").click();
   await phone.getByText("Finder goes into the Menu.").waitFor();

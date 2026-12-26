@@ -111,6 +111,9 @@ export function Conversation(props: ScreenProps & { id: string; message?: number
               <Box style={styles.queuedText}>
                 <Files files={item.attachments ?? []} />
                 <Label lines={2}>{ownText(item.text, item.attachments ?? [])}</Label>
+          keep={(answer) =>
+            changeDraft(id, { text: [text.trimEnd(), answer].filter(Boolean).join("\n\n") })
+          }
               </Box>
               <Button style={kit.quiet} onPress={() => session.unqueue(id, item.id)}>
                 Remove
