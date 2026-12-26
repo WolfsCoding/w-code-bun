@@ -12,6 +12,7 @@ import type { AccessSnapshot, NetworkMode } from "@w-code/remote/types";
 import { runRelay } from "./relay";
 import { serve, stopWaiting } from "./serve";
 import { usageCommand, usageHelp, usageOptions, usageOptionsHelp } from "./usage";
+import { triageCommand, triageOptions } from "./triage";
 import { threadCommand, threadHelp, threadOptions, threadOptionsHelp } from "./thread";
 
 const help = `w-code: W Code without its window, and access from other devices
@@ -31,6 +32,8 @@ const help = `w-code: W Code without its window, and access from other devices
   w-code pair                     Show a code that lets one device in
   w-code devices                   List paired devices
   w-code revoke <id>|--all         End a device's access
+
+  w-code triage [--agent <name>]   Let an agent look into a problem with W Code, in this terminal
 
   w-code service install           Start W Code at sign-in and keep it running
   w-code service status|restart|uninstall
@@ -62,6 +65,7 @@ const { values, positionals } = parseArgs({
     help: { type: "boolean", short: "h" },
     ...threadOptions,
     ...usageOptions,
+    ...triageOptions,
   },
 });
 const [command = "help", ...rest] = positionals;
@@ -259,6 +263,11 @@ const commands: Record<string, () => Promise<unknown>> = {
     if (found.length !== 1) throw Error("Name one device by its id. List them with: w-code devices");
     await control(profile, "access", { type: "revoke", id: found[0].id });
     say(found[0].name + " is out.");
+  },
+  async triage() {
+    const state = await running().catch(() => undefined);
+    const host = state ? `runs as process ${state.pid}, started as ${state.kind}` : "does not answer";
+    await triageCommand(profile, host, values);
   },
   thread: () => threadCommand(profile, rest, values),
   usage: () => usageCommand(profile, rest, values),

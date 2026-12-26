@@ -336,7 +336,10 @@ test("a device cannot let others in or open dialogs on the computer", async () =
     "connect",
   ])
     expect(await (await remote(gateway, token, method, [""])).text()).toContain("Only W Code on that");
-  const { ws, opened } = socket(gateway.replace("http", "ws") + "/api/calls?page=phone", ["w-code", token]);
+  const { ws, opened } = socket(gateway.replace("http", "ws") + "/api/calls?page=phone", [
+    "w-code",
+    token,
+  ]);
   ws.binaryType = "arraybuffer";
   expect(await opened).toBeTrue();
   const refused = new Promise<string>((done) => {

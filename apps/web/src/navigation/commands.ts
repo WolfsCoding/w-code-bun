@@ -3,6 +3,7 @@ import {
   ArrowLeftRight,
   ArrowRight,
   Blocks,
+  Bug,
   ChartNoAxesColumn,
   Command,
   Ellipsis,
@@ -88,6 +89,8 @@ type Options = {
   switchAppearance: () => void;
   /** Starts a thread that belongs to no project. */
   withoutProject?: () => void;
+  /** Opens a thread in which an agent looks into a problem with W Code. */
+  triage?: () => void;
   commands: () => void;
   shortcuts: () => void;
 };
@@ -225,6 +228,7 @@ export function navigationMenus(o: Options): Menu[] {
         [Keyboard, "Keyboard Shortcuts", o.shortcuts],
         [Command, "Show All Commands", o.commands, shownKey("palette")],
       ],
+      ...(o.triage ? [[[Bug, "Triage an Issue", o.triage]] as Action[]] : []),
     ],
   });
   return menus;

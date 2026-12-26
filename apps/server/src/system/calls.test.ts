@@ -109,7 +109,8 @@ test("holds a large answer back while the page is slow, and lets go of one it st
         : new Response(new Uint8Array(8 * 1024 * 1024)),
   );
   calls.message(JSON.stringify({ id: 1, call: "large", args: [] }));
-  const received = () => sent.reduce((sum, { kind, data }) => sum + (kind === kinds.part ? data.length : 0), 0);
+  const received = () =>
+    sent.reduce((sum, { kind, data }) => sum + (kind === kinds.part ? data.length : 0), 0);
   while (sent.at(-1)?.kind !== kinds.end) {
     expect(waiting).toBeLessThan(2 * 1024 * 1024);
     waiting = 0;

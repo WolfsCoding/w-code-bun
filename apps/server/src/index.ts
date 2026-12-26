@@ -89,6 +89,7 @@ import { accountId, type AccountRef } from "@w-code/agents/accounts";
 import { cachedLimits, isLimitProvider, type ProviderLimits } from "@w-code/agents/limits";
 import { accountLimits, accountReset, accountStore } from "./agents/accounts";
 import { cliTools, requireCli, useCli } from "./agents/clis";
+import { prepareTriage } from "./system/triage";
 import { agentRegistry, installedAgent } from "./agents/registry";
 import { modelPrices } from "./usage/prices";
 import { generateText, TextError } from "@w-code/agents/textGeneration";
@@ -182,6 +183,7 @@ export type CustomFrontend =
   | { server: string; connected: boolean };
 import { liveSockets } from "./system/live";
 import { UnknownPage } from "@w-code/contracts/sync";
+import { triagePrompt } from "@w-code/contracts/triage";
 import { stateSync } from "./threads/sync";
 import { threadEdits } from "./threads/threadEdits";
 import { changeThread } from "./threads/changeThread";
@@ -294,6 +296,8 @@ export type HostOptions = {
   agentTools?: AgentTool[];
   /** The address themes are found at. Open VSX unless a test passes its own. */
   themeRegistry?: string;
+  /** Where Triage gets W Code's source from. */
+  source?: string;
   /** What memory and disks have left. The system is asked unless a test passes its own. */
   machine?: Partial<Machine>;
   /** The devices of this computer unless a test passes its own. */
@@ -1965,6 +1969,16 @@ export function startHost(options: HostOptions) {
               icon: { kind: "glyph", name: "message-square", color: "gray" },
             })!,
       );
+    },
+    async triage() {
+      requireBuiltin();
+      const { file } = await prepareTriage({
+        database: resolve(options.database),
+        host: `runs as process ${process.pid}, ${options.chooseFolder ? "in its window" : "without a window"}`,
+        inside: true,
+        repository: options.source,
+      });
+      return triagePrompt(file);
     },
     async ownFolder(id, title) {
       if (!ownFolders || typeof id !== "string" || typeof title !== "string")
