@@ -111,6 +111,22 @@ try {
   assert.match(prompts[3], /Look at both[\s\S]*"a.bin"[\s\S]*"b.bin"/);
   assert.equal(await draftOf(box), "");
 
+  // Files pasted in the meantime join the others, and the message waits for them too.
+  slowly();
+  await box.fill("Look at all");
+  await choose("first.bin");
+  await chat.getByText("Attaching…").waitFor();
+  await box.evaluate((node) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File(["\0second"], "second.bin"));
+    node.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  });
+  await box.press("Enter");
+  await held.getByText("Sending once 2 files are ready").waitFor();
+  arrive();
+  await done(5);
+  assert.match(prompts[4], /Look at all[\s\S]*"first.bin"[\s\S]*"second.bin"/);
+
   // Escape, Cancel and typing take it back.
   for (const back of [
     () => box.press("Escape"),
@@ -129,7 +145,7 @@ try {
     await tip(chat, "Remove attachment · c.bin").click();
   }
   assert.equal(await draftOf(box), "Not yet!");
-  assert.equal(prompts.length, 4);
+  assert.equal(prompts.length, 5);
 
   // It goes out although another thread is open by then.
   slowly();
@@ -141,9 +157,9 @@ try {
   await held.waitFor({ state: "detached" });
   arrive();
   await fromAfar.promise;
-  assert.match(prompts[4], /From afar[\s\S]*"d.bin"/);
+  assert.match(prompts[5], /From afar[\s\S]*"d.bin"/);
   await open("Improve project search");
-  await done(5);
+  await done(6);
   assert.equal(await draftOf(box), "");
 
   // A copy that fails sends nothing.
@@ -161,7 +177,7 @@ try {
   await chat.getByText("e.bin: There is not enough space on the disk.").waitFor();
   await held.waitFor({ state: "detached" });
   assert.equal(await draftOf(box), "With a broken file");
-  assert.equal(prompts.length, 5);
+  assert.equal(prompts.length, 6);
 
   // A dropped folder asks where it is. A file dropped with it is attached.
   const folder = join(await realpath(project.profile), "assets");

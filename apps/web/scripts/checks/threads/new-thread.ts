@@ -8,7 +8,7 @@ import { runAgentWith } from "@w-code/agents";
 import { startHost } from "@w-code/server";
 import type { AddedProject, State } from "@w-code/contracts";
 import { fixture, keepProjectOrder } from "@w-code/testing/fixture";
-import { draftOf } from "@w-code/testing/ui";
+import { draftOf, tip } from "@w-code/testing/ui";
 import { repoPath } from "@w-code/testing/repo";
 
 const shots = resolve("artifacts/new-thread");
@@ -219,8 +219,25 @@ try {
   // It can start without a project, and takes the message along.
   await composer.fill("plan a trip");
   await onBranch("launch");
-  await page.getByRole("button", { name: "or start without a project" }).click();
+  const away = page.getByRole("button", { name: "or start without a project" });
+  // While a file is attached it stays, or the file would miss it.
+  const attached = Promise.withResolvers<void>();
+  await page.route("**/api/attach?*", async (route) => {
+    await attached.promise;
+    await route.continue();
+  });
+  await page.getByRole("button", { name: "Attach files, folders or secrets" }).click();
+  await page
+    .getByLabel("Choose files")
+    .setInputFiles({ name: "map.bin", mimeType: "", buffer: Buffer.from("\0map") });
+  await page.getByText("Attaching…").waitFor();
+  await away.click();
+  await page.getByText("Wait for the files to finish attaching before moving this message.").waitFor();
+  attached.resolve();
+  await page.getByText("Attaching…").waitFor({ state: "detached" });
+  await away.click();
   await heading("What should we work on?").waitFor();
+  await tip(page, "Remove attachment · map.bin").click();
   assert.equal(await draftOf(composer), "plan a trip");
   assert.equal(await branch.count(), 0);
   const answered = saved(({ threads }) =>
