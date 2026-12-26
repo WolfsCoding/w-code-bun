@@ -58,11 +58,14 @@ const inlineDollars: Construct = {
   },
 };
 
-/** Reads `$x$`, `$$x$$`, `\(x\)` and `\[x\]` as math. */
-export function remarkMath(this: Processor) {
+/**
+ * Reads `$x$`, `$$x$$`, `\(x\)` and `\[x\]` as math. Without `brackets` the last two are escaped
+ * brackets, as they are on GitHub.
+ */
+export function remarkMath(this: Processor, { brackets = true } = {}) {
   const data = this.data();
-  (data.micromarkExtensions ??= []).push(math({ singleDollarTextMath: false }), {
-    text: { [dollar]: inlineDollars },
-  });
+  const { flow, text } = math({ singleDollarTextMath: false });
+  if (!brackets) for (const found of [flow, text]) delete found?.[backslash];
+  (data.micromarkExtensions ??= []).push({ flow, text }, { text: { [dollar]: inlineDollars } });
   (data.fromMarkdownExtensions ??= []).push(mathFromMarkdown());
 }
