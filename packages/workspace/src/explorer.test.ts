@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, symlinkSync, rmSync, existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { MAX_EXPLORER_FOLDERS } from "@w-code/contracts";
 import { Workspace } from ".";
 
 let sandbox: string, root: string, ws: Workspace;
@@ -23,6 +24,26 @@ test("expanded folders refresh together without sharing results with the next re
   expect(await ignored()).toEqual([true, false]);
   await ws.save(".gitignore", "second/*.ts\n", rules.version);
   expect(await ignored()).toEqual([false, true]);
+});
+
+test("a folder batch keeps errors local and checks current ignore rules and workspace boundaries", async () => {
+  expect(Bun.spawnSync(["git", "init", "-q"], { cwd: root }).exitCode).toBe(0);
+  const rules = await ws.save(".gitignore", "*.log\n", null);
+  await ws.save("src/a.log", "", null);
+  mkdirSync(join(root, "empty"));
+  symlinkSync(sandbox, join(root, "escape"), process.platform === "win32" ? "junction" : "dir");
+  const log = { path: "src/a.log", name: "a.log", directory: false };
+  const error = { error: expect.any(String) };
+  expect(await ws.exploreMany(["gone", "src", "../", "empty", "escape"])).toEqual([
+    error,
+    [{ ...log, ignored: true }],
+    error,
+    [],
+    error,
+  ]);
+  await ws.save(".gitignore", "", rules.version);
+  expect(await ws.exploreMany(["empty", "src"])).toEqual([[], [log]]);
+  await expect(ws.exploreMany(Array(MAX_EXPLORER_FOLDERS + 1).fill("src"))).rejects.toThrow();
 });
 
 test("rename moves subtrees without replacing existing entries, deletion takes the whole folder", async () => {

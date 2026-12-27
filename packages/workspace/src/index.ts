@@ -41,7 +41,7 @@ import { checkoutPullEffect, type PullCheckout } from "./pullCheckout";
 import { detectIndentation } from "@w-code/editor/model";
 import type { BranchAction, GitAction, GitScope, Repo, TurnChange } from "@w-code/contracts";
 import { changeEntry, explorerReader, findPathsEffect, listFilesEffect } from "./explorer";
-import type { ExplorerOperation } from "@w-code/contracts";
+import { MAX_EXPLORER_FOLDERS, type ExplorerOperation } from "@w-code/contracts";
 import { locateFiles } from "./locate";
 import type { SourceRequest } from "@w-code/contracts/sourceFiles";
 import { sourceFiles } from "./sourceFiles";
@@ -129,7 +129,19 @@ export class Workspace {
   }
 
   async explore(path: string) {
-    return this.explorer(await this.list(path));
+    return this.explorer(this.list(path));
+  }
+
+  async exploreMany(paths: string[]) {
+    if (
+      !Array.isArray(paths) ||
+      paths.length > MAX_EXPLORER_FOLDERS ||
+      paths.some((p) => typeof p !== "string")
+    )
+      throw Error("Invalid Explorer folder list");
+    return Promise.all(
+      paths.map((path) => this.explore(path).catch((error: Error) => ({ error: error.message }))),
+    );
   }
 
   async findPaths(query: string, showHidden = true) {

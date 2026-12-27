@@ -489,6 +489,7 @@ export type GitAction = { revision: string } & (
   | { kind: "commit"; message: string; options: CommitOptions }
 );
 export type ExplorerEntry = Entry & { ignored?: boolean };
+export const MAX_EXPLORER_FOLDERS = 64;
 export type ExplorerOperation =
   | { kind: "create"; path: string }
   | { kind: "mkdir"; path: string }
@@ -745,6 +746,8 @@ export type WorkspaceMethods = IssueMethods & {
   ) => { removed: string[]; resumeSessionAt?: string };
   list: (path: string) => Entry[];
   explore: (path: string) => ExplorerEntry[];
+  /** One result per requested folder, in order, even if a folder disappeared. */
+  exploreMany: (paths: string[]) => (ExplorerEntry[] | { error: string })[];
   findPaths: (query: string, showHidden?: boolean) => { entries: ExplorerEntry[]; truncated: boolean };
   files: () => { paths: string[]; truncated: boolean };
   changeEntry: (operation: ExplorerOperation) => boolean;

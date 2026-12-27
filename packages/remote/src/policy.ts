@@ -103,6 +103,7 @@ const allowed: Record<ClientScope, readonly string[]> = {
   files: [
     "list",
     "explore",
+    "exploreMany",
     "findPaths",
     "files",
     "read",

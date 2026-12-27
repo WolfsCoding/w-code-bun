@@ -1,11 +1,21 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useFileTree, useFileTreeSearch } from "@pierre/trees/react";
 import type { GitStatus, GitStatusEntry, FileTreeVisibleRow } from "@pierre/trees";
 import type { ExplorerEntry, Repo } from "@w-code/contracts";
 import { useWorkspace } from "../app/workspace";
 import { arrange, compareRows, iconName, type Arrange, type PlacedRow } from "./arrange";
 import { fileIcon, folderIcon } from "./icons";
-import { bare, parent, refinePaths, treePath, within, type PathMatches } from "./paths";
+import { folderReader } from "./readFolders";
+import {
+  bare,
+  parent,
+  refinePaths,
+  sameListing,
+  searchPaths,
+  treePath,
+  within,
+  type PathMatches,
+} from "./paths";
 import { PIERRE_TREE_ICONS, PIERRE_TREE_UNSAFE_CSS } from "./theme";
 
 function gitStatus(status: string): GitStatus {
@@ -39,9 +49,12 @@ export function useExplorerTree(
   arrangement: Arrange,
 ) {
   const ws = useWorkspace();
+  const readFolder = useMemo(() => folderReader(ws), [ws]);
   const storage = "wcode.explorer." + root;
   const [expanded] = useState(() => new Set(restored(storage)));
+  const [expansionVersion, expansionsChanged] = useState(0);
   const [listings] = useState(() => new Map<string, ExplorerEntry[]>());
+  const [listingVersion, listingsChanged] = useState(0);
   // Only the main tree has groups and nested files. `moved` leads from a file to its row there.
   const [placed] = useState(() => new Map<string, PlacedRow>());
   const [moved] = useState(() => new Map<string, string>());
@@ -72,9 +85,9 @@ export function useExplorerTree(
     [repo],
   );
   // The tree keeps the first render's callbacks, so they read the current values here.
-  const latest = useRef({ open, active, showHidden, showIgnored, chosen, arrangement, statuses });
+  const latest = useRef({ open, active, showHidden, showIgnored, chosen, arrangement });
   const [folderChanges] = useState(() => new Map<string, GitStatus>());
-  latest.current = { open, active, showHidden, showIgnored, chosen, arrangement, statuses };
+  latest.current = { open, active, showHidden, showIgnored, chosen, arrangement };
   const searching = Boolean(query.trim());
   const options = {
     paths: [],
@@ -112,17 +125,25 @@ export function useExplorerTree(
     return at.kind === "group" ? { path: at.folder, group: at.name } : at;
   }
   const rowOf = (path: string) => moved.get(path) ?? path;
+  const isFolder = (dir: string) => !placed.has(dir) && model.getItem(dir)?.isDirectory();
   function shown(entry: ExplorerEntry) {
     const { showHidden, showIgnored, chosen } = latest.current;
-    const hidden = entry.name.startsWith(".") || within(chosen, entry.path);
-    return (showHidden || !hidden) && (showIgnored || !entry.ignored);
+    return (
+      (showHidden || (!entry.name.startsWith(".") && !within(chosen, entry.path))) &&
+      (showIgnored || !entry.ignored)
+    );
   }
-  /** What is greyed out: ignored entries and those hidden by hand. */
-  const dimmed = () =>
-    [...listings.values()]
-      .flat()
-      .filter((e) => e.ignored || latest.current.chosen.has(e.path))
-      .map(treePath);
+  const { directories, dimmed } = useMemo(() => {
+    const directories: string[] = [];
+    const dimmed: string[] = [];
+    for (const entries of listings.values()) {
+      for (const entry of entries) {
+        if (entry.directory && !entry.ignored) directories.push(treePath(entry));
+        if (entry.ignored || chosen.has(entry.path)) dimmed.push(treePath(entry));
+      }
+    }
+    return { directories, dimmed };
+  }, [listingVersion, chosen]);
 
   const { model } = useFileTree({
     ...options,
@@ -138,14 +159,25 @@ export function useExplorerTree(
       remember();
     },
     renderRowDecoration: ({ item }) =>
-      loading.has(item.path) ? { icon: "w-tree-icon-loading", title: "Loading…" } : null,
+      loading.has(item.path) && !listings.has(item.path)
+        ? { icon: "w-tree-icon-loading", title: "Loading…" }
+        : null,
   });
   // A separate projection keeps temporary search ancestors out of the lazy directory cache.
   const { model: results } = useFileTree(options);
   const matches = useFileTreeSearch(results);
   const tree = searching ? results : model;
+  // A restore can finish dozens of folders in the same render. Apply expansion,
+  // refresh loading decorations and center the followed row once per render.
+  useLayoutEffect(() => {
+    if (!listingVersion && !errors.size) return;
+    if (expanded.size) model.setExpandedPaths([...expanded]);
+    model.setComposition(model.getComposition());
+    if (follow.current && model.getItem(rowOf(follow.current)))
+      model.scrollToPath(rowOf(follow.current), { focus: false, offset: "center" });
+  }, [listingVersion, errors.size]);
   function paintChanges() {
-    const rows = latest.current.statuses.map((entry) => ({ ...entry, path: rowOf(entry.path) }));
+    const rows = statuses.map((entry) => ({ ...entry, path: rowOf(entry.path) }));
     folderChanges.clear();
     for (const { path, status } of rows) {
       for (let dir = parent(path); dir; dir = parent(bare(dir))) {
@@ -155,19 +187,17 @@ export function useExplorerTree(
     }
     model.setGitStatus([
       ...rows,
-      ...dimmed().map((path) => ({ path: rowOf(path), status: "ignored" as const })),
+      ...dimmed.map((path) => ({ path: rowOf(path), status: "ignored" as const })),
     ]);
   }
 
-  /** Shows the entries of a folder that was read. Returns the groups and nesting files in it. */
+  /** Shows the entries of a folder that was read, including groups and nesting files. */
   function place(dir: string) {
     const direct = (path: string) => parent(bare(path)) === dir;
-    let changed = false;
     for (const [path, row] of moved) {
       if (!direct(path)) continue;
       moved.delete(path);
       placed.delete(row);
-      changed = true;
     }
     for (const [path, row] of placed)
       if (row.kind === "group" && row.folder === dir) placed.delete(path);
@@ -177,8 +207,6 @@ export function useExplorerTree(
       if (row.kind === "file") moved.set(row.path, path);
     }
     for (const [at, paths] of children) model.replaceChildren(at || null, { paths });
-    if (changed || rows.size) paintChanges();
-    return [...children.keys()].slice(1);
   }
   useEffect(() => {
     if (!listings.size) return;
@@ -194,7 +222,7 @@ export function useExplorerTree(
     }
     redraw((v) => v + 1);
   }, [arrangement]);
-  useEffect(paintChanges, [statuses, dimmed().join("\n")]);
+  useEffect(paintChanges, [statuses, dimmed, arrangement]);
   useEffect(() => results.setGitStatus(statuses), [statuses]);
   useEffect(() => {
     const paths = model.getSelectedPaths();
@@ -206,79 +234,95 @@ export function useExplorerTree(
   }, [active]);
 
   function remember() {
+    expansionsChanged((v) => v + 1);
+  }
+  useEffect(() => {
+    if (!expansionVersion) return;
     try {
       const paths = [...expanded].sort((a, b) => a.split("/").length - b.split("/").length);
       localStorage.setItem(storage, JSON.stringify(paths.slice(0, 100)));
     } catch {
       /* Storage can be disabled. */
     }
-    redraw((v) => v + 1);
-  }
+  }, [expansionVersion]);
 
   function load(dir: string, chain = 0, force = false): Promise<void> {
     const running = loading.get(dir);
     if (running) return running;
     if (!force && listings.has(dir)) return Promise.resolve();
-    const request = ws
-      .call("explore", bare(dir))
-      .then((listed) => {
+    // Read ancestors together so the host can batch Git checks. Install parents first,
+    // even when a child arrives earlier or its parent turns out to be hidden.
+    const parentReady = dir ? loading.get(parent(bare(dir))) : undefined;
+    const request = Promise.all([readFolder(bare(dir)), parentReady])
+      .then(([listed]) => {
         // After a refresh, whoever waits for this folder waits for the newer request.
         if (loading.get(dir) !== request) return loading.get(dir);
-        if (dir && !model.getItem(dir)) return;
+        if (dir && !isFolder(dir)) return;
         const entries = listed.filter(shown);
-        const current = new Set(entries.map(treePath));
-        for (const previous of listings.get(dir) ?? []) {
-          const path = treePath(previous);
-          if (!previous.directory || current.has(path)) continue;
-          for (const cache of [listings, placed, moved, loading, errors, expanded])
-            for (const key of cache.keys()) if (key.startsWith(path)) cache.delete(key);
+        errors.delete(dir);
+        const previousEntries = listings.get(dir);
+        if (sameListing(previousEntries, entries)) return;
+        const previousSize = expanded.size;
+        if (previousEntries) {
+          const current = new Set(entries.map(treePath));
+          for (const previous of previousEntries) {
+            const path = treePath(previous);
+            if (!previous.directory || current.has(path)) continue;
+            for (const cache of [listings, placed, moved, loading, errors, expanded])
+              for (const key of cache.keys()) if (key.startsWith(path)) cache.delete(key);
+          }
         }
         listings.set(dir, entries);
-        errors.delete(dir);
+        listingsChanged((v) => v + 1);
         syncing.current = true;
         try {
-          const folders = place(dir);
-          const opening = entries.filter(
-            (e) =>
-              e.directory && ((expandAll.current && !e.ignored) || (chain > 0 && entries.length === 1)),
-          );
-          for (const entry of opening) expanded.add(treePath(entry));
-          if ([...folders, ...current].some((path) => path.endsWith("/") && expanded.has(path)))
-            model.setExpandedPaths([...expanded]);
+          place(dir);
           for (const entry of entries) {
+            if (!entry.directory) continue;
             const path = treePath(entry);
-            if (entry.directory && expanded.has(path)) void load(path, Math.max(0, chain - 1));
+            if ((expandAll.current && !entry.ignored) || (chain > 0 && entries.length === 1))
+              expanded.add(path);
+            if (expanded.has(path)) void load(path, Math.max(0, chain - 1));
           }
-          if (follow.current && model.getItem(rowOf(follow.current)))
-            model.scrollToPath(rowOf(follow.current), { focus: false, offset: "center" });
+          if (expanded.size !== previousSize || expandAll.current) remember();
         } finally {
           syncing.current = false;
         }
       })
-      .catch((error) => {
-        if (loading.get(dir) === request) errors.set(dir, String(error.message));
+      .catch(async (error) => {
+        await parentReady;
+        if (loading.get(dir) === request && (!dir || isFolder(dir))) {
+          errors.set(dir, String(error.message));
+          redraw((v) => v + 1);
+        }
       })
       .finally(() => {
-        if (loading.get(dir) === request) {
-          loading.delete(dir);
-          model.setComposition(model.getComposition());
-          remember();
-        }
+        if (loading.get(dir) !== request) return;
+        loading.delete(dir);
+        if (!loading.size) redraw((v) => v + 1);
       });
     loading.set(dir, request);
-    redraw((v) => v + 1);
+    if (loading.size === 1) redraw((v) => v + 1);
     return request;
   }
 
+  useEffect(() => () => loading.clear(), []);
   useEffect(() => {
     // Old responses must not repopulate renamed or deleted directories.
+    const retry = [...loading.keys(), ...errors.keys()];
     loading.clear();
     errors.clear();
+    if (retry.length) redraw((v) => v + 1);
     void load("", 0, true);
     for (const dir of listings.keys()) if (dir) void load(dir, 0, true);
-    return () => {
-      loading.clear();
-    };
+    for (const dir of retry) if (dir) void load(dir);
+    // Saved expansions are shallowest first. Only prefetch down an open branch.
+    // The parent listing decides whether each row still represents a real folder.
+    if (!listings.size) {
+      for (const dir of expanded) {
+        if (dir.endsWith("/") && loading.has(parent(bare(dir)))) void load(dir);
+      }
+    }
   }, [revision, showHidden, showIgnored, chosenKey]);
 
   // The split editor dispatches tab clicks directly. Clicking the current tab leaves
@@ -307,20 +351,21 @@ export function useExplorerTree(
     let cancelled = false;
     async function reveal() {
       if (active) updateQuery("");
-      await load("");
+      const ancestors: string[] = [];
       for (let end = active.indexOf("/"); end >= 0; end = active.indexOf("/", end + 1)) {
-        const path = active.slice(0, end + 1);
-        if (cancelled || !model.getItem(path)) return;
-        expanded.add(path);
-        model.setExpandedPaths([...expanded]);
-        await load(path);
+        ancestors.push(active.slice(0, end + 1));
       }
+      await Promise.all(["", ...ancestors].map((dir) => load(dir)));
       if (cancelled) return;
       const row = rowOf(active);
       syncing.current = true;
       try {
+        for (const path of ancestors) {
+          if (!isFolder(path)) break;
+          expanded.add(path);
+        }
         for (let at = parent(bare(row)); placed.has(at); at = parent(bare(at))) expanded.add(at);
-        if (row !== active) model.setExpandedPaths([...expanded]);
+        if (ancestors.length || row !== active) model.setExpandedPaths([...expanded]);
         for (const path of model.getSelectedPaths()) model.getItem(path)?.deselect();
         const item = active && model.getItem(row);
         if (item) {
@@ -341,6 +386,7 @@ export function useExplorerTree(
 
   // Keep only a complete result for this search, under the same visibility rules.
   const previousSearch = useRef<PathMatches>(undefined);
+  const lastScan = useRef(-Infinity);
   useEffect(() => {
     previousSearch.current = undefined;
   }, [ws, revision, showHidden, showIgnored, chosenKey, searching]);
@@ -353,6 +399,7 @@ export function useExplorerTree(
     let live = true;
     const local = refinePaths(previousSearch.current, value);
     function search() {
+      if (!local) lastScan.current = performance.now();
       const request = local
         ? Promise.resolve({ entries: local, truncated: false })
         : ws.call("findPaths", value, showHidden);
@@ -361,12 +408,11 @@ export function useExplorerTree(
           if (!live) return;
           if (!local && !truncated)
             previousSearch.current = { needle: value.toLowerCase().slice(0, 256), entries };
-          const known = [...entries, ...[...listings.values()].flat()];
-          const paths = new Set(known.filter(shown).map(treePath));
+          const paths = searchPaths(value, entries, listings.values(), shown);
           syncing.current = true;
           try {
             results.closeSearch();
-            results.resetPaths([...paths]);
+            results.resetPaths(paths);
             results.setSearch(value);
           } finally {
             syncing.current = false;
@@ -380,17 +426,18 @@ export function useExplorerTree(
           if (live) setFinding(false);
         });
     }
-    if (local) search();
-    const timer = local ? undefined : setTimeout(search, 80);
+    // Coalesce short prefixes and limit scan frequency during typing. After a
+    // pause a specific query can run immediately, as can any local refinement.
+    const delay = value.length < 3 ? 80 : lastScan.current + 80 - performance.now();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    if (local || delay <= 0) search();
+    else timer = setTimeout(search, delay);
     return () => {
       live = false;
       clearTimeout(timer);
     };
   }, [ws, query, revision, showHidden, showIgnored, chosenKey]);
 
-  const directories = [...listings.values()].flatMap((entries) =>
-    entries.filter((e) => e.directory && !e.ignored).map(treePath),
-  );
   const collapse =
     expandAll.current || (directories.length > 0 && directories.every((p) => expanded.has(p)));
   function toggleAll() {

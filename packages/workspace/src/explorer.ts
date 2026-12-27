@@ -21,26 +21,30 @@ const generated = new Set([
 const searchExcluded =
   /^(node_modules|bower_components|\.svn|\.hg|\.jj|\.DS_Store|Thumbs\.db|.*\.code-search)$/;
 
-/** On refresh, all expanded folders ask at once. Share the Git process for
- * listings that arrive together, without retaining results across refreshes. */
+/** Batch reads started together, before disk I/O can spread them across ticks.
+ * A single expansion can start its Git check as soon as the disk read finishes. */
 export function explorerReader(root: string) {
-  let pending: Entry[][] = [];
+  let pending: Promise<Entry[]>[] = [];
   let checking: Promise<Set<string>> | undefined;
   const check = (entries: Entry[]) =>
     checkIgnoredPaths(
       root,
       entries.map((e) => e.path),
     );
-  return async (entries: Entry[]): Promise<ExplorerEntry[]> => {
-    if (!entries.length) return [];
+  return async (listing: Promise<Entry[]>): Promise<ExplorerEntry[]> => {
     const batch = pending;
-    batch.push(entries);
-    checking ??= Bun.sleep(1).then(() => {
+    // The caller still gets its own listing error. Leave it out of the shared Git check.
+    batch.push(listing.catch(() => []));
+    checking ??= Promise.resolve().then(async () => {
       pending = [];
       checking = undefined;
-      return check(batch.flat());
+      const entries = (await Promise.all(batch)).flat();
+      return entries.length ? check(entries) : new Set<string>();
     });
-    const ignored = await checking.catch((error: Error) => {
+    const shared = checking;
+    const entries = await listing;
+    if (!entries.length) return [];
+    const ignored = await shared.catch((error: Error) => {
       // Git can reject the paths inside one submodule. Keep its failure local.
       if (batch.length > 1 && error.message.includes("submodule"))
         return check(entries).catch(() => new Set<string>());

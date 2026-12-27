@@ -1232,6 +1232,7 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
     },
     list: (at, path) => at.workspace.effects.list(path),
     explore: (at, path) => at.workspace.explore(path),
+    exploreMany: (at, paths) => at.workspace.exploreMany(paths),
     findPaths: (at, query, showHidden) => at.workspace.findPaths(query, showHidden),
     files: (at) => at.workspace.files(),
     changeEntry: (at, operation) => at.workspace.changeEntry(operation),
