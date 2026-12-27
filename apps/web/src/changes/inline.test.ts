@@ -79,6 +79,9 @@ test("whole-file line ranges are W Code's: trimmed alignment, its choice among e
   ]);
   expect(ranges(["a", "b"], ["a", "b", "c"], true)).toEqual([[2, 2, 2, 3]]);
   expect(ranges(["one  ", "\t  two", "x"], ["one", "  two ", "x"], true)).toEqual([]);
+  expect(ranges(["let x=2", "a b"], ["let x = 2", "a\tb"], true)).toEqual([]);
+  expect(ranges(["let x=2"], ["let x = 2"], false)).toEqual([[0, 1, 0, 1]]);
+  expect(ranges([""], ["  "], true)).toEqual([]);
   expect(ranges(["one  ", "\t  two", "x"], ["one", "  two ", "x"], false)).toEqual([[0, 2, 0, 2]]);
   expect(ranges(["\t}", "}", "", "run"], ["}", "", "run"], true)).toEqual([[0, 1, 0, 0]]);
   expect(ranges([""], ["a", "b"], true)).toEqual([[0, 1, 0, 2]]);

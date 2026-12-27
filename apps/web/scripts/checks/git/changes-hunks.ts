@@ -47,6 +47,14 @@ await withCleanup(async (defer) => {
   defer(() => rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 120 }));
   const host = startHost({ ...project, assets: repoPath("dist") });
   defer(() => host.close());
+  // The width checks below exercise automatic layout with split-line wrapping enabled.
+  const { origin, hash } = new URL(host.url);
+  const preferences = await fetch(origin + "/api/preferences", {
+    method: "POST",
+    headers: { origin, authorization: "Bearer " + hash.slice(1) },
+    body: JSON.stringify(["device", { diffLayout: "auto", wrapDiff: true }]),
+  });
+  assert.ok(preferences.ok);
   const browser = await chromium.launch();
   defer(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1550, height: 830 } });
@@ -272,10 +280,11 @@ await withCleanup(async (defer) => {
   await assertLayout(1200, false, [[]], "stacked-reopen");
   await chooseMode("Automatic");
   await assertLayout(1200, true, [[], [5, 75]], "reset-1200");
-  // Drag the actual sidebar sash. Pausing mid-gesture must not change its
-  // starting width, and releasing it must not clear temporary inline mode.
+  // The right sash has enough travel to cross 900px within the pane width limits.
+  // Pausing must preserve its starting width. Releasing must preserve temporary inline mode.
   const drag = async (name: string, samples: [number, boolean][]) => {
-    const sash = await page.locator(".sidebar-host + .divider").boundingBox();
+    const divider = page.locator(".divider").last();
+    const sash = await divider.boundingBox();
     assert(sash);
     const y = sash.y + sash.height / 2;
     await page.mouse.move(sash.x + sash.width / 2, y);
@@ -283,8 +292,8 @@ await withCleanup(async (defer) => {
     try {
       for (const [width, split] of samples) {
         const current = await preview.evaluate((el) => el.clientWidth);
-        const box = await page.locator(".sidebar-host + .divider").boundingBox();
-        await page.mouse.move(box!.x + box!.width / 2 + current - width, y, { steps: 4 });
+        const box = await divider.boundingBox();
+        await page.mouse.move(box!.x + box!.width / 2 + width - current, y, { steps: 4 });
         await page.waitForTimeout(260);
         assert.deepEqual(
           await preview.evaluate((el) => [el.clientWidth, !!el.querySelector(".patch-code.split")]),
@@ -449,12 +458,14 @@ await withCleanup(async (defer) => {
   await assertLayout(1200, true, [[], []], "switch-b-wide");
   await switchFile(file, false, "switch-a-retained");
   await switchFile(otherFile, true, "switch-b-return");
+  const sampleWidth =
+    page.viewportSize()!.width + 660 - (await preview.evaluate((el) => el.clientWidth));
   await closeDiff();
   await Bun.write(otherDisk, terms(original));
   await Bun.write(disk, original);
   git("add", file);
   await Bun.write(disk, both);
-  await page.setViewportSize({ width: 1562, height: 830 });
+  await page.setViewportSize({ width: sampleWidth, height: 830 });
   await refresh();
   await choose("Changes");
   await stage.nth(1).waitFor();
@@ -529,10 +540,10 @@ await withCleanup(async (defer) => {
   assert.equal(await cellWidth(), beforeGutter);
   assert.deepEqual(await wraps(), [[66], [64], [64], [5, 73]]);
   await scroller.evaluate((node) => node.style.removeProperty("padding-right"));
-  await page.setViewportSize({ width: 1844, height: 830 });
+  await page.setViewportSize({ width: sampleWidth + 282, height: 830 });
   await addedLines.first().locator(".patch-break").waitFor({ state: "detached" });
   assert.deepEqual((await wraps()).slice(0, 3), [[], [], []]);
-  await page.setViewportSize({ width: 1562, height: 830 });
+  await page.setViewportSize({ width: sampleWidth, height: 830 });
   await addedLines.first().locator(".patch-break").waitFor({ state: "attached" });
   assert.deepEqual(await wraps(), [[66], [64], [64], [5, 73]]);
   await chooseMode("Split");
@@ -631,13 +642,13 @@ await withCleanup(async (defer) => {
   await preview.locator(".patch-code.split").getByText("// Match names and tags.").waitFor();
   await assertReveal(14, 50, 346);
   await capture("whole-lines-split-reopen");
-  await page.setViewportSize({ width: 1562, height: 730 });
+  await page.setViewportSize({ width: sampleWidth, height: 730 });
   await assertReveal(14, 50, 346);
   await closeDiff();
   await choose("Changes");
   await assertReveal(14, 100, 296);
   await capture("whole-lines-short-reopen");
-  await page.setViewportSize({ width: 1562, height: 830 });
+  await page.setViewportSize({ width: sampleWidth, height: 830 });
   await preview.getByLabel("Stacked diff view").click();
   assert.equal(await disk.text(), oneSided);
   assert.equal(index(), original);
@@ -711,6 +722,7 @@ await withCleanup(async (defer) => {
   await Bun.write(disk, adjacent);
   await page.locator(".changes").getByLabel("Refresh", { exact: true }).click();
   await preview.getByText("toLocaleLowerCase()", { exact: false }).waitFor();
+  await stage.waitFor();
   assert.equal(await stage.count(), 1);
   await preview.getByLabel("Stacked diff view").click();
   await line("removed", 12).click();
@@ -1110,7 +1122,7 @@ await withCleanup(async (defer) => {
       );
   const boxes = preview.getByRole("checkbox");
   const whitespace = preview.getByRole("button", {
-    name: "Show Leading/Trailing Whitespace Differences",
+    name: "Include whitespace changes",
     exact: true,
   });
   const showAll = preview.getByRole("button", { name: "Show Whitespace Differences", exact: true });

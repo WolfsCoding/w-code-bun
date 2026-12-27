@@ -27,6 +27,7 @@ import {
   X,
 } from "@w-code/icons";
 import type { PreferencePatch, Preferences } from "@w-code/preferences";
+import { codexCounts } from "@w-code/agents/lineCounts";
 import type { Attachment, GitEntry, GitScope, Repo, Repository } from "@w-code/contracts";
 import { detectEol, detectIndentation } from "@w-code/editor/model";
 import { hunkId, textHunks } from "@w-code/workspace/git-hunks";
@@ -72,6 +73,8 @@ export type Review = {
   scope: GitScope;
   /** Shows what a turn recorded instead. Empty for the latest turn. */
   turn?: string;
+  /** Automatic review leaves focus in the conversation. */
+  proactive?: boolean;
   /** Starts with one tool call of the turn. */
   step?: string;
   /** The file of the turn to show first. */
@@ -93,7 +96,7 @@ type HunkControl = {
   ) => void;
 };
 type ScrollPosition = { top: number; line?: number; offset: number };
-// W Code hides leading and trailing whitespace differences by default. The
+// W Code hides whitespace-only changes by default. The
 // raw rows are the Git patch, the only view that stages a whole hunk while
 // the other one hides an edit in it.
 type Whitespace = {
@@ -367,8 +370,15 @@ export function FilePatch({
   const { path, from, unavailable, deleted } = entry;
   const single = !!toolbar;
   const showContext = single && scope === "unstaged" && entry.status === "M" && !deleted && !from;
+  // Folded headers can all fit on screen. Defer the full patch until its
+  // expanded placeholder intersects the viewport, even after Expand all.
+  const deferred = collapsed && given !== undefined;
+  const summary = useMemo(
+    () => (deferred && !patch && given?.includes("@@") ? codexCounts("update", given) : undefined),
+    [deferred, patch, given],
+  );
   useEffect(() => {
-    if (unavailable) return;
+    if (unavailable || deferred) return;
     let active = true;
     const observer = new IntersectionObserver(
       ([event]) => {
@@ -423,7 +433,7 @@ export function FilePatch({
       observer.disconnect();
       onMetadataChange?.(null);
     };
-  }, [path, given, scope, from, unavailable, showContext, single, deleted, onMetadataChange]);
+  }, [path, given, scope, from, unavailable, deferred, showContext, single, deleted, onMetadataChange]);
   // Without its height every file of a long list would be in view at once, and all would render.
   const waiting =
     given &&
@@ -742,10 +752,10 @@ export function FilePatch({
             {path}
             {single && ` (${title})`}
           </span>
-          {rows.length > 0 && (
+          {(rows.length > 0 || summary) && (
             <>
-              <span className="patch-added">+{added}</span>
-              <span className="patch-removed">−{removed}</span>
+              <span className="patch-added">+{summary?.added ?? added}</span>
+              <span className="patch-removed">−{summary?.removed ?? removed}</span>
             </>
           )}
         </button>
@@ -814,7 +824,7 @@ export function FilePatch({
             aria-pressed={show}
             disabled={raw}
             data-tip
-            aria-label="Show Leading/Trailing Whitespace Differences"
+            aria-label="Include whitespace changes"
             onClick={() => whitespace.setShow(!show)}
           >
             <Pilcrow />
@@ -1046,9 +1056,10 @@ function Comparison({
   const all = useDiffFiles(
     list,
     files,
-    () => !path && preferences.diffFiles === "collapsed",
+    (file) => !path && file !== review.file && preferences.diffFiles === "collapsed",
     preferences,
     save,
+    review.file,
   );
   const shown = path ? files : all.shown;
   // FilePatch remounts on every refresh. Only the comparison owns the
