@@ -31,6 +31,7 @@
     "@w-code/contracts": "workspace:*",
     "@w-code/testing": "workspace:*",
     "playwright": "catalog:",
+    "resedit": "3.1.1",
     "typescript": "catalog:"
   }
 }

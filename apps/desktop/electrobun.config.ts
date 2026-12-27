@@ -12,6 +12,7 @@ export default {
       ? { updateAuthority: "direct", baseUrl: release.feed }
       : { updateAuthority: "none" },
   runtime: { exitOnLastWindowClosed: true },
+  scripts: { postBuild: "scripts/windowsProcessName.ts" },
   build: {
     buildFolder: process.env.WCB_VERIFY_BUILD === "1" ? "build/verify" : "build",
     mainProcess: "bun",
