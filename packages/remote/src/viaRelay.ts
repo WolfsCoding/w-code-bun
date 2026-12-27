@@ -4,6 +4,13 @@ import { RemoteError, type Refused } from "./store";
 import { HEARTBEAT, register, type Challenge } from "./relay";
 import { clientTunnel, hostTunnel, isKey, type Identity, type Tunnel } from "./tunnel";
 import type { RelayState } from "./types";
+import { relayRequest, type RelayWebhook } from "./webhookQueue";
+
+export type Mailbox = {
+  name?: string;
+  configure?: (name?: string) => void;
+  deliver: (request: Request, receivedAt?: number) => Promise<Response>;
+};
 
 const PATIENCE = 15_000;
 
@@ -41,6 +48,7 @@ const registerHost = Effect.fn("HostRelay.register")(function* (
   { url, key }: { url: string; key: string },
   identity: Identity,
   gatewayPort: () => number,
+  mailbox?: Mailbox,
 ) {
   let state: RelayState = { url, state: "connecting" };
 
@@ -82,6 +90,7 @@ const registerHost = Effect.fn("HostRelay.register")(function* (
       return;
     }
     let answered = false;
+    let supportsInbox = false;
     let late = setTimeout(() => ws.close(), PATIENCE);
     ws.onmessage = ({ data }) => {
       if (state.state === "online") {
@@ -93,15 +102,32 @@ const registerHost = Effect.fn("HostRelay.register")(function* (
           ready?: true;
           guests?: true;
           open?: string;
+          webhook?: RelayWebhook;
         };
         if (message.challenge && isKey(message.key) && !answered) {
           answered = true;
+          supportsInbox = message.inbox === true;
           ws.send(JSON.stringify(register(message as Challenge, identity, key)));
         } else if (message.ready) {
           clearTimeout(late);
           late = setTimeout(() => ws.close(), HEARTBEAT * 2.5);
           wait = 1000;
+          if (mailbox && supportsInbox) {
+            mailbox.configure = (name) => {
+              mailbox.name = name;
+              if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ inbox: name ?? null }));
+            };
+            mailbox.configure(mailbox.name);
+          }
           become({ state: "online", ...(message.guests && { guests: true }) });
+        } else if (message.webhook && mailbox?.name && state.state === "online" && supportsInbox) {
+          const hook = message.webhook;
+          void mailbox
+            .deliver(relayRequest(hook), hook.receivedAt)
+            .then(() => {
+              if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ received: hook.id }));
+            })
+            .catch(() => ws.close());
         } else if (state.state === "online" && /^[\w-]{32}$/.test(message.open ?? ""))
           accept(message.open!);
       } catch {
@@ -109,6 +135,7 @@ const registerHost = Effect.fn("HostRelay.register")(function* (
       }
     };
     ws.onclose = ({ code }) => {
+      if (mailbox) mailbox.configure = undefined;
       clearTimeout(late);
       resume(Effect.succeed(code));
     };

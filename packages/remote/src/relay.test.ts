@@ -292,15 +292,44 @@ async function computer() {
   }
   return {
     access: (action: AccessAction) => call("access", action) as Promise<AccessReply>,
+    sharing: (id: string, action: AccessAction) => call("sharing", action, id) as Promise<AccessReply>,
     machines: (action: MachineAction) => call("machines", action) as Promise<MachineReply>,
     init: () => call("init") as Promise<Info>,
     guests: (action: GuestAction) => call("guests", action) as Promise<GuestReply>,
+    enableGuests: () => call("preferences", "device", { guestSharingEnabled: true }),
     async restart() {
       await host.close();
       host = start();
     },
   };
 }
+
+test("sharing on a saved machine uses that machine's grants and protects its current client", async () => {
+  const there = await computer(),
+    here = await computer();
+  await there.access({ type: "relay", url: relay.url, key: accessKey });
+  const { code } = await there.access({
+    type: "code",
+    label: "Laptop",
+    scopes: ["threads", "manageAccess"],
+  });
+  const {
+    machines: [{ id }],
+  } = await here.machines({ type: "add", link: code!.links[0].url });
+  const { current, devices } = await here.sharing(id, { type: "snapshot" });
+  expect(current).toBe(devices[0].id);
+  expect(devices[0].name).toBe("Laptop");
+  await expect(here.sharing(id, { type: "revoke", id: current! })).rejects.toThrow(
+    "cannot manage access",
+  );
+  await expect(here.sharing(id, { type: "code", scopes: ["terminal"] })).rejects.toThrow(
+    "cannot manage access",
+  );
+  const link = await here.sharing(id, { type: "code", scopes: ["threads"] });
+  expect((await there.access({ type: "snapshot" })).pairingLinks?.[0].id).toBe(link.code!.id);
+  await here.sharing(id, { type: "revokeLink", id: link.code!.id });
+  expect((await there.access({ type: "snapshot" })).pairingLinks).toHaveLength(0);
+});
 
 test("a machine pairs, works and is revoked through a relay that learns nothing", async () => {
   const spy = curious();
@@ -367,6 +396,7 @@ test("a guest reads a thread and sends a file through a relay that learns neithe
   await Bun.write(join(assets, "secret.txt"), "not for guests");
   const spy = curious();
   const there = await computer();
+  await there.enableGuests();
   const [thread] = (await there.init()).state.threads;
   const share = {
     type: "share",

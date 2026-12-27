@@ -26,6 +26,10 @@ void fetch("/.well-known/w-code-bun")
 document.querySelector("form")!.addEventListener("submit", async (event) => {
   event.preventDefault();
   button.disabled = true;
+  button.textContent = "Pairing…";
+  const waiting = setTimeout(() => {
+    button.textContent = "Waiting for approval in Sharing & access…";
+  }, 1500);
   error.hidden = true;
   try {
     const response = await fetch("/pair", {
@@ -45,5 +49,8 @@ document.querySelector("form")!.addEventListener("submit", async (event) => {
         : (reason as Error).message;
     error.hidden = false;
     button.disabled = false;
+    button.textContent = "Pair";
+  } finally {
+    clearTimeout(waiting);
   }
 });

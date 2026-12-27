@@ -4,8 +4,42 @@ import type { Message, Thread } from "@w-code/contracts";
 
 /** Tailscale listens on the tailnet address, and lan on every private one. */
 export type NetworkMode = "off" | "tailnet" | "lan";
+export type ClientScope = keyof typeof clientPermissions;
+export const clientPermissions = {
+  threads: ["View threads", "Read projects, conversations and live agent output."],
+  operate: [
+    "Operate threads",
+    "Start agents, send messages and approve tools. Agents can run commands and change files.",
+  ],
+  files: ["Read files", "Browse, search and read workspace files and changes."],
+  edit: ["Write files", "Edit, create, move and delete files."],
+  git: ["Manage source control", "Change branches, worktrees, issues and pull requests."],
+  diagnostics: ["View diagnostics", "Read usage, logs and system information."],
+  terminal: ["Operate terminals", "Run commands with the server account’s permissions."],
+  preview: ["Operate previews", "Use the built-in browser and connect to shared local ports."],
+  settings: [
+    "Manage settings",
+    "Change providers, projects, tools and scheduled tasks. These can run commands.",
+  ],
+  viewAccess: ["View access", "See authorized clients and pairing links."],
+  manageAccess: [
+    "Manage access",
+    "Create pairing links, revoke clients and change preview and activity sharing.",
+  ],
+} as const;
+export const standardScopes = Object.keys(clientPermissions) as ClientScope[];
+export const readScopes: ClientScope[] = ["threads", "files", "diagnostics"];
+export type PairingLink = {
+  id: string;
+  label?: string;
+  created: number;
+  expires: number;
+  scopes?: ClientScope[];
+};
 /** Someone paired with this host. `machine` is W Code on another computer. */
 export type Device = {
+  /** Older links grant workbench access, without access administration. */
+  scopes?: ClientScope[];
   id: string;
   name: string;
   kind: "browser" | "app" | "machine";
@@ -25,9 +59,8 @@ export type TailscaleStatus = {
   name?: string;
   address?: string;
 };
-export type PairingCode = {
+export type PairingCode = PairingLink & {
   code: string;
-  expires: number;
   /** Where the code can be used, best address first. */
   links: { url: string; kind: Endpoint["kind"] | "relay"; qr: string }[];
 };
@@ -41,6 +74,14 @@ export type RelayState = {
   error?: string;
 };
 export type AccessSnapshot = {
+  pairingLinks?: PairingLink[];
+  requireApproval?: boolean;
+  requests?: (Device & { confirmation: string; linkId: string })[];
+  defaultEndpoint?: string;
+  httpsPort?: number;
+  holdWebhooks?: boolean;
+  current?: string;
+  scopes?: ClientScope[];
   label: string;
   network: NetworkMode;
   port: number;
@@ -48,6 +89,7 @@ export type AccessSnapshot = {
   tailscale: TailscaleStatus;
   tailscaleServe: boolean;
   relay?: RelayState;
+  relayPublicKey?: string;
   alerts: AlertMode;
   /** Whether paired devices may use the built-in browser and reach local ports. */
   devServers: boolean;
@@ -55,28 +97,59 @@ export type AccessSnapshot = {
   /** Why the gateway is not reachable the way it was asked to be. */
   problem?: string;
 };
-/** Only the app on this computer and the `w-code` command send these. */
+/** Paired clients may request a scoped subset via the sharing RPC. */
 export type AccessAction =
   | { type: "snapshot" }
   | { type: "network"; mode: NetworkMode; port?: number }
-  | { type: "tailscaleServe"; on: boolean }
+  | { type: "tailscaleServe"; on: boolean; port?: number }
+  | { type: "defaultEndpoint"; url: string }
+  | { type: "rename"; label: string }
   | { type: "relay"; url: string; key: string }
   | { type: "relayOff" }
+  | { type: "holdWebhooks"; on: boolean }
   | { type: "alerts"; mode: AlertMode }
   | { type: "devServers"; on: boolean }
-  | { type: "code" }
+  | { type: "code"; label?: string; scopes?: ClientScope[] }
+  | { type: "revokeLink"; id: string }
+  | { type: "approval"; on: boolean }
+  | { type: "approve" | "deny"; id: string }
   | { type: "revoke"; id: string }
   | { type: "revokeAll" };
 export type AccessReply = AccessSnapshot & { code?: PairingCode };
 
+export type Route = { kind: "direct" | "ssh" | "wsl" | "relay"; target: string };
+export type MachinePreferences = {
+  icon?: "desktop" | "laptop" | "server" | "cloud";
+  alias?: string;
+  pinned?: boolean;
+  disabled?: boolean;
+  weight?: 0 | 25 | 50 | 100;
+  pulls?: "off" | "read" | "read-write";
+  link?: "off" | "read" | "write" | "full";
+};
+/** An existing pairing on a machine whose owner granted administration to this device. */
+export type Peer = { id:string; label:string; access:NonNullable<MachinePreferences["link"]>; connected:boolean };
+export type LinkedRequest = {
+  action: "projects"|"list"|"read"|"start"|"send";
+  access:"read"|"write"|"full";
+  project?:string;
+  thread?:string;
+  message?:string;
+};
+export type SharedProject = { id: string; root: string; capacity: number };
 /** Another computer whose W Code this one uses. `id` is that host's. */
-export type Machine = {
+export type Machine = MachinePreferences & {
+  routes?: Route[];
+  activeRoute?: Route;
+  scopes?: ClientScope[];
+  problem?: string;
+  checking?: boolean;
   id: string;
   label: string;
   kind: "direct" | "ssh" | "wsl" | "relay";
   /** Its address, SSH destination, WSL distribution, or `<relay>#<its key>`. */
   target: string;
-  /** Whether an SSH, WSL or relay connection is open. */
+  /** Whether the last direct check succeeded or a tunnel is open. */
   connected: boolean;
 };
 /** A port of another machine that this computer has at `localhost` too. */
@@ -84,15 +157,26 @@ export type Forward = { machine: string; port: number; local: number };
 /** Only the app on this computer sends these. */
 export type MachineAction =
   | { type: "list" }
-  | { type: "add"; link: string }
-  | { type: "ssh"; target: string }
+  | { type: "add"; link: string; expected?: string; access?: MachinePreferences["link"] }
+  | { type: "ssh"; target: string; expected?: string }
+  | { type: "settings"; id: string; patch: MachinePreferences }
+  | { type: "balance"; enabled: boolean }
+  | { type: "route"; id: string; route: Route; to: number | null }
+  | { type: "check"; id: string }
+  | { type: "draft"; id: string; project: string }
+  | { type: "hosts" }
   | { type: "wsl"; distro: string }
   | { type: "open" | "disconnect" | "forget"; id: string }
   /** Lists its dev servers. `shareServers` turns them on there, over SSH or WSL. */
   | { type: "servers" | "shareServers"; id: string }
   | { type: "forward" | "stopForward"; id: string; port: number };
 export type MachineReply = {
+  localId?:string;
+  localLabel?:string;
   machines: Machine[];
+  local?: MachinePreferences;
+  balance?: boolean;
+  hosts?: string[];
   /** WSL distributions on this computer. */
   distros: string[];
   forwards: Forward[];

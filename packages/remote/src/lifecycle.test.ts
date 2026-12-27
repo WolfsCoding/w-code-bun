@@ -12,7 +12,7 @@ import { createGateway } from "./gateway";
 import { answerLine, startThereEffect } from "./reach";
 import { PortForwards } from "./ports";
 import { HostRelay } from "./viaRelay";
-import { RelayServer } from "./relay";
+import { RelayServer, startRelay } from "./relay";
 import { PairedDevices, Refused, remoteStore } from "./store";
 
 function fixture() {
@@ -137,6 +137,42 @@ test("a failed relay candidate is released without replacing saved settings", as
     }).pipe(Effect.provide(RemoteAccess.layer(f.db, f.options, f.deps)), Effect.provide(fake)),
   );
   expect(events).toEqual(["open", "release"]);
+});
+
+test("an opted-in relay holds webhooks across host downtime and delivers to the same host", async () => {
+  using f = fixture();
+  const key = "webhook-test-key-only";
+  const relay = startRelay({ accessKey: key, port: 0 });
+  const received = Promise.withResolvers<string>();
+  const start = () =>
+    createRemote(f.db, f.options, {
+      ...f.deps,
+      webhook: async (req, receivedAt) => {
+        expect(receivedAt).toBeNumber();
+        received.resolve(req.url + " " + (await req.text()));
+        return new Response(null, { status: 202 });
+      },
+    });
+  let host = start();
+  try {
+    await host.access({ type: "relay", url: relay.url, key });
+    const local = "http://127.0.0.1:20000/hooks/task/" + "a".repeat(43);
+    expect(host.webhookUrl(local)).toBeUndefined();
+    await host.access({ type: "holdWebhooks", on: true });
+    const address = host.webhookUrl(local)!;
+    await host.close();
+    const post = () => fetch(address + "?id=3", { method: "POST", body: "Build complete" });
+    expect((await post()).status).toBe(202);
+    host = start();
+    expect(await received.promise).toBe(local.replace(":20000", "") + "?id=3 Build complete");
+    await host.access({ type: "holdWebhooks", on: false });
+    expect(host.webhookUrl(local)).toBeUndefined();
+    await host.close();
+    expect((await post()).status).toBe(404);
+  } finally {
+    await host.close();
+    await relay.stop();
+  }
 });
 
 test("relay initialization rejects short keys through the typed channel", async () => {

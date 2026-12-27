@@ -4,6 +4,8 @@ Read and steer the agents on your computer from an iPhone or an Android phone. T
 
 **Nobody has built it for a real phone yet.** Its logic is tested against a real host, its screens are checked in a browser, and its code compiles for both systems. The camera, the photo and file pickers, swiping with a finger, secure storage, system alerts and local network rules have not run on a device.
 
+The About page uses the store links supplied at web build time in `WCB_APP_STORE_URL` and `WCB_GOOGLE_PLAY_URL`. Until a link is configured, its button opens a setup guide and QR code. On an available Tailscale network the code opens the pairing page. A separate pairing code is required.
+
 ## Use it
 
 1. On the computer, open **W Connect → Sharing & access**, allow a network or set up a relay, and choose **Pair a device**.

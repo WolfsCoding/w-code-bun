@@ -130,6 +130,79 @@ test("two tries with one code at the same time give one session", async () => {
   expect((await access({ type: "snapshot" })).devices).toHaveLength(1);
 });
 
+test("pairing links can be individually revoked and never disclose their codes again", async () => {
+  const gateway = await open();
+  const first = (await access({ type: "code", label: "One", scopes: ["threads"] })).code!;
+  const other = (await access({ type: "code", label: "Two", scopes: ["files"] })).code!;
+  const snapshot = await access({ type: "snapshot" });
+  expect(snapshot.pairingLinks).toHaveLength(2);
+  expect(JSON.stringify(snapshot)).not.toContain(first.code);
+  expect(JSON.stringify(snapshot)).not.toContain(other.code);
+  await access({ type: "revokeLink", id: first.id });
+  expect((await pair(gateway, first.code)).status).toBe(401);
+  expect((await pair(gateway, other.code)).ok).toBeTrue();
+  expect((await access({ type: "snapshot" })).pairingLinks).toHaveLength(0);
+  await expect(access({ type: "code", scopes: [] })).rejects.toThrow("permission");
+});
+
+test("restricted grants survive restart, block writes and cannot delegate privileges", async () => {
+  const gateway = await open();
+  const scopes: NonNullable<PairReply["device"]["scopes"]> = ["threads", "files", "diagnostics"];
+  const link = (await access({ type: "code", label: "Desk tablet", scopes: [...scopes] })).code!;
+  const { token, device } = (await (await pair(gateway, link.code)).json()) as PairReply;
+  expect(device).toMatchObject({ name: "Desk tablet", scopes });
+  await host.close();
+  host = start();
+  await access({ type: "snapshot" });
+  const info = (await (await remote(gateway, token, "init")).json()) as Info;
+  expect(info.remote?.scopes).toEqual([...scopes]);
+  expect(info.terminalProfiles).toEqual([]);
+  expect((await remote(gateway, token, "files", [root])).ok).toBeTrue();
+  for (const method of ["run", "persist", "attach", "save", "gitAction", "preferences", "saveTask"])
+    expect(await (await remote(gateway, token, method, ["test"])).text()).toContain("permission");
+  expect(
+    (await remote(gateway, token, "sharing", [{ type: "code", scopes: ["threads"] }])).ok,
+  ).toBeFalse();
+  expect(
+    await socket(gateway.replace("http", "ws") + "/api/terminal", ["w-code", token]).opened,
+  ).toBeFalse();
+  const grant = (await access({ type: "code", scopes: ["threads", "manageAccess"] })).code!;
+  const manager = (await (await pair(gateway, grant.code)).json()) as PairReply;
+  const change = (action: AccessAction) => remote(gateway, manager.token, "sharing", [action]);
+  for (const action of [
+    { type: "code" },
+    { type: "code", scopes: ["operate"] },
+    { type: "network", mode: "off" },
+    { type: "revoke", id: manager.device.id },
+  ] satisfies AccessAction[])
+    expect((await change(action)).ok).toBeFalse();
+  expect((await change({ type: "code", scopes: ["threads"] })).ok).toBeTrue();
+  expect((await change({ type: "revokeAll" })).ok).toBeTrue();
+  expect((await remote(gateway, token, "init")).status).toBe(401);
+  expect((await change({ type: "snapshot" })).ok).toBeTrue();
+});
+
+test("approval is explicit and a pending device has no session", async () => {
+  const gateway = await open();
+  await access({ type: "approval", on: true });
+  for (const type of ["deny", "approve"] as const) {
+    const shown = await code();
+    const reply = pair(gateway, shown);
+    let waiting: AccessReply;
+    do {
+      await Bun.sleep(10);
+      waiting = await access({ type: "snapshot" });
+    } while (!waiting.requests?.length);
+    expect(waiting.devices).toHaveLength(0);
+    const request = waiting.requests[0];
+    expect(request.confirmation).toBe(shown.slice(-4));
+    await access({ type, id: request.id });
+    expect((await reply).status).toBe(type === "approve" ? 200 : 403);
+    await expect(access({ type, id: request.id })).rejects.toThrow("no longer waiting");
+  }
+  expect((await access({ type: "snapshot" })).devices).toHaveLength(1);
+});
+
 test("an expired code and a code from before a restart are refused", async () => {
   let gateway = await open();
   const old = await code();
@@ -466,6 +539,11 @@ test("Tailscale Serve is only touched when it is switched, and its name is then 
   expect((await pair("http://127.0.0.1:" + on.port, shown.code, headers)).ok).toBeTrue();
   await access({ type: "tailscaleServe", on: false });
   expect(calls).toContain("tailscale serve --https=443 off");
+  const custom = await access({ type: "tailscaleServe", on: true, port: 8443 });
+  expect(custom.endpoints[0].url).toBe("https://desk.tail1.ts.net:8443");
+  await access({ type: "tailscaleServe", on: false });
+  expect(calls).toContain("tailscale serve --https=8443 off");
+  await expect(access({ type: "tailscaleServe", on: true, port: 0 })).rejects.toThrow("65535");
   await expect(fetch("http://127.0.0.1:" + on.port)).rejects.toThrow();
 });
 

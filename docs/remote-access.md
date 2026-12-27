@@ -2,7 +2,20 @@
 
 Use W Code on this computer from a browser on another one, or from a phone. Everything still runs here: files, terminals and agents. It is off until you turn it on.
 
-**Whoever pairs a device can run commands as you on this computer.** [Architecture](architecture.md#remote-access) has the rules in full.
+**Standard access lets the paired device run commands as you on this computer.** Read-only clients can still read files, conversations and diagnostic information. Only pair devices you trust.
+
+## Sharing & access in Settings
+
+Open **Settings → Sharing & access**. If several environments are saved, choose one to manage it or use **All environments** to compare your permissions and change shared settings. Network addresses, Tailscale and the relay are configured on the host itself.
+
+1. Enable **Network access** or set up **W Connect** with your own relay.
+2. Select **Create link**. Give the client an optional name and choose **Read only**, **Standard** or individual permissions. Standard includes managing other clients. Existing pairings keep their original workbench access.
+3. Scan the QR code or copy the link. The code works once for five minutes. Only the settings page that created it can display it again while it stays open. Select an unused link in **Clients** to revoke it.
+4. If **Require approval for new devices** is on, compare the last four characters of the code and approve the request within two minutes. Denying a request spends the code.
+
+Select a client to inspect its access or revoke it. **Sign out all other clients** ends the other sessions you can manage in the selected environments. Unused pairing links have their own **Revoke** button.
+
+For a local MCP client, choose **Use in another app (MCP)** and follow the instructions for that app. You can also pair from the W Connect panel as described below.
 
 ## Pair a device
 
@@ -14,7 +27,7 @@ Use W Code on this computer from a browser on another one, or from a phone. Ever
 
 If the address does not open, the firewall of this computer probably blocks it. Windows asks once, the first time W Code listens on the network. W Code never changes firewall rules.
 
-**Tailscale HTTPS** gives this computer an `https://` address on your tailnet through Tailscale Serve. It takes over port 443 of Tailscale Serve, so leave it off if something else uses that port. Your tailnet needs MagicDNS and HTTPS certificates.
+**Tailscale HTTPS** gives this computer an `https://` address on your tailnet through Tailscale Serve. Choose an unused Serve port in Settings. The default is 443. Your tailnet needs MagicDNS and HTTPS certificates.
 
 ## Use it
 
@@ -51,7 +64,7 @@ A dev server on another machine listens on that machine's `localhost`. Two ways 
 - **In the machine's window**: the [built-in browser](browser.md) runs on that machine and shows its pages here. Links to `localhost` in a conversation open in it. The machine needs Microsoft Edge, Google Chrome or Chromium.
 - **As a port of this computer**: under **W Connect → Environments**, choose **Dev servers** next to the machine, then **Forward**, or type a port. `localhost` here then leads to that port there, for your browser, a debugger or a database client. The number stays the same unless something here already uses it. Forwarding ends when you stop it, disconnect the machine or close W Code.
 
-**Dev servers lets every paired device reach every local port of that machine**, databases without a password included. A device can run commands there anyway, so this adds convenience and not a new trust. A forwarded port is open to every program and user on this computer, as a local dev server is.
+**Preview tunnel** in Settings controls the same feature. Clients with preview access can reach local ports, including databases without a password. A forwarded port is open to every program and user on this computer, as a local dev server is.
 
 ## Use a relay
 
@@ -64,6 +77,12 @@ A relay connects two computers when neither can reach the other, for example at 
 Paired browsers cannot use a relay, because the page they would load has to come from the computer itself. [Guests](#share-one-thread-with-a-guest) can. **Turn off** ends every connection through it.
 
 The access key only lets computers register at the relay. Someone who has it can use your relay, and still cannot get into a computer without a pairing code. Limit connections per address in the proxy if the relay is on the internet: W Code's relay caps how many each computer gets, not who takes them.
+
+### Hold webhooks while offline
+
+On a compatible relay, turn on **Hold webhooks while offline** to use the relay addresses shown in scheduled tasks. Update your webhook sender to use the new address. Local addresses continue to work directly.
+
+**The relay can read webhook URLs, headers and bodies.** Use a relay you trust. Webhooks are separate from the encrypted device connections. The relay accepts up to 100 pending requests per host, each up to 256 KiB. It keeps requests in memory for up to 24 hours and forwards them when the host returns. A relay restart discards the queue. An HTTP 202 response confirms receipt by the relay. The task may still fail or receive a retry after a disconnect.
 
 ## Move a thread to another machine
 

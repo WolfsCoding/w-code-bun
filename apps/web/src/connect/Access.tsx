@@ -25,7 +25,7 @@ const modes: [NetworkMode, string][] = [
   ["tailnet", "Tailscale"],
   ["lan", "Local network"],
 ];
-const modeDetail: Record<NetworkMode, string> = {
+export const modeDetail: Record<NetworkMode, string> = {
   off: "Only this computer can reach W Code.",
   tailnet: "Paired devices on your tailnet can reach W Code. Tailscale encrypts the connection.",
   lan: "Paired devices on your home or office network, and on your tailnet, can reach W Code. The local network connection is not encrypted, so others on that network could read it. Use it only on a network you trust.",
@@ -42,12 +42,12 @@ const alertDetail: Record<AlertMode, string> = {
   named:
     "Alerts also show the thread's title and the project's name, on the lock screen too. Expo and Apple or Google can read them. They never hold messages, commands or file contents.",
 };
-const tailscaleDetail = {
+export const tailscaleDetail = {
   missing: "Tailscale is not installed on this computer.",
   stopped: "Tailscale is installed but not connected. Open it and sign in.",
   ready: "Tailscale gives this computer an encrypted https:// address on your tailnet.",
 };
-const linkKinds: Record<PairingCode["links"][number]["kind"], string> = {
+export const linkKinds: Record<PairingCode["links"][number]["kind"], string> = {
   https: "Tailscale HTTPS",
   tailnet: "Tailscale",
   lan: "Local network",
@@ -150,7 +150,9 @@ function useAccess(tick: unknown) {
     setCode((shown) =>
       reply.code
         ? { ...reply.code, known: new Set(reply.devices.map((device) => device.id)) }
-        : shown && reply.devices.every((device) => shown.known.has(device.id))
+        : shown &&
+            (reply.pairingLinks?.some((link) => link.id === shown.id) ??
+              reply.devices.every((device) => shown.known.has(device.id)))
           ? shown
           : undefined,
     );
@@ -291,6 +293,20 @@ export function RemoteAccess({ tick }: { tick: ConnectSnapshot }) {
           </p>
         )}
         {code && <Code key={code.code} code={code} done={hide} />}
+        {data.requests?.map((device) => (
+          <Row
+            key={device.id}
+            title={device.name}
+            detail={"Approve only if the pairing code ends in " + device.confirmation + "."}
+          >
+            <button className="wc-action" onClick={() => act({ type: "deny", id: device.id })}>
+              Deny
+            </button>
+            <button className="wc-primary" onClick={() => act({ type: "approve", id: device.id })}>
+              Approve
+            </button>
+          </Row>
+        ))}
         <div className="wc-row wc-stack">
           <div>
             <strong>Network access</strong>
@@ -312,7 +328,8 @@ export function RemoteAccess({ tick }: { tick: ConnectSnapshot }) {
           title="Tailscale HTTPS"
           detail={
             data.tailscaleServe && tailscale.name
-              ? "https://" + tailscale.name
+              ? (data.endpoints.find((endpoint) => endpoint.kind === "https")?.url ??
+                tailscaleDetail.ready)
               : tailscaleDetail[tailscale.state]
           }
         >

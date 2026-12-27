@@ -163,7 +163,7 @@ const exchange = Effect.fn("Pairing.exchange")(function* (link: PairingLink, nam
     return { status: answer.status, text: yield* answer.text };
   }).pipe(
     Effect.scoped,
-    timed,
+    (work) => timed(work, 130_000),
     Effect.catch(() => invalid("The computer did not answer. Make a new code there and try again.")),
   );
   if (status !== 200) return yield* invalid(text || "The computer refused this request.");

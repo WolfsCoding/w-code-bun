@@ -14,6 +14,7 @@ import { call } from "../app/api";
 import type { ConnectAction, ConnectSnapshot } from "@w-code/connect/types";
 import { Account, AddEnvironment, Environments, Sharing, type Page } from "./Connections";
 import { setSignIn } from "./SignIn";
+import type { Review } from "./JoinRequests";
 import "./connect.css";
 
 const pages = [
@@ -21,8 +22,11 @@ const pages = [
   ["Sharing & access", Shield],
   ["Account", CircleUserRound],
 ] as const;
-export function ConnectPanel() {
+export function ConnectPanel({ review }: { review?: Review }) {
   const [page, setPage] = useState<Page>("Environments");
+  useEffect(() => {
+    if (review) setPage(review.page);
+  }, [review]);
   const [wide, expand] = useState(false);
   const [data, setData] = useState<ConnectSnapshot>();
   const [error, setError] = useState("");

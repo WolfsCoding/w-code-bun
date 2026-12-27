@@ -277,6 +277,15 @@ test("only target approves, link reads live job counts in one direction, and clo
   await expect(a({ type: "reconnect", id })).rejects.toThrow();
 });
 
+test("dismissing or denying a join request mutes only the receiving host for 24 hours", async () => {
+  const { a, b, request, advance } = await pair();
+  expect((await b({ type:"muteRequests" })).requestsMutedUntil).toBe(86400000);
+  expect((await a(snapshot)).requestsMutedUntil).toBeUndefined();
+  expect((await b({type:"deny",id:request.id})).requestsMutedUntil).toBe(86400000);
+  for (let i=0;i<720;i++) advance();
+  expect((await b(snapshot)).requestsMutedUntil).toBeUndefined();
+});
+
 test("expiry, denied attempts and revocation require a fresh approval", async () => {
   const { a, b, id, request, advance } = await pair();
   advance();

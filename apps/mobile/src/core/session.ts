@@ -16,6 +16,7 @@ import { optionsFor } from "@w-code/agents/modelOptions";
 import { freshThreadDefaults, resolvePreferences, type Preferences } from "@w-code/preferences";
 import type {
   ActiveTurn,
+  ProviderLimits,
   FollowUp,
   Info,
   Job,
@@ -110,6 +111,7 @@ export function openSession(
     models: {},
   };
   let shared: Omit<State, "threads"> | undefined;
+  let limits: ProviderLimits[] = [];
   const watchers = new Set<() => void>();
   const turns = new Map<string, Turn>();
   const uploads = Layer.effect(
@@ -149,6 +151,7 @@ export function openSession(
     return resolvePreferences({
       device: stored?.device ?? {},
       project: stored?.projects[project] ?? {},
+      policy: view.info?.policy,
     });
   };
 
@@ -337,6 +340,18 @@ export function openSession(
       busy: {},
       requests: {},
     });
+    limits = [];
+    if (info.preferences?.device.fallbackModel)
+      runtime.runFork(
+        call("usageLimits").pipe(
+          Effect.tap((list) =>
+            Effect.sync(() => {
+              if (mine === attempt) limits = list;
+            }),
+          ),
+          Effect.ignore,
+        ),
+      );
     for (const turn of info.activeTurns ?? []) follow(turn);
     for (const { id, provider, enabled } of info.accounts ?? [])
       if (enabled)
@@ -796,6 +811,7 @@ export function openSession(
       const { provider, account, access, model, effort } = freshThreadDefaults(
         last ?? thread,
         preferencesOf(project),
+        { limits, accounts: view.info?.accounts ?? [] },
       );
       return { project, provider, account, access, model, effort };
     },

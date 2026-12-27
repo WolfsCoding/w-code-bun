@@ -43,6 +43,12 @@ export function Pair({ phone }: { phone: Phone }) {
               </Label>
             </View>
             <Problem>{problem}</Problem>
+            {busy && (
+              <Label style={kit.small}>
+                If approval is required, confirm the code ending in {found.link.code.slice(-4)} in
+                Sharing &amp; access on the computer.
+              </Label>
+            )}
             <Button kind="main" disabled={busy} onPress={() => run(() => phone.add(found.link))}>
               {busy ? "Connecting…" : privacy === "open" ? "Connect without encryption" : "Connect"}
             </Button>
@@ -53,7 +59,7 @@ export function Pair({ phone }: { phone: Phone }) {
         ) : (
           <>
             <Label style={{ color: color.muted }}>
-              On the computer, open W Connect, then Sharing & access, and choose Pair a device.
+              On the computer, open Settings, then Sharing &amp; access, and choose Create link.
             </Label>
             {scans ? (
               <Scanner
