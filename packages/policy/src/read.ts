@@ -60,7 +60,7 @@ function parseSettings(value: unknown): Policy["settings"] {
 
 function parseLimits(value: unknown): Policy["limits"] {
   if (!isObject(value)) throw Error('"limits" is not an object');
-  onlyKnown(value, ["maxAccess", "providers", "connect", "updates"], '"limits"');
+  onlyKnown(value, ["maxAccess", "providers", "connect", "updates", "allowNightly"], '"limits"');
   const { maxAccess, providers } = value;
   if (maxAccess !== undefined && !isAccess(maxAccess))
     throw Error(`"maxAccess" cannot be ${JSON.stringify(maxAccess)}`);
@@ -69,7 +69,7 @@ function parseLimits(value: unknown): Policy["limits"] {
     !(Array.isArray(providers) && providers.length > 0 && providers.every(isProvider))
   )
     throw Error(`"providers" must list one or more of ${providerIds.join(", ")}`);
-  for (const name of ["connect", "updates"])
+  for (const name of ["connect", "updates", "allowNightly"])
     if (value[name] !== undefined && typeof value[name] !== "boolean")
       throw Error(`"${name}" must be true or false`);
   return value as Policy["limits"];

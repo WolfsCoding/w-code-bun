@@ -2,6 +2,8 @@
 
 `w-code` runs W Code without its window and manages [remote access](remote-access.md). It needs [Bun](https://bun.sh).
 
+In the desktop app, open **Settings → About → w-code command** and choose **Install**. If prompted, choose **Add to PATH**, then open a new terminal. **Remove** deletes only the launcher installed by this copy of W Code.
+
 From a checkout, run `bun run build:web` once, then `bun run w-code <command>`. `bun link` in `apps/server` puts `w-code` on your PATH.
 
 | Task                                       | Command                                                       |

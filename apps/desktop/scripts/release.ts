@@ -35,6 +35,7 @@ if (command === "key" && paths.length === 1) {
       hash,
       tarSha256,
       tarSize: tar.length,
+      downloads: process.env.WCB_DOWNLOADS_URL,
     };
     const file = releaseFile(release);
     writeFileSync(join(folder, file), JSON.stringify(signRelease(release, readFileSync(key, "utf8"))));

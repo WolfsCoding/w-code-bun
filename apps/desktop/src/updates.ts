@@ -26,6 +26,7 @@ export const openDesktopUpdates = Effect.fn("desktop.openUpdates")(function* (
   profile: string,
   running: () => number,
   { feed, publicKey }: typeof release = release,
+  allowNightly = true,
 ) {
   if (!feed || !publicKey) return;
   const info = yield* Effect.gen(function* () {
@@ -80,6 +81,7 @@ export const openDesktopUpdates = Effect.fn("desktop.openUpdates")(function* (
     feed,
     publicKey,
     native,
+    allowNightly,
     record: join(profile, "update.json"),
     running,
   });

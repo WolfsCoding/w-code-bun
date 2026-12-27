@@ -18,6 +18,7 @@ export type Policy = {
     providers?: Provider[];
     connect?: boolean;
     updates?: boolean;
+    allowNightly?: boolean;
   };
 };
 
@@ -75,10 +76,13 @@ export function withinLimits(prefs: Preferences, policy: Policy | undefined): Pr
   return {
     ...prefs,
     ...(maxAccess && !allowsAccess(policy, prefs.defaultAccess) && { defaultAccess: maxAccess }),
-    ...(defaultProvider !== "last" && refused(defaultProvider) && { defaultProvider: "last" }),
-    ...(textProvider !== "thread" && refused(textProvider) && { textProvider: "thread" }),
+    ...(defaultProvider !== "last" && refused(defaultProvider) && { defaultProvider: "last", defaultAccount: "" }),
+    ...(textProvider !== "thread" && refused(textProvider) && { textProvider: "thread", textAccount: "" }),
+    ...(prefs.sourceControlModel && refused(typeof prefs.sourceControlModel === "string" ? prefs.sourceControlModel : prefs.sourceControlModel.provider) && { sourceControlModel: null }),
+    ...(prefs.fallbackModel && refused(prefs.fallbackModel.provider) && { fallbackModel: null }),
     ...(guideProvider !== "text" && refused(guideProvider) && { guideProvider: "text", guideModel: "" }),
-    ...(only && { defaultProvider: only }),
-    ...((only === "codex" || only === "claude") && { textProvider: only }),
+    ...(only && defaultProvider !== only && { defaultProvider: only, defaultAccount: "" }),
+    ...((only === "codex" || only === "claude") &&
+      textProvider !== only && { textProvider: only, textAccount: "" }),
   };
 }
