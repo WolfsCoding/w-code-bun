@@ -187,7 +187,7 @@ try {
   await title(a, "Refresh").click();
   await a.getByText(/Reachable · 2 active jobs/).waitFor();
   await title(a, "More actions for Studio").click();
-  await button(a, "Pin").click();
+  await a.getByRole("menuitem", { name: "Pin", exact: true }).click();
   await shot(a, "panel");
   await title(a, "Expand W Connect").click();
   const find = a.getByRole("searchbox", { name: "Find a machine" });
@@ -247,10 +247,12 @@ try {
   await a.getByText(/Access revoked/).waitFor();
   assert.equal(await a.getByText(/2 active jobs/).count(), 0);
   await title(a, "More actions for Studio").click();
-  await button(a, "Remove environment…").click();
-  await button(a, "Cancel").click();
+  await shot(a, "environment-menu");
+  await a.getByRole("menuitem", { name: "Remove environment…", exact: true }).click();
+  await shot(a, "remove-environment");
+  await a.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
   await title(a, "More actions for Studio").click();
-  await button(a, "Remove environment…").click();
+  await a.getByRole("menuitem", { name: "Remove environment…", exact: true }).click();
   await button(a, "Remove").click();
   await a.getByText("No linked environments", { exact: true }).waitFor();
   await button(a, "Conversation").click();

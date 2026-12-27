@@ -21,14 +21,25 @@ export type Machine = {
 };
 export type Client = { id: string; label: string; confirmation: string; approved: boolean };
 export type Profile = { name: string; email?: string; picture?: string };
+export type ProfilePage = "mobile-clients" | "w-connect";
 export type AccountView =
   | { phase: "signedOut" | "loading" | "error" }
   | {
       phase: "ready";
       name: string;
       registrations: { label: string; linkedAt: string; managed: boolean }[];
-      devices: { label: string; platform: string; push: boolean; live: boolean }[];
-      requests: { label: string; approved: boolean }[];
+      devices: {
+        label: string;
+        platform: string;
+        push: boolean;
+        live: boolean;
+        iosMajorVersion?: number;
+        appVersion?: string;
+        updatedAt?: string;
+        alerts?: string[];
+      }[];
+      requests: { label: string; approved: boolean; reported?: string; createdAt?: string }[];
+      tunnelLimit?: number;
     };
 export type ConnectSnapshot = {
   account: AccountView;

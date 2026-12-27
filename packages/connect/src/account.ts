@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import type { AccountView, ConnectSnapshot } from "./types";
+import type { AccountView, ConnectSnapshot, ProfilePage } from "./types";
 import { validLabel } from "./descriptor";
 
 /** The signed-in account of this process. Each session gets its own reader. */
@@ -28,13 +28,28 @@ export type RelayReader = {
     {
       label: string;
       platform: string;
-      notifications: { enabled: boolean };
+      iosMajorVersion?: number | null;
+      appVersion?: string | null;
+      updatedAt?: string;
+      notifications: {
+        enabled: boolean;
+        notifyOnApproval?: boolean;
+        notifyOnInput?: boolean;
+        notifyOnCompletion?: boolean;
+        notifyOnFailure?: boolean;
+      };
       liveActivities: { enabled: boolean };
     }[]
   >;
-  requests: (
-    signal?: AbortSignal,
-  ) => Promise<{ reported: { hostName: string }; status: string; expiresAt: string }[]>;
+  requests: (signal?: AbortSignal) => Promise<
+    {
+      reported: { hostName: string; platform?: string; arch?: string; version?: string };
+      status: string;
+      createdAt?: string;
+      expiresAt: string;
+    }[]
+  >;
+  tunnelLimit?: (signal?: AbortSignal) => Promise<number>;
 };
 
 function label(text: string) {
@@ -48,16 +63,32 @@ export function current(reader?: RelayReader) {
     return false;
   }
 }
-export function readAccount(reader: RelayReader): Effect.Effect<AccountView> {
+const preferences = [
+  ["notifyOnApproval", "approvals"],
+  ["notifyOnInput", "input requests"],
+  ["notifyOnCompletion", "completions"],
+  ["notifyOnFailure", "failures"],
+] as const;
+function timestamp(value?: string) {
+  if (typeof value === "string" && Number.isFinite(Date.parse(value)))
+    return new Date(value).toISOString();
+}
+
+/** Only the profile dialog needs detailed device settings and the tunnel limit. */
+export function readAccount(reader: RelayReader, page?: ProfilePage): Effect.Effect<AccountView> {
+  const mobile = page === "mobile-clients";
   return Effect.all(
     [
-      Effect.tryPromise((signal) => reader.environments(signal)),
-      Effect.tryPromise((signal) => reader.devices(signal)),
-      Effect.tryPromise((signal) => reader.requests(signal)),
+      mobile ? Effect.succeed([]) : Effect.tryPromise((signal) => reader.environments(signal)),
+      !page || mobile ? Effect.tryPromise((signal) => reader.devices(signal)) : Effect.succeed([]),
+      mobile ? Effect.succeed([]) : Effect.tryPromise((signal) => reader.requests(signal)),
+      page === "w-connect" && reader.tunnelLimit
+        ? Effect.tryPromise(reader.tunnelLimit).pipe(Effect.catch(() => Effect.succeed(undefined)))
+        : Effect.succeed(undefined),
     ],
     { concurrency: "unbounded" },
   ).pipe(
-    Effect.flatMap(([environments, devices, requests]) =>
+    Effect.flatMap(([environments, devices, requests, tunnelLimit]) =>
       Effect.try((): AccountView => {
         if (!current(reader)) return { phase: "signedOut" };
         if (new Set(environments.map((item) => item.environmentId)).size !== environments.length)
@@ -65,6 +96,7 @@ export function readAccount(reader: RelayReader): Effect.Effect<AccountView> {
         return {
           phase: "ready",
           name: label(reader.name),
+          ...(tunnelLimit !== undefined && { tunnelLimit }),
           registrations: environments.map(({ label: name, linkedAt, endpoint }) => ({
             label: label(name),
             linkedAt: new Date(linkedAt).toISOString(),
@@ -75,6 +107,19 @@ export function readAccount(reader: RelayReader): Effect.Effect<AccountView> {
             platform: item.platform === "android" ? "Android" : "iOS",
             push: item.notifications.enabled === true,
             live: item.liveActivities.enabled === true,
+            ...(mobile && {
+              iosMajorVersion:
+                typeof item.iosMajorVersion === "number" &&
+                Number.isSafeInteger(item.iosMajorVersion) &&
+                item.iosMajorVersion > 0
+                  ? item.iosMajorVersion
+                  : undefined,
+              appVersion: validLabel(item.appVersion) ? item.appVersion : undefined,
+              updatedAt: timestamp(item.updatedAt),
+              alerts: preferences.every(([key]) => typeof item.notifications[key] === "boolean")
+                ? preferences.flatMap(([key, text]) => (item.notifications[key] ? [text] : []))
+                : undefined,
+            }),
           })),
           requests: requests
             .filter(
@@ -84,6 +129,12 @@ export function readAccount(reader: RelayReader): Effect.Effect<AccountView> {
             .map((item) => ({
               label: label(item.reported.hostName),
               approved: item.status === "approved",
+              ...(page && {
+                reported: [item.reported.platform, item.reported.arch, item.reported.version]
+                  .filter(validLabel)
+                  .join(" "),
+                createdAt: timestamp(item.createdAt),
+              }),
             })),
         };
       }),

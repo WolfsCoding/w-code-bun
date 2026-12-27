@@ -197,7 +197,7 @@ export function Navigation({ page, context, go }: Props) {
         ))
       )}
       <div className="wc-account-slot">
-        <ConnectAccount label />
+        <ConnectAccount />
       </div>
     </nav>
   );

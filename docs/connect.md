@@ -17,7 +17,11 @@ The workbench stores the public ID, service, label, address and pin/pause prefer
 
 ## Sign in
 
-**Sign in to W Connect** is at the bottom of the settings sidebar and on the **Account** page of the W Connect panel. It opens Clerk's sign-in form, which also offers sign-up. Once signed in, the button becomes your avatar with a menu: **Manage account** and **Sign out**. The session survives a restart.
+**Sign in to W Connect** is at the bottom of the settings sidebar and on the **Account** page of the W Connect panel. It opens Clerk's sign-in form, which also offers sign-up. After sign-in, the button shows only your profile image. Select it to see your name and email address, **Manage account**, or **Sign out**. The menu footer reads **Secured by Clerk**. The session survives a restart.
+
+**Manage account** opens Clerk's profile dialog. **Profile** shows your name, picture, email addresses and connected accounts. **Security** shows sign-in settings and active devices. **Mobile clients** lists app versions, last updates and notification preferences. **W Connect** shows registered environments, machine requests and tunnel usage. **Mobile clients** and **W Connect** are read-only.
+
+Select **View in account** beside registered environments or mobile clients to open that page directly. **Refresh** reloads the listings for the current session.
 
 The account is the same one W Code uses: the public Clerk instance `clerk.connect.poyixq.app` and the relay `relay.poyixq.app`. Both are fixed in `packages/connect/src/clerk.ts`. The app holds no secret key.
 
@@ -41,7 +45,7 @@ After registering, the app asks Windows which command a `w-code:` link runs. A d
 
 ### What the account shows
 
-The host asks Clerk for a relay token (JWT template `w-relay`), keeps it for at most 20 seconds, and reads three lists from the relay: environments, mobile clients and pending machine requests. The **Account** page shows them next to managed tunnel usage. All of it is read-only and a listing grants no access. If the relay cannot be read, the page shows the error and **Try again**; the session is kept.
+The host asks Clerk for a relay token (JWT template `w-relay`), keeps it for at most 20 seconds, and reads environments, mobile clients and pending machine requests from the relay. Only the **W Connect** page requests the tunnel limit. The host passes only the numeric limit to the dialog. All relay requests go to the configured W Connect relay. A listing grants no access. If a listing fails, the page offers a retry and keeps the session.
 
 **Sign out** ends the Clerk client, deletes the stored entry and drops the account data from the panel.
 

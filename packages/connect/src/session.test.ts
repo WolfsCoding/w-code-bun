@@ -49,6 +49,12 @@ function services() {
             },
           ],
         });
+      if (url.pathname === "/v1/client/t3chat-link")
+        return Response.json({
+          available: true,
+          link: { email: "demo@example.org", plan: "pro", id: "private" },
+          maxTunnelsOverride: 8,
+        });
       if (url.pathname === "/v2/client/devices") return Response.json({ devices: [] });
       if (url.pathname === "/v1/client/host-requests") return Response.json({ requests: [] });
     }
@@ -188,6 +194,19 @@ test("the relay reader uses a relay JWT and the workbench sees a projection only
     registrations: [{ label: "Laptop", managed: false }],
   });
   expect(ready.signIn?.profile?.email).toBe("ada@example.com");
+  const listings = (sessionId: string, page = "w-connect") =>
+    signedIn.page("listings", { sessionId, page });
+  expect(await (await listings("sess_other")).json()).toEqual({ phase: "signedOut" });
+  expect((await listings(profile.sessionId, "t3-chat")).status).toBe(400);
+  expect(calls.some(({ url }) => url.pathname.endsWith("/t3chat-link"))).toBe(false);
+  expect(await (await listings(profile.sessionId)).json()).toEqual({
+    ...ready.account,
+    tunnelLimit: 8,
+  });
+  expect(await (await listings(profile.sessionId, "mobile-clients")).json()).toMatchObject({
+    devices: [],
+    registrations: [],
+  });
   const sent = JSON.stringify(ready);
   for (const secret of ["client-1", "jwt-for", "private", "sess_one"])
     expect(sent).not.toContain(secret);
@@ -204,6 +223,9 @@ test("the relay reader uses a relay JWT and the workbench sees a projection only
   rotate("client-1");
   const out = await connect({ type: "signOut" });
   expect(out.account).toEqual({ phase: "signedOut" });
+  expect(await (await listings(profile.sessionId)).json()).toEqual({
+    phase: "signedOut",
+  });
   expect(out.signIn?.profile).toBeUndefined();
   expect(await secrets.get()).toBeNull();
   expect(calls.at(-1)).toMatchObject({ method: "DELETE", auth: "Bearer client-1" });

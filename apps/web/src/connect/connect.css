@@ -184,30 +184,6 @@
   & .wc-dot:is(.changed, .revoked, .denied, .unsupported) {
     background: var(--negative);
   }
-  & .wc-more {
-    position: relative;
-  }
-  & .wc-options {
-    display: grid;
-    z-index: 3;
-    position: absolute;
-    top: 100%;
-    right: 0;
-    width: max-content;
-    max-width: 240px;
-    padding: 4px;
-    background: var(--menu);
-    border: 1px solid var(--input-edge);
-    border-radius: 9px;
-    box-shadow: 0 12px 46px var(--shadow);
-  }
-  & .wc-options button {
-    justify-content: start;
-    font-size: 13px;
-    min-height: 28px;
-    padding: 4px 8px;
-    border-radius: 5px;
-  }
   & .wc-empty {
     display: flex;
     flex-direction: column;
@@ -592,6 +568,16 @@
   gap: 8px;
   min-width: 0;
 }
+.workbench .wc-account-button[aria-haspopup] {
+  width: 36px;
+  height: 36px;
+  padding: 4px;
+  border-radius: 8px;
+  flex: none;
+  &:is(:hover, [aria-expanded="true"]) {
+    background: var(--thread-hover);
+  }
+}
 .workbench .wc-connect .wc-account-button.sign-in {
   background: var(--raised);
   border: 1px solid var(--input-edge);
@@ -610,18 +596,91 @@
   display: grid;
   place-items: center;
   flex: none;
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
   overflow: hidden;
   border-radius: 50%;
-  background: var(--button);
-  color: #fff;
-  font-size: 10px;
-  font-weight: 600;
+  background: var(--raised);
+  color: var(--muted);
   & img {
     width: 100%;
     height: 100%;
     object-fit: cover;
+  }
+}
+.workbench .wc-popover.wc-account-menu[role="menu"] {
+  width: min(376px, 100vw - 8px);
+  padding: 0;
+  border-radius: 16px;
+  border-color: color-mix(in srgb, var(--fg) 10%, transparent);
+  box-shadow: 0 16px 40px -8px var(--shadow);
+  font-size: 13px;
+  line-height: 18px;
+  & .wc-account-heading {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 16px 18px;
+  }
+  & .wc-account-identity {
+    display: grid;
+    min-width: 0;
+    color: var(--muted);
+    & > :first-child {
+      color: var(--fg);
+      font-weight: 500;
+    }
+  }
+  & .wc-account-footer {
+    padding: 15px 18px;
+    text-align: center;
+    font-size: 12px;
+    color: var(--muted);
+    background: color-mix(in srgb, var(--fg) 3%, transparent);
+    & span {
+      font-weight: 650;
+      font-size: 14px;
+      letter-spacing: -0.5px;
+      text-transform: lowercase;
+    }
+    & span::before {
+      content: "";
+      display: inline-block;
+      box-sizing: border-box;
+      width: 13px;
+      height: 13px;
+      margin: 0 2px 0 1px;
+      vertical-align: -1px;
+      border: 3px solid currentColor;
+      border-right-color: transparent;
+      border-bottom-color: color-mix(in srgb, currentColor 50%, transparent);
+      border-radius: 50%;
+      background: radial-gradient(circle, currentColor 2px, transparent 2.5px);
+    }
+  }
+  & .wc-avatar {
+    width: 36px;
+    height: 36px;
+  }
+  & > button {
+    min-height: 51px;
+    border-radius: 0;
+    padding: 12px 18px;
+    border-top: 1px solid color-mix(in srgb, var(--fg) 8%, transparent);
+    color: var(--muted);
+    gap: 16px;
+    font-weight: 500;
+    cursor: pointer;
+    &:is(:hover, :focus):enabled {
+      background: color-mix(in srgb, var(--fg) 6%, transparent);
+      color: var(--fg);
+    }
+    & svg {
+      width: 16px;
+      height: 16px;
+      margin-inline: 10px;
+      color: var(--muted);
+    }
   }
 }
 .workbench .wc-account-error {
@@ -632,15 +691,23 @@
 .workbench .pref-nav.scroll {
   display: flex;
   flex-direction: column;
+  & button[data-section],
+  & [role="option"] {
+    scroll-margin-bottom: 64px;
+  }
   & > * {
     flex-shrink: 0;
   }
   & .wc-account-slot {
     position: sticky;
-    bottom: 0;
+    bottom: -8px;
     margin-top: auto;
-    padding-top: 16px;
+    padding: 16px 0 8px;
+    margin-bottom: -8px;
     background: linear-gradient(transparent, var(--surface) 16px);
+    & .wc-account-button[aria-haspopup] {
+      margin-bottom: 4px;
+    }
   }
   & .wc-account-slot:empty {
     display: none;
@@ -657,13 +724,13 @@
   color: var(--fg);
   border: 1px solid color-mix(in srgb, var(--fg) 12%, transparent);
   border-radius: 16px;
-  box-shadow: 0 18px 60px var(--shadow);
+  box-shadow: 0 24px 64px -24px rgb(0 0 0 / 65%);
   &.manage {
-    width: min(920px, 100vw - 24px);
-    height: min(680px, 100vh - 24px);
+    width: min(880px, 100vw - 32px);
+    height: min(680px, 100dvh - 48px);
   }
   &::backdrop {
-    background: rgb(0 0 0 / 52%);
+    background: color-mix(in srgb, var(--bg) 62%, transparent);
     backdrop-filter: blur(4px);
   }
   & iframe {
@@ -679,6 +746,7 @@
   /* Spelled out because the settings sidebar styles every button inside it. */
   & .wc-account-close {
     position: absolute;
+    z-index: 1;
     top: 8px;
     right: 8px;
     width: 26px;

@@ -160,6 +160,7 @@ type MenuProps = Placement & {
   items: MenuItem[];
   /** Says what the items are for, above them. */
   header?: ReactNode;
+  footer?: ReactNode;
   keyboard?: boolean;
 };
 
@@ -170,6 +171,7 @@ export function ActionMenu(props: MenuProps) {
 function MenuLevel({
   items,
   header,
+  footer,
   keyboard = true,
   onClose,
   dismiss,
@@ -301,6 +303,7 @@ function MenuLevel({
           </Fragment>
         );
       })}
+      {footer}
       {child && branch?.children && (
         <MenuLevel
           nested

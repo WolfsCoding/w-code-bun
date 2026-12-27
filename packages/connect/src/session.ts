@@ -2,7 +2,7 @@
 // Copyright (c) Microsoft Corporation. Licensed under the MIT License.
 import { Context, Data, Deferred, Effect, Exit, Fiber, FiberSet, Layer, Scope, Semaphore } from "effect";
 import { join } from "node:path";
-import type { RelayReader } from "./account";
+import { readAccount, type RelayReader } from "./account";
 import {
   endClient,
   production,
@@ -69,7 +69,7 @@ function session(value: unknown): Session {
     const url = new URL(text(picture, 512) ?? "");
     if (url.protocol === "https:" && !url.username && !url.password) image = url.href;
   } catch {
-    /* Fall back to initials. */
+    /* Fall back to the account icon. */
   }
   const mail = text(email, 254);
   return {
@@ -207,6 +207,14 @@ const makeAccount = Effect.fn("AccountSession.make")(function* (options: Account
       if (!client) return yield* failure("invalid_response");
       pendingClient = undefined;
       yield* replace({ issuer: deployment.issuer, client, profile });
+    }),
+    // A profile frame may outlive its session. Never show it another user's listings.
+    listings: Effect.fn("AccountSession.listings")(function* (value: unknown) {
+      const { sessionId, page } = (value ?? {}) as Record<string, unknown>;
+      const source = currentReader();
+      if (!source || saved?.profile.sessionId !== sessionId) return { phase: "signedOut" };
+      if (page !== "mobile-clients" && page !== "w-connect") return yield* failure("invalid_page");
+      return yield* readAccount(source, page);
     }),
     redirect: () =>
       attempt(() => {

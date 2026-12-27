@@ -6,25 +6,31 @@
 }
 :root {
   --bg: #1e1f22;
+  --background: #191a1c;
+  --warning: light-dark(#975800, #e9b65b);
   --fg: #dfe1e5;
   --muted: #a8adbd;
   --input: #2b2d30;
   --edge: #393b40;
   --button: #3574cc;
+  --accent: #75aaff;
+  --positive: #82d6ae;
   --negative: #f38d92;
   color-scheme: dark;
 }
-html,
+html {
+  font-size: 16px;
+}
 body {
   margin: 0;
   background: var(--bg);
   color: var(--fg);
   font:
-    13px/1.5 Inter,
+    14px/1.5 Inter,
     "Segoe UI",
     sans-serif;
 }
-#account {
+#account:not([hidden]) {
   display: flex;
   justify-content: center;
 }
@@ -58,20 +64,281 @@ button.retry {
 }
 /* The workbench dialog supplies the frame, so the card needs no second one. */
 #account > div,
-.cl-rootBox,
-.cl-cardBox {
+#account .cl-rootBox,
+#account .cl-cardBox {
   width: 100%;
   max-width: none;
 }
-.cl-cardBox {
+/* T3 Code's Clerk appearance. Keep primary button overrides out of profile confirmations. */
+.account-card {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.account-footer {
+  background: transparent;
+}
+.account-header {
+  align-items: flex-start;
+  text-align: left;
+}
+.account-title {
+  font-size: 20px;
+  font-weight: 600;
+}
+.account-subtitle {
+  font-size: 14px;
+  color: var(--muted);
+}
+.auth-primary {
+  background: var(--button);
+  color: #fff;
+  border: 1px solid var(--button);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--button) 24%, transparent);
+}
+.auth-primary:hover {
+  background: color-mix(in srgb, var(--button) 90%, transparent);
+}
+.auth-primary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+#account .cl-cardBox {
   box-shadow: none;
   border: 0;
   border-radius: 0;
 }
-.profile,
-.profile .cl-rootBox,
-.profile .cl-cardBox {
+.manage {
+  font-family: -apple-system, BlinkMacSystemFont, Inter, "Segoe UI", system-ui, sans-serif;
+}
+.manage #account:not([hidden]) {
+  align-items: center;
+  min-height: 100dvh;
+}
+.manage .close {
+  margin-right: 20px;
+  border: none;
+  background: transparent;
+  font: inherit;
+  color: var(--accent);
+  cursor: pointer;
+}
+/* The workbench owns the dialog bounds. Leave nested Clerk dialogs at their own size. */
+.manage .dialog-backdrop:has(> .cl-modalContent > .cl-userProfile-root) {
+  background: transparent;
+}
+.manage .dialog-glass {
+  background: color-mix(in srgb, var(--background) var(--glass, 80%), transparent);
+}
+.manage .cl-modalContent:has(> .cl-userProfile-root),
+.manage .cl-userProfile-root,
+.manage .cl-userProfile-root > .dialog-glass {
   width: 100%;
   max-width: none;
-  height: 100vh;
+  height: 100%;
+  margin: 0;
+}
+.manage .cl-userProfile-root > .dialog-glass {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+/* Clerk stacks fields below 62em, even when its full desktop card fits in the frame. */
+@media (min-width: 54em) {
+  .manage .cl-profileSection {
+    flex-direction: row-reverse;
+    gap: 1.5rem;
+  }
+  .manage .cl-profileSectionHeader {
+    padding-block: 0.375rem;
+  }
+}
+.account-page {
+  width: 100%;
+  min-width: 0;
+  color: var(--fg);
+  font:
+    12px/18px Inter,
+    "Segoe UI",
+    sans-serif;
+  & :is(h2, h3, p, ul) {
+    margin: 0;
+    padding: 0;
+  }
+  & header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 0 32px 16px 0;
+  }
+  & h2 {
+    font:
+      600 16px/24px Inter,
+      sans-serif;
+  }
+  & header p {
+    margin-top: 4px;
+    max-width: 34rem;
+    min-height: 36px;
+  }
+  & button {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 10px;
+    border: 1px solid var(--edge);
+    border-radius: 7px;
+    background: transparent;
+    font: inherit;
+    font-weight: 500;
+    color: var(--fg);
+    cursor: pointer;
+  }
+  & button:enabled:hover {
+    background: var(--input);
+  }
+  & button:disabled {
+    opacity: 0.6;
+    cursor: wait;
+  }
+  & p {
+    color: var(--muted);
+  }
+  & [role="alert"] {
+    color: var(--negative);
+  }
+  & li,
+  & .empty,
+  & .tunnel-usage,
+  & .host-requests,
+  & > p {
+    padding: 16px 0;
+    border-top: 1px solid var(--edge);
+  }
+  & li {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+  }
+  & .device-icon {
+    box-sizing: border-box;
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 32px;
+    height: 32px;
+    background: color-mix(in srgb, var(--input) 32%, transparent);
+    border: 1px solid var(--edge);
+    border-radius: 8px;
+    color: var(--muted);
+  }
+  & h3 {
+    font:
+      500 14px/18px Inter,
+      sans-serif;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  & .device-info {
+    flex: 1;
+    min-width: 0;
+  }
+  & .device-info > p:first-of-type {
+    margin-top: 4px;
+  }
+  & .device-meta {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    overflow-wrap: anywhere;
+    & > div {
+      min-width: 0;
+    }
+  }
+  & small {
+    flex-shrink: 0;
+    font-size: 11px;
+    line-height: 16px;
+    color: color-mix(in srgb, var(--muted) 75%, transparent);
+  }
+  & .device-info .notification-detail {
+    margin-top: 6px;
+    color: color-mix(in srgb, var(--muted) 80%, transparent);
+  }
+  & .host-requests {
+    padding-bottom: 0;
+    & li:first-child {
+      border: none;
+    }
+  }
+  & .tunnel-usage {
+    font-variant-numeric: tabular-nums;
+    --fill: color-mix(in srgb, var(--fg) 72%, transparent);
+    &[data-full="true"] {
+      --fill: var(--warning);
+      color: var(--warning);
+    }
+  }
+  & [role="meter"] {
+    display: flex;
+    gap: 4px;
+    margin-top: 6px;
+    height: 6px;
+    max-width: 384px;
+    & > span {
+      flex: 1;
+      background: color-mix(in srgb, var(--fg) 10%, transparent);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    & [data-used="true"] {
+      display: block;
+      height: 100%;
+      background: var(--fill);
+    }
+  }
+  & .statuses {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+  }
+  & .statuses span {
+    font-size: 11px;
+    font-weight: 500;
+    padding: 0 6px;
+    border: 1px solid var(--edge);
+    border-radius: 6px;
+  }
+  & [data-enabled="true"] {
+    color: var(--positive);
+    border-color: transparent;
+    background: color-mix(in srgb, var(--positive) 12%, transparent);
+  }
+  & .empty {
+    display: grid;
+    justify-items: center;
+    gap: 6px;
+    padding-block: 36px;
+    text-align: center;
+  }
+  @media (max-width: 639px) {
+    & header,
+    & .device-meta {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 12px;
+      padding-right: 0;
+    }
+    & header p {
+      min-height: 0;
+    }
+    & .device-meta {
+      gap: 2px;
+    }
+  }
 }

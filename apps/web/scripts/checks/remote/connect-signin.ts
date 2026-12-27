@@ -17,13 +17,15 @@ const output = resolve("artifacts/connect");
 await mkdir(output, { recursive: true });
 const project = await fixture();
 const assets = repoPath("dist");
+const picture = "https://example.com/avatar.svg";
 const saved = JSON.stringify({
   issuer: production.issuer,
   client: "fake-client-token",
-  profile: { sessionId: "sess_fixture", name: "Orbit Demo", email: "demo@example.com" },
+  profile: { sessionId: "sess_fixture", name: "Orbit Demo", email: "demo@example.com", picture },
 });
 
 const calls: string[] = [];
+let offline = false;
 const fake = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = new URL(String(input));
   const method = init?.method ?? "GET";
@@ -35,9 +37,78 @@ const fake = (async (input: RequestInfo | URL, init?: RequestInit) => {
     if (method === "POST" && url.pathname === "/v1/client/sessions/sess_fixture/tokens/w-relay")
       return Response.json({ jwt: "fake.relay.jwt" });
     if (method === "DELETE" && url.pathname === "/v1/client") return Response.json({});
+    // Only public UI configuration comes from Clerk. Never forward the fixture token.
+    if (method === "GET" && url.pathname === "/v1/environment") return fetch(url);
+    if (method === "GET" && url.pathname === "/v1/me/sessions/active") {
+      return Response.json([
+        {
+          id: "sess_fixture",
+          status: "active",
+          last_active_at: Date.now(),
+          expire_at: Date.now() + 3600000,
+          abandon_at: Date.now() + 3600000,
+          latest_activity: {
+            id: "activity_fixture",
+            device_type: "Windows",
+            browser_name: "Chrome",
+            browser_version: "145",
+            is_mobile: false,
+            ip_address: "192.0.2.1",
+            city: "Berlin",
+            country: "DE",
+          },
+        },
+      ]);
+    }
+    if (method === "GET" && url.pathname === "/v1/client") {
+      const user = {
+        object: "user",
+        id: "user_fixture",
+        first_name: "Orbit",
+        last_name: "Demo",
+        image_url: picture,
+        has_image: true,
+        email_addresses: [
+          {
+            object: "email_address",
+            id: "idn_demo",
+            email_address: "demo@example.com",
+            verification: { status: "verified" },
+          },
+        ],
+        primary_email_address_id: "idn_demo",
+        external_accounts: [],
+        phone_numbers: [],
+        web3_wallets: [],
+        passkeys: [],
+        created_at: Date.now(),
+        updated_at: Date.now(),
+      };
+      return Response.json({
+        response: {
+          object: "client",
+          id: "client_fixture",
+          last_active_session_id: "sess_fixture",
+          sessions: [
+            {
+              object: "session",
+              id: "sess_fixture",
+              status: "active",
+              user,
+              expire_at: Date.now() + 3600000,
+              abandon_at: Date.now() + 3600000,
+              last_active_at: Date.now(),
+              created_at: Date.now(),
+              updated_at: Date.now(),
+            },
+          ],
+        },
+      });
+    }
   }
   if (url.origin === production.relay && method === "GET") {
     assert.equal(auth, "Bearer fake.relay.jwt");
+    if (offline) return new Response(null, { status: 503 });
     const bodies: Record<string, unknown> = {
       "/v1/environments": {
         environments: [
@@ -54,12 +125,22 @@ const fake = (async (input: RequestInfo | URL, init?: RequestInit) => {
           {
             label: "Demo phone",
             platform: "ios",
-            notifications: { enabled: true },
+            iosMajorVersion: 18,
+            appVersion: "1.2.3",
+            updatedAt: "2026-03-03T00:00:00Z",
+            notifications: {
+              enabled: true,
+              notifyOnApproval: true,
+              notifyOnInput: false,
+              notifyOnCompletion: true,
+              notifyOnFailure: false,
+            },
             liveActivities: { enabled: false },
           },
         ],
       },
       "/v1/client/host-requests": { requests: [] },
+      "/v1/client/t3chat-link": { available: true, link: { email: "chat@example.com", plan: "pro" } },
     };
     if (Object.hasOwn(bodies, url.pathname)) return Response.json(bodies[url.pathname]);
   }
@@ -101,9 +182,17 @@ async function signInForm(page: Page, name: string, social: boolean) {
   await dialog.getByLabel("Close", { exact: true }).click();
   await dialog.waitFor({ state: "hidden" });
 }
+async function checkAccountMenu(page: Page) {
+  const menu = page.getByRole("menu", { name: "W Connect account", exact: true });
+  await menu.getByText("Orbit Demo", { exact: true }).waitFor();
+  await menu.getByText("demo@example.com", { exact: true }).waitFor();
+  await menu.getByText("Secured by Clerk", { exact: true }).waitFor();
+  assert.equal(await menu.getByRole("menuitem").count(), 2);
+}
 async function signedIn(page: Page) {
-  const avatar = settings(page).getByRole("button", { name: "W Connect account — Orbit Demo" });
+  const avatar = settings(page).getByRole("button", { name: "W Connect account", exact: true });
   await avatar.waitFor();
+  assert.equal(await avatar.textContent(), "");
   assert.equal(await signInButton(page).count(), 0);
   return avatar;
 }
@@ -189,6 +278,12 @@ try {
       const host = startHost({ ...project, assets, connect: { account } });
       const page = await browser!.newPage({ viewport: { width: 1550, height: 824 } });
       watch(page);
+      await page.route(picture, (route) =>
+        route.fulfill({
+          contentType: "image/svg+xml",
+          body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#546bc8"/><circle cx="16" cy="16" r="9" stroke="#fff" stroke-width="3" fill="none"/></svg>',
+        }),
+      );
       await page.goto(host.url);
       return {
         page,
@@ -239,22 +334,112 @@ try {
       await openSettings(page);
       const avatar = await signedIn(page);
       if (restart) {
+        await avatar.locator("img").waitFor();
+        assert.equal(await avatar.locator("img").getAttribute("src"), picture);
+        assert.equal(
+          await settings(page)
+            .getByText(/Orbit Demo|demo@example.com/)
+            .count(),
+          0,
+        );
         await avatar.click();
-        await page.getByRole("menuitem", { name: "Manage account" }).waitFor();
+        const manage = page.getByRole("menuitem", { name: "Manage account" });
+        await checkAccountMenu(page);
         await shot(page, "account-menu");
         await page.keyboard.press("Escape");
+        await manage.waitFor({ state: "hidden" });
+        await page.setViewportSize({ width: 620, height: 700 });
+        await avatar.locator("img").waitFor();
+        await avatar.click();
+        await checkAccountMenu(page);
+        await manage.locator("span").waitFor();
+        await page.setViewportSize({ width: 1550, height: 824 });
+        await manage.click();
+        const dialog = page.getByRole("dialog", { name: "W Connect account", exact: true });
+        const frame = dialog.frameLocator("iframe");
+        await frame.getByText("Profile details").waitFor({ timeout: 45000 });
+        await frame.getByText("Orbit Demo", { exact: true }).waitFor();
+        await frame.getByText("demo@example.com", { exact: true }).waitFor();
+        await frame.getByText("Connected accounts", { exact: true }).waitFor();
+        await frame.getByRole("button", { name: "Close modal" }).waitFor();
+        async function checkDialogBounds() {
+          const box = await dialog.boundingBox();
+          const viewport = page.viewportSize()!;
+          assert.ok(box && box.x >= 12 && box.y >= 12);
+          assert.ok(Math.abs(2 * box.x + box.width - viewport.width) <= 1);
+          assert.ok(Math.abs(2 * box.y + box.height - viewport.height) <= 1);
+          const card = await frame.locator(".cl-userProfile-root > .cl-cardBox").boundingBox();
+          assert.ok(
+            card && Math.abs(card.width - box.width) <= 2 && Math.abs(card.height - box.height) <= 2,
+          );
+        }
+        await shot(page, "account-profile");
+        await checkDialogBounds();
+        const label = await frame.getByText("Email addresses", { exact: true }).boundingBox();
+        const email = await frame.getByText("demo@example.com", { exact: true }).boundingBox();
+        assert.ok(label && email && email.x > label.x + label.width && Math.abs(email.y - label.y) < 10);
+        await frame.getByText("Security", { exact: true }).click();
+        await frame.getByText("Active devices", { exact: true }).waitFor();
+        await frame
+          .getByText(/Chrome/)
+          .first()
+          .waitFor();
+        await shot(page, "account-security");
+        await frame.getByText("W Connect", { exact: true }).click();
+        await frame.getByText("Build station", { exact: true }).waitFor();
+        await frame.getByText("1 of 10 tunnels in use").waitFor();
+        await shot(page, "account-environments");
+        assert.equal(await frame.getByText("T3 Chat", { exact: true }).count(), 0);
+        await frame.getByText("Mobile clients", { exact: true }).click();
+        await frame.getByText("Demo phone", { exact: true }).waitFor();
+        await frame.getByText("Push notifications: On").waitFor();
+        await frame.getByText("Live Activities: Off").waitFor();
+        await frame.getByText("iOS 18 · W Code 1.2.3").waitFor();
+        await frame.getByText("Alerts enabled for approvals, completions.").waitFor();
+        await shot(page, "account-mobile");
+        offline = true;
+        await frame.getByRole("button", { name: "Refresh" }).click();
+        await frame.getByText(/Could not load mobile clients/).waitFor();
+        offline = false;
+        await frame.getByRole("button", { name: "Try again" }).click();
+        await frame.getByText("Demo phone", { exact: true }).waitFor();
+        await frame.getByRole("button", { name: "Close modal" }).click();
+        await dialog.waitFor({ state: "hidden" });
         await page.keyboard.press("Escape");
         await connectPage(page, "Account");
         await page.getByText("Managed tunnels in use · 1").waitFor();
         await page.getByText("Build station", { exact: true }).waitFor();
         await page.getByText("Demo phone · iOS", { exact: true }).waitFor();
-        await page.getByText("demo@example.com · Read-only account access").waitFor();
+        await page.getByText("Read-only account access", { exact: true }).waitFor();
+        assert.equal(
+          await page
+            .locator(".wc-connect")
+            .getByText(/Orbit Demo|demo@example.com/)
+            .count(),
+          0,
+        );
         await shot(page, "panel-signed-in");
+        const viewConnect = page.getByRole("button", { name: "View in account — W Connect" });
+        await viewConnect.click();
+        await frame.getByText("Build station", { exact: true }).waitFor({ timeout: 45000 });
+        await page.mouse.click(8, 8);
+        await dialog.waitFor({ state: "hidden" });
+        await viewConnect.click();
+        await frame.getByText("Build station", { exact: true }).waitFor({ timeout: 45000 });
+        await page.setViewportSize({ width: 430, height: 680 });
+        await frame.getByText("Build station", { exact: true }).waitFor();
+        await shot(page, "account-compact");
+        await checkDialogBounds();
+        await page.keyboard.press("Escape");
+        await dialog.waitFor({ state: "hidden" });
+        await page.setViewportSize({ width: 1550, height: 824 });
         // Sign out from the panel's own avatar.
         await page
           .locator(".wc-connect")
           .getByRole("button", { name: /^W Connect account/ })
           .click();
+        await checkAccountMenu(page);
+        await shot(page, "panel-account-menu");
         await page.getByRole("menuitem", { name: "Sign out" }).click();
         await page.getByText("Signed out", { exact: true }).waitFor();
         assert.equal(await page.getByText("Build station", { exact: true }).count(), 0);

@@ -1,4 +1,4 @@
-import { useState, useRef, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import {
   Check,
   ChevronDown,
@@ -13,6 +13,7 @@ import {
   Unplug,
 } from "@w-code/icons";
 import type { ConnectAction, ConnectSnapshot, Machine } from "@w-code/connect/types";
+import { ActionMenu, ConfirmDialog } from "../ui/dialogs";
 import { Segments } from "../ui/Segments";
 import { Switch } from "../ui/Switch";
 import { TextField } from "../ui/TextField";
@@ -22,7 +23,7 @@ import { GuestLinks } from "./Guests";
 import { OutsideAgents } from "./OutsideAgents";
 import { EnvironmentMap, jobs, statusLabel } from "./EnvironmentMap";
 import { AddMachine, Machines } from "./Machines";
-import { ConnectAccount } from "./SignIn";
+import { AccountPageLink, ConnectAccount } from "./SignIn";
 
 export type Page = "Environments" | "Sharing & access" | "Account" | "Add environment";
 export type Context = {
@@ -52,9 +53,9 @@ export function Row({
 }
 
 export function MachineRow({ m, run }: { m: Machine; run: Context["run"] }) {
-  const [menu, open] = useState(false);
+  const [menu, open] = useState<HTMLButtonElement>();
   const [confirm, remove] = useState(false);
-  const more = useRef<HTMLButtonElement>(null);
+  const more = "More actions for " + m.label;
   const { id, status } = m;
   const detail =
     status === "pending"
@@ -68,19 +69,6 @@ export function MachineRow({ m, run }: { m: Machine; run: Context["run"] }) {
             : m.activity !== undefined
               ? jobs(m.activity)
               : m.route;
-  if (confirm)
-    return (
-      <Row title={"Remove " + m.label + "?"} detail="This removes the connection from this workbench.">
-        <div className="wc-actions">
-          <button autoFocus onClick={() => remove(false)}>
-            Cancel
-          </button>
-          <button className="wc-danger" onClick={() => run({ type: "forget", id })}>
-            Remove
-          </button>
-        </div>
-      </Row>
-    );
   return (
     <div className="wc-row">
       <div className="wc-machine">
@@ -108,64 +96,60 @@ export function MachineRow({ m, run }: { m: Machine; run: Context["run"] }) {
             Reconnect
           </button>
         )}
-        <div
-          className="wc-more"
-          onBlur={(e) => {
-            if (!e.currentTarget.contains(e.relatedTarget)) open(false);
-          }}
-          onKeyDown={(e) => {
-            if (menu && e.key === "Escape") {
-              e.preventDefault();
-              open(false);
-              more.current?.focus();
-            }
-          }}
+        <button
+          aria-haspopup="menu"
+          aria-expanded={!!menu}
+          data-tip
+          aria-label={more}
+          onClick={(event) => open(menu ? undefined : event.currentTarget)}
         >
-          <button
-            ref={more}
-            aria-expanded={menu}
-            data-tip
-            aria-label={"More actions for " + m.label}
-            onClick={() => open(!menu)}
-          >
-            <Ellipsis />
-          </button>
-          {menu && (
-            <div className="wc-options">
-              <button
-                autoFocus
-                onClick={() => {
-                  open(false);
-                  void run({ type: "pin", id });
-                }}
-              >
-                <Pin />
-                {m.pinned ? "Unpin" : "Pin"}
-              </button>
-              {status === "online" && m.kind === "runtime" && (
-                <button
-                  onClick={() => {
-                    open(false);
-                    void run({ type: "reconnect", id });
-                  }}
-                >
-                  <Server />
-                  Reconnect
-                </button>
-              )}
-              <button
-                onClick={() => {
-                  open(false);
-                  remove(true);
-                }}
-              >
-                <Trash2 />
-                Remove environment…
-              </button>
-            </div>
-          )}
-        </div>
+          <Ellipsis />
+        </button>
       </div>
+      {menu && (
+        <ActionMenu
+          label={more}
+          anchor={menu}
+          align="end"
+          onClose={() => open(undefined)}
+          items={[
+            {
+              label: m.pinned ? "Unpin" : "Pin",
+              icon: <Pin />,
+              action: () => void run({ type: "pin", id }),
+            },
+            ...(status === "online" && m.kind === "runtime"
+              ? [
+                  {
+                    label: "Reconnect",
+                    icon: <Server />,
+                    action: () => void run({ type: "reconnect", id }),
+                  },
+                ]
+              : []),
+            {
+              label: "Remove environment…",
+              icon: <Trash2 />,
+              destructive: true,
+              separatorBefore: true,
+              action: () => remove(true),
+            },
+          ]}
+        />
+      )}
+      {confirm && (
+        <ConfirmDialog
+          close={() => remove(false)}
+          dialog={{
+            title: "Remove " + m.label + " from this device?",
+            description:
+              "This removes the connection from this workbench. Your W Connect account stays unchanged.",
+            destructive: true,
+            confirmLabel: "Remove",
+            onConfirm: () => run({ type: "forget", id }),
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -303,7 +287,7 @@ export function AddEnvironment({ data, go, run }: Context) {
             title="Account environments"
             detail={
               data.account.phase === "ready"
-                ? "Review registrations for " + data.account.name + "."
+                ? "Review the environments registered to your account."
                 : "Sign in to W Connect to see the environments on your account."
             }
           >
@@ -379,7 +363,7 @@ export function Sharing({ data, go, run }: Context) {
             title="W Connect"
             detail={
               data.account.phase === "ready"
-                ? "Signed in as " + data.account.name + " · Read only"
+                ? "Signed in · Read only"
                 : "Sign in to see your account. Managed tunnels are not available in this build."
             }
           >
@@ -467,7 +451,6 @@ export function Sharing({ data, go, run }: Context) {
 
 export function Account({ go, data, run }: Context) {
   const { account, signIn } = data;
-  const profile = signIn?.profile;
   const changed = () => void run({ type: "refresh" });
   const computer = (
     <section>
@@ -487,13 +470,7 @@ export function Account({ go, data, run }: Context) {
         <ConnectIcon />W Connect account
       </h2>
       <div className="wc-rows">
-        <Row
-          title={profile?.name ?? (account.phase === "ready" ? account.name : "W Connect account")}
-          detail={
-            (profile?.email && profile.email !== profile.name ? profile.email + " · " : "") +
-            "Read-only account access"
-          }
-        >
+        <Row title="Signed in" detail="Read-only account access">
           <ConnectAccount onChange={changed} />
         </Row>
         {account.phase === "loading" && (
@@ -519,7 +496,10 @@ export function Account({ go, data, run }: Context) {
       <>
         {identity}
         <section>
-          <h2>Registered environments</h2>
+          <h2>
+            Registered environments
+            <AccountPageLink page="w-connect" signIn={signIn} onChange={changed} />
+          </h2>
           <div className="wc-rows">
             <p className="wc-hint">
               Managed tunnels in use · {account.registrations.filter((r) => r.managed).length}
@@ -562,7 +542,10 @@ export function Account({ go, data, run }: Context) {
           </div>
         </section>
         <section>
-          <h2>Mobile clients</h2>
+          <h2>
+            Mobile clients
+            <AccountPageLink page="mobile-clients" signIn={signIn} onChange={changed} />
+          </h2>
           <div className="wc-rows">
             {account.devices.length ? (
               account.devices.map((item, i) => (

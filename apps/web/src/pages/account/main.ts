@@ -2,17 +2,22 @@
 // Copyright (c) Microsoft Corporation. Licensed under the MIT License.
 import { Clerk } from "@clerk/clerk-js";
 import { loadClerkUIScript } from "@clerk/shared/loadClerkJsScript";
+import type { UserProfileModalProps } from "@clerk/shared/types";
 import type { ClerkRequest, ClerkResponse } from "@w-code/connect/clerk";
+import { clerkAppearance } from "./clerkAppearance";
+import { profilePages } from "./ProfilePages";
 
 // This page runs Clerk's scripts on its own origin. It can reach Clerk through the host
 // and report a profile. It holds no workbench capability and no account token.
 const capability = location.hash.slice(1);
+const entry = location.href;
 const query = new URLSearchParams(location.search);
 const profilePage = query.get("mode") === "profile";
 const root = document.getElementById("account") as HTMLDivElement;
 const notice = document.getElementById("notice")!;
 const hint = document.getElementById("hint")!;
 const browserFetch = window.fetch.bind(window);
+if (profilePage) document.body.classList.add("manage");
 
 for (const [name, value] of Object.entries(
   JSON.parse(query.get("theme") ?? "{}") as Record<string, string>,
@@ -31,17 +36,52 @@ async function ask<T>(method: string, value: unknown = null): Promise<T> {
   return res.json();
 }
 const tell = (message: object) => parent.postMessage({ type: "wc-account", ...message }, "*");
+const close = document.createElement("button");
+close.className = "close";
+close.textContent = "Close";
+close.onclick = () => tell({ close: true });
+if (profilePage) root.append(close);
 
 function fail(message: string) {
   notice.hidden = true;
   const retry = document.createElement("button");
   retry.className = "retry";
   retry.textContent = "Try Again";
-  retry.onclick = () => location.reload();
+  retry.onclick = () => {
+    history.replaceState(null, "", entry);
+    location.reload();
+  };
   const text = document.createElement("p");
   text.setAttribute("role", "alert");
   text.append(message, retry);
   root.replaceChildren(text);
+  if (profilePage) root.append(close);
+}
+
+// T3ConnectAccountPages opens Clerk's modal. Keep its own responsive layout, focus trap,
+// close button and nested dialogs. Clerk has no onClose callback for UserProfile.
+function openProfile(clerk: Clerk, sessionId: string) {
+  const customPages = profilePages((page) => ask("listings", { sessionId, page }));
+  const page = customPages.find(({ url }) => url === query.get("page"));
+  const host = document.createElement("div");
+  document.body.append(host);
+  let opened = false;
+  const observer = new MutationObserver(() => {
+    if (host.querySelector(".dialog-backdrop")) {
+      if (!opened) root.hidden = true;
+      opened = true;
+    } else if (opened) {
+      observer.disconnect();
+      tell({ close: true });
+    }
+  });
+  observer.observe(host, { childList: true, subtree: true });
+  const options = {
+    getContainer: () => host,
+    __experimental_startPath: page && "/" + page.url,
+    customPages,
+  } satisfies UserProfileModalProps;
+  clerk.openUserProfile(options);
 }
 
 const failures: Record<string, string> = {
@@ -97,6 +137,8 @@ async function start() {
   const ClerkUI = (window as { __internal_ClerkUICtor?: never }).__internal_ClerkUICtor;
   if (!ClerkUI) throw Error("Clerk UI unavailable");
 
+  // Clerk owns the hash while mounted. The frame capability is not a Clerk route.
+  history.replaceState(null, "", location.pathname + location.search);
   const stay = () => {};
   await clerk.load({
     standardBrowser: false,
@@ -121,25 +163,13 @@ async function start() {
       },
     },
     appearance: {
-      variables: {
-        fontFamily: "inherit",
-        borderRadius: "0.5rem",
-        colorPrimary: "var(--button)",
-        colorPrimaryForeground: "#fff",
-        colorDanger: "var(--negative)",
-        colorNeutral: "var(--fg)",
-        colorForeground: "var(--fg)",
-        colorMuted: "color-mix(in srgb, var(--bg) 96%, var(--fg))",
-        colorMutedForeground: "var(--muted)",
-        colorBackground: "var(--bg)",
-        colorInput: "var(--input)",
-        colorInputForeground: "var(--fg)",
-        colorRing: "var(--button)",
-      },
-      elements:
-        config.browser === "ready"
+      ...clerkAppearance,
+      elements: {
+        ...clerkAppearance.elements,
+        ...(config.browser === "ready"
           ? {}
-          : { socialButtonsRoot: { display: "none" }, dividerRow: { display: "none" } },
+          : { socialButtonsRoot: { display: "none" }, dividerRow: { display: "none" } }),
+      },
     },
   });
 
@@ -162,12 +192,12 @@ async function start() {
       shown = view;
       hint.textContent = emailOnly[config.browser];
       hint.hidden = view !== "signIn" || !hint.textContent;
-      const node = document.createElement("div");
-      root.replaceChildren(node);
-      if (view === "signIn") clerk.mountSignIn(node, { routing: "hash", withSignUp: true });
-      else if (view === "profile") {
-        node.className = "profile";
-        clerk.mountUserProfile(node, { routing: "hash" });
+      if (view === "signIn") {
+        const node = document.createElement("div");
+        root.replaceChildren(node);
+        clerk.mountSignIn(node, { routing: "hash", withSignUp: true });
+      } else if (view === "profile" && profile) {
+        openProfile(clerk, profile.sessionId);
       } else {
         const status = document.createElement("p");
         status.setAttribute("role", "status");
@@ -189,6 +219,7 @@ async function start() {
 
 new ResizeObserver(() => tell({ height: document.body.offsetHeight })).observe(document.body);
 window.addEventListener("keydown", (event) => {
+  if (profilePage && root.hidden) return;
   if (event.key === "Escape" && !event.defaultPrevented && !event.isComposing) tell({ close: true });
 });
 start().catch(() => fail("Couldn’t load W Connect. Check your connection and try again."));

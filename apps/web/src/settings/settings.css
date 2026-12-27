@@ -860,7 +860,7 @@
   .pref-nav:not(.expanded) {
     width: 56px;
   }
-  .pref-nav:not(.expanded) :is(.pref-search, button span, h3) {
+  .pref-nav:not(.expanded) :is(.pref-search, button > .clip, h3) {
     display: none;
   }
   .pref-nav:not(.expanded) .pref-find {

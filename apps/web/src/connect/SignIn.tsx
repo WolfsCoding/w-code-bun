@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { LogOut, UserRound, X } from "@w-code/icons";
+import { LogOut, Settings, UserRound, X } from "@w-code/icons";
 import { call } from "../app/api";
 import { ActionMenu } from "../ui/popover";
 import type { ConnectSnapshot, Profile } from "@w-code/connect/types";
+import { accountPages, type AccountPage } from "./accountPages";
 import { ConnectIcon } from "./ConnectIcon";
 import "./connect.css";
 
@@ -25,25 +26,32 @@ async function load(type: "snapshot" | "refresh" | "signOut") {
 
 const themeTokens = {
   bg: "--menu",
+  background: "--bg",
+  glass: "--glass-opacity",
   fg: "--fg",
   muted: "--muted",
   input: "--raised",
   edge: "--edge",
   button: "--button",
+  accent: "--blue",
+  positive: "--positive",
   negative: "--negative",
 };
 
+type Dialog = "signIn" | "profile" | AccountPage;
+
 function AccountDialog({
   frame,
-  manage,
+  page,
   onClose,
   onChange,
 }: {
   frame: string;
-  manage: boolean;
+  page: Dialog;
   onClose: () => void;
   onChange: () => void;
 }) {
+  const manage = page !== "signIn";
   const dialog = useRef<HTMLDialogElement>(null);
   const view = useRef<HTMLIFrameElement>(null);
   const [src] = useState(() => {
@@ -54,6 +62,7 @@ function AccountDialog({
     const url = new URL(frame);
     url.search = new URLSearchParams({
       mode: manage ? "profile" : "signIn",
+      ...(manage && page !== "profile" ? { page } : {}),
       theme: JSON.stringify(theme),
     }).toString();
     return url.href;
@@ -98,28 +107,24 @@ function AccountDialog({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <button className="wc-account-close" data-tip aria-label="Close" onClick={onClose}>
-        <X />
-      </button>
+      {!manage && (
+        <button className="wc-account-close" data-tip aria-label="Close" onClick={onClose}>
+          <X />
+        </button>
+      )}
       <iframe ref={view} aria-label={title} src={src} referrerPolicy="no-referrer" />
     </dialog>
   );
 }
 
-function Avatar({ profile }: { profile: Profile }) {
-  const [broken, setBroken] = useState(false);
-  const initials = profile.name
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((word) => word[0])
-    .join("")
-    .toUpperCase();
+function Avatar({ picture }: Pick<Profile, "picture">) {
+  const [broken, setBroken] = useState<string>();
   return (
     <span className="wc-avatar" aria-hidden>
-      {profile.picture && !broken ? (
-        <img src={profile.picture} alt="" referrerPolicy="no-referrer" onError={() => setBroken(true)} />
+      {picture && picture !== broken ? (
+        <img src={picture} alt="" referrerPolicy="no-referrer" onError={() => setBroken(picture)} />
       ) : (
-        initials
+        <UserRound />
       )}
     </span>
   );
@@ -129,9 +134,9 @@ function Avatar({ profile }: { profile: Profile }) {
  * "Sign in to W Connect", or the account's avatar and menu once signed in.
  * Renders nothing where the host has no account service, such as a custom frontend.
  */
-export function ConnectAccount({ label = false, onChange }: { label?: boolean; onChange?: () => void }) {
+export function ConnectAccount({ onChange }: { onChange?: () => void }) {
   const signIn = useSyncExternalStore(subscribe, () => current);
-  const [dialog, show] = useState<"signIn" | "manage">();
+  const [dialog, show] = useState<"signIn" | "profile">();
   const [menu, open] = useState(false);
   const [failure, fail] = useState<string>();
   const button = useRef<HTMLButtonElement>(null);
@@ -158,14 +163,12 @@ export function ConnectAccount({ label = false, onChange }: { label?: boolean; o
         <button
           ref={button}
           className="wc-account-button"
-          aria-label={"W Connect account — " + profile.name}
+          aria-label="W Connect account"
           aria-haspopup="menu"
           aria-expanded={menu}
-          data-tip={label ? undefined : profile.name}
           onClick={() => open(!menu)}
         >
-          <Avatar profile={profile} />
-          {label && <span className="clip">{profile.name}</span>}
+          <Avatar picture={profile.picture} />
         </button>
       ) : (
         <button className="wc-account-button sign-in" onClick={() => show("signIn")}>
@@ -183,18 +186,33 @@ export function ConnectAccount({ label = false, onChange }: { label?: boolean; o
           anchor={button.current}
           side="top"
           label="W Connect account"
+          className="wc-account-menu"
           onClose={() => open(false)}
+          header={
+            <div className="wc-account-heading">
+              <Avatar picture={profile.picture} />
+              <div className="wc-account-identity">
+                <span className="clip" dir="auto">
+                  {profile.name}
+                </span>
+                {profile.email && profile.email !== profile.name && (
+                  <span className="clip" dir="ltr">
+                    {profile.email}
+                  </span>
+                )}
+              </div>
+            </div>
+          }
+          footer={
+            <div className="wc-account-footer">
+              Secured by <span>Clerk</span>
+            </div>
+          }
           items={[
             {
-              label: profile.name,
-              hint: profile.email !== profile.name ? profile.email : undefined,
-              disabled: true,
-            },
-            {
               label: "Manage account",
-              icon: <UserRound />,
-              action: () => show("manage"),
-              separatorBefore: true,
+              icon: <Settings />,
+              action: () => show("profile"),
             },
             { label: "Sign out", icon: <LogOut />, action: () => void change("signOut") },
           ]}
@@ -203,9 +221,42 @@ export function ConnectAccount({ label = false, onChange }: { label?: boolean; o
       {dialog && (
         <AccountDialog
           frame={frame}
-          manage={dialog === "manage"}
+          page={dialog}
           onClose={() => show(undefined)}
           onChange={() => void change("refresh")}
+        />
+      )}
+    </>
+  );
+}
+
+/** Open a specific page from the corresponding section of the W Connect panel. */
+export function AccountPageLink({
+  page,
+  signIn,
+  onChange,
+}: {
+  page: AccountPage;
+  signIn: SignIn;
+  onChange: () => void;
+}) {
+  const [open, show] = useState(false);
+  if (!signIn?.profile) return null;
+  return (
+    <>
+      <button
+        className="wc-add"
+        aria-label={"View in account — " + accountPages.find((item) => item.url === page)?.label}
+        onClick={() => show(true)}
+      >
+        View in account
+      </button>
+      {open && (
+        <AccountDialog
+          frame={signIn.frame}
+          page={page}
+          onClose={() => show(false)}
+          onChange={onChange}
         />
       )}
     </>
