@@ -1,5 +1,14 @@
 import type { Locator, Page } from "playwright";
 
+/** Open the current thread's context menu from its title. */
+export const threadActions = (page: Page) =>
+  page.locator('.chat-head > strong[aria-haspopup="menu"]').click({ button: "right" });
+
+export async function forkThread(page: Page) {
+  await threadActions(page);
+  await page.getByRole("menuitem", { name: "Fork thread with context" }).click();
+}
+
 /**
  * Finds elements by the text of their tooltip. A bare data-tip shows the aria-label, and a
  * tooltip can go on after it with " · " and a hint.

@@ -372,7 +372,7 @@ export type State = {
     /** The ids of the projects as the user placed them, while their order is manual. */
     projects?: string[];
   };
-  /** Keeps the details of a thread in its menu, also where the card has room. */
+  /** @deprecated Older clients stored this per screen. Details now follow the available space. */
   detailsHidden?: boolean;
   pullViews?: { name: string; filters: PullFilters }[];
   /** Lists the pull requests of all projects. */

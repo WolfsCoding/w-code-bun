@@ -84,11 +84,11 @@ await withCleanup(async (defer) => {
   await palette.waitFor({ state: "detached" });
   await focused(composer);
 
-  const trigger = title("Thread actions");
+  const trigger = page.locator(".chat-head strong");
   const menu = page.getByRole("menu", { name: "Thread actions" });
   const actions = menu.getByRole("menuitem", { disabled: false });
   const rename = menu.getByRole("menuitem", { name: "Rename thread", exact: true });
-  await trigger.click();
+  await trigger.click({ button: "right" });
   await focused(menu);
   await rename.hover();
   await focused(rename);
@@ -97,9 +97,9 @@ await withCleanup(async (defer) => {
   assert.equal(menuBox.y, Math.round(buttonBox.y + buttonBox.height) + 4);
   assert(Math.abs(menuBox.x + menuBox.width - buttonBox.x - buttonBox.width) <= 1);
   await shot("thread-menu");
-  await trigger.click();
+  await press("Escape");
   await menu.waitFor({ state: "detached" });
-  await trigger.press("Enter");
+  await trigger.press("Shift+F10");
   await focused(actions.first());
   await press("ArrowUp");
   await focused(actions.last());
@@ -119,10 +119,11 @@ await withCleanup(async (defer) => {
   assert.equal(await prompt.evaluate((node) => (node as HTMLInputElement).selectionStart), 0);
   await press("Escape");
   await focused(trigger);
-  await trigger.press("Enter");
+  await trigger.press("Shift+F10");
+  await focused(actions.first());
   await press("Tab");
-  await focused(title("Fork thread with context"));
-  await trigger.click();
+  await menu.waitFor({ state: "detached" });
+  await trigger.click({ button: "right" });
   await composer.click();
   await menu.waitFor({ state: "detached" });
   await focused(composer);

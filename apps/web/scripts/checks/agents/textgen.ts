@@ -5,7 +5,7 @@ import { mkdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
 import { fixture } from "@w-code/testing/fixture";
-import { callOverRequests, choose, tip } from "@w-code/testing/ui";
+import { callOverRequests, choose, threadActions, tip } from "@w-code/testing/ui";
 import { startHost } from "@w-code/server";
 import { generateTextWith, type TextRequest } from "@w-code/agents/textGeneration";
 import { repoPath } from "@w-code/testing/repo";
@@ -149,7 +149,7 @@ try {
   await row("sort by name").waitFor();
   await busy.waitFor({ state: "detached" });
   assert.equal(await page.locator(".notice").count(), 0);
-  await tip(page, "Thread actions").click();
+  await threadActions(page);
   await page.getByRole("menuitem", { name: "More", exact: true }).click();
   await page.getByText("Regenerate title", { exact: true }).click();
   await page.locator(".notice").getByText("Codex: rate limited").waitFor();

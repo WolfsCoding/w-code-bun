@@ -4,7 +4,7 @@ import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium } from "playwright";
 import { fixture } from "@w-code/testing/fixture";
-import { choose, draftOf, tip } from "@w-code/testing/ui";
+import { choose, draftOf, threadActions, tip } from "@w-code/testing/ui";
 import { startHost } from "@w-code/server";
 import { withCleanup } from "../cleanup";
 import type { PullDetail, PullFilters, PullRow } from "@w-code/pulls/model";
@@ -310,7 +310,7 @@ await withCleanup(async (defer) => {
   await openLinkedPull("Improve project search");
   assert.equal(await detailTitle.innerText(), rows[0].title);
   await closePulls();
-  await click("Thread actions");
+  await threadActions(page);
   await page.getByText("#284: Make project search", { exact: false }).click();
   await page.locator(".pr-run").first().waitFor();
   await click("Saved views");

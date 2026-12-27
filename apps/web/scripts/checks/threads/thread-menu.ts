@@ -1,6 +1,7 @@
 // Run after build:web. A thread without a project works in a folder of its own, which can become a
 // project. The menu of a thread copies its link, ID, branch and path, and keeps it from settling by
 // itself. A copied link opens its thread. Screenshots go to the folder given, or artifacts/thread-menu.
+import { threadActions } from "@w-code/testing/ui";
 import assert from "node:assert/strict";
 import { mkdir, realpath, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -61,9 +62,10 @@ try {
     page.screenshot({ path: join(shots, name + ".png"), animations: "disabled" });
   const threads = async () => ((await api("init")) as Info).state.threads;
   const ask = async (text: string) => {
+    const answer = `Answer ${runs.length + 1}.`;
     await composer.fill(text);
     await composer.press("Enter");
-    await chat.getByText(`Answer ${runs.length + 1}.`).waitFor();
+    await chat.getByText(answer).waitFor();
     return runs.at(-1)!;
   };
   const without = async () => {
@@ -151,7 +153,7 @@ try {
 
   // The menu of the open thread has the same. A deleted folder is not made again by itself.
   await row("Write a poem").click();
-  await page.getByRole("button", { name: "Thread actions" }).click();
+  await threadActions(page);
   await item("Move or share").click();
   await item("Turn into project").waitFor();
   await shot("chat-menu");

@@ -3,7 +3,7 @@ import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium } from "playwright";
 import { fixture } from "@w-code/testing/fixture";
-import { draftOf, tip } from "@w-code/testing/ui";
+import { draftOf, forkThread, tip } from "@w-code/testing/ui";
 import { startHost } from "@w-code/server";
 import { withCleanup } from "../cleanup";
 import { repoPath } from "@w-code/testing/repo";
@@ -232,7 +232,7 @@ await withCleanup(async (defer) => {
   // Forking reuses group IDs and buffers, but never the parent's Find session.
   await press("Control+f");
   await find.fill("parent-only");
-  await title("Fork thread with context").click();
+  await forkThread(page);
   await page
     .locator(".chat-head")
     .getByText(/Fork · Improve project search/)

@@ -1,5 +1,6 @@
 // Run after build:web. Groups the fixture's threads through menus, dialogs and drags. Screenshots
 // go to the folder given, or artifacts/thread-groups.
+import { forkThread } from "@w-code/testing/ui";
 import assert from "node:assert/strict";
 import { mkdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -190,7 +191,7 @@ try {
   await page.keyboard.press("Enter");
   await page.getByRole("button", { name: "Stop agent" }).waitFor();
   assert.equal(await sent.count(), before[0] + 1);
-  await page.getByRole("button", { name: "Fork thread with context" }).click();
+  await forkThread(page);
   await page.getByRole("button", { name: "Stop agent" }).waitFor({ state: "detached" });
   assert.deepEqual([await sent.count(), await answers.count()], before);
   assert.deepEqual(errors, []);

@@ -11,7 +11,7 @@ import { startRelay } from "@w-code/remote/relay";
 import type { AccessAction } from "@w-code/remote/types";
 import { fixture } from "@w-code/testing/fixture";
 import { noClis } from "@w-code/testing/noClis";
-import { inLight } from "@w-code/testing/ui";
+import { inLight, threadActions } from "@w-code/testing/ui";
 import { repoPath } from "@w-code/testing/repo";
 
 const shots = resolve(process.argv[2] ?? "artifacts/guests");
@@ -79,7 +79,7 @@ try {
   await owner.getByRole("switch", {name:"Guest links",exact:true}).click();
   await owner.keyboard.press("Escape");
   async function share() {
-    await owner.getByRole("button", { name: "Thread actions" }).click();
+    await threadActions(owner);
     await owner.getByRole("menuitem", { name: "Move or share" }).click();
     await owner.getByText("Share with a guest…").click();
     assert.equal(await dialog.getByLabel("Allow files").count(), 0);

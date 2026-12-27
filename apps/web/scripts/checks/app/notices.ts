@@ -6,7 +6,7 @@ import { mkdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
 import { fixture } from "@w-code/testing/fixture";
-import { inLight, tip } from "@w-code/testing/ui";
+import { inLight, threadActions } from "@w-code/testing/ui";
 import { startHost } from "@w-code/server";
 import { repoPath } from "@w-code/testing/repo";
 
@@ -150,7 +150,7 @@ try {
   await page.route("**/api/generateTitle", (route) => route.fulfill({ status: 500, body: failure }));
   async function retitle() {
     const answered = page.waitForResponse("**/api/generateTitle");
-    await tip(page, "Thread actions").click();
+    await threadActions(page);
     await page.getByRole("menuitem", { name: "More", exact: true }).click();
     await page.getByText("Regenerate title", { exact: true }).click();
     await answered;

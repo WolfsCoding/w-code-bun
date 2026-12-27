@@ -19,8 +19,6 @@ import {
   Copy as CopyIcon,
   Ellipsis,
   EthernetPort,
-  Eye,
-  EyeOff,
   FileDiff,
   FilePen,
   Folder,
@@ -1887,7 +1885,6 @@ export function Workbench({ info }: { info: Info }) {
       ...{ thread, show, save, anchor, host: machine! },
       addMachine: () => view("W Connect"),
     }).catch(report);
-  const menuOpen = dialog?.title === "Thread actions" && "anchor" in dialog && !!dialog.anchor;
   const settlesItself = preferences.autoSettleMerged || preferences.autoSettleInactive;
   function threadDetails(native?: NativeDetails): ThreadDetail[][] {
     if (!s) return [];
@@ -2116,13 +2113,11 @@ export function Workbench({ info }: { info: Info }) {
     ];
   }
   /** `room` is whether the card with the thread's details fits beside the conversation. */
-  function threadMenu(event?: MouseEvent<HTMLButtonElement>, room = false, native?: NativeDetails) {
+  function threadMenu(event?: MouseEvent<HTMLElement>, room = false, native?: NativeDetails) {
     if (!s) return;
     const t = s.thread;
-    if (event && menuOpen) return show(null);
     const anchor = event?.currentTarget;
-    const details =
-      room && !state.detailsHidden ? [] : detailSections(threadDetails(native), preferences.threadDetails);
+    const details = room ? [] : detailSections(threadDetails(native), preferences.threadDetails);
     const main: Action[] = [
       [
         "Rename thread",
@@ -2147,13 +2142,6 @@ export function Workbench({ info }: { info: Info }) {
         t.pinned ? <PinOff /> : <Pin />,
       ],
     ];
-    if (room)
-      main.unshift([
-        state.detailsHidden ? "Show thread details" : "Hide thread details",
-        () => change({ detailsHidden: !state.detailsHidden }),
-        undefined,
-        state.detailsHidden ? <Eye /> : <EyeOff />,
-      ]);
     if (!status[t.id])
       main.push([
         t.settled ? "Un-settle thread" : "Settle thread",
@@ -2215,7 +2203,7 @@ export function Workbench({ info }: { info: Info }) {
       more.push(["Start fresh provider session", () => patch({ sessionId: undefined }, t.id)]);
     show({
       anchor,
-      keyboard: event?.detail === 0,
+      keyboard: event?.button !== 2,
       title: "Thread actions",
       menu: [
         ...detailItems(details, anchor),
@@ -3028,10 +3016,7 @@ export function Workbench({ info }: { info: Info }) {
                   branchTools={branchTools}
                   links={s && <LinkBadges thread={s.thread} {...{ showPulls, showIssue }} />}
                   menu={s && threadMenu}
-                  menuOpen={menuOpen}
                   details={s && threadDetails}
-                  detailsHidden={state.detailsHidden}
-                  toggleDetails={() => change({ detailsHidden: !state.detailsHidden })}
                   toggleAgents={() => {
                     if (automatic.panel === "agents") return automatic.close();
                     if (maximized) maximize();

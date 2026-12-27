@@ -113,16 +113,12 @@ export function ThreadDetails({
   sections,
   save,
   lane,
-  hidden,
-  toggleInline,
   agentsOpen,
   toggleAgents,
 }: {
   sections: () => ThreadDetail[][];
   save?: (value: DetailLayout) => void;
   lane: HTMLElement | null;
-  hidden?: boolean;
-  toggleInline: () => void;
   agentsOpen: boolean;
   toggleAgents?: () => void;
 }) {
@@ -138,11 +134,9 @@ export function ThreadDetails({
     open(undefined);
   };
   useLayoutEffect(() => {
-    if (!lane || !anchor) return;
-    if (hidden) toggleInline();
-    close();
-  }, [lane, anchor, hidden, toggleInline]);
-  const shown = lane ? !hidden : !!anchor;
+    if (lane && anchor) close();
+  }, [lane, anchor]);
+  const shown = !!lane || !!anchor;
   const servers = useThreadServers(shown && !layout.hidden.includes("servers"));
   const groups = shown
     ? detailSections(sections(), layout).filter(([first]) => !first.openServer || servers.length)
@@ -226,16 +220,16 @@ export function ThreadDetails({
       )}
     </aside>
   );
+  if (lane) return createPortal(card, lane);
   return (
     <>
       <button
         className="th-details-toggle"
         aria-label="Toggle thread details panel"
         data-tip="Toggle thread details"
-        aria-pressed={shown}
-        aria-haspopup={lane ? undefined : "dialog"}
-        aria-expanded={lane ? undefined : shown}
-        onClick={(e) => (lane ? toggleInline() : anchor ? close() : setAnchor(e.currentTarget))}
+        aria-haspopup="dialog"
+        aria-expanded={shown}
+        onClick={(e) => (anchor ? close() : setAnchor(e.currentTarget))}
       >
         <svg
           aria-hidden="true"
@@ -249,19 +243,17 @@ export function ThreadDetails({
           <path d="M8 8h8M8 12h8M8 16h8" />
         </svg>
       </button>
-      {lane
-        ? shown && createPortal(card, lane)
-        : anchor && (
-            <Popover
-              label="Thread details"
-              anchor={anchor}
-              align="end"
-              className="th-details-popup"
-              onClose={close}
-            >
-              {card}
-            </Popover>
-          )}
+      {anchor && (
+        <Popover
+          label="Thread details"
+          anchor={anchor}
+          align="end"
+          className="th-details-popup"
+          onClose={close}
+        >
+          {card}
+        </Popover>
+      )}
     </>
   );
 }

@@ -3,7 +3,7 @@ import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import assert from "node:assert/strict";
 import { fixture } from "@w-code/testing/fixture";
-import { draftOf, tip } from "@w-code/testing/ui";
+import { draftOf, forkThread, threadActions, tip } from "@w-code/testing/ui";
 import { startHost } from "@w-code/server";
 import { runAgentWith } from "@w-code/agents";
 import { repoPath } from "@w-code/testing/repo";
@@ -136,7 +136,7 @@ await withCleanup(async (defer) => {
   await title("Send message").click();
   await page.locator(".answer").filter({ hasText: "sandboxPolicy" }).waitFor();
   assert((await page.locator(".answer").last().innerText()).includes('"effort"'));
-  await title("Fork thread with context").click();
+  await forkThread(page);
   await page.getByText("Go to parent thread", { exact: true }).waitFor();
   await title("Select agent and model").click();
   await title("Claude Code").click();
@@ -145,7 +145,7 @@ await withCleanup(async (defer) => {
   await input.fill("claude test");
   await title("Send message").click();
   await page.locator(".answer").filter({ hasText: "--permission-mode" }).waitFor();
-  await title("Thread actions").click();
+  await threadActions(page);
   await page.getByRole("menuitem", { name: "Copy", exact: true }).click();
   await page.getByText("Reply into parent draft", { exact: true }).click();
   assert((await draftOf(input)).includes("--permission-mode"));
@@ -153,7 +153,7 @@ await withCleanup(async (defer) => {
   await title("Send message").click();
   await title("Stop agent").click();
   await page.getByText("Stopped", { exact: true }).waitFor();
-  await title("Fork thread with context").click();
+  await forkThread(page);
   await page.getByText("Go to parent thread", { exact: true }).waitFor();
   await title("Search").click();
   await page.getByLabel("Search in orbit").fill("interface Project");

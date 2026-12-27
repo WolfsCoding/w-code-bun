@@ -1,5 +1,6 @@
 // One list with the issues of every project, from a GitHub and a GitLab in memory. Run after
 // build:web, with a folder for screenshots.
+import { threadActions } from "@w-code/testing/ui";
 import assert from "node:assert/strict";
 import { mkdir, realpath, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -135,7 +136,7 @@ try {
     .getByRole("navigation", { name: "Pages" })
     .getByRole("button", { name: "Back", exact: true })
     .click();
-  await page.getByLabel("Thread actions").click();
+  await threadActions(page);
   await page.getByText("Issue #12: Focus gets lost").click();
   await page.getByRole("link", { name: "Open #12 on GitLab" }).waitFor();
 

@@ -8,7 +8,7 @@ import { Database } from "bun:sqlite";
 import assert from "node:assert/strict";
 import { fixture } from "@w-code/testing/fixture";
 import { scriptedAgent } from "@w-code/testing/agentFixture";
-import { tip } from "@w-code/testing/ui";
+import { threadActions, tip } from "@w-code/testing/ui";
 import { startHost } from "@w-code/server";
 import { repoPath } from "@w-code/testing/repo";
 
@@ -185,7 +185,7 @@ try {
   await chat.getByText("Linked.", { exact: true }).waitFor();
   assert.equal(JSON.parse(agent.answers.at(-2)!.text).failed[0].issue, "149");
   await page.locator(".threadbar").getByText("#148").waitFor();
-  await tip(page, "Thread actions").click();
+  await threadActions(page);
   await page.getByText("Issue #148: Focus gets lost").waitFor();
   assert.equal(await page.getByText("Issue #41").count(), 0);
   await capture("issues");

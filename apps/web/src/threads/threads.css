@@ -150,7 +150,7 @@
   width: 16px;
   height: 16px;
 }
-.workbench .chat-head > .th-details-toggle[aria-pressed="true"] {
+.workbench .chat-head > .th-details-toggle[aria-expanded="true"] {
   color: var(--fg);
   background-color: var(--active);
 }

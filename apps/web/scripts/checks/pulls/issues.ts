@@ -1,4 +1,5 @@
 // Run after build:web. The demo has no Git origin. Every tracker operation stays in this process.
+import { threadActions } from "@w-code/testing/ui";
 import { chromium } from "playwright";
 import { rm, mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -269,7 +270,7 @@ await withCleanup(async (defer) => {
   assert.equal(writes, 8);
   await button("Linked from 1 thread").click();
   await page.locator("dialog button").first().click();
-  await page.getByLabel("Thread actions").click();
+  await threadActions(page);
   await page.getByText(/Issue #148/).click();
   await button("Linked from 1 thread").click();
   await button("Unlink from Improve project search").click();

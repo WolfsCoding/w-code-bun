@@ -724,7 +724,8 @@
   content: "";
   flex: 0 0 calc(max(150px, 50% - 80px) - var(--pane-header));
 }
-.agent-chat.draft .chat-head {
+.agent-chat.draft .chat-head,
+.agent-chat.draft .th-details-lane {
   order: -1;
 }
 .agent-chat.draft:has(.chat-suggestions) .chat-intro {

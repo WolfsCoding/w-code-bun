@@ -10,7 +10,7 @@ import { memorySecrets } from "@w-code/connect/secrets";
 import { startHost } from "@w-code/server";
 import type { Info, State } from "@w-code/contracts";
 import { repoPath } from "@w-code/testing/repo";
-import { callOverRequests, inLight, tip } from "@w-code/testing/ui";
+import { callOverRequests, inLight, threadActions, tip } from "@w-code/testing/ui";
 import { worktreeFixture } from "@w-code/testing/worktreeFixture";
 
 const shots = resolve(process.argv[2] ?? "artifacts/thread-details");
@@ -32,6 +32,7 @@ const linked = "Add keyboard shortcuts";
   using db = new Database(project.database);
   const row = db.query<{ data: string }, []>("SELECT data FROM projects").get()!;
   const state: State = JSON.parse(row.data);
+  state.detailsHidden = true; // A saved setting from a version that allowed hiding the card.
   const thread = state.threads.find(({ title }) => title === linked)!;
   const orbit = { repository: "example/orbit" };
   const url = "https://github.com/example/orbit/";
@@ -119,7 +120,6 @@ try {
   const menu = page.getByRole("menu", { name: "Thread actions" });
   const item = (name: string | RegExp) => menu.getByRole("menuitem", { name });
   const branches = page.getByRole("dialog", { name: /branch/i });
-  const actions = tip(page, "Thread actions");
   const toggle = page.getByRole("button", { name: "Toggle thread details panel" });
   const previous = card.getByRole("button", { name: /Previous agents/ });
   const panel = page.locator(".pane[aria-label=Subagents]");
@@ -130,10 +130,14 @@ try {
   // The editor beside the chat leaves no room.
   await page.locator(".tab").first().waitFor();
   assert.equal(await card.count(), 0);
+  await toggle.waitFor();
+  assert.equal(await page.getByRole("button", { name: /^(Thread actions|Fork thread with context)$/ }).count(), 0);
   // A new thread has no files open.
   await page.keyboard.press("Control+n");
   await page.locator(".agent-chat.draft").waitFor();
-  assert.equal(await card.count(), 0);
+  await card.waitFor();
+  assert.equal(await toggle.count(), 0);
+  assert((await card.boundingBox())!.y < (await page.locator(".chat-compose").boundingBox())!.y);
   await composer.fill("Hello");
   await composer.press("Enter");
   await card.getByRole("heading", { name: "Lineage · 1 running" }).waitFor();
@@ -199,9 +203,8 @@ try {
   await breakdown.getByText("Docs").waitFor();
   await breakdown.getByText("Total").waitFor();
   await shot("changes");
-  await toggle.click();
-  await card.waitFor({ state: "detached" });
-  await toggle.click();
+  assert.equal(await toggle.count(), 0);
+  await page.keyboard.press("Escape");
   await card.waitFor();
 
   // The first row is this machine, and lists the ones of W Connect.
@@ -241,13 +244,11 @@ try {
   await branches.waitFor();
   await shot("branches");
   await page.keyboard.press("Escape");
-  await actions.click();
+  await threadActions(page);
   assert.equal(await item(/^Changes/).count(), 0);
-  await item("Hide thread details").click();
-  await card.waitFor({ state: "detached" });
-  await actions.click();
-  await item(/^Changes/).waitFor();
-  await item("Show thread details").click();
+  await item("Fork thread with context").waitFor();
+  assert.equal(await item(/(Hide|Show) thread details/).count(), 0);
+  await page.keyboard.press("Escape");
   await card.waitFor();
 
   const changes = card.getByRole("button", { name: /^Changes/ });
@@ -286,6 +287,18 @@ try {
     await page.keyboard.press("Escape");
     await toggle.click();
     await card.waitFor();
+    await toggle.click();
+    await card.waitFor({ state: "detached" });
+    await toggle.click();
+    await card.waitFor();
+    await page.setViewportSize({ width: 1900, height: 900 });
+    await toggle.waitFor({ state: "detached" });
+    await page.locator(".th-details-lane > .th-details").waitFor();
+    await page.setViewportSize({ width: 620, height: 800 });
+    await toggle.waitFor();
+    assert.equal(await card.count(), 0);
+    await toggle.click();
+    await card.waitFor();
     await page.keyboard.press("Escape");
     await card.waitFor({ state: "detached" });
     await page.setViewportSize({ width: 360, height: 640 });
@@ -298,7 +311,7 @@ try {
     await listed.click({ trial: true });
     await panel.getByRole("button", { name: "Close subagents" }).click();
     await page.setViewportSize({ width: 620, height: 800 });
-    await actions.click();
+    await threadActions(page);
     await item(changeLabel).waitFor();
     await item("Open in").hover();
     await page.getByRole("menuitem", { name: "VS Code" }).waitFor();

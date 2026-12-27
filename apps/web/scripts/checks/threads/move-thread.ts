@@ -1,6 +1,7 @@
 // Run after build:web. A thread with changed files moves to another machine from its menu, is
 // read-only here and goes on there. Both hosts run in this process on loopback with a clone each.
 // Screenshots go to the folder given, or artifacts/move-thread.
+import { threadActions } from "@w-code/testing/ui";
 import { chromium, type Page } from "playwright";
 import { mkdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -95,14 +96,14 @@ try {
   await page.keyboard.press("Enter");
   await page.getByText("I see src/tags.ts here.", { exact: true }).waitFor();
 
-  await page.getByRole("button", { name: "Thread actions" }).click();
+  await threadActions(page);
   await shot(page, "menu");
   await page.getByRole("menuitem", { name: "Move or share" }).click();
   await page.getByText("Move to another machine…").click();
   await page.getByRole("option", { name: machines[0].label, exact: true }).waitFor();
   await page.keyboard.press("Escape");
   // The machine the thread is on leads there too. Both have the name of this computer.
-  await page.getByRole("button", { name: "Thread actions" }).click();
+  await threadActions(page);
   await page.getByRole("menuitem", { name: machines[0].label, exact: true }).click();
   await shot(page, "machines");
   await page.getByRole("menuitemradio", { name: machines[0].label, checked: false }).click();

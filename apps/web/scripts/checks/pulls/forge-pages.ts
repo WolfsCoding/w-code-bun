@@ -18,7 +18,7 @@ import type { SignIn } from "@w-code/forges/services";
 import { startHost } from "@w-code/server";
 import { fixture } from "@w-code/testing/fixture";
 import { standIns } from "@w-code/testing/standIns";
-import { tip } from "@w-code/testing/ui";
+import { threadActions, tip } from "@w-code/testing/ui";
 import { repoPath } from "@w-code/testing/repo";
 
 // Run after build:web, with a folder for screenshots and the names of services to limit it to. The
@@ -382,7 +382,7 @@ async function prove({ name, signIn, server, cli, origin, pull, issue }: Service
       // The thread leads back to the issue, also after the page was closed.
       await nav("Back");
       await open();
-      await page.getByLabel("Thread actions").click();
+      await threadActions(page);
       await page.getByText(`Issue ${issue.name}: ${issue.open}`).click();
       await page.getByRole("heading", { name: issue.open }).waitFor();
       await row.waitFor();

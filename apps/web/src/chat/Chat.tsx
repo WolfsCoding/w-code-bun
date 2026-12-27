@@ -16,7 +16,6 @@ import {
   ArrowUp,
   Check,
   CircleAlert,
-  Ellipsis,
   Eraser,
   FileCode,
   Folder,
@@ -180,12 +179,9 @@ type ChatProps = {
   cancel: () => void;
   fork: (through?: number) => void;
   /** Absent while the thread is not on the list. It joins the list with its first change. */
-  menu?: (event?: React.MouseEvent<HTMLButtonElement>, room?: boolean, native?: NativeDetails) => void;
-  menuOpen?: boolean;
+  menu?: (event?: React.MouseEvent<HTMLElement>, room?: boolean, native?: NativeDetails) => void;
   /** Shown beside the conversation or as a popover on smaller screens. */
   details?: (native: NativeDetails) => ThreadDetail[][];
-  detailsHidden?: boolean;
-  toggleDetails?: () => void;
   toggleAgents?: () => void;
   saveDetails?: (layout: import("@w-code/preferences").DetailLayout) => void;
 
@@ -485,7 +481,6 @@ export function Chat(props: ChatProps) {
   const queued = !!busy || !!t.queue?.length;
   // Worktree setup can queue the first message before the thread has any history.
   const draft = t.messages.length === 0 && !isClosed(t) && !queued && !t.editing;
-  const inlineDetails = room && !draft;
   const details = props.details;
   const showContext =
     !t.side && t.project !== props.projects.scratch && (draft || preferences.composerContext);
@@ -921,7 +916,17 @@ export function Chat(props: ChatProps) {
           <ProjectIcon project={{ id: ws.project, name: ws.name, icon: ws.icon }} />
           <span className="clip project">{ws.name}</span>
           <span className="slash">/</span>
-          <strong className={"clip fill" + (props.titling ? " titling" : "")} aria-busy={props.titling}>
+          <strong
+            className={"clip fill" + (props.titling ? " titling" : "")}
+            aria-busy={props.titling}
+            tabIndex={menu ? 0 : undefined}
+            aria-haspopup={menu ? "menu" : undefined}
+            onContextMenu={(e) => {
+              if (!menu) return;
+              e.preventDefault();
+              menu(e, room, native);
+            }}
+          >
             {t.title}
           </strong>
           {(request?.secret || !!request?.questions?.length) && (
@@ -929,37 +934,17 @@ export function Chat(props: ChatProps) {
               <Square />
             </button>
           )}
-          {(!inlineDetails || props.detailsHidden || !details) && (
+          {(!room || !details) && (
             <span className="th-quick-tools">
               {props.projectActions && <ActionButtons {...props.projectActions} />}
               <OpenInButton opened={() => ({ ws, path: "" })} />
             </span>
           )}
-          {menu && (
-            <>
-              <button
-                data-tip
-                aria-label="Thread actions"
-                onClick={(e) => menu(e, inlineDetails, native)}
-                aria-haspopup="menu"
-                aria-expanded={!!props.menuOpen}
-              >
-                <Ellipsis />
-              </button>
-              {!draft && (
-                <button data-tip aria-label="Fork thread with context" onClick={() => props.fork()}>
-                  <GitFork />
-                </button>
-              )}
-            </>
-          )}
           {props.tools}
-          {details && props.toggleDetails && (
+          {details && (
             <ThreadDetails
               sections={() => details(native)}
-              lane={inlineDetails ? lane : null}
-              hidden={props.detailsHidden}
-              toggleInline={props.toggleDetails}
+              lane={room ? lane : null}
               save={props.saveDetails}
               agentsOpen={!!props.subagentPanel}
               toggleAgents={t.movedTo ? undefined : props.toggleAgents}

@@ -99,7 +99,7 @@ function parts(page: Page) {
     terminal: page.locator(".term-panel"),
     composer: page.getByLabel("Message agent"),
     // The chat without a selected thread has no actions for one.
-    idle: page.locator('.agent-chat:not(:has([aria-label="Thread actions"]))'),
+    idle: page.locator('.agent-chat:not(:has(.chat-head strong[aria-haspopup="menu"]))'),
     async command(line: string) {
       await shell.waitFor();
       await page.keyboard.insertText(line);

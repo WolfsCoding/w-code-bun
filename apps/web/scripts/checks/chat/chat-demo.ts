@@ -11,7 +11,7 @@ import { claudeStep, codexStep } from "@w-code/agents/activity";
 import { permission, type AgentQuestion } from "@w-code/agents/requests";
 import { workDuration } from "../../../src/chat/work";
 import { fixture } from "@w-code/testing/fixture";
-import { callOverRequests, draftOf, tip } from "@w-code/testing/ui";
+import { callOverRequests, draftOf, threadActions, tip } from "@w-code/testing/ui";
 import type { Job, State, Message } from "@w-code/contracts";
 import { repoPath } from "@w-code/testing/repo";
 import paths from "@w-code/icons/paths";
@@ -2489,7 +2489,7 @@ await withCleanup(async (defer) => {
     await openRewind(listSteps, "Rewind Conversation", "one turn");
     await keepFiles.click();
     await rewindDialog.waitFor({ state: "detached" });
-    await title("Thread actions").click();
+    await threadActions(page);
     await page.getByRole("menuitem", { name: "More", exact: true }).click();
     await page.getByRole("menuitem", { name: "Start fresh provider session" }).click();
     await rewindSend(rewindExit);

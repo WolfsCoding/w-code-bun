@@ -1,6 +1,7 @@
 // Run after build:web. A settled thread keeps its message box and says when it was settled. The
 // link there brings it back, and so does a message. No provider is contacted. Screenshots go to
 // the folder given, or artifacts/settled.
+import { threadActions } from "@w-code/testing/ui";
 import assert from "node:assert/strict";
 import { mkdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -60,7 +61,7 @@ try {
     page.screenshot({ path: join(shots, name + ".png"), animations: "disabled" });
   /** Settles the open thread from its menu, which opens another one, and comes back. */
   async function settle(title: string) {
-    await chat.getByRole("button", { name: "Thread actions" }).click();
+    await threadActions(page);
     await page.getByText("Settle thread", { exact: true }).click();
     await open(title);
   }
