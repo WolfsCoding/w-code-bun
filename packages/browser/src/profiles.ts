@@ -1,7 +1,5 @@
 import type { Database } from "bun:sqlite";
-import { profileName, type BrowserProfile } from "./types";
-
-const most = 24;
+import { maxProfiles, profileName, type BrowserProfile } from "./types";
 
 /** The names of the user's own profiles. Each has its cookies and storage in a folder. */
 export function browserProfiles(db: Database) {
@@ -17,8 +15,11 @@ export function browserProfiles(db: Database) {
     list,
     has: (id: string) => list().some((profile) => profile.id === id),
     add(name: string) {
-      if (list().length >= most) throw Error(`There can be ${most} profiles. Remove one first.`);
-      db.run("INSERT INTO browserProfiles VALUES (?,?)", [crypto.randomUUID(), named(name)]);
+      if (list().length >= maxProfiles)
+        throw Error(`There can be ${maxProfiles} profiles. Remove one first.`);
+      const id = crypto.randomUUID();
+      db.run("INSERT INTO browserProfiles VALUES (?,?)", [id, named(name)]);
+      return id;
     },
     rename: (id: string, name: string) =>
       void db.run("UPDATE browserProfiles SET name=? WHERE id=?", [named(name), id]),

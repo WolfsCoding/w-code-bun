@@ -100,7 +100,7 @@ export function BrowserPane({
   }
   const secret = tab?.profile === privateProfile;
   const profile = profiles.find(({ id }) => id === tab?.profile);
-  const { browserSearch, browserSearchUrl } = usePreferences();
+  const { browserSearch, browserSearchUrl, browserDefaultProfile } = usePreferences();
   function go(typed: string) {
     const url = addressOf(typed, searchUrl(browserSearch, browserSearchUrl));
     if (!url) return;
@@ -109,22 +109,18 @@ export function BrowserPane({
   }
   function keys(e: KeyboardEvent) {
     if (e.defaultPrevented) return;
-    const key = e.key.toLowerCase();
-    const command = (e.ctrlKey || e.metaKey) && !e.altKey;
-    const mod = command && !e.shiftKey;
-    if (mod && key === "l") address.current?.select();
-    else if (mod && key === "t") newTab();
-    else if (mod && key === "w") tab ? closeTab(tab) : close();
-    else if ((command && key === "r") || key === "f5")
-      tab &&
-        browser.send({ type: "reload", tab: tab.id, hard: e.shiftKey || (command && key === "f5") });
-    else if (tab && e.altKey && key === "arrowleft") step(-1);
-    else if (tab && e.altKey && key === "arrowright") step(1);
-    else if (tab?.url && commandOf(e) === "find") find((n) => n + 1);
-    // The plus needs Shift on some keyboards and shares its key with = there.
-    else if (tab?.url && command && (key === "+" || key === "=")) zoom(1);
-    else if (tab?.url && mod && key === "-") zoom(-1);
-    else if (tab?.url && mod && key === "0") zoom(0);
+    const command = commandOf(e);
+    if (command === "previewFocusUrl") address.current?.select();
+    else if (command === "previewNew") newTab();
+    else if (command === "previewClose") tab ? closeTab(tab) : close();
+    else if (command === "previewRefresh" || command === "previewHardRefresh")
+      tab && browser.send({ type: "reload", tab: tab.id, hard: command === "previewHardRefresh" });
+    else if (tab && command === "previewBack") step(-1);
+    else if (tab && command === "previewForward") step(1);
+    else if (tab?.url && (command === "previewFind" || command === "find")) find((n) => n + 1);
+    else if (tab?.url && command === "previewZoomIn") zoom(1);
+    else if (tab?.url && command === "previewZoomOut") zoom(-1);
+    else if (tab?.url && command === "previewResetZoom") zoom(0);
     else return;
     e.preventDefault();
     e.stopPropagation();
@@ -226,6 +222,9 @@ export function BrowserPane({
                   icon: <HatGlasses />,
                   action: () => newTab(privateProfile),
                 },
+                ...(browserDefaultProfile
+                  ? [{ label: "New tab in Default", icon: <CircleUserRound />, action: () => newTab("") }]
+                  : []),
                 ...profiles.map(({ id, name }) => ({
                   label: `New tab in ${name}`,
                   icon: <CircleUserRound />,
@@ -462,7 +461,9 @@ export function BrowserPane({
       {logs && tab?.url && (
         <ConsoleDrawer key={tab.id + "-log"} tab={tab.id} close={() => showLogs(false)} />
       )}
-      {signIns && <SignIns into={tab?.profile} close={() => showSignIns(false)} />}
+      {signIns && (
+        <SignIns into={tab ? tab.profile : browserDefaultProfile} close={() => showSignIns(false)} />
+      )}
       {managing && <Profiles close={() => manage(false)} />}
     </section>
   );

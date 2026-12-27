@@ -94,3 +94,30 @@ export const browser = browserClient();
 const none = () => () => {};
 export const useBrowserState = (enabled: boolean) =>
   useSyncExternalStore(enabled ? browser.subscribe : none, browser.read);
+
+/** Match the host's reply even if another window changes the list at the same time. */
+export function changeProfile(message: Extract<BrowserRequest, { requestId?: string }>) {
+  const requestId = crypto.randomUUID();
+  return new Promise<string | undefined>((resolve, reject) => {
+    if (!browser.read().ready) return reject(Error("Browser disconnected."));
+    const timer = setTimeout(() => finish(undefined, "No response from the browser."), 15000);
+    const stop = browser.listen((event) => {
+      if (event.type === "profileResult" && event.requestId === requestId)
+        finish(event.profile, event.error);
+    });
+    function finish(id?: string, error?: string) {
+      clearTimeout(timer);
+      stop();
+      if (error) reject(Error(error));
+      else resolve(id);
+    }
+    browser.send({ ...message, requestId });
+  });
+}
+
+export function newProfileName(base: string) {
+  const taken = new Set(browser.read().profiles.map((profile) => profile.name));
+  let name = base;
+  for (let n = 2; taken.has(name); n++) name = base + " " + n;
+  return name;
+}

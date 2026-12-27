@@ -11,12 +11,14 @@ import {
   type Markup,
   type PageDialog,
   type PageInput,
+  type RecordingInput,
   type Scheme,
   type SelectMenu,
   type Size,
 } from "./types";
 import {
   describeElement,
+  canShowKeys,
   menuAt,
   chooseOption,
   cursorAt,
@@ -44,6 +46,7 @@ export type PageEvents = {
   frame: (image: Buffer, ack: () => void) => void;
   log: (entry: LogEntry) => void;
   pointer: (x: number, y: number, press: boolean) => void;
+  recording?: (kind: RecordingInput["kind"]) => ((input: RecordingInput) => void) | undefined;
   options: (menu: SelectMenu | null) => void;
   cursor: (cursor: string) => void;
 };
@@ -193,6 +196,8 @@ export function createPage(chromium: Chromium, session: string, target: string, 
   const turns = Semaphore.makeUnsafe(1);
   /** Counts documents, so a reference read from one page never points into the next. */
   let documents = 0;
+  // The address bar can already show a new request while the old document still emits titles.
+  let committedUrl: string | undefined;
   let dialog: PageDialog | undefined;
   let dialogOpened: Deferred.Deferred<void> | undefined;
   /** The file field that waits for an answer. */
@@ -455,9 +460,10 @@ export function createPage(chromium: Chromium, session: string, target: string, 
         documents++;
         on.options(null);
         if (field !== undefined) on.change({ files: (field = undefined) });
+        committedUrl = frame.unreachableUrl ? undefined : frame.url + (frame.urlFragment ?? "");
         if (frame.unreachableUrl) on.change({ url: frame.unreachableUrl, title: "" });
         else if (frame.url !== "about:blank")
-          on.change({ url: frame.url + (frame.urlFragment ?? ""), title: "", error: undefined });
+          on.change({ url: committedUrl, title: "", error: undefined });
         break;
       }
       case "Runtime.bindingCalled":
@@ -465,6 +471,7 @@ export function createPage(chromium: Chromium, session: string, target: string, 
         break;
       case "Page.navigatedWithinDocument":
         if (params.frameId !== target) break;
+        if (committedUrl) committedUrl = params.url;
         on.change({ url: params.url });
         void refreshHistory().catch(() => {});
         break;
@@ -545,11 +552,28 @@ export function createPage(chromium: Chromium, session: string, target: string, 
     if (menu) on.options(menu);
     return guarded;
   }
+  async function showKey(key: string, modifiers: number, held: boolean) {
+    const show = on.recording?.("key");
+    if (!show || dialog) return;
+    if (held && !(await run(canShowKeys).catch(() => false))) return;
+    const label = [
+      modifiers & 2 && "Ctrl",
+      modifiers & 1 && "Alt",
+      modifiers & 8 && "Shift",
+      modifiers & 4 && "⌘",
+      !["Control", "Alt", "Shift", "Meta"].includes(key) && (key === " " ? "Space" : key),
+    ]
+      .filter(Boolean)
+      .join(" + ");
+    show({ kind: "key", ...size, label: held ? label : "", held });
+  }
   async function input(event: PageInput) {
     if (zoom !== 1) await Effect.runPromise(turns.withPermit(Effect.void));
     switch (event.type) {
       case "mouse": {
         const { x, y, modifiers, button, buttons, clicks } = event;
+        if (buttons || event.action !== "move")
+          on.recording?.("pointer")?.({ kind: "pointer", ...size, x, y, held: !!buttons });
         if (event.action === "down" && button === "left" && !dialog) {
           if (await guardSelect(x, y)) return;
         }
@@ -572,6 +596,7 @@ export function createPage(chromium: Chromium, session: string, target: string, 
         }).catch(() => {});
         return;
       case "key": {
+        if (!event.repeat) await showKey(event.key, event.modifiers, event.action === "down");
         const printable = event.key.length === 1 && !(event.modifiers & 7);
         const text = event.key === "Enter" ? "\r" : printable ? event.key : undefined;
         quiet("Input.dispatchKeyEvent", {
@@ -692,6 +717,7 @@ export function createPage(chromium: Chromium, session: string, target: string, 
       await within(mouse("mouseMoved", x, y));
       signal?.throwIfAborted();
       on.pointer(x, y, true);
+      on.recording?.("pointer")?.({ kind: "pointer", ...size, x, y, held: false });
       const press = { button: "left", buttons: 1, clickCount: 1 };
       // A click that opens a dialog is only answered once the dialog is closed.
       const settled = Promise.all([
@@ -806,6 +832,8 @@ export function createPage(chromium: Chromium, session: string, target: string, 
       },
       async press(key: string, modifiers = 0) {
         requireNoDialog();
+        await showKey(key, modifiers, true);
+        await showKey(key, modifiers, false);
         const keyCode = keyCodes[key] ?? (/^[a-z\d]$/i.test(key) ? key.toUpperCase().charCodeAt(0) : 0);
         const value = key === "Space" ? " " : key;
         const event = { key: value, code: "", windowsVirtualKeyCode: keyCode, modifiers };
@@ -860,6 +888,9 @@ export function createPage(chromium: Chromium, session: string, target: string, 
     },
     get casting() {
       return casting;
+    },
+    get committedUrl() {
+      return committedUrl;
     },
     /** How a panel draws the page: its layout, the zoom, and the pixels of a frame for one of it. */
     get drawn() {

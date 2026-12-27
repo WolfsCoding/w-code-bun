@@ -1,5 +1,13 @@
 import { expect, test } from "bun:test";
-import { addressOf, markupPrompt, nextZoom, pageActionRule, searchUrl } from "./types";
+import {
+  addressOf,
+  markupPrompt,
+  nextZoom,
+  pageActionRule,
+  presetSize,
+  searchUrl,
+  viewportPresets,
+} from "./types";
 import { listeningPorts } from "./servers";
 import { outline } from "./outline";
 
@@ -38,6 +46,18 @@ test("words go to the chosen search page, and an address without a place for the
       unusable,
       "https://duckduckgo.com/?q=two%20words",
     ]);
+});
+
+test("viewport defaults keep a device's identity, rotation and custom dimensions", () => {
+  expect(viewportPresets).toHaveLength(17);
+  for (const { id, width, height } of viewportPresets) {
+    expect(presetSize(id)).toEqual({ width, height });
+    expect(presetSize(id + ":rotated")).toEqual({ width: height, height: width });
+  }
+  expect(presetSize("390x844")).toEqual({ width: 390, height: 844 });
+  expect(presetSize("3840x2160")).toEqual({ width: 3840, height: 2160 });
+  for (const value of ["fill", "239x600", "3840x2161", "390x844x", "unknown:rotated"])
+    expect(presetSize(value)).toBeUndefined();
 });
 
 test("zoom moves from one level to the next and stops at the ends", () => {

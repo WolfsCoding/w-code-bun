@@ -91,6 +91,8 @@ type Session = {
     url: string;
     file: string;
     since: number;
+    keys?: boolean;
+    mouse?: boolean;
     sink: Bun.FileSink;
   };
   /** Tell an agent that waits for its video to start or end. */
@@ -105,6 +107,7 @@ const hostOnly = new Set<BrowserRequest["type"]>([
   "signInSites",
   "importSignIns",
   "clearSignIns",
+  "clearProfile",
   "revealRecording",
 ]);
 const maxTabs = 20;
@@ -122,7 +125,8 @@ export type BrowserOptions = {
   token: string;
   ports: () => number[];
   /** What a new tab starts with. */
-  defaults?: () => Pick<BrowserTab, "viewport" | "zoom" | "scheme">;
+  defaults?: () => Pick<BrowserTab, "viewport" | "zoom" | "scheme" | "profile">;
+  profileRemoved?: (id: string) => void;
   reveal?: (file: string) => void;
 };
 function makeBrowser(options: BrowserOptions, launcher: ChromiumLauncher["Service"]) {
@@ -141,6 +145,7 @@ function makeBrowser(options: BrowserOptions, launcher: ChromiumLauncher["Servic
   const files = downloads(folder + "-downloads", changed);
   const recent = recentPages(db);
   const profiles = browserProfiles(db);
+  const clearing = new Set<string>();
   function engineOf(profile?: string) {
     const id = profile && profile !== privateProfile ? profile : "";
     let engine = engines.get(id);
@@ -315,6 +320,8 @@ function makeBrowser(options: BrowserOptions, launcher: ChromiumLauncher["Servic
     );
   const browser = Effect.fn("BrowserSessions.browser")(function* (engine: Engine) {
     clearTimeout(engine.idle);
+    if (clearing.has(engine.folder))
+      return yield* new BrowserError({ message: "This profile is being cleared." });
     if (closed) return yield* new BrowserError({ message: "The browser closed" });
     if (engine.running) return yield* joinSession(engine.running);
     const scope = (engine.scope = yield* Scope.fork(owner));
@@ -503,7 +510,8 @@ function makeBrowser(options: BrowserOptions, launcher: ChromiumLauncher["Servic
         const { loading, error, url, title, profile } = tab.state;
         if (profile === privateProfile) return;
         const settled = patch.title || patch.loading === false;
-        if (settled && title && !loading && !error) recent.visit(url, title);
+        if (settled && title && !loading && !error && page.committedUrl === url)
+          recent.visit(url, title);
       },
       frame(image, ack) {
         const seen = viewers(tab).filter((ws) => ws.getBufferedAmount() < 8 * 1024 * 1024);
@@ -520,6 +528,19 @@ function makeBrowser(options: BrowserOptions, launcher: ChromiumLauncher["Servic
       },
       pointer: (x, y, press) => {
         for (const ws of viewers(tab)) send(ws, { type: "pointer", tab: tab.state.id, x, y, press });
+      },
+      recording(kind) {
+        const ws = viewers(tab).find(
+          ({ data }) =>
+            data.recording?.tab === tab.state.id &&
+            (kind === "key" ? data.recording.keys : data.recording.mouse),
+        );
+        const recording = ws?.data.recording;
+        if (!ws || !recording) return;
+        return (input) => {
+          if (ws.data.recording === recording)
+            send(ws, { type: "recordingInput", tab: tab.state.id, input });
+        };
       },
       options: (menu) => {
         for (const ws of viewers(tab)) send(ws, { type: "options", tab: tab.state.id, menu });
@@ -692,22 +713,39 @@ function makeBrowser(options: BrowserOptions, launcher: ChromiumLauncher["Servic
     }, 30_000);
     engine.idle.unref();
   }
-  async function removeProfile(id: string) {
-    if (!profiles.has(id)) return;
+  async function clearProfile(id: string, deleting: boolean) {
+    if (typeof id !== "string" || (deleting && !id)) throw Error("Unknown profile.");
+    known(id);
     const engine = engineOf(id);
-    for (const tab of tabs()) if (tab.state.profile === id) remove(tab);
-    clearTimeout(engine.idle);
-    if (engine.scope) await Effect.runPromise(Scope.close(engine.scope, Exit.void));
-    await removeFolder(engine.folder).catch(() => {
-      throw Error("The data of this profile is still in use. Try again in a moment.");
-    });
-    engines.delete(id);
-    profiles.remove(id);
+    if (clearing.has(engine.folder)) throw Error("This profile is being cleared.");
+    // Private tabs use a separate context in the default profile's process.
+    if (!id && tabs().some(isPrivate)) throw Error("Close private tabs before clearing Default.");
+    clearing.add(engine.folder);
+    try {
+      for (const tab of tabs()) if (homeOf(tab) === engine) remove(tab);
+      clearTimeout(engine.idle);
+      if (engine.scope) await Effect.runPromise(Scope.close(engine.scope, Exit.void));
+      await removeFolder(engine.folder).catch(() => {
+        throw Error("The data of this profile is still in use. Try again in a moment.");
+      });
+      engines.delete(id);
+      if (deleting) {
+        profiles.remove(id);
+        options.profileRemoved?.(id);
+      }
+    } finally {
+      clearing.delete(engine.folder);
+    }
   }
   function open(id: string, url?: string, profile?: string) {
     const thread = threadOf(id);
     if (thread.tabs.length >= maxTabs) throw Error("This thread has too many tabs. Close one first.");
-    const tab = newTab(id, { ...options.defaults?.(), url: url ?? "", profile });
+    const defaults = options.defaults?.();
+    if (profile === undefined && defaults?.profile && profiles.has(defaults.profile))
+      profile = defaults.profile;
+    if (clearing.size && clearing.has(engineOf(profile).folder))
+      throw Error("This profile is being cleared.");
+    const tab = newTab(id, { ...defaults, url: url ?? "", profile: profile || undefined });
     thread.tabs.push(tab);
     thread.active = tab.state.id;
     changed(id);
@@ -786,14 +824,20 @@ function makeBrowser(options: BrowserOptions, launcher: ChromiumLauncher["Servic
         const { profile } = message;
         return void open(message.thread, url, profile === privateProfile ? profile : known(profile));
       }
-      case "addProfile":
-        profiles.add(message.name);
-        return broadcast({ type: "profiles", profiles: profiles.list() });
+      case "addProfile": {
+        const profile = profiles.add(message.name);
+        broadcast({ type: "profiles", profiles: profiles.list() });
+        if (message.requestId)
+          send(ws, { type: "profileResult", requestId: message.requestId, profile });
+        return;
+      }
       case "renameProfile":
         profiles.rename(message.profile, message.name);
         return broadcast({ type: "profiles", profiles: profiles.list() });
+      case "clearProfile":
       case "removeProfile":
-        await removeProfile(message.profile);
+        await clearProfile(message.profile, message.type === "removeProfile");
+        if (message.requestId) send(ws, { type: "profileResult", requestId: message.requestId });
         return broadcast({ type: "profiles", profiles: profiles.list() });
       case "close":
         return remove(find(message.tab));
@@ -903,7 +947,8 @@ function makeBrowser(options: BrowserOptions, launcher: ChromiumLauncher["Servic
         const file = join(videos, `Recording ${time}.${message.format === "mp4" ? "mp4" : "webm"}`);
         const sink = Bun.file(file).writer();
         const { id: tab, url } = state;
-        ws.data.recording = { tab, thread, url, file, since: Date.now(), sink };
+        const { keys, mouse } = message;
+        ws.data.recording = { tab, thread, url, file, since: Date.now(), sink, keys, mouse };
         ws.data.started?.();
         return before;
       }
@@ -1023,7 +1068,9 @@ function makeBrowser(options: BrowserOptions, launcher: ChromiumLauncher["Servic
       request(ws, message).catch((error) => {
         const text = error instanceof Error ? error.message : String(error);
         // These are asked for in a dialog, which shows its own errors.
-        if (/signIn/i.test(message.type)) send(ws, { type: "signIns", status: text });
+        if ("requestId" in message && message.requestId)
+          send(ws, { type: "profileResult", requestId: message.requestId, error: text });
+        else if (/signIn/i.test(message.type)) send(ws, { type: "signIns", status: text });
         else send(ws, { type: "error", message: text });
       });
     },
@@ -1230,12 +1277,12 @@ function makeBrowser(options: BrowserOptions, launcher: ChromiumLauncher["Servic
       }
       return page.size;
     },
-    async open(id: string, url: string, tab: Tab | undefined, signal?: AbortSignal) {
+    async open(id: string, url: string, tab: Tab | undefined, signal?: AbortSignal, floating?: boolean) {
       signal?.throwIfAborted();
       const address = webAddress(url);
       if (!address) throw Error("Only http and https pages open in the built-in browser.");
       const target = tab ?? open(id);
-      broadcast({ type: "show", thread: id });
+      broadcast({ type: "show", thread: id, floating });
       const visit = Effect.gen(function* () {
         const first = !target.page;
         const page = yield* liveEffect(target, signal, false);
@@ -1264,6 +1311,7 @@ function makeBrowser(options: BrowserOptions, launcher: ChromiumLauncher["Servic
     websocket,
     agent,
     download: files.file,
+    recording: (path: string) => [...sockets].some((ws) => ws.data.recording?.file === path),
     /** Drops the tabs of a deleted thread. */
     forget(id: string) {
       const thread = threads.get(id);

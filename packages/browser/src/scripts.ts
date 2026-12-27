@@ -51,6 +51,17 @@ export function cursorAt(x: number, y: number) {
     : "default";
 }
 
+/** Only show shortcut labels when the focused field can be identified as non-sensitive. */
+export function canShowKeys() {
+  let field = document.activeElement;
+  while (field?.shadowRoot?.activeElement) field = field.shadowRoot.activeElement;
+  if (!field || field.localName.includes("-") || field.matches("iframe,frame,object,embed"))
+    return false;
+  if (field instanceof HTMLInputElement && field.type === "password") return false;
+  if (/password|one-time-code/i.test(field.getAttribute("autocomplete") ?? "")) return false;
+  return getComputedStyle(field).getPropertyValue("-webkit-text-security") === "none";
+}
+
 export function selectedText() {
   const field = document.activeElement;
   if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) {

@@ -399,7 +399,8 @@
   min-width: 0;
   justify-content: space-between;
 }
-.wb-start .wb-servers kbd {
+.wb-start .wb-servers small {
+  margin-left: auto;
   max-width: 55%;
 }
 .wb-servers .clip:first-child {

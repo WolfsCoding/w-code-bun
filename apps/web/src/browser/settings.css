@@ -1,0 +1,93 @@
+[data-page="Browser"] .pref-row[aria-disabled] > div:first-child {
+  opacity: 0.64;
+}
+#pref-browserDefaultProfile > .pref-control {
+  flex-basis: auto;
+}
+#pref-browserDefaultProfile > div:first-child {
+  flex: 1;
+}
+.pref-browser-profiles {
+  min-width: 0;
+  margin-bottom: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.pref-browser-profiles > .row {
+  min-height: 44px;
+  padding: 8px 12px;
+  gap: 8px;
+  font-size: 14px;
+}
+.pref-browser-profiles > .row + .row {
+  border-top: 1px solid var(--line);
+}
+.pref-browser-profiles > .row button {
+  margin-left: auto;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  color: var(--muted);
+}
+.pref-browser-profiles .row .wc-field {
+  min-width: 0;
+  max-width: 224px;
+}
+.pref-browser-profiles small {
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 11px;
+  background: var(--control);
+  color: var(--muted);
+}
+.pref-browser-profiles > p {
+  padding: 4px 12px;
+}
+.pref-viewport {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: flex-end;
+}
+.pref-viewport > .row {
+  gap: 4px;
+  color: var(--muted);
+}
+.pref-modal .pref-viewport > .row .wc-field {
+  width: 80px;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.pref-viewport > .row button {
+  width: 28px;
+  height: 28px;
+}
+#pref-browserSize .pref-control {
+  flex-shrink: 1;
+}
+#pref-browserSize .pref-choice .wc-select {
+  width: 176px;
+}
+@container (width >= 760px) {
+  #pref-browserSize .pref-control {
+    flex-shrink: 0;
+  }
+}
+@container (width >= 570px) {
+  [data-page="Browser"] .pref-choice .wc-select {
+    min-width: 160px;
+  }
+  #pref-browserSearchUrl .wc-field {
+    width: 256px;
+  }
+}
+@container (width < 570px) {
+  #pref-browserDefaultProfile > div:first-child {
+    flex-basis: 100%;
+  }
+  .pref-viewport,
+  #pref-browserSize .pref-choice .wc-select {
+    width: 100%;
+  }
+}

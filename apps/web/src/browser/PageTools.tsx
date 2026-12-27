@@ -23,7 +23,7 @@ import {
   type Size,
 } from "@w-code/browser/types";
 import { ActionMenu, type MenuItem } from "../ui/popover";
-import { shortcutText } from "../ui/shortcut";
+import { Keys } from "../ui/Keys";
 import { browser } from "./client";
 
 const schemes: Record<Scheme, string> = { system: "System", light: "Light", dark: "Dark" };
@@ -69,23 +69,23 @@ export function PageTools({
     {
       label: "Find on page",
       icon: <Search />,
-      hint: shortcutText(shownKey("find")),
+      hint: <Keys keys={shownKey("find")} />,
       action: find,
       separatorBefore: true,
     },
-    { label: "Zoom in", icon: <ZoomIn />, hint: shortcutText("Ctrl++"), action: zoom(1) },
-    { label: "Zoom out", icon: <ZoomOut />, hint: shortcutText("Ctrl+-"), action: zoom(-1) },
+    { label: "Zoom in", icon: <ZoomIn />, hint: <Keys keys="Ctrl++" />, action: zoom(1) },
+    { label: "Zoom out", icon: <ZoomOut />, hint: <Keys keys="Ctrl+-" />, action: zoom(-1) },
     {
       label: "Actual size",
       icon: <Percent />,
-      hint: shortcutText("Ctrl+0"),
+      hint: <Keys keys="Ctrl+0" />,
       disabled: tab!.zoom === 1,
       action: zoom(0),
     },
     {
       label: "Hard reload",
       icon: <RefreshCw />,
-      hint: shortcutText("Ctrl+Shift+R"),
+      hint: <Keys keys="Ctrl+Shift+R" />,
       separatorBefore: true,
       action: () => browser.send({ type: "reload", tab: tab!.id, hard: true }),
     },

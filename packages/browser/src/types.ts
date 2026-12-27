@@ -43,10 +43,17 @@ export type BrowserTab = {
   errors: number;
 };
 export type BrowserProfile = { id: string; name: string };
+export const maxProfiles = 24;
+export const defaultProfile = { id: "", name: "Default" };
 export const privateProfile = "private";
 export const profileName = (name: string) => name.replace(/\s+/g, " ").trim().slice(0, 48);
 export type Ask = { id: string; tab?: string; action: string; site: string };
 export type Recording = { file: string; url: string; seconds: number };
+export type RecordingInput = Size &
+  (
+    | { kind: "key"; label: string; held: boolean }
+    | { kind: "pointer"; x: number; y: number; held: boolean }
+  );
 export type ThreadBrowser = {
   tabs: BrowserTab[];
   active: string | null;
@@ -145,10 +152,10 @@ export type BrowserRequest =
   | ({ type: "view"; tab: string | null } & Size)
   | { type: "ack" }
   | { type: "new"; thread: string; url?: string; profile?: string }
-  | { type: "addProfile"; name: string }
+  | { type: "addProfile"; name: string; requestId?: string }
   | { type: "renameProfile"; profile: string; name: string }
   /** Also closes its tabs and deletes its data. */
-  | { type: "removeProfile"; profile: string }
+  | { type: "removeProfile" | "clearProfile"; profile: string; requestId?: string }
   | { type: "close"; tab: string }
   | { type: "select"; tab: string }
   | { type: "go"; tab: string; url: string }
@@ -175,7 +182,7 @@ export type BrowserRequest =
   | { type: "forgetRecent"; url: string }
   | { type: "screenshot"; tab: string }
   /** The binary messages that follow, up to "recorded", are the video. */
-  | { type: "record"; tab: string; format: "mp4" | "webm" }
+  | { type: "record"; tab: string; format: "mp4" | "webm"; keys?: boolean; mouse?: boolean }
   | { type: "recorded" }
   /** `profile` is one of the other browser, and `into` one of this. */
   | { type: "signIns" }
@@ -195,14 +202,16 @@ export type BrowserEvent =
       profiles: BrowserProfile[];
     }
   | { type: "profiles"; profiles: BrowserProfile[] }
+  | { type: "profileResult"; requestId: string; profile?: string; error?: string }
   | { type: "thread"; thread: string; state: ThreadBrowser }
   /** The binary frames that follow show this tab. */
   | ({ type: "viewing"; tab: string; scale: number; zoom: number } & Size)
   | ({ type: "found"; tab: string; query: string } & Found)
   /** An agent opened a page or needs an answer, so the browser should be on screen. */
-  | { type: "show"; thread: string }
+  | { type: "show"; thread: string; floating?: boolean }
   /** An agent starts or ends a video of the shown tab. The window that shows it records. */
   | { type: "recording"; on: boolean }
+  | { type: "recordingInput"; tab: string; input: RecordingInput }
   /** No marks means a new page forgot them. */
   | { type: "marks"; tab: string; marks: Marks | null }
   | { type: "markup"; tab: string; markup: Markup }
@@ -228,7 +237,42 @@ export const presets: Record<string, Size> = {
 };
 /** How a preset is written in the settings, where "fill" fits the panel. */
 export const sizeKey = ({ width, height }: Size) => `${width}x${height}`;
-export const presetSize = (key: string) => Object.values(presets).find((size) => sizeKey(size) === key);
+// T3 Code's standard Chrome DevTools devices. Some share dimensions, so keep the preset ID.
+export const viewportPresets = [
+  { id: "iphone-se", label: "iPhone SE", width: 375, height: 667 },
+  { id: "iphone-xr", label: "iPhone XR", width: 414, height: 896 },
+  { id: "iphone-12-pro", label: "iPhone 12 Pro", width: 390, height: 844 },
+  { id: "iphone-14-pro-max", label: "iPhone 14 Pro Max", width: 430, height: 932 },
+  { id: "pixel-7", label: "Pixel 7", width: 412, height: 915 },
+  { id: "samsung-galaxy-s8-plus", label: "Samsung Galaxy S8+", width: 360, height: 740 },
+  { id: "samsung-galaxy-s20-ultra", label: "Samsung Galaxy S20 Ultra", width: 412, height: 915 },
+  { id: "ipad-mini", label: "iPad Mini", width: 768, height: 1024 },
+  { id: "ipad-air", label: "iPad Air", width: 820, height: 1180 },
+  { id: "ipad-pro", label: "iPad Pro", width: 1024, height: 1366 },
+  { id: "surface-pro-7", label: "Surface Pro 7", width: 912, height: 1368 },
+  { id: "surface-duo", label: "Surface Duo", width: 540, height: 720 },
+  { id: "galaxy-z-fold-5", label: "Galaxy Z Fold 5", width: 344, height: 882 },
+  { id: "asus-zenbook-fold", label: "Asus Zenbook Fold", width: 853, height: 1280 },
+  { id: "samsung-galaxy-a51-71", label: "Samsung Galaxy A51/71", width: 412, height: 914 },
+  { id: "nest-hub", label: "Nest Hub", width: 1024, height: 600 },
+  { id: "nest-hub-max", label: "Nest Hub Max", width: 1280, height: 800 },
+];
+export const validViewport = ({ width, height }: Size) =>
+  [width, height].every((n) => Number.isInteger(n) && n >= 240 && n <= 3840) &&
+  width * height <= 3840 * 2160;
+
+/** Plain dimensions are also the format of the original W Code presets. */
+export function presetSize(key: string): Size | undefined {
+  const custom = /^(\d{3,4})x(\d{3,4})$/.exec(key);
+  if (custom) {
+    const size = { width: Number(custom[1]), height: Number(custom[2]) };
+    return validViewport(size) ? size : undefined;
+  }
+  const preset = viewportPresets.find(({ id }) => key === id || key === id + ":rotated");
+  if (!preset) return;
+  const { width, height } = preset;
+  return key === preset.id ? { width, height } : { width: height, height: width };
+}
 export const zooms = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5];
 export function nextZoom(zoom: number, step: -1 | 0 | 1) {
   if (!step) return 1;
@@ -253,7 +297,7 @@ export const searchEngines = {
   duckduckgo: { name: "DuckDuckGo", url: "https://duckduckgo.com/?q=%s" },
   google: { name: "Google", url: "https://www.google.com/search?q=%s" },
   bing: { name: "Bing", url: "https://www.bing.com/search?q=%s" },
-  brave: { name: "Brave", url: "https://search.brave.com/search?q=%s" },
+  brave: { name: "Brave Search", url: "https://search.brave.com/search?q=%s" },
   kagi: { name: "Kagi", url: "https://kagi.com/search?q=%s" },
   ecosia: { name: "Ecosia", url: "https://www.ecosia.org/search?q=%s" },
 };

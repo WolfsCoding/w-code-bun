@@ -54,23 +54,29 @@ await inBrowserPane(
       await page.getByRole("combobox", { name, exact: true }).click();
       await page.getByRole("option", { name: option, exact: true }).click();
     };
-    await page.getByRole("heading", { name: "Built-in browser" }).scrollIntoViewIfNeeded();
+    await page.locator(".pref-nav").getByRole("button", { name: "Browser", exact: true }).click();
+    await page.getByRole("heading", { name: "Browsing" }).scrollIntoViewIfNeeded();
     await choose("Search engine", "Custom");
-    const address = page.getByRole("textbox", { name: "Search address" });
+    const address = page.getByRole("textbox", { name: "Custom search URL" });
     await address.fill("https://find.test/");
     await address.press("Enter");
-    await page.getByText("Enter a web address with %s").waitFor();
+    await page.getByText(/Searches use DuckDuckGo until then/).waitFor();
     await address.fill(site.url.origin + "/find?words=%s");
     await address.press("Enter");
-    await choose("Page size", "Phone · 390 × 844");
-    await choose("Page appearance", "Dark");
+    await page.getByRole("button", { name: "Advanced", exact: true }).click();
+    await choose("Default browser viewport", "iPhone 12 Pro 390 × 844");
+    await page.getByLabel("Rotate to landscape").click();
+    assert.equal(await page.getByLabel("Default viewport width").inputValue(), "844");
+    await page.getByLabel("Rotate to portrait").click();
+    await choose("Default browser appearance", "Dark");
+    await choose("Browser recording frame rate", "60 fps");
     await page.screenshot({ path: "artifacts/browser/tabs/settings.png" });
     await page.keyboard.press("Escape");
     assert.equal(errors.splice(0).length, 1);
 
     await page.emulateMedia({ colorScheme: "light" });
     await button("New tab").click();
-    const recent = pane.getByRole("button", { name: /^Orbit planner/ });
+    const recent = pane.locator(".wb-servers .row").getByRole("button", { name: /^Orbit planner/ });
     await recent.waitFor();
     await recent.hover();
     await shot("start", { looks: true });
@@ -88,4 +94,5 @@ await inBrowserPane(
     await pane.getByRole("button", { name: /^Results for low orbits/ }).click();
     await pane.getByRole("tab", { name: "Results for low orbits", selected: true }).waitFor();
   },
+  { desktop: true },
 );

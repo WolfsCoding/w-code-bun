@@ -10,6 +10,7 @@ import type { BrowserTab, PageInput, SelectMenu, Size } from "@w-code/browser/ty
 import type { Attachment } from "@w-code/contracts";
 import { ActionMenu } from "../ui/popover";
 import { browser } from "./client";
+import { usePreferences } from "../settings/context";
 import { Markup } from "./Markup";
 import { record } from "./recording";
 
@@ -115,10 +116,11 @@ export function Surface({
     });
   }, [id]);
   const drawing = !!frame;
+  const preferences = usePreferences();
   const ended = useEffectEvent(recorded);
   useEffect(() => {
     if (!recording || !drawing) return;
-    const stop = record(canvas.current!, id);
+    const stop = record(canvas.current!, id, preferences);
     return () => {
       stop();
       ended();

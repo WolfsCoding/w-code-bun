@@ -56,6 +56,8 @@ const site = Bun.serve({
 });
 {
   const db = new Database(database);
+  db.run("CREATE TABLE preferences(scope TEXT PRIMARY KEY, data TEXT NOT NULL)");
+  db.run("INSERT INTO preferences VALUES ('device',?)", [JSON.stringify({ browserLinkTarget: "app" })]);
   const row = db.query("SELECT root, data FROM projects").get() as { root: string; data: string };
   const state = JSON.parse(row.data);
   state.threads[0].messages.push({
@@ -278,7 +280,16 @@ async function tabsCheck(page: Page) {
 
   // A link of the conversation opens here when asked to.
   const tabs = await pane.getByRole("tab").count();
-  await page.getByRole("link", { name: "the project list" }).click({ modifiers: ["Control"] });
+  const projectLink = page.getByRole("link", { name: "the project list" });
+  if (!native) {
+    const external = page.context().waitForEvent("page");
+    await projectLink.click({ modifiers: ["Control"] });
+    const tab = await external;
+    await tab.waitForURL(site.url.href);
+    await tab.close();
+    assert.equal(await pane.getByRole("tab").count(), tabs);
+  }
+  await projectLink.click();
   await page.waitForFunction(
     (count) => document.querySelectorAll('.wb-browser [role="tab"]').length === count + 1,
     tabs,
