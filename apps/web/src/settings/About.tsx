@@ -94,9 +94,20 @@ function CliCommand() {
   );
 }
 
+// Only the packaged frontend substitutes the store URLs. Hot reload runs without a Node process.
 const stores = [
-  { name: "App Store", label: "iPhone and iPad", Icon: AppleIcon, url: process.env.WCB_APP_STORE_URL },
-  { name: "Google Play", label: "Android", Icon: AndroidIcon, url: process.env.WCB_GOOGLE_PLAY_URL },
+  {
+    name: "App Store",
+    label: "iPhone and iPad",
+    Icon: AppleIcon,
+    url: import.meta.hot ? "" : process.env.WCB_APP_STORE_URL,
+  },
+  {
+    name: "Google Play",
+    label: "Android",
+    Icon: AndroidIcon,
+    url: import.meta.hot ? "" : process.env.WCB_GOOGLE_PLAY_URL,
+  },
 ];
 
 function MobileApp({ connect }: { connect?: () => void }) {

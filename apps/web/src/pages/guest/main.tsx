@@ -227,7 +227,7 @@ function Guest() {
   if (!thread)
     return (
       <div className="guest-ended" role="status">
-        <img src="mark.svg" alt="" width="40" height="40" />
+        <img src="connect.svg" alt="" width="40" height="40" />
         <h1>{ended ? "This thread is not shared with you" : "Opening the thread…"}</h1>
         <p>{ended || (offline && "That computer does not answer. Trying again.")}</p>
       </div>

@@ -92,6 +92,7 @@ async function windowDemo(name: string, via: "palette" | "menu") {
           providers: { codex: false, claude: false },
         },
         git: { branch: "main", changes: [] },
+        fetchRemote: { branch: "main", changes: [] },
         list: [],
         persist: true,
         windowTitle: true,
@@ -105,6 +106,7 @@ async function windowDemo(name: string, via: "palette" | "menu") {
         folderMissing: false,
         openTargets: [],
         lowResources: {},
+        hostPower: {},
         tasks: { paused: false, zone: "UTC", tasks: [] },
         outsideAgents: { agents: [], requests: [] },
         access: {
@@ -136,6 +138,9 @@ async function windowDemo(name: string, via: "palette" | "menu") {
   await page.goto("https://workbench.invalid/");
   await openConnect(page, via);
   await page.getByText("Local environment", { exact: true }).waitFor();
+  await page
+    .locator('.panel-title img[src="/connect.svg"]')
+    .evaluate((img: HTMLImageElement) => img.decode());
   return page;
 }
 const fixtureAccount = {

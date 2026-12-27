@@ -257,7 +257,10 @@ export const openWorkbench = Effect.fn("desktop.openWorkbench")(function* ({
       win?.activate();
     }
     /** Shown while the main window is hidden behind it. */
-    const tray = trayIcon(join(bundled, "code.ico"), bringBack);
+    const tray = trayIcon(
+      join(bundled, process.platform === "win32" ? "code.ico" : "code.png"),
+      bringBack,
+    );
     /** The windows of single threads. They show what the page in the main window tells them. */
     const popouts = new Map<string, BrowserWindow>();
     const flag = join(profile, "remote-only");

@@ -5,6 +5,7 @@ const config: ExpoConfig = {
   name: "W Code",
   slug: "w-code",
   version: "0.1.0",
+  icon: "./assets/code.png",
   platforms: ["ios", "android", "web"],
   orientation: "default",
   userInterfaceStyle: "dark",
@@ -29,7 +30,7 @@ const config: ExpoConfig = {
     ],
     ...(process.env.GOOGLE_SERVICES_JSON && { googleServicesFile: process.env.GOOGLE_SERVICES_JSON }),
   },
-  web: { bundler: "metro", output: "single" },
+  web: { bundler: "metro", output: "single", favicon: "../desktop/icons/code.png" },
   extra: process.env.EAS_PROJECT_ID ? { eas: { projectId: process.env.EAS_PROJECT_ID } } : {},
   plugins: [
     ["expo-secure-store", { faceIDPermission: false }],

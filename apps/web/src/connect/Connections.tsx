@@ -3,7 +3,6 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
-  Cloud,
   Ellipsis,
   Monitor,
   Pencil,
@@ -18,6 +17,7 @@ import { Segments } from "../ui/Segments";
 import { Switch } from "../ui/Switch";
 import { TextField } from "../ui/TextField";
 import { RemoteAccess } from "./Access";
+import { ConnectIcon } from "./ConnectIcon";
 import { GuestLinks } from "./Guests";
 import { OutsideAgents } from "./OutsideAgents";
 import { EnvironmentMap, jobs, statusLabel } from "./EnvironmentMap";
@@ -484,7 +484,7 @@ export function Account({ go, data, run }: Context) {
   const identity = account.phase !== "signedOut" && (
     <section>
       <h2>
-        <Cloud />W Connect account
+        <ConnectIcon />W Connect account
       </h2>
       <div className="wc-rows">
         <Row
@@ -591,7 +591,7 @@ export function Account({ go, data, run }: Context) {
     <>
       <section>
         <h2>
-          <Cloud />W Connect
+          <ConnectIcon />W Connect
         </h2>
         <div className="wc-rows">
           <Row

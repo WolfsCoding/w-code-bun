@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { Cloud, X } from "@w-code/icons";
+import { X } from "@w-code/icons";
 import { call } from "../app/api";
 import { t } from "../i18n";
+import { ConnectIcon } from "./ConnectIcon";
 
 export type Review = { page: "Sharing & access" | "Account" };
 type Request = Review & { id: string; label: string };
@@ -74,7 +75,7 @@ export function JoinRequests({
       return;
     let alert: Notification;
     try {
-      alert = new Notification("W Connect", { body: text });
+      alert = new Notification("W Connect", { body: text, icon: "/connect.svg" });
     } catch {
       // Some webviews only support service worker notifications. Keep the in-app alert.
       return;
@@ -92,7 +93,7 @@ export function JoinRequests({
   }, [request]);
   return request ? (
     <div className="popup notice" data-tone="asks" role="status">
-      <Cloud />
+      <ConnectIcon />
       <div>
         <strong>W Connect</strong>
         <p>{text}</p>

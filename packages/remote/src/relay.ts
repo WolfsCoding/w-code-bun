@@ -62,7 +62,7 @@ const guestPage: Record<string, string> = {
   "/guest/guest.css": "guest/guest.css",
   "/pair/pair.css": "pair/pair.css",
   "/inter.woff2": "inter.woff2",
-  "/mark.svg": "mark.svg",
+  "/connect.svg": "connect.svg",
 };
 const guestHeaders = {
   "Cache-Control": "no-store",

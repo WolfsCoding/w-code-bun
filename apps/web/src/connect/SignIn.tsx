@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { LogIn, LogOut, UserRound, X } from "@w-code/icons";
+import { LogOut, UserRound, X } from "@w-code/icons";
 import { call } from "../app/api";
 import { ActionMenu } from "../ui/popover";
 import type { ConnectSnapshot, Profile } from "@w-code/connect/types";
+import { ConnectIcon } from "./ConnectIcon";
 import "./connect.css";
 
 type SignIn = ConnectSnapshot["signIn"];
@@ -168,7 +169,7 @@ export function ConnectAccount({ label = false, onChange }: { label?: boolean; o
         </button>
       ) : (
         <button className="wc-account-button sign-in" onClick={() => show("signIn")}>
-          <LogIn />
+          <ConnectIcon />
           <span className="clip">Sign in to W Connect</span>
         </button>
       )}

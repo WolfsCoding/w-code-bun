@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="w-code-glass-title">
+  <title id="w-code-glass-title">W Code — Glass</title>
+  <defs>
+    <clipPath id="w-code-glass-tile"><path d="M306 0H718C818 0 863 8 909 33C944 52 972 80 991 115C1016 161 1024 206 1024 306V718C1024 818 1016 863 991 909C972 944 944 972 909 991C863 1016 818 1024 718 1024H306C206 1024 161 1016 115 991C80 972 52 944 33 909C8 863 0 818 0 718V306C0 206 8 161 33 115C52 80 80 52 115 33C161 8 206 0 306 0Z"/></clipPath>
+    <linearGradient id="w-code-glass-silver" gradientUnits="userSpaceOnUse" x1="501" y1="357" x2="535" y2="698">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset=".31" stop-color="#f4f5f7"/>
+      <stop offset="1" stop-color="#94979e"/>
+    </linearGradient>
+    <linearGradient id="w-code-glass-sky" gradientUnits="userSpaceOnUse" x1="180" y1="0" x2="346" y2="512">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".055"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="w-code-glass-soft" x="-30%" y="-50%" width="160%" height="200%"><feGaussianBlur stdDeviation="13"/></filter>
+    <clipPath id="w-code-glass-inside"><path d="M239 357 H322.088 A18 18 0 0 1 337.677 366 L397.144 469 A16 16 0 0 0 424.856 469 L484.323 366 A18 18 0 0 1 499.912 357 H583 A18 18 0 0 1 598.588 384 L426.588 681.913 A18 18 0 0 1 395.412 681.913 L223.412 384 A18 18 0 0 1 239 357 Z M666.711 357 H785 A18 18 0 0 1 800.588 384 L626.806 685 A26 26 0 0 1 604.289 698 H486 A18 18 0 0 1 470.412 671 L644.194 370 A26 26 0 0 1 666.711 357 Z"/></clipPath>
+    <linearGradient id="w-code-glass-bevel" gradientUnits="userSpaceOnUse" x1="445" y1="355" x2="548" y2="704">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".9"/>
+      <stop offset="0.5" stop-color="#ffffff" stop-opacity=".2"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity=".64"/>
+    </linearGradient>
+    <path id="w-code-glass-outline" d="M306 0H718C818 0 863 8 909 33C944 52 972 80 991 115C1016 161 1024 206 1024 306V718C1024 818 1016 863 991 909C972 944 944 972 909 991C863 1016 818 1024 718 1024H306C206 1024 161 1016 115 991C80 972 52 944 33 909C8 863 0 818 0 718V306C0 206 8 161 33 115C52 80 80 52 115 33C161 8 206 0 306 0Z"/>
+    <filter id="w-code-glass-diffuse" x="-15%" y="-15%" width="130%" height="130%"><feGaussianBlur stdDeviation="9"/></filter>
+    <filter id="w-code-glass-glint" x="-15%" y="-15%" width="130%" height="130%"><feGaussianBlur stdDeviation="3"/></filter>
+    <linearGradient id="w-code-glass-reflection" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="1024" y2="1024">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".65"/>
+      <stop offset=".078" stop-color="#ffffff"/>
+      <stop offset=".16" stop-color="#d6edff" stop-opacity=".76"/>
+      <stop offset=".32" stop-color="#c7e4ff" stop-opacity=".24"/>
+      <stop offset=".46" stop-color="#c7dcff" stop-opacity=".04"/>
+      <stop offset=".54" stop-color="#c7dcff" stop-opacity=".05"/>
+      <stop offset=".68" stop-color="#c7e4ff" stop-opacity=".26"/>
+      <stop offset=".84" stop-color="#e4faff" stop-opacity=".8"/>
+      <stop offset=".922" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity=".6"/>
+    </linearGradient>
+    <linearGradient id="w-code-glass-sides" gradientUnits="userSpaceOnUse" x1="0" y1="1024" x2="1024" y2="0">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".5"/>
+      <stop offset=".22" stop-color="#ffffff" stop-opacity=".06"/>
+      <stop offset=".4" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset=".64" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset=".77" stop-color="#ffffff" stop-opacity=".06"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity=".42"/>
+    </linearGradient>
+    <linearGradient id="w-code-glass-lip" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="145" y2="1024">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".6"/>
+      <stop offset=".12" stop-color="#ecfcff" stop-opacity=".14"/>
+      <stop offset=".45" stop-color="#daeaff" stop-opacity=".04"/>
+      <stop offset=".9" stop-color="#d3efff" stop-opacity=".11"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity=".53"/>
+    </linearGradient>
+  </defs>
+  <g clip-path="url(#w-code-glass-tile)">
+    <rect width="1024" height="1024" fill="#030405"/>
+    <rect width="1024" height="1024" fill="url(#w-code-glass-sky)"/>
+    <path d="M239 357 H322.088 A18 18 0 0 1 337.677 366 L397.144 469 A16 16 0 0 0 424.856 469 L484.323 366 A18 18 0 0 1 499.912 357 H583 A18 18 0 0 1 598.588 384 L426.588 681.913 A18 18 0 0 1 395.412 681.913 L223.412 384 A18 18 0 0 1 239 357 Z M666.711 357 H785 A18 18 0 0 1 800.588 384 L626.806 685 A26 26 0 0 1 604.289 698 H486 A18 18 0 0 1 470.412 671 L644.194 370 A26 26 0 0 1 666.711 357 Z" fill="#000" opacity=".31" transform="translate(0 11)" filter="url(#w-code-glass-soft)"/>
+    <g id="w-code-glass-mark">
+      <path d="M239 357 H322.088 A18 18 0 0 1 337.677 366 L397.144 469 A16 16 0 0 0 424.856 469 L484.323 366 A18 18 0 0 1 499.912 357 H583 A18 18 0 0 1 598.588 384 L426.588 681.913 A18 18 0 0 1 395.412 681.913 L223.412 384 A18 18 0 0 1 239 357 Z" fill="url(#w-code-glass-silver)" id="w-code-glass-v"/>
+      <path d="M666.711 357 H785 A18 18 0 0 1 800.588 384 L626.806 685 A26 26 0 0 1 604.289 698 H486 A18 18 0 0 1 470.412 671 L644.194 370 A26 26 0 0 1 666.711 357 Z" fill="url(#w-code-glass-silver)" id="w-code-glass-slash"/>
+    </g>
+    <g id="w-code-glass-polish" clip-path="url(#w-code-glass-inside)">
+      <g id="w-code-glass-soft-bevel" filter="url(#w-code-glass-glint)">
+      <path d="M239 357 H322.088 A18 18 0 0 1 337.677 366 L397.144 469 A16 16 0 0 0 424.856 469 L484.323 366 A18 18 0 0 1 499.912 357 H583 A18 18 0 0 1 598.588 384 L426.588 681.913 A18 18 0 0 1 395.412 681.913 L223.412 384 A18 18 0 0 1 239 357 Z M666.711 357 H785 A18 18 0 0 1 800.588 384 L626.806 685 A26 26 0 0 1 604.289 698 H486 A18 18 0 0 1 470.412 671 L644.194 370 A26 26 0 0 1 666.711 357 Z" fill="none" stroke="#364474" stroke-width="17" stroke-opacity="0.067"/>
+      <path d="M239 357 H322.088 A18 18 0 0 1 337.677 366 L397.144 469 A16 16 0 0 0 424.856 469 L484.323 366 A18 18 0 0 1 499.912 357 H583 A18 18 0 0 1 598.588 384 L426.588 681.913 A18 18 0 0 1 395.412 681.913 L223.412 384 A18 18 0 0 1 239 357 Z M666.711 357 H785 A18 18 0 0 1 800.588 384 L626.806 685 A26 26 0 0 1 604.289 698 H486 A18 18 0 0 1 470.412 671 L644.194 370 A26 26 0 0 1 666.711 357 Z" fill="none" stroke="#17264b" stroke-width="9" stroke-opacity="0.12"/>
+    </g>
+      <path d="M239 357 H322.088 A18 18 0 0 1 337.677 366 L397.144 469 A16 16 0 0 0 424.856 469 L484.323 366 A18 18 0 0 1 499.912 357 H583 A18 18 0 0 1 598.588 384 L426.588 681.913 A18 18 0 0 1 395.412 681.913 L223.412 384 A18 18 0 0 1 239 357 Z M666.711 357 H785 A18 18 0 0 1 800.588 384 L626.806 685 A26 26 0 0 1 604.289 698 H486 A18 18 0 0 1 470.412 671 L644.194 370 A26 26 0 0 1 666.711 357 Z" fill="none" stroke="url(#w-code-glass-bevel)" stroke-width="5" stroke-opacity="0.88"/>
+    </g>
+    <g id="w-code-glass-glass">
+      <g id="w-code-glass-diffusion" filter="url(#w-code-glass-diffuse)">
+      <use xlink:href="#w-code-glass-outline" fill="none" stroke="url(#w-code-glass-reflection)" stroke-width="52" stroke-opacity="0.1"/>
+      <use xlink:href="#w-code-glass-outline" fill="none" stroke="url(#w-code-glass-reflection)" stroke-width="26" stroke-opacity="0.29"/>
+      <use xlink:href="#w-code-glass-outline" fill="none" stroke="url(#w-code-glass-sides)" stroke-width="34" stroke-opacity="0.21"/>
+      <use xlink:href="#w-code-glass-outline" fill="none" stroke="url(#w-code-glass-lip)" stroke-width="24" stroke-opacity="0.13"/>
+    </g>
+      <g id="w-code-glass-highlights" filter="url(#w-code-glass-glint)">
+      <use xlink:href="#w-code-glass-outline" fill="none" stroke="url(#w-code-glass-reflection)" stroke-width="13" stroke-opacity="0.4"/>
+      <use xlink:href="#w-code-glass-outline" fill="none" stroke="url(#w-code-glass-sides)" stroke-width="11" stroke-opacity="0.3"/>
+      <use xlink:href="#w-code-glass-outline" fill="none" stroke="url(#w-code-glass-lip)" stroke-width="9" stroke-opacity="0.25"/>
+    </g>
+      <use xlink:href="#w-code-glass-outline" fill="none" stroke="url(#w-code-glass-reflection)" stroke-width="5" stroke-opacity="0.25"/>
+      <use xlink:href="#w-code-glass-outline" fill="none" stroke="url(#w-code-glass-lip)" stroke-width="3" stroke-opacity="0.66"/>
+    </g>
+  </g>
+</svg>

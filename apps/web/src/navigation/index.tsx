@@ -245,7 +245,7 @@ export function Titlebar({
 }) {
   return (
     <header className="wc-titlebar row">
-      {windows && <span className="wc-mark" role="img" aria-label="W Code" />}
+      {windows && <img className="wc-mark" src="/code.svg" alt="W Code" draggable={false} />}
       <ApplicationMenu menus={menus} />
       <ProjectSwitcher projects={projects} />
       {children}

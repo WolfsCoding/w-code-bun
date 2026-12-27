@@ -1,0 +1,160 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="w-nightly-glass-title">
+  <title id="w-nightly-glass-title">W Code Nightly — Glass</title>
+  <defs>
+    <clipPath id="w-nightly-glass-tile"><path d="M306 0H718C818 0 863 8 909 33C944 52 972 80 991 115C1016 161 1024 206 1024 306V718C1024 818 1016 863 991 909C972 944 944 972 909 991C863 1016 818 1024 718 1024H306C206 1024 161 1016 115 991C80 972 52 944 33 909C8 863 0 818 0 718V306C0 206 8 161 33 115C52 80 80 52 115 33C161 8 206 0 306 0Z"/></clipPath>
+    <linearGradient id="w-nightly-glass-twilight" gradientUnits="userSpaceOnUse" x1="392" y1="8" x2="580" y2="992">
+      <stop offset="0" stop-color="#0a1026"/>
+      <stop offset=".43" stop-color="#15264c"/>
+      <stop offset=".7" stop-color="#375b95"/>
+      <stop offset=".91" stop-color="#828cef"/>
+      <stop offset="1" stop-color="#a9b9ff"/>
+    </linearGradient>
+    <radialGradient id="w-nightly-glass-aura" gradientUnits="userSpaceOnUse" cx="830" cy="235" r="470">
+      <stop offset="0" stop-color="#448dfb" stop-opacity="0.37"/>
+      <stop offset="1" stop-color="#448dfb" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="w-nightly-glass-dusk" gradientUnits="userSpaceOnUse" cx="120" cy="841" r="548">
+      <stop offset="0" stop-color="#9071fb" stop-opacity="0.59"/>
+      <stop offset="1" stop-color="#9071fb" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="w-nightly-glass-moonlight" gradientUnits="userSpaceOnUse" cx="783" cy="202" r="183">
+      <stop offset="0" stop-color="#8deaff" stop-opacity="0.24"/>
+      <stop offset="1" stop-color="#8deaff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="w-nightly-glass-moon" gradientUnits="userSpaceOnUse" x1="756" y1="122" x2="831" y2="274">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#b1dcff"/>
+    </linearGradient>
+    <linearGradient id="w-nightly-glass-far" gradientUnits="userSpaceOnUse" x1="540" y1="558" x2="549" y2="863">
+      <stop offset="0" stop-color="#567acc"/>
+      <stop offset="0.5" stop-color="#535cc2"/>
+      <stop offset="1" stop-color="#8388f4"/>
+    </linearGradient>
+    <linearGradient id="w-nightly-glass-middle" gradientUnits="userSpaceOnUse" x1="508" y1="707" x2="520" y2="984">
+      <stop offset="0" stop-color="#2d4d95"/>
+      <stop offset="0.5" stop-color="#3c4298"/>
+      <stop offset="1" stop-color="#4e51b3"/>
+    </linearGradient>
+    <linearGradient id="w-nightly-glass-ridge" gradientUnits="userSpaceOnUse" x1="274" y1="727" x2="272" y2="1024">
+      <stop offset="0" stop-color="#252e6a"/>
+      <stop offset="1" stop-color="#162753"/>
+    </linearGradient>
+    <linearGradient id="w-nightly-glass-near" gradientUnits="userSpaceOnUse" x1="530" y1="774" x2="590" y2="1024">
+      <stop offset="0" stop-color="#0b2047"/>
+      <stop offset="1" stop-color="#0e1737"/>
+    </linearGradient>
+    <linearGradient id="w-nightly-glass-silver" gradientUnits="userSpaceOnUse" x1="501" y1="357" x2="535" y2="698">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset=".5" stop-color="#f2f8ff"/>
+      <stop offset="1" stop-color="#c8dcff"/>
+    </linearGradient>
+    <linearGradient id="w-nightly-glass-sky" gradientUnits="userSpaceOnUse" x1="180" y1="0" x2="346" y2="512">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".055"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="w-nightly-glass-soft" x="-30%" y="-50%" width="160%" height="200%"><feGaussianBlur stdDeviation="13"/></filter>
+    <clipPath id="w-nightly-glass-inside"><path d="M239 357 H322.088 A18 18 0 0 1 337.677 366 L397.144 469 A16 16 0 0 0 424.856 469 L484.323 366 A18 18 0 0 1 499.912 357 H583 A18 18 0 0 1 598.588 384 L426.588 681.913 A18 18 0 0 1 395.412 681.913 L223.412 384 A18 18 0 0 1 239 357 Z M666.711 357 H785 A18 18 0 0 1 800.588 384 L626.806 685 A26 26 0 0 1 604.289 698 H486 A18 18 0 0 1 470.412 671 L644.194 370 A26 26 0 0 1 666.711 357 Z"/></clipPath>
+    <linearGradient id="w-nightly-glass-bevel" gradientUnits="userSpaceOnUse" x1="445" y1="355" x2="548" y2="704">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".9"/>
+      <stop offset="0.5" stop-color="#ffffff" stop-opacity=".2"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity=".64"/>
+    </linearGradient>
+    <path id="w-nightly-glass-outline" d="M306 0H718C818 0 863 8 909 33C944 52 972 80 991 115C1016 161 1024 206 1024 306V718C1024 818 1016 863 991 909C972 944 944 972 909 991C863 1016 818 1024 718 1024H306C206 1024 161 1016 115 991C80 972 52 944 33 909C8 863 0 818 0 718V306C0 206 8 161 33 115C52 80 80 52 115 33C161 8 206 0 306 0Z"/>
+    <filter id="w-nightly-glass-diffuse" x="-15%" y="-15%" width="130%" height="130%"><feGaussianBlur stdDeviation="9"/></filter>
+    <filter id="w-nightly-glass-glint" x="-15%" y="-15%" width="130%" height="130%"><feGaussianBlur stdDeviation="3"/></filter>
+    <linearGradient id="w-nightly-glass-reflection" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="1024" y2="1024">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".65"/>
+      <stop offset=".078" stop-color="#ffffff"/>
+      <stop offset=".16" stop-color="#d6edff" stop-opacity=".76"/>
+      <stop offset=".32" stop-color="#c7e4ff" stop-opacity=".24"/>
+      <stop offset=".46" stop-color="#c7dcff" stop-opacity=".04"/>
+      <stop offset=".54" stop-color="#c7dcff" stop-opacity=".05"/>
+      <stop offset=".68" stop-color="#c7e4ff" stop-opacity=".26"/>
+      <stop offset=".84" stop-color="#e4faff" stop-opacity=".8"/>
+      <stop offset=".922" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity=".6"/>
+    </linearGradient>
+    <linearGradient id="w-nightly-glass-sides" gradientUnits="userSpaceOnUse" x1="0" y1="1024" x2="1024" y2="0">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".5"/>
+      <stop offset=".22" stop-color="#ffffff" stop-opacity=".06"/>
+      <stop offset=".4" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset=".64" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset=".77" stop-color="#ffffff" stop-opacity=".06"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity=".42"/>
+    </linearGradient>
+    <linearGradient id="w-nightly-glass-lip" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="145" y2="1024">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".6"/>
+      <stop offset=".12" stop-color="#ecfcff" stop-opacity=".14"/>
+      <stop offset=".45" stop-color="#daeaff" stop-opacity=".04"/>
+      <stop offset=".9" stop-color="#d3efff" stop-opacity=".11"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity=".53"/>
+    </linearGradient>
+  </defs>
+  <g clip-path="url(#w-nightly-glass-tile)">
+    <rect width="1024" height="1024" fill="url(#w-nightly-glass-twilight)"/>
+    <rect width="1024" height="1024" fill="url(#w-nightly-glass-aura)"/>
+    <rect width="1024" height="1024" fill="url(#w-nightly-glass-dusk)"/>
+    <g id="w-nightly-glass-stars">
+      <circle cx="137" cy="221" r="4" fill="#e2f6ff" opacity="0.9"/>
+      <circle cx="280" cy="109" r="3" fill="#e2f6ff" opacity="0.55"/>
+      <circle cx="331" cy="281" r="3" fill="#e2f6ff" opacity="0.72"/>
+      <circle cx="517" cy="128" r="4" fill="#e2f6ff"/>
+      <circle cx="635" cy="249" r="3" fill="#e2f6ff" opacity="0.9"/>
+      <circle cx="876" cy="322" r="3" fill="#e2f6ff" opacity="0.55"/>
+      <circle cx="102" cy="444" r="3.8" fill="#e2f6ff" opacity="0.72"/>
+      <circle cx="160" cy="565" r="3" fill="#e2f6ff"/>
+      <circle cx="924" cy="484" r="4" fill="#e2f6ff" opacity="0.9"/>
+      <circle cx="802" cy="596" r="2.4" fill="#e2f6ff" opacity="0.55"/>
+      <circle cx="267" cy="640" r="3.8" fill="#e2f6ff" opacity="0.72"/>
+      <circle cx="470" cy="736" r="3" fill="#e2f6ff"/>
+      <circle cx="432" cy="238" r="2" fill="#e2f6ff" opacity="0.9"/>
+      <circle cx="567" cy="300" r="2" fill="#e2f6ff" opacity="0.55"/>
+      <circle cx="934" cy="186" r="3" fill="#e2f6ff" opacity="0.72"/>
+      <circle cx="69" cy="323" r="2" fill="#e2f6ff"/>
+      <circle cx="768" cy="535" r="2.5" fill="#e2f6ff" opacity="0.9"/>
+      <circle cx="354" cy="174" r="2.2" fill="#e2f6ff" opacity="0.55"/>
+      <circle cx="207" cy="302" r="2" fill="#e2f6ff" opacity="0.72"/>
+      <circle cx="878" cy="411" r="2.2" fill="#e2f6ff"/>
+      <path d="M0 -27C3 -5 4 -4 22 0C4 4 3 5 0 27C-3 5 -4 4 -22 0C-4 -4 -3 -5 0 -27Z" fill="#effbff" transform="translate(230 203) scale(1)"/>
+      <path d="M0 -27C3 -5 4 -4 22 0C4 4 3 5 0 27C-3 5 -4 4 -22 0C-4 -4 -3 -5 0 -27Z" fill="#effbff" transform="translate(599 177) scale(0.58)"/>
+      <path d="M0 -27C3 -5 4 -4 22 0C4 4 3 5 0 27C-3 5 -4 4 -22 0C-4 -4 -3 -5 0 -27Z" fill="#effbff" transform="translate(868 555) scale(0.8)"/>
+      <path d="M0 -27C3 -5 4 -4 22 0C4 4 3 5 0 27C-3 5 -4 4 -22 0C-4 -4 -3 -5 0 -27Z" fill="#effbff" transform="translate(143 608) scale(0.56)"/>
+    </g>
+    <rect width="1024" height="1024" fill="url(#w-nightly-glass-moonlight)"/>
+    <path d="M785 116A80 80 0 1 0 871 223A74 74 0 0 1 785 116Z" fill="url(#w-nightly-glass-moon)"/>
+    <g id="w-nightly-glass-mountains">
+      <path d="M0 648L72 603L201 719L257 678L412 817L503 750L584 779L748 633L800 674L958 529L1024 586V1024H0Z" fill="url(#w-nightly-glass-far)"/>
+      <path d="M0 765L98 702L224 812L311 783L456 866L580 807L642 826L795 720L842 744L1024 629V1024H0Z" fill="url(#w-nightly-glass-middle)"/>
+      <path d="M0 693L208 855L301 830L545 976L732 909L947 805L1024 824V1024H0Z" fill="url(#w-nightly-glass-ridge)"/>
+      <path d="M0 919L116 895L253 929L352 918L476 933L717 833L753 842L1024 683V1024H0Z" fill="url(#w-nightly-glass-near)"/>
+    </g>
+    <rect width="1024" height="1024" fill="url(#w-nightly-glass-sky)"/>
+    <path d="M239 357 H322.088 A18 18 0 0 1 337.677 366 L397.144 469 A16 16 0 0 0 424.856 469 L484.323 366 A18 18 0 0 1 499.912 357 H583 A18 18 0 0 1 598.588 384 L426.588 681.913 A18 18 0 0 1 395.412 681.913 L223.412 384 A18 18 0 0 1 239 357 Z M666.711 357 H785 A18 18 0 0 1 800.588 384 L626.806 685 A26 26 0 0 1 604.289 698 H486 A18 18 0 0 1 470.412 671 L644.194 370 A26 26 0 0 1 666.711 357 Z" fill="#000" opacity=".31" transform="translate(0 11)" filter="url(#w-nightly-glass-soft)"/>
+    <g id="w-nightly-glass-mark">
+      <path d="M239 357 H322.088 A18 18 0 0 1 337.677 366 L397.144 469 A16 16 0 0 0 424.856 469 L484.323 366 A18 18 0 0 1 499.912 357 H583 A18 18 0 0 1 598.588 384 L426.588 681.913 A18 18 0 0 1 395.412 681.913 L223.412 384 A18 18 0 0 1 239 357 Z" fill="url(#w-nightly-glass-silver)" id="w-nightly-glass-v"/>
+      <path d="M666.711 357 H785 A18 18 0 0 1 800.588 384 L626.806 685 A26 26 0 0 1 604.289 698 H486 A18 18 0 0 1 470.412 671 L644.194 370 A26 26 0 0 1 666.711 357 Z" fill="url(#w-nightly-glass-silver)" id="w-nightly-glass-slash"/>
+    </g>
+    <g id="w-nightly-glass-polish" clip-path="url(#w-nightly-glass-inside)">
+      <g id="w-nightly-glass-soft-bevel" filter="url(#w-nightly-glass-glint)">
+      <path d="M239 357 H322.088 A18 18 0 0 1 337.677 366 L397.144 469 A16 16 0 0 0 424.856 469 L484.323 366 A18 18 0 0 1 499.912 357 H583 A18 18 0 0 1 598.588 384 L426.588 681.913 A18 18 0 0 1 395.412 681.913 L223.412 384 A18 18 0 0 1 239 357 Z M666.711 357 H785 A18 18 0 0 1 800.588 384 L626.806 685 A26 26 0 0 1 604.289 698 H486 A18 18 0 0 1 470.412 671 L644.194 370 A26 26 0 0 1 666.711 357 Z" fill="none" stroke="#364474" stroke-width="17" stroke-opacity="0.067"/>
+      <path d="M239 357 H322.088 A18 18 0 0 1 337.677 366 L397.144 469 A16 16 0 0 0 424.856 469 L484.323 366 A18 18 0 0 1 499.912 357 H583 A18 18 0 0 1 598.588 384 L426.588 681.913 A18 18 0 0 1 395.412 681.913 L223.412 384 A18 18 0 0 1 239 357 Z M666.711 357 H785 A18 18 0 0 1 800.588 384 L626.806 685 A26 26 0 0 1 604.289 698 H486 A18 18 0 0 1 470.412 671 L644.194 370 A26 26 0 0 1 666.711 357 Z" fill="none" stroke="#17264b" stroke-width="9" stroke-opacity="0.12"/>
+    </g>
+      <path d="M239 357 H322.088 A18 18 0 0 1 337.677 366 L397.144 469 A16 16 0 0 0 424.856 469 L484.323 366 A18 18 0 0 1 499.912 357 H583 A18 18 0 0 1 598.588 384 L426.588 681.913 A18 18 0 0 1 395.412 681.913 L223.412 384 A18 18 0 0 1 239 357 Z M666.711 357 H785 A18 18 0 0 1 800.588 384 L626.806 685 A26 26 0 0 1 604.289 698 H486 A18 18 0 0 1 470.412 671 L644.194 370 A26 26 0 0 1 666.711 357 Z" fill="none" stroke="url(#w-nightly-glass-bevel)" stroke-width="5" stroke-opacity="0.88"/>
+    </g>
+    <g id="w-nightly-glass-glass">
+      <g id="w-nightly-glass-diffusion" filter="url(#w-nightly-glass-diffuse)">
+      <use xlink:href="#w-nightly-glass-outline" fill="none" stroke="url(#w-nightly-glass-reflection)" stroke-width="52" stroke-opacity="0.1"/>
+      <use xlink:href="#w-nightly-glass-outline" fill="none" stroke="url(#w-nightly-glass-reflection)" stroke-width="26" stroke-opacity="0.29"/>
+      <use xlink:href="#w-nightly-glass-outline" fill="none" stroke="url(#w-nightly-glass-sides)" stroke-width="34" stroke-opacity="0.21"/>
+      <use xlink:href="#w-nightly-glass-outline" fill="none" stroke="url(#w-nightly-glass-lip)" stroke-width="24" stroke-opacity="0.13"/>
+    </g>
+      <g id="w-nightly-glass-highlights" filter="url(#w-nightly-glass-glint)">
+      <use xlink:href="#w-nightly-glass-outline" fill="none" stroke="url(#w-nightly-glass-reflection)" stroke-width="13" stroke-opacity="0.4"/>
+      <use xlink:href="#w-nightly-glass-outline" fill="none" stroke="url(#w-nightly-glass-sides)" stroke-width="11" stroke-opacity="0.3"/>
+      <use xlink:href="#w-nightly-glass-outline" fill="none" stroke="url(#w-nightly-glass-lip)" stroke-width="9" stroke-opacity="0.25"/>
+    </g>
+      <use xlink:href="#w-nightly-glass-outline" fill="none" stroke="url(#w-nightly-glass-reflection)" stroke-width="5" stroke-opacity="0.25"/>
+      <use xlink:href="#w-nightly-glass-outline" fill="none" stroke="url(#w-nightly-glass-lip)" stroke-width="3" stroke-opacity="0.66"/>
+    </g>
+  </g>
+</svg>

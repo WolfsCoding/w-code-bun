@@ -147,6 +147,10 @@ try {
 
   let page = await next();
   await page.locator("[data-window-action=close]").waitFor();
+  await page
+    .locator('.wc-titlebar img[src="/code.svg"]')
+    .evaluate((img: HTMLImageElement) => img.decode());
+  assert.equal(await page.locator('link[rel="icon"]').getAttribute("href"), "/code.svg");
   await threads(page);
   assert.equal(await page.locator("body[data-fork]").count(), 0);
   assert.equal(menu(), undefined, "The bundled workbench draws its own menu");

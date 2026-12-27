@@ -117,6 +117,7 @@ export async function threadAlert(
   waiting.get(id)?.close();
   const alert = new Notification("W Code", {
     body: message,
+    icon: "/code.svg",
     silent: true,
     // With the tag of an earlier one it would take its place without showing up again.
     tag: crypto.randomUUID(),

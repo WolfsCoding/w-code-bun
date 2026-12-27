@@ -1,0 +1,180 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="w-connect-glass-title">
+  <title id="w-connect-glass-title">W Connect — Glass</title>
+  <defs>
+    <clipPath id="w-connect-glass-tile">
+      <rect width="1254" height="1254" rx="283"/>
+    </clipPath>
+    <linearGradient id="w-connect-glass-graphite" x1="0" x2=".35" y1="0" y2="1">
+      <stop stop-color="#15191d"/>
+      <stop offset=".56" stop-color="#0c0f12"/>
+      <stop offset="1" stop-color="#121518"/>
+    </linearGradient>
+    <radialGradient id="w-connect-glass-sky" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(103 88) rotate(24) scale(797 535)">
+      <stop stop-color="#93a6b8" stop-opacity=".48"/>
+      <stop offset=".2" stop-color="#778694" stop-opacity=".26"/>
+      <stop offset=".58" stop-color="#41474e" stop-opacity=".19"/>
+      <stop offset="1" stop-color="#30343d" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="w-connect-glass-atmosphere" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(959 942) rotate(-17) scale(488 181)">
+      <stop stop-color="#5b9dbb" stop-opacity=".36"/>
+      <stop offset=".24" stop-color="#477791" stop-opacity=".19"/>
+      <stop offset=".68" stop-color="#3d586b" stop-opacity=".08"/>
+      <stop offset="1" stop-color="#283845" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="w-connect-glass-starlight">
+      <stop stop-color="#f8fcff"/>
+      <stop offset=".118" stop-color="#e7f2ff"/>
+      <stop offset=".27" stop-color="#b3d9ff" stop-opacity=".19"/>
+      <stop offset=".52" stop-color="#b3d9ff" stop-opacity=".07"/>
+      <stop offset="1" stop-color="#b3d9ff" stop-opacity="0"/>
+    </radialGradient>
+    <path id="w-connect-glass-horizon" d="M-20 1085 C239 1065 592 1032 817 969 S1110 855 1274 873 V1274 H-20Z"/>
+    <path id="w-connect-glass-hill" d="M-20 1056 C286 951 444 1166 1274 1169 V1274 H-20Z"/>
+    <radialGradient id="w-connect-glass-blue" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(1010 887) rotate(-17) scale(448 137)">
+      <stop stop-color="#7fbbd9"/>
+      <stop offset=".18" stop-color="#4c728a"/>
+      <stop offset=".34" stop-color="#314653"/>
+      <stop offset=".65" stop-color="#1b242c"/>
+      <stop offset="1" stop-color="#15191d"/>
+    </radialGradient>
+    <linearGradient id="w-connect-glass-ridge" x1="0" y1="0" x2="1" y2="0">
+      <stop offset=".23" stop-color="#57758e" stop-opacity="0"/>
+      <stop offset=".58" stop-color="#6387a7" stop-opacity=".22"/>
+      <stop offset=".789" stop-color="#97d3f4" stop-opacity=".84"/>
+      <stop offset=".93" stop-color="#6b9fbb" stop-opacity=".41"/>
+      <stop offset=".99" stop-color="#5b9dbb" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="w-connect-glass-slate" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(298 1021) rotate(11) scale(512 104)">
+      <stop stop-color="#41505b"/>
+      <stop offset=".3" stop-color="#2b323a"/>
+      <stop offset=".73" stop-color="#15191e"/>
+      <stop offset="1" stop-color="#101316"/>
+    </radialGradient>
+    <linearGradient id="w-connect-glass-ridgeNear" x1="0" y1="0" x2="1" y2="0">
+      <stop stop-color="#b1cce2" stop-opacity="0"/>
+      <stop offset=".245" stop-color="#b1cce2" stop-opacity=".24"/>
+      <stop offset=".68" stop-color="#9abace" stop-opacity="0"/>
+    </linearGradient>
+
+    <linearGradient id="w-connect-glass-mint" x1=".7" y1="0" x2=".3" y2="1">
+      <stop offset="0" stop-color="#c4f4de"/>
+      <stop offset="0.5" stop-color="#9ddec6"/>
+      <stop offset="1" stop-color="#72b79f"/>
+    </linearGradient>
+    <linearGradient id="w-connect-glass-porcelain" x1=".39" y1="0" x2=".59" y2="1">
+      <stop stop-color="#f9fafc"/>
+      <stop offset=".5" stop-color="#edf0f5"/>
+      <stop offset="1" stop-color="#d9e0e9"/>
+    </linearGradient>
+    <linearGradient id="w-connect-glass-frost" x1="0" y1="0" x2=".23" y2="1">
+      <stop stop-color="#ffffff"/>
+      <stop offset=".49" stop-color="#e7edf5"/>
+      <stop offset=".83" stop-color="#fcfdff"/>
+      <stop offset="1" stop-color="#f8fbff"/>
+    </linearGradient>
+    <linearGradient id="w-connect-glass-line" x1="0" y1="0" x2=".68" y2="1">
+      <stop stop-color="#a1b3c5" stop-opacity=".42"/>
+      <stop offset=".4" stop-color="#b6c4d2" stop-opacity=".1"/>
+      <stop offset="1" stop-color="#fff" stop-opacity=".47"/>
+    </linearGradient>
+    <filter id="w-connect-glass-shadow" filterUnits="userSpaceOnUse" x="136" y="270" width="752" height="522" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="12"/>
+    </filter>
+    <g id="w-connect-glass-mark">
+      <path id="w-connect-glass-left" d="M239 357 H322.088 A18 18 0 0 1 337.677 366 L397.144 469 A16 16 0 0 0 424.856 469 L484.323 366 A18 18 0 0 1 499.912 357 H583 A18 18 0 0 1 598.588 384 L426.588 681.913 A18 18 0 0 1 395.412 681.913 L223.412 384 A18 18 0 0 1 239 357 Z"/>
+      <path id="w-connect-glass-right" d="M666.711 357 H785 A18 18 0 0 1 800.588 384 L626.806 685 A26 26 0 0 1 604.289 698 H486 A18 18 0 0 1 470.412 671 L644.194 370 A26 26 0 0 1 666.711 357 Z"/>
+    </g>
+    <clipPath id="w-connect-glass-inside"><path d="M239 357 H322.088 A18 18 0 0 1 337.677 366 L397.144 469 A16 16 0 0 0 424.856 469 L484.323 366 A18 18 0 0 1 499.912 357 H583 A18 18 0 0 1 598.588 384 L426.588 681.913 A18 18 0 0 1 395.412 681.913 L223.412 384 A18 18 0 0 1 239 357 Z M666.711 357 H785 A18 18 0 0 1 800.588 384 L626.806 685 A26 26 0 0 1 604.289 698 H486 A18 18 0 0 1 470.412 671 L644.194 370 A26 26 0 0 1 666.711 357 Z"/></clipPath>
+
+    <linearGradient id="w-connect-glass-glass" x1="0" y1="0" x2=".8" y2="1">
+      <stop stop-color="#b6cee6"/>
+      <stop offset=".18" stop-color="#53606e"/>
+      <stop offset=".33" stop-color="#303a43"/>
+      <stop offset=".57" stop-color="#1b222a"/>
+      <stop offset=".78" stop-color="#3b4650"/>
+      <stop offset=".96" stop-color="#94a7ba"/>
+      <stop offset="1" stop-color="#becee0"/>
+    </linearGradient>
+    <linearGradient id="w-connect-glass-specular" x1=".03" y1="0" x2=".96" y2="1">
+      <stop stop-color="#f8fcff"/>
+      <stop offset=".09" stop-color="#f2faff"/>
+      <stop offset=".19" stop-color="#c5d6e5" stop-opacity=".85"/>
+      <stop offset=".29" stop-color="#adbdca" stop-opacity=".5"/>
+      <stop offset=".47" stop-color="#7c8fa2" stop-opacity=".27"/>
+      <stop offset=".62" stop-color="#a1b5c3" stop-opacity=".4"/>
+      <stop offset=".79" stop-color="#b5c6db" stop-opacity=".75"/>
+      <stop offset=".91" stop-color="#f5fbff"/>
+      <stop offset="1" stop-color="#fff"/>
+    </linearGradient>
+    <radialGradient id="w-connect-glass-glint" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(128 54) rotate(-35) scale(255 126)">
+      <stop stop-color="#fff"/>
+      <stop offset=".12" stop-color="#e0f0ff" stop-opacity=".86"/>
+      <stop offset=".32" stop-color="#d6eaff" stop-opacity=".39"/>
+      <stop offset=".59" stop-color="#c6def2" stop-opacity=".12"/>
+      <stop offset="1" stop-color="#b7cde5" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="w-connect-glass-flare" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(127 51) rotate(-35) scale(206 52)">
+      <stop stop-color="#fff"/>
+      <stop offset=".36" stop-color="#fff" stop-opacity=".98"/>
+      <stop offset=".73" stop-color="#e9f4ff" stop-opacity=".5"/>
+      <stop offset="1" stop-color="#d5e8ff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="w-connect-glass-bounce" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(1154 1189) rotate(-31) scale(445 240)">
+      <stop stop-color="#7d8c99" stop-opacity=".56"/>
+      <stop offset=".42" stop-color="#4f5c69" stop-opacity=".22"/>
+      <stop offset="1" stop-color="#3f4952" stop-opacity="0"/>
+    </radialGradient>
+    <g id="w-connect-glass-reflection">
+      <rect width="480" height="420" fill="url(#w-connect-glass-glint)"/>
+      <rect x="10" y="10" width="1234" height="1234" rx="273" fill="none" stroke="url(#w-connect-glass-flare)" stroke-width="12"/>
+    </g>
+  </defs>
+
+  <g transform="scale(0.8165869218500797)" clip-path="url(#w-connect-glass-tile)">
+    <g id="w-connect-glass-night-sky">
+      <rect width="1254" height="1254" fill="url(#w-connect-glass-graphite)"/>
+      <rect width="1254" height="1254" fill="url(#w-connect-glass-sky)"/>
+      <rect width="1254" height="1254" fill="url(#w-connect-glass-atmosphere)"/>
+      <g fill="url(#w-connect-glass-starlight)" opacity=".93">
+        <circle cx="171" cy="133" r="8.5"/>
+        <circle cx="273" cy="269" r="7"/>
+        <circle cx="119" cy="324" r="9"/>
+        <circle cx="471" cy="177" r="10.5"/>
+        <circle cx="552" cy="310" r="6.5"/>
+        <circle cx="708" cy="130" r="8.1"/>
+        <circle cx="903" cy="245" r="8.8"/>
+        <circle cx="1096" cy="180" r="9.7"/>
+        <circle cx="1139" cy="339" r="6.5"/>
+      </g>
+    </g>
+    <g id="w-connect-glass-ridges" stroke-width="1.8">
+      <use xlink:href="#w-connect-glass-horizon" fill="url(#w-connect-glass-blue)" stroke="url(#w-connect-glass-ridge)"/>
+      <use xlink:href="#w-connect-glass-hill" fill="url(#w-connect-glass-slate)" stroke="url(#w-connect-glass-ridgeNear)"/>
+      <rect width="1254" height="1254" fill="url(#w-connect-glass-bounce)"/>
+    </g>
+    <g id="w-connect-glass-glass-rim" fill="none">
+      <rect x="11.5" y="11.5" width="1231" height="1231" rx="271.5" stroke="url(#w-connect-glass-glass)" stroke-width="23" opacity=".185"/>
+      <rect x="11" y="11" width="1232" height="1232" rx="272" stroke="#010507" stroke-opacity=".49" stroke-width="19"/>
+      <rect x="7.5" y="7.5" width="1239" height="1239" rx="275.5" stroke="url(#w-connect-glass-glass)" stroke-width="15" opacity=".38"/>
+      <rect x="7" y="7" width="1240" height="1240" rx="276" stroke="url(#w-connect-glass-specular)" stroke-width="10" opacity=".24"/>
+      <rect x="6" y="6" width="1242" height="1242" rx="277" stroke="url(#w-connect-glass-specular)" stroke-width="5.7" opacity=".45"/>
+      <rect x="5.5" y="5.5" width="1243" height="1243" rx="277.5" stroke="url(#w-connect-glass-specular)" stroke-width="2.7"/>
+      <rect x="1" y="1" width="1252" height="1252" rx="282" stroke="url(#w-connect-glass-specular)" stroke-width="2" opacity=".46"/>
+      <rect x="20" y="20" width="1214" height="1214" rx="263" stroke="url(#w-connect-glass-specular)" stroke-width="1.5" opacity=".115"/>
+      <use xlink:href="#w-connect-glass-reflection"/>
+      <use xlink:href="#w-connect-glass-reflection" transform="translate(1254 1254) scale(-1 -1)"/>
+    </g>
+  </g>
+  <g id="w-connect-glass-symbol">
+    <g filter="url(#w-connect-glass-shadow)" opacity=".49">
+      <use xlink:href="#w-connect-glass-mark" y="7" fill="#030609"/>
+    </g>
+    <use xlink:href="#w-connect-glass-left" fill="url(#w-connect-glass-porcelain)"/>
+    <use xlink:href="#w-connect-glass-right" fill="url(#w-connect-glass-mint)"/>
+    <g clip-path="url(#w-connect-glass-inside)" fill="none">
+      <use xlink:href="#w-connect-glass-mark" stroke="url(#w-connect-glass-line)" stroke-width="4"/>
+      <use xlink:href="#w-connect-glass-mark" stroke="url(#w-connect-glass-frost)" stroke-width="1.8"/>
+    </g>
+  </g>
+</svg>

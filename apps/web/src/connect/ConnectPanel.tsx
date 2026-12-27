@@ -3,7 +3,6 @@ import {
   ArrowLeft,
   ChevronRight,
   CircleUserRound,
-  Cloud,
   Expand,
   RefreshCw,
   Server,
@@ -13,6 +12,7 @@ import {
 import { call } from "../app/api";
 import type { ConnectAction, ConnectSnapshot } from "@w-code/connect/types";
 import { Account, AddEnvironment, Environments, Sharing, type Page } from "./Connections";
+import { ConnectIcon } from "./ConnectIcon";
 import { setSignIn } from "./SignIn";
 import type { Review } from "./JoinRequests";
 import "./connect.css";
@@ -153,7 +153,7 @@ export function ConnectPanel({ review }: { review?: Review }) {
   return (
     <div ref={panel} className="wc-connect wc-compact">
       <div className="panel-title row">
-        <Cloud />W Connect
+        <ConnectIcon />W Connect
         <span className="fill" />
         {refresh}
         <button data-tip aria-label="Expand W Connect" onClick={() => expand(true)}>
@@ -178,7 +178,7 @@ export function ConnectPanel({ review }: { review?: Review }) {
         >
           <div className="wc-side">
             <strong>
-              <Cloud />W Connect
+              <ConnectIcon />W Connect
             </strong>
             <p>Connections</p>
             {nav}

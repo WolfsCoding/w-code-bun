@@ -12,10 +12,9 @@
 }
 .wc-mark {
   flex: none;
-  width: 40px;
-  height: 100%;
-  mask: url(../../assets/mark.svg) center / 22px no-repeat;
-  background: currentColor;
+  width: 24px;
+  height: 24px;
+  margin: 0 8px;
 }
 .wc-titlebar button {
   app-region: no-drag;
