@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 import type { Preferences } from "@w-code/preferences";
 import "./look.css";
+import "../ui/motion.css";
 
 const chatWidths = { comfortable: "736px", wide: "1152px", full: "100cqw" };
 // The stylesheets name their own fallback, so an empty setting keeps the font each place had.

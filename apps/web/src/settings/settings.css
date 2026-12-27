@@ -34,7 +34,11 @@
   box-shadow: 0 12px 24px #0003;
   pointer-events: none;
 }
-.workbench[data-reduced-motion="true"] * {
+.workbench[data-reduced-motion="true"] *,
+.workbench[data-reduced-motion="true"] .wc-check::before,
+.workbench[data-reduced-motion="true"] .wc-thread-tools button::before,
+.workbench[data-reduced-motion="true"] .tb-row::after,
+.workbench[data-reduced-motion="true"] dialog::backdrop {
   animation: none !important;
   transition: none !important;
 }

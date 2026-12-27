@@ -40,7 +40,7 @@ import {
 import type { Message, Thread } from "@w-code/contracts";
 import { CONTINUE_PROMPT } from "@w-code/contracts/transcript";
 import type { ToolStep } from "@w-code/agents";
-import { usePreferences } from "../settings/context";
+import { allowsMotion, usePreferences } from "../settings/context";
 import { promptLink } from "../threads/promptLinks";
 import { upcoming } from "../usage/LimitsTab";
 import { CommandOutput, TurnContext } from "./CommandOutput";
@@ -752,7 +752,7 @@ export function Timeline({
   /** Lies over the conversation, which keeps its place meanwhile. */
   children?: ReactNode;
 }) {
-  const { openAtLastMessage } = usePreferences();
+  const { openAtLastMessage, reducedMotion } = usePreferences();
   const latest = useRef({ openSubagent, openDiff });
   latest.current = { openSubagent, openDiff };
   // A row draws again when one of its functions changes, so they stay the same ones.
@@ -812,7 +812,7 @@ export function Timeline({
     const target = scrollTopFor(el, { index, offset: -inset });
     if (target === undefined) return;
     // A reply that streams in would stop a smooth scroll halfway.
-    const smooth = !hidden && !busy && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const smooth = !hidden && !busy && allowsMotion(reducedMotion);
     el.scrollTo({ top: target, behavior: smooth ? "smooth" : "instant" });
     if (!smooth) updatePosition(el);
   }

@@ -1,0 +1,135 @@
+/* Keep the editor, transcript and fixed pickers in place. Starting styles run when a
+   view becomes visible, including a cached panel that was hidden between visits. */
+@media (prefers-reduced-motion: no-preference) {
+  .workbench {
+    --enter: 160ms cubic-bezier(0.2, 0, 0, 1);
+    --feedback: 120ms ease-out;
+  }
+
+  main > :is(.setup, .issues-page, .pulls, .todos-page),
+  .is-detail-wrap:not([hidden]),
+  .pr-detail,
+  .right > :is(.panel-view:not([hidden]), .agent-chat),
+  .pref-page {
+    transition: opacity var(--enter);
+    @starting-style {
+      opacity: 0.6;
+    }
+  }
+
+  .sidebar-shade,
+  .pref-confirm,
+  dialog[open]::backdrop,
+  .workbench dialog[open]:not(.wc-modal) {
+    transition: opacity var(--enter);
+    @starting-style {
+      opacity: 0;
+    }
+  }
+
+  .popup:not(.notice, dialog, .chat-minimap-preview),
+  .term-popup,
+  .search-filter-menu,
+  .chat-suggestions {
+    transition: opacity var(--feedback);
+    @starting-style {
+      opacity: 0;
+    }
+  }
+
+  .tb-row.current:not([data-drop])::after,
+  .wc-thread-tools button.selected::before {
+    transition:
+      scale var(--enter),
+      opacity var(--enter);
+  }
+  /* Keep pseudo-elements outside nested rules. The CSS bundler combines nested
+     selector lists with :is(), which cannot contain pseudo-elements. */
+  @starting-style {
+    .tb-row.current:not([data-drop])::after,
+    .wc-thread-tools button.selected::before {
+      scale: 1 0.35;
+      opacity: 0;
+    }
+  }
+
+  .tab,
+  .changes-row,
+  .search-results .row {
+    transition:
+      background-color var(--feedback),
+      border-color var(--feedback),
+      color var(--feedback);
+  }
+  .wc-field,
+  .composer {
+    transition: border-color var(--feedback);
+  }
+  /* On refresh, track the change from the previous reading. */
+  .us-fill,
+  .us-hatch,
+  .us-meter [role="meter"] > span,
+  .us-bar > span {
+    transition: width var(--enter);
+  }
+  .tab button + button,
+  .chat-meta,
+  .chat-queue-extra {
+    transition:
+      opacity var(--feedback),
+      background-color var(--feedback),
+      color var(--feedback);
+  }
+  /* These actions share space with a timestamp or a file name. Hide them immediately
+     when the text returns so the two never overlap. */
+  .tb-row:is(:hover, :has(:focus-visible)) .tb-tools,
+  .tb-group > .row:is(:hover, :has(.tb-actions :focus-visible)) .tb-actions,
+  .changes-row:is(:hover, :has(:focus-visible)) .changes-part {
+    transition: opacity var(--feedback);
+  }
+
+  .wc-disclosure,
+  details > summary > svg,
+  .chat-subagents [aria-expanded] > svg:last-child {
+    transition:
+      transform var(--enter),
+      opacity var(--feedback);
+  }
+
+  /* Only move small additions around the message box. A transform on the composer
+     itself would change the coordinate system of its fixed model picker. */
+  .chat-intro,
+  .agent-chat .chat-bottom,
+  .chat-compose :is(.chat-approval, .chat-request, .chat-file, .chat-banner),
+  .chat-log .chat-queue > ol > li,
+  .search-replacement,
+  .wc-fold > div:not([hidden]) {
+    transition:
+      opacity var(--enter),
+      translate var(--enter),
+      background-color var(--feedback);
+    @starting-style {
+      opacity: 0;
+      translate: 0 5px;
+    }
+  }
+
+  .compose-tools .submit > svg,
+  .wc-thread-tools button > svg {
+    transition: scale var(--feedback);
+  }
+  .compose-tools .submit:enabled:active > svg,
+  .wc-thread-tools button:enabled:active > svg {
+    scale: 0.85;
+    transition-duration: 60ms;
+  }
+  .compose-tools .submit:enabled > svg:not(.spin) {
+    @starting-style {
+      scale: 0.7;
+    }
+  }
+}
+
+[aria-expanded="true"] > .wc-disclosure {
+  transform: rotate(90deg);
+}

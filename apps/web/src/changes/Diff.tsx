@@ -15,7 +15,6 @@ import {
   type SetStateAction,
 } from "react";
 import {
-  ChevronDown,
   ChevronRight,
   EyeOff,
   FileDiff,
@@ -746,7 +745,7 @@ export function FilePatch({
     >
       <div className="row patch-file-title" hidden={bare}>
         <button className="fill" aria-expanded={!collapsed} onClick={() => collapse?.(!collapsed)}>
-          {collapsed ? <ChevronRight /> : <ChevronDown />}
+          <ChevronRight className="wc-disclosure" />
           <span className="clip" data-tip={path}>
             {from && from + " → "}
             {path}

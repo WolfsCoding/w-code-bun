@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { use, useState, type ReactNode } from "react";
 import {
   Modal,
   Pressable,
@@ -14,6 +14,7 @@ import {
   type ViewStyle,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { ReducedMotion } from "./Screen";
 import { color, TOUCH } from "./theme";
 
 export const Label = ({
@@ -30,9 +31,6 @@ export const Label = ({
   </Text>
 );
 
-export function Screen({ children }: { children: ReactNode }) {
-  return <SafeAreaView style={kit.screen}>{children}</SafeAreaView>;
-}
 /** A chevron drawn with two borders, since the app ships no icon font. */
 function Chevron({ to }: { to: "left" | "right" | "down" }) {
   const turn = { left: "45deg", right: "-135deg", down: "-45deg" }[to];
@@ -204,8 +202,9 @@ export function Row(props: {
   );
 }
 export function Sheet(props: { title: string; close: () => void; children: ReactNode }) {
+  const reduced = use(ReducedMotion);
   return (
-    <Modal transparent animationType="fade" onRequestClose={props.close}>
+    <Modal transparent animationType={reduced ? "none" : "fade"} onRequestClose={props.close}>
       <View style={kit.sheetRoom}>
         <Pressable style={StyleSheet.absoluteFill} aria-label="Close" onPress={props.close} />
         <SafeAreaView edges={["bottom"]} style={kit.sheet}>
@@ -252,7 +251,6 @@ export function Pick<T extends string>(props: {
 }
 
 export const kit = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: color.bar },
   body: { flex: 1, backgroundColor: color.bg },
   page: { padding: 16, gap: 14, maxWidth: 640, width: "100%", alignSelf: "center" },
   text: { color: color.fg, fontSize: 16, lineHeight: 22 },

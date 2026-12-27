@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { use, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Animated, PanResponder, Pressable, StyleSheet, Text, View } from "react-native";
 import { press } from "./kit";
+import { ReducedMotion } from "./Screen";
 import { color } from "./theme";
 
 /** `run` of the first one also answers a swipe over most of the row. */
@@ -12,6 +13,8 @@ let closeOther = () => {};
 
 /** A row whose actions come out when it is swiped to the left, as in T3 Code's thread list. */
 export function Swipe({ actions, children }: { actions: SwipeAction[]; children: ReactNode }) {
+  const reduced = useRef(true);
+  reduced.current = use(ReducedMotion);
   const [x] = useState(() => new Animated.Value(0));
   const [isOpen, setOpen] = useState(false);
   const width = useRef(0);
@@ -21,7 +24,8 @@ export function Swipe({ actions, children }: { actions: SwipeAction[]; children:
   const { settle, close, pan } = useMemo(() => {
     const settle = (to: number) => {
       start.current = to;
-      Animated.timing(x, { toValue: to, duration: 160, useNativeDriver: false }).start();
+      if (reduced.current) x.setValue(to);
+      else Animated.timing(x, { toValue: to, duration: 160, useNativeDriver: false }).start();
       setOpen(to !== 0);
       if (to) {
         if (closeOther !== close) closeOther();

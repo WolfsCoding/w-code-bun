@@ -385,7 +385,7 @@ main {
   width: 19px;
   color: var(--muted);
 }
-.workbench .tab:is(.active, :hover) button + button,
+.workbench .tab:is(.active, :hover, :focus-within) button + button,
 .workbench .tab button:has(.dot) {
   opacity: 1;
 }

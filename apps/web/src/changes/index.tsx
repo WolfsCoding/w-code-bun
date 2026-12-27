@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentType } from "react";
 import {
   ArrowUpFromLine,
-  ChevronDown,
   ChevronRight,
   Ellipsis,
   GitBranchPlus,
@@ -254,7 +253,7 @@ export function Changes({
       <section key={group} aria-label={label}>
         <div className="changes-row changes-group row">
           <button aria-label={"Toggle " + label} aria-expanded={!collapsed[group]} onClick={fold}>
-            {collapsed[group] ? <ChevronRight /> : <ChevronDown />}
+            <ChevronRight className="wc-disclosure" />
           </button>
           <StageBox
             label={"Stage all " + label}

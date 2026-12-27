@@ -10,7 +10,6 @@ import {
 } from "react";
 import {
   ChevronRight,
-  ChevronDown,
   CopyMinus,
   ListCollapse,
   Funnel,
@@ -724,7 +723,7 @@ export function SearchView({
                     aria-expanded={!hidden}
                     onClick={() => toggle(path)}
                   >
-                    {hidden ? <ChevronRight /> : <ChevronDown />}
+                    <ChevronRight className="wc-disclosure" />
                     <FileIcon path={path} />
                     <strong className="clip">{path.slice(split + 1)}</strong>
                     {group.version === null && (

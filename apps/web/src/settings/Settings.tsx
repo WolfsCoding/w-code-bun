@@ -18,6 +18,7 @@ import type { ProjectActions } from "../app/workspace";
 import { PolicyBanner } from "../policy/Managed";
 import { DialogActions, DialogButton } from "../ui/dialogs";
 import { Appearance } from "./Appearance";
+import { allowsMotion } from "./context";
 import { DeviceEnvironments } from "./deviceEnvironments";
 import { BrowserField } from "../browser/BrowserField";
 import { WorktreeField } from "./WorktreeField";
@@ -164,9 +165,10 @@ export function Settings({
     if (!row) return;
     row.scrollIntoView({ block: "center" });
     if (!dialog.current?.querySelector(".pref-search input:focus")) row.focus({ preventScroll: true });
+    if (!allowsMotion(controller.preferences.reducedMotion)) return;
     const animation = row.animate(
       [{ backgroundColor: "var(--active)" }, { backgroundColor: "transparent" }],
-      { duration: controller.preferences.reducedMotion ? 0 : 1500 },
+      { duration: 1500 },
     );
     return () => animation.cancel();
   }, [target]);

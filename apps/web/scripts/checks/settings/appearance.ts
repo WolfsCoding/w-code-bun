@@ -9,7 +9,10 @@ const project = await fixture();
 const host = startHost({ ...project, assets: repoPath("dist"), run: async () => {} });
 const browser = await chromium.launch();
 try {
-  const page = await browser.newPage({ viewport: { width: 1480, height: 940 } });
+  const page = await browser.newPage({
+    viewport: { width: 1480, height: 940 },
+    reducedMotion: "no-preference",
+  });
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(host.url);
@@ -22,10 +25,27 @@ try {
     await field("chatWidth").waitFor();
   };
   await open();
+  // Both preferences must stop motion, including the dialog's separate backdrop.
+  const motion = () =>
+    dialog.evaluate((el) =>
+      [getComputedStyle(el.querySelector(".pref-page")!), getComputedStyle(el, "::backdrop")].map(
+        (style) => style.transitionDuration !== "0s",
+      ),
+    );
+  const reduce = field("reducedMotion").getByRole("switch");
+  assert.deepEqual(await motion(), [true, true]);
+  await reduce.click();
+  assert.deepEqual(await motion(), [false, false]);
+  await reduce.click();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  assert.deepEqual(await motion(), [false, false]);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  assert.deepEqual(await motion(), [true, true]);
   await field("sidebarRowLayout").getByText("Customize").click();
   const modal = page.getByRole("dialog", { name: "Sidebar thread rows" });
   const checkFooter = async () => {
     const gaps = await modal.locator(".wc-confirm-actions").evaluate((footer) => {
+      if (!(footer instanceof HTMLElement)) throw Error("Missing dialog footer");
       const dialog = footer.closest("dialog")!;
       return {
         left: footer.offsetLeft,

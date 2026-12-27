@@ -23,7 +23,8 @@ import { Shells, ShellScreen } from "./screens/Shell";
 import { Task, Tasks } from "./screens/Tasks";
 import { Threads } from "./screens/Threads";
 import { Usage } from "./screens/Usage";
-import { Header, kit, Label, Screen } from "./ui/kit";
+import { Header, kit, Label } from "./ui/kit";
+import { Screen } from "./ui/Screen";
 
 const phone = openPhone({ vault, platform, alerts, name: deviceName });
 
@@ -103,7 +104,7 @@ export function App() {
   return (
     <SafeAreaProvider>
       <StatusBar style="light" />
-      <Screen>{loaded && <Shown route={route} sessions={sessions} />}</Screen>
+      <Screen depth={stack.length}>{loaded && <Shown route={route} sessions={sessions} />}</Screen>
     </SafeAreaProvider>
   );
 }
