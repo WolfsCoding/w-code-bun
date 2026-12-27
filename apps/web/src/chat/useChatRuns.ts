@@ -148,8 +148,11 @@ export function useChatRuns(
     };
     const shownText = draft.text || attachedNames(draft.attachments);
     const assistant: Message = { role: "assistant", text: "", turnId, createdAt: now };
+    // Match the first card in the composer even when parallel work keeps sending progress.
+    const asking = new Map<string, string>();
     let currentStatus = "";
-    function working(text: string) {
+    function working(progress = "Working…") {
+      const text = asking.values().next().value ?? progress;
       if (currentStatus === text) return;
       currentStatus = text;
       activity((prev) => ({ ...prev, [id]: text }));
@@ -224,7 +227,6 @@ export function useChatRuns(
       reply((m) => ({ ...m, steps: updateSteps(m.steps, batch) }));
     }
     const providerStatuses: ProviderStatus[] = [];
-    const asking = new Set<string>();
     const told = new Set<string>();
     let failure = "";
     let refused = false;
@@ -303,11 +305,11 @@ export function useChatRuns(
             tools.set(event.value.id, event.value);
           }
           if (event.type === "approval" || event.type === "input") {
-            working(event.type === "approval" ? "Needs approval" : "Waiting for input");
             updateRequests((prev) => ({ ...prev, [id]: [...(prev[id] ?? []), event.value] }));
             const request = event.value.id;
             const wants = event.type === "approval" ? " needs approval" : " is waiting for input";
-            asking.add(request);
+            asking.set(request, event.type === "approval" ? "Needs approval" : "Waiting for input");
+            working();
             // A replayed turn brings its answered requests again, each with its answer behind it.
             setTimeout(() => {
               if (!asking.has(request) || told.has(request)) return;
@@ -321,7 +323,7 @@ export function useChatRuns(
               ...prev,
               [id]: prev[id]?.filter((item) => item.id !== event.value) ?? [],
             }));
-            working("Working…");
+            working();
           }
         },
         !!resume,

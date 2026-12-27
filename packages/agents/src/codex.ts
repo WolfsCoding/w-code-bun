@@ -515,7 +515,20 @@ async function run(input: RunInput, emitFirst: Emit, launch: Launch) {
               String(network.host ?? params.reason ?? ""),
               network.host ? networkTo(network.host, network) : undefined,
             );
-          return decide("Command", String(params.command ?? ""), commandGrant(params));
+          // Codex still reviews destructive commands under the granular Full access policy.
+          // Accept this execution only. Terminal input and extra permissions need their own answer.
+          const command = typeof params.command === "string" ? params.command : "";
+          if (
+            access === "full-access" &&
+            now?.started &&
+            ask &&
+            !signal.aborted &&
+            (params.kind ?? "command") === "command" &&
+            params.additionalPermissions == null &&
+            command.trim()
+          )
+            return { decision: "accept" };
+          return decide("Command", command, commandGrant(params));
         }
         case "item/fileChange/requestApproval": {
           const changes = edits.get(String(params.itemId))?.changes ?? [];
