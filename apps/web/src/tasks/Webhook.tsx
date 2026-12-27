@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import type { TaskWebhook } from "@w-code/tasks";
 import { ConfirmDialog } from "../ui/dialogs";
+import { t } from "../i18n";
 import { TextField } from "../ui/TextField";
 
 export type ReadWebhook = (replace?: boolean) => Promise<TaskWebhook>;
@@ -25,7 +26,7 @@ export function WebhookAddress({ read }: { read: ReadWebhook }) {
   async function copy() {
     try {
       await navigator.clipboard.writeText(webhook!.url);
-      setNote("Copied.");
+      setNote(t("Copied."));
     } catch {
       setNote("W Code could not copy the address.");
     }
@@ -35,15 +36,15 @@ export function WebhookAddress({ read }: { read: ReadWebhook }) {
       <div className="st-address">
         <TextField
           readOnly
-          aria-label="Webhook URL"
+          aria-label={t("Webhook URL")}
           value={webhook?.url ?? ""}
           onFocus={(e) => e.currentTarget.select()}
         />
         <button type="button" className="pref-action" disabled={!webhook} onClick={copy}>
-          Copy
+          {t("Copy")}
         </button>
         <button type="button" className="pref-action" disabled={!webhook} onClick={() => confirm(true)}>
-          Replace
+          {t("Rotate")}
         </button>
       </div>
       <p className="st-note" role="status">
@@ -53,9 +54,9 @@ export function WebhookAddress({ read }: { read: ReadWebhook }) {
         <ConfirmDialog
           close={() => confirm(false)}
           dialog={{
-            title: "Replace this webhook URL?",
+            title: t("Rotate this webhook URL?"),
             description: "The current URL stops working. Every sender needs the new one.",
-            confirmLabel: "Replace URL",
+            confirmLabel: t("Rotate URL"),
             destructive: true,
             async onConfirm() {
               show(await read(true));

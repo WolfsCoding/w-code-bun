@@ -21,26 +21,23 @@ await automation("automation", passed, async (app) => {
   await row("Improve project search").waitFor();
   const threads = await bar.locator("[data-thread]").count();
   await tasksPage();
-  await button("Add task").click();
-  const { dialog, choose } = app.dialog("Add scheduled task");
+  await button("New task").click();
+  const { dialog, choose } = app.dialog("New task");
   await dialog.getByLabel("Name", { exact: true }).fill("Search digest");
   await dialog.getByLabel("Prompt", { exact: true }).fill(digest);
   await choose("Destination", "One thread, continuing the conversation");
-  await dialog.getByText("The first run starts a thread. Later runs continue that").waitFor();
-  await choose("Thread", "Improve project search");
+  await dialog.getByText("The first run starts a thread with the workspace").waitFor();
+  await choose("Destination thread", "Improve project search");
   await dialog.getByText("Deleting the thread also deletes this task.").waitFor();
   assert.equal(await dialog.getByLabel("Permission mode", { exact: true }).count(), 0);
   await dialog.getByText(/, with Codex, as set in the thread\./).waitFor();
-  await choose("Repeat", "At an interval");
-  await dialog.getByLabel("Interval", { exact: true }).fill("30");
-  await choose("Interval unit", "minutes");
+  await dialog.getByRole("button", { name: "Every interval" }).click();
+  await dialog.getByLabel("Run every", { exact: true }).fill("30");
   await dialog.getByText("Destination", { exact: true }).scrollIntoViewIfNeeded();
   await shot("01-destination-dark");
-  await dialog.getByRole("button", { name: "Add task", exact: true }).click();
+  await dialog.getByRole("button", { name: "Create task", exact: true }).click();
   await dialog.waitFor({ state: "detached" });
-  await task("Search digest")
-    .getByText("Every 30 minutes · orbit · Continues “Improve project")
-    .waitFor();
+  await task("Search digest").getByText("Every 30 min").waitFor();
   await closeSettings();
 
   // The run adds a turn to that thread and starts no other one. The next one has its session.
@@ -66,7 +63,7 @@ await automation("automation", passed, async (app) => {
   const third = await turn(2);
   await advance(90);
   await tasksPage();
-  await status("Search digest", "Waiting: The thread is busy. This run starts when it is free.");
+  await status("Search digest", "Queued");
   await shot("02-waiting-dark");
   await closeSettings();
   const queued = page.waitForResponse(
@@ -165,7 +162,7 @@ await automation("automation", passed, async (app) => {
   await archived;
   await advance(210);
   await tasksPage();
-  await status("Search digest", "Skipped: The thread is archived.");
+  await status("Search digest", "The thread is archived.");
   await shot("04-archived-dark");
   assert.equal(turns.length, 9);
   await button("Archive").click();
@@ -175,5 +172,5 @@ await automation("automation", passed, async (app) => {
     .getByRole("button", { name: /^Delete/ })
     .click();
   await button("Scheduled tasks").click();
-  await settings.getByText("No scheduled tasks", { exact: true }).waitFor();
+  await settings.getByText("No scheduled tasks yet", { exact: true }).waitFor();
 });

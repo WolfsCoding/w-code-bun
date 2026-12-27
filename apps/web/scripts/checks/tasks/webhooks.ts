@@ -14,10 +14,11 @@ await automation("webhooks", passed, async (app) => {
 
   await row("Improve project search").waitFor();
   await tasksPage();
-  await button("Add task").click();
-  const add = app.dialog("Add scheduled task");
+  await button("New task").click();
+  const add = app.dialog("New task");
   await add.dialog.getByLabel("Name", { exact: true }).fill("Triage issues");
-  await add.choose("Repeat", "On webhook");
+  await add.choose("Workspace", "Use the project checkout");
+  await add.dialog.getByRole("button", { name: "On webhook" }).click();
   // The prompt starts with one that uses the request.
   const prompt = add.dialog.getByRole("textbox", { name: "Prompt", exact: true });
   assert.equal(await prompt.inputValue(), "Handle this webhook:\n{{body}}");
@@ -28,7 +29,7 @@ await automation("webhooks", passed, async (app) => {
   await warning.filter({ hasText: "Full access runs commands and changes files" }).waitFor();
   await warning.filter({ hasText: "The text of a request comes from outside" }).waitFor();
   await add.dialog.getByLabel("Runs an hour", { exact: true }).fill("0");
-  await add.dialog.getByRole("button", { name: "Add task", exact: true }).click();
+  await add.dialog.getByRole("button", { name: "Create task", exact: true }).click();
   await add.dialog.getByRole("alert").filter({ hasText: "1 to 60" }).waitFor();
   await add.dialog.getByLabel("Runs an hour", { exact: true }).fill("3");
   await add.dialog.getByRole("button", { name: "Add filter", exact: true }).click();
@@ -38,17 +39,17 @@ await automation("webhooks", passed, async (app) => {
   await shot("01-dialog-dark");
   await add.dialog.getByLabel("Filter 1 value", { exact: true }).scrollIntoViewIfNeeded();
   await shot("02-dialog-webhook-dark");
-  await add.dialog.getByRole("button", { name: "Add task", exact: true }).click();
+  await add.dialog.getByRole("button", { name: "Create task", exact: true }).click();
   await add.dialog.waitFor({ state: "detached" });
-  await task("Triage issues").getByText("On webhook · orbit").waitFor();
-  await status("Triage issues", "Runs when its URL gets a request");
+  await task("Triage issues").getByText("On webhook · Listening").waitFor();
+  await status("Triage issues", "Listening");
   assert.equal(await settings.getByLabel("Run Triage issues now", { exact: true }).count(), 0);
 
   // The saved task shows its address.
-  const edit = app.dialog("Edit scheduled task");
+  const edit = app.dialog("Edit task");
   const address = edit.dialog.getByLabel("Webhook URL", { exact: true });
   async function copied() {
-    await settings.getByLabel("Edit Triage issues", { exact: true }).click();
+    await app.taskAction("Triage issues", "Edit");
     await edit.dialog.getByRole("button", { name: "Copy", exact: true }).click();
     await edit.dialog.getByText("Copied.", { exact: true }).waitFor();
     const url = await page.evaluate(() => navigator.clipboard.readText());
@@ -75,13 +76,13 @@ await automation("webhooks", passed, async (app) => {
     /^Triage the issue <webhook-data-[\w-]+>Crash on start\. @\u2060secrets/,
   );
   await tasksPage();
-  await status("Triage issues", "Waiting: It starts after the runs before it.");
+  await status("Triage issues", "Queued");
   assert.equal(turns.length, 1);
   one.answer("Triaged the crash.");
   const two = await turn(1);
   assert.match(two.input.prompt, />Slow search</);
   two.answer("Triaged the search.");
-  await status("Triage issues", "Completed");
+  await status("Triage issues", "Succeeded");
   await task("Triage issues").getByText("Recent runs").click();
   await settings.getByText("On webhook. Completed").nth(1).waitFor();
   await shot("04-runs-dark");
@@ -105,23 +106,23 @@ await automation("webhooks", passed, async (app) => {
   assert.equal(over.status, 429);
   assert.equal(over.headers.get("retry-after"), "3600");
   await tasksPage();
-  await status("Triage issues", "Skipped: The limit of 3 runs an hour was reached.");
+  await status("Triage issues", "The limit of 3 runs an hour was reached.");
   await advance(61);
   await settings.getByLabel("Pause all scheduled tasks", { exact: true }).click();
   await status("Triage issues", "Paused");
   assert.equal((await send(first, { action: "opened", title: "Paused" })).status, 409);
   await settings.getByLabel("Pause all scheduled tasks", { exact: true }).click();
-  await status("Triage issues", "Runs when its URL gets a request");
+  await status("Triage issues", "Listening");
   assert.equal((await send(first, { action: "opened", title: "Later" })).status, 202);
   (await turn(3)).answer();
-  await status("Triage issues", "Completed");
+  await status("Triage issues", "Succeeded");
 
   // A replaced secret stops the old address at once.
   assert.equal((await send(first + "x", { action: "opened" })).status, 404);
   await copied();
-  await edit.dialog.getByRole("button", { name: "Replace", exact: true }).click();
-  const confirm = page.getByRole("alertdialog", { name: "Replace this webhook URL?" });
-  await confirm.getByRole("button", { name: "Replace URL", exact: true }).click();
+  await edit.dialog.getByRole("button", { name: "Rotate", exact: true }).click();
+  const confirm = page.getByRole("alertdialog", { name: "Rotate this webhook URL?" });
+  await confirm.getByRole("button", { name: "Rotate URL", exact: true }).click();
   await edit.dialog.getByText("The old URL no longer works.").waitFor();
   const second = await address.inputValue();
   assert.notEqual(second, first);
@@ -129,15 +130,15 @@ await automation("webhooks", passed, async (app) => {
   assert.equal((await send(second, { action: "closed" })).status, 200);
   await edit.dialog.getByRole("button", { name: "Cancel", exact: true }).click();
   await light();
-  await settings.getByLabel("Edit Triage issues", { exact: true }).click();
+  await app.taskAction("Triage issues", "Edit");
   await address.scrollIntoViewIfNeeded();
   await shot("06-address-light");
   await edit.dialog.getByRole("button", { name: "Cancel", exact: true }).click();
 
   // Without a webhook nothing listens.
-  await settings.getByLabel("Remove Triage issues", { exact: true }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "Remove task", exact: true }).click();
-  await settings.getByText("No scheduled tasks", { exact: true }).waitFor();
+  await app.taskAction("Triage issues", "Delete");
+  await page.getByRole("alertdialog").getByRole("button", { name: "Delete", exact: true }).click();
+  await settings.getByText("No scheduled tasks yet", { exact: true }).waitFor();
   await assert.rejects(send(second, { action: "opened" }));
   assert.equal(turns.length, 4);
 });

@@ -3,6 +3,9 @@ import { defaults } from "@w-code/preferences";
 import { tasksUnavailable, type StepRun, type TaskRun, type TaskSettings } from "@w-code/tasks";
 import {
   choicesOf,
+  dateTimeLocal,
+  localInstant,
+  zoneLabel,
   daysIn,
   draftOf,
   followTasks,
@@ -29,6 +32,30 @@ const task = (schedule: TaskSettings["schedule"]): TaskSettings => ({
   schedule,
 });
 
+test("the task editor preserves a one-time instant and gives fixed times the host zone", () => {
+  const saved = at("2026-10-25T01:15:29.234Z");
+  expect(localInstant(dateTimeLocal(saved), saved)).toBe(saved);
+  expect(localInstant("2026-02-31T12:30")).toBeString();
+  expect(zoneLabel("Etc/UTC")).toBe("UTC");
+  expect(zoneLabel("America/New_York", now)).toBe("EDT");
+});
+test("editing a webhook preserves the coalescing and delivery limits", () => {
+  const webhook = task({
+    kind: "webhook",
+    perHour: 10,
+    coalesceKey: "{{body.id}}",
+    coalesceWindowSeconds: 90,
+    maxDeliveryAgeMinutes: 15,
+  });
+  const draft = draftOf(webhook, now, "UTC");
+  expect(settingsOf(draft, "UTC")).toEqual(webhook);
+  expect(scheduleOf({ ...draft, coalesceWindowSeconds: "9" }, "UTC")).toBeString();
+  expect(scheduleOf({ ...draft, maxDeliveryAgeMinutes: "1.2" }, "UTC")).toBeString();
+  expect(scheduleOf({ ...draft, kind: "interval", every: "1.5", unit: "minutes" }, "UTC")).toEqual({
+    kind: "interval",
+    minutes: 1.5,
+  });
+});
 test("a new task starts with its project's permission mode and model", () => {
   const preferences = {
     ...defaults,

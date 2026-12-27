@@ -1,12 +1,13 @@
 // Follows the deliveries dialog of T3 Code's ScheduledTasksSettings.
 import { useEffect, useState, type ReactNode } from "react";
 import type { WebhookDelivery, WebhookDetails } from "@w-code/tasks";
-import { call } from "../app/api";
+import { onMachine } from "./taskMachines";
 import { t } from "../i18n";
 import { DialogActions, DialogButton, Modal } from "../ui/dialogs";
 import { deliveryLabels } from "./model";
 
 type Props = {
+  machine?: string;
   task: { id: string; name: string };
   /** Changes whenever the host's tasks or their runs changed. */
   version: number;
@@ -16,29 +17,47 @@ type Props = {
   close: () => void;
 };
 /** The latest requests to the webhook of a task, and what became of each. */
-export function Deliveries({ task, version, when, opener, close }: Props) {
+export function Deliveries({ task, version, when, opener, close, machine }: Props) {
+  const call = onMachine(machine);
+  const [refresh, reload] = useState(0);
   const [list, setList] = useState<WebhookDelivery[]>();
   const [shown, show] = useState<WebhookDetails>();
   const [failure, setFailure] = useState("");
   const fail = (error: unknown) => setFailure(error instanceof Error ? t(error.message) : String(error));
   useEffect(() => {
     let live = true;
-    call("webhookDeliveries", task.id).then((next) => live && setList(next), fail);
+    setFailure("");
+    call("webhookDeliveries", task.id).then(
+      (next) => {
+        if (live) setList(next);
+      },
+      (error) => {
+        if (live) fail(error);
+      },
+    );
+    if (shown)
+      call("webhookDelivery", shown.id).then(
+        (next) => {
+          if (live) show(next);
+        },
+        (error) => {
+          if (live) fail(error);
+        },
+      );
     return () => {
       live = false;
     };
-  }, [task.id, version]);
-  const title = t("Requests to “{name}”", { name: task.name });
+  }, [task.id, version, refresh, shown?.id]);
+  const title = t("Deliveries · {name}", { name: task.name });
   const thread = shown?.thread && opener(shown.thread);
   return (
     <Modal label={title} className="wc-confirm pj-action st-dialog" close={close}>
       <div className="wc-confirm-copy">
         <h2>{title}</h2>
-        <p>
-          {t("The latest requests to its webhook URL. Credentials in headers and the query are hidden.")}
-        </p>
+        <p>{t("Recent requests to this task's webhook URL.")}</p>
       </div>
       <div className="pj-picker-body">
+        {!list && !failure && <p role="status">{t("Loading deliveries…")}</p>}
         {failure && <p role="alert">{failure}</p>}
         {shown ? (
           <>
@@ -46,6 +65,17 @@ export function Deliveries({ task, version, when, opener, close }: Props) {
               <strong>{t(deliveryLabels[shown.outcome])}</strong> {when(shown.received)}
             </p>
             <Part title={t("Answer")}>{t(shown.message)}</Part>
+            {shown.signatureVerified && <p className="st-note">{t("Signature verified")}</p>}
+            {shown.promptPreview && (
+              <Part title={shown.promptSent ? t("Prompt sent to the agent") : t("Prompt preview")}>
+                {shown.promptPreview}
+              </Part>
+            )}
+            {!!shown.emptyFields?.length && (
+              <Part title={t("Empty placeholders")}>
+                {shown.emptyFields.map((key) => "{{" + key + "}}").join(", ")}
+              </Part>
+            )}
             <Part title={t("Headers")}>
               {shown.headers.map(([name, value]) => name + ": " + value).join("\n")}
             </Part>
@@ -77,6 +107,7 @@ export function Deliveries({ task, version, when, opener, close }: Props) {
       </div>
       <DialogActions>
         {shown && <DialogButton onClick={() => show(undefined)}>{t("Back")}</DialogButton>}
+        {!shown && <DialogButton onClick={() => reload((v) => v + 1)}>{t("Refresh")}</DialogButton>}
         {thread && <DialogButton onClick={thread}>{t("Open thread")}</DialogButton>}
         <DialogButton variant="primary" onClick={close}>
           {t("Done")}

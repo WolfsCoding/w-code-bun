@@ -48,25 +48,25 @@ await automation("task-worktrees", passed, async (app) => {
   await ask("allowActions", id, actions);
 
   await app.tasksPage();
-  await button("Add task").click();
-  const add = dialog("Add scheduled task");
+  await button("New task").click();
+  const add = dialog("New task");
   const field = (label: string) => add.dialog.getByLabel(label, { exact: true });
   await field("Name").fill("Nightly fixes");
   await field("Prompt").fill("Fix one flaky test");
-  await add.choose("Workspace", "New worktree");
+  await add.choose("Workspace", "Create a new worktree");
+  await field("Start from remote").click();
   await field("Base branch").click();
   await app.option("steady").click();
-  await add.dialog.getByText("Each run gets a worktree on a new branch.").waitFor();
-  await add.choose("Repeat", "At an interval");
-  await field("Interval").fill("30");
-  await add.choose("Interval unit", "minutes");
+  assert.equal(await field("Base branch").inputValue(), "steady");
+  await add.dialog.getByRole("button", { name: "Every interval" }).click();
+  await field("Run every").fill("30");
   await field("Workspace").scrollIntoViewIfNeeded();
   await shot("01-worktree-dark");
   await field("Gate script (optional)").scrollIntoViewIfNeeded();
   await shot("02-gate-dark");
-  await add.dialog.getByRole("button", { name: "Add task", exact: true }).click();
+  await add.dialog.getByRole("button", { name: "Create task", exact: true }).click();
   await add.dialog.waitFor({ state: "detached" });
-  await task("Nightly fixes").getByText("New worktree").waitFor();
+  await status("Nightly fixes", "Every 30 min");
 
   await advance(30);
   const one = await turn(0);
@@ -74,22 +74,22 @@ await automation("task-worktrees", passed, async (app) => {
   assert.ok(existsSync(join(one.input.cwd, "ready.txt")), "The setup ran before the agent");
   assert.match(git("branch", "--list"), /nightly-fixes-2026-03-02/);
   one.answer("Fixed.");
-  await status("Nightly fixes", "Completed");
+  await status("Nightly fixes", "Succeeded");
   await advance(60);
   const two = await turn(1);
   assert.notEqual(two.input.cwd, one.input.cwd);
   assert.match(git("branch", "--list"), /nightly-fixes-2026-03-02-2/);
   two.answer("Nothing left.");
-  await status("Nightly fixes", "Last run just now: Completed");
+  await status("Nightly fixes", "Succeeded");
   git("branch", "-D", "steady");
   await advance(90);
-  await status("Nightly fixes", "Skipped: There is no branch steady anymore.");
+  await status("Nightly fixes", "There is no branch steady anymore.");
   await task("Nightly fixes").getByText("Recent runs").click();
   await shot("03-runs-dark");
 
   // One thread keeps its worktree, and every run in it knows nothing of the others.
-  const edit = dialog("Edit scheduled task");
-  await settings.getByLabel("Edit Nightly fixes", { exact: true }).click();
+  const edit = dialog("Edit task");
+  await app.taskAction("Nightly fixes", "Edit");
   await edit.dialog.getByLabel("Base branch", { exact: true }).fill("");
   await edit.choose("Destination", "One thread, fresh session each run");
   await edit.dialog.getByLabel("Gate script (optional)", { exact: true }).fill("cd go");
@@ -100,13 +100,13 @@ await automation("task-worktrees", passed, async (app) => {
   await edit.dialog.getByRole("button", { name: "Save task", exact: true }).click();
   await edit.dialog.waitFor({ state: "detached" });
   await advance(120);
-  await status("Nightly fixes", "Skipped: The gate script did not let it start.");
+  await status("Nightly fixes", "The gate script did not let it start.");
   assert.equal(turns.length, 2);
   await Bun.write(join(project.root, "go", "now.txt"), "");
   await advance(150);
   const three = await turn(2);
   three.answer("First.");
-  await status("Nightly fixes", "Last run just now: Completed");
+  await status("Nightly fixes", "Succeeded");
   await Bun.write(join(three.input.cwd, "go", "now.txt"), "");
   await advance(180);
   const four = await turn(3);
@@ -114,7 +114,7 @@ await automation("task-worktrees", passed, async (app) => {
   assert.equal(four.input.sessionId, undefined);
   assert.equal(four.input.prompt, "Fix one flaky test");
   four.answer("Second.");
-  await status("Nightly fixes", "Last run just now: Completed");
+  await status("Nightly fixes", "Succeeded");
   await task("Nightly fixes").getByRole("button", { name: "Open thread" }).first().click();
   await app.chat.getByText("Second.", { exact: true }).waitFor();
   await app.chat.getByText("First.", { exact: true }).waitFor();
@@ -122,6 +122,8 @@ await automation("task-worktrees", passed, async (app) => {
 
   // The steps of a workflow run share one worktree.
   await page.keyboard.press("Control+,");
+  await button("Labs").click();
+  await page.getByRole("switch", { name: "Workflows", exact: true }).click();
   await button("Workflows").click();
   await button("Add workflow").click();
   const flow = dialog("Add workflow");
@@ -141,6 +143,20 @@ await automation("task-worktrees", passed, async (app) => {
   assert.equal(six.input.cwd, five.input.cwd);
   six.answer("Done.");
   await status("Release", "Completed");
+  // Target a checkout that already exists, without creating another branch or running setup.
+  await button("Scheduled tasks").click();
+  await button("New task").click();
+  await field("Name").fill("Existing checkout");
+  await field("Prompt").fill("Check this branch");
+  await add.choose("Workspace", "Use a specific checkout");
+  await field("Checkout path").fill(one.input.cwd);
+  await add.dialog.getByRole("button", { name: "Create task", exact: true }).click();
+  await add.dialog.waitFor({ state: "detached" });
+  await app.taskAction("Existing checkout", "Run now");
+  const seven = await turn(6);
+  assert.equal(seven.input.cwd, one.input.cwd);
+  seven.answer("Checked.");
+  await status("Existing checkout", "Succeeded");
   await app.light();
   await shot("06-tasks-light");
 });

@@ -35,11 +35,21 @@ function session(db = new Database(":memory:")) {
     threads: [] as Thread[],
     busy: new Set<string>(),
     installed: true,
+    wake: () => {},
     kept: new Map<string, SecretStore>(),
   };
   const endings: ((event: Ending) => void)[] = [];
   const tasks = scheduledTasks(db, {
-    clock: { now: () => world.time, zone: () => "UTC", after: () => () => {} },
+    clock: {
+      now: () => world.time,
+      zone: () => "UTC",
+      after: (_, wake) => {
+        world.wake = wake;
+        return () => {
+          if (world.wake === wake) world.wake = () => {};
+        };
+      },
+    },
     projects: () => [orbit],
     providers: async () => ({ codex: true, claude: world.installed }),
     secrets(key) {
@@ -101,6 +111,19 @@ async function hooked(s: ReturnType<typeof session>, settings = task()) {
   const { id } = tasks[0];
   return { id, ...(await s.taskWebhook(id)) };
 }
+
+test("delivery age includes time spent in a relay while the host was offline", async () => {
+  const s = session();
+  const { id, url } = await hooked(
+    s,
+    task({ schedule: { kind: "webhook", perHour: 10, maxDeliveryAgeMinutes: 15 } }),
+  );
+  const request = () => new Request(url, { method: "POST", body: '{"title":"Build"}' });
+  expect((await s.scheduler.webhook(request(), start - 16 * MINUTE)).status).toBe(200);
+  expect((await s.webhookDeliveries(id))[0].outcome).toBe("expired");
+  expect(await s.runs()).toBeEmpty();
+  expect((await s.scheduler.webhook(request(), start - 15 * MINUTE)).status).toBe(202);
+});
 
 test("only a new scheduler can reopen a webhook after shutdown", async () => {
   const db = new Database(":memory:");
@@ -274,6 +297,9 @@ test("a signed webhook runs only what its secret signed", async () => {
   const send = (header: Record<string, string>, body: RequestInit["body"] = "Hello, World!") =>
     s.post(url, "", { body, headers: header }).then((response) => response.status);
   expect(await send({ "x-hub-signature-256": github })).toBe(202);
+  const delivery = await s.webhookDelivery((await s.webhookDeliveries(id))[0].id);
+  expect(delivery.signatureVerified).toBe(true);
+  expect(JSON.stringify(delivery)).not.toContain(github);
   expect(await send({ "x-hub-signature-256": github }, "Hello, World?")).toBe(401);
   expect(await send({ "x-hub-signature-256": github.slice(7) })).toBe(401);
   expect(await send({ "x-hub-signature-256": github.slice(0, -2) })).toBe(401);
@@ -336,7 +362,13 @@ test("a request sent twice starts one run, unless that run never started", async
 test("the log keeps the latest requests without credentials and with the start of long bodies", async () => {
   const s = session();
   const filters = [{ path: "body.action", op: "equals" as const, value: "opened" }];
-  const { id, url } = await hooked(s, task({ schedule: { kind: "webhook", perHour: 60, filters } }));
+  const { id, url } = await hooked(
+    s,
+    task({
+      prompt: "Check {{body.title}} {{headers.authorization}} {{query.token}} {{body.missing}}",
+      schedule: { kind: "webhook", perHour: 60, filters },
+    }),
+  );
   const secret = url.split("/").at(-1)!;
   await s.post(
     url + "?token=hunter2&from=ci",
@@ -366,6 +398,8 @@ test("the log keeps the latest requests without credentials and with the start o
   expect(JSON.parse(first.body)).toEqual({ action: "opened", title: "Crash" });
   expect(first.headers).toContainEqual(["x-github-event", "issues"]);
   expect(first.query).toContain("from=ci");
+  expect(first.promptPreview).toContain("Crash");
+  expect(first.emptyFields).toEqual(["body.missing"]);
   expect(JSON.stringify(first)).not.toContain("hunter2");
   expect(JSON.stringify([first, list])).not.toContain(secret);
   await s.removeTask(id);
@@ -416,4 +450,69 @@ test("the address outlives a restart, and says so when its port is taken", async
   } finally {
     await other.stop(true);
   }
+});
+
+test("coalescing survives restart, holds the first deadline and sends only the latest payload", async () => {
+  const db = new Database(":memory:");
+  const first = session(db);
+  const settings = task({
+    schedule: {
+      kind: "webhook",
+      perHour: 1,
+      duplicateKey: "{{body.delivery}}",
+      coalesceKey: "{{body.id}}",
+      coalesceWindowSeconds: 20,
+    },
+  });
+  const { id, url } = await hooked(first, settings);
+  expect((await first.post(url, { delivery: 1, id: 12, title: "old" })).status).toBe(202);
+  first.world.time += 15000;
+  expect(
+    (
+      await first.post(
+        url,
+        { delivery: 2, id: 12, title: "latest" },
+        { headers: { authorization: "hidden" } },
+      )
+    ).status,
+  ).toBe(202);
+  expect((await first.post(url, { delivery: 2, id: 12, title: "duplicate" })).status).toBe(200);
+  expect((await first.webhookDeliveries(id)).map((d) => d.outcome)).toEqual([
+    "duplicate",
+    "coalesced",
+    "pending",
+  ]);
+  expect(first.world.started).toBeEmpty();
+  expect(JSON.stringify(db.query("SELECT * FROM webhookWindows").all())).not.toContain("hidden");
+  await first.scheduler.close();
+  const second = session(db);
+  second.world.time = start + 20000;
+  second.world.wake();
+  await second.settled(() => second.world.started.length === 1);
+  expect(second.world.started[0].prompt).toContain(">latest<");
+  const [, latest, old] = await second.webhookDeliveries(id);
+  expect(await second.webhookDelivery(latest.id)).toMatchObject({
+    promptSent: true,
+    promptPreview: second.world.started[0].prompt,
+  });
+  expect((await second.webhookDelivery(old.id)).promptSent).toBeUndefined();
+  expect((await second.webhookDeliveries(id)).at(-1)?.outcome).toBe("accepted");
+  expect(db.query("SELECT * FROM webhookWindows").all()).toBeEmpty();
+  second.finish(0);
+});
+
+test("a missing coalesce key starts immediately, disabling a task cancels its pending windows", async () => {
+  const s = session();
+  const settings = task({ schedule: { kind: "webhook", perHour: 3, coalesceKey: "{{body.id}}" } });
+  const { id, url } = await hooked(s, settings);
+  await s.post(url, { title: "no key" });
+  await s.settled(() => s.world.started.length === 1);
+  s.finish(0);
+  await s.post(url, { id: 5, title: "held" });
+  await s.saveTask({ ...settings, enabled: false }, id);
+  expect((await s.runs())[0].outcome).toBe("skipped");
+  await s.saveTask(settings, id);
+  s.world.time += 3 * MINUTE;
+  s.world.wake();
+  expect(s.world.started).toHaveLength(1);
 });

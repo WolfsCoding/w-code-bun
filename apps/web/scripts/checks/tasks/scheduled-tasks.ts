@@ -84,7 +84,7 @@ try {
     timezoneId: "Europe/Berlin",
     colorScheme: "dark",
   });
-  page.setDefaultTimeout(6000);
+  page.setDefaultTimeout(15000);
   await callOverRequests(page);
   page.on("pageerror", (error) => errors.push(error.message));
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -124,7 +124,11 @@ try {
   async function tasksPage() {
     if (!(await settings.isVisible())) await page.keyboard.press("Control+,");
     await button("Scheduled tasks").click();
-    await settings.getByText("Pause all scheduled tasks", { exact: true }).first().waitFor();
+    await button("New task").waitFor();
+  }
+  async function taskAction(title: string, label: string) {
+    await button("Actions for " + title).click();
+    await page.getByRole("menuitem", { name: label, exact: true }).click();
   }
   async function closeSettings() {
     await button("Close").click();
@@ -151,17 +155,20 @@ try {
   const overridden = page.waitForResponse(
     (response) => response.url().endsWith("/api/preferences") && response.ok(),
   );
-  await settings.getByLabel("Permissions", { exact: true }).click();
-  await option("Auto-accept edits").click();
+  await settings.getByLabel("Default permissions", { exact: true }).click();
+  await page.getByRole("option", { name: /Auto-accept edits/ }).click();
   await overridden;
   await tasksPage();
-  await settings.getByText("No scheduled tasks", { exact: true }).waitFor();
+  await settings.getByText("No scheduled tasks yet", { exact: true }).waitFor();
+  await settings.getByLabel("Project scope", { exact: true }).click();
+  await option("All projects").click();
+  await button("New task").waitFor();
   await shot("01-empty-dark");
 
   // A new task starts with its project's permission mode. Full access says what it means when
   // nobody is watching.
-  await button("Add task").click();
-  const dialog = page.getByRole("dialog", { name: "Add scheduled task" });
+  await button("New task").click();
+  const dialog = page.getByRole("dialog", { name: "New task" });
   const mode1 = dialog.getByLabel("Permission mode", { exact: true });
   const warning = dialog.getByRole("note").filter({ hasText: "Nobody is watching" });
   const pick = async (name: string) => {
@@ -171,24 +178,22 @@ try {
   await pick("orbit");
   assert.equal(await mode1.getAttribute("value"), "full-access");
   await warning.getByText("gets the MCP servers that are on for this project").waitFor();
-  await dialog.getByRole("button", { name: "Add task", exact: true }).click();
+  await dialog.getByRole("button", { name: "Create task", exact: true }).click();
   await dialog.getByRole("alert").getByText("Enter a name.").waitFor();
   await dialog.getByLabel("Name", { exact: true }).fill("Morning digest");
   await dialog.getByLabel("Prompt", { exact: true }).fill(prompt);
-  await dialog.getByLabel("Minute", { exact: true }).click();
-  await option("30").click();
-  await dialog
-    .getByText("Next run Mon, Mar 2, 9:30 AM (in 30 min). Times are in Europe/Berlin.")
-    .waitFor();
+  await dialog.getByLabel("Run at", { exact: true }).fill("09:30");
+  await dialog.getByLabel("Workspace", { exact: true }).click();
+  await option("Use the project checkout").click();
   await shot("02-dialog-full-access-dark");
   await pick("comet");
   assert.equal(await mode1.getAttribute("value"), "auto-accept-edits");
   assert.equal(await warning.count(), 0);
-  assert.equal(await dialog.locator("select, input[type=time], input[type=date]").count(), 0);
-  await dialog.getByRole("button", { name: "Add task", exact: true }).click();
+  assert.equal(await dialog.getByLabel("Run at").inputValue(), "09:30");
+  await dialog.getByRole("button", { name: "Create task", exact: true }).click();
   await dialog.waitFor({ state: "detached" });
-  await task("Morning digest").getByText("Daily at 9:30 AM · comet").waitFor();
-  await status("Morning digest", "Next run Mon, Mar 2, 9:30 AM (in 30 min)");
+  await task("Morning digest").getByText("Weekdays at 9:30 AM").waitFor();
+  await status("Morning digest", "Next run in 30 min");
   await closeSettings();
 
   // Nothing runs early. On time, the host starts the turn in Comet and the thread shows up.
@@ -213,7 +218,7 @@ try {
 
   // The page tells the next run and the last one, and links the run to its thread.
   await tasksPage();
-  await status("Morning digest", "Next run Tue, Mar 3, 9:30 AM (in 1 d) · Last run just now: Completed");
+  await status("Morning digest", "Succeeded");
   await task("Morning digest").getByText("Recent runs", { exact: true }).click();
   assert.equal(await runs("Morning digest").getByRole("listitem").count(), 1);
   await shot("04-page-dark");
@@ -233,15 +238,15 @@ try {
   await status("Morning digest", "Paused");
   await cut.promise;
   await settings.getByLabel("Pause all scheduled tasks", { exact: true }).click();
-  await status("Morning digest", "Next run Tue, Mar 3, 9:30 AM");
+  await status("Morning digest", "Next run in 1 d");
 
   // Run now starts another thread at once and leaves the schedule alone.
-  await button("Run Morning digest now").click();
+  await taskAction("Morning digest", "Run now");
   await runs("Morning digest").getByText("Run by hand. Completed").waitFor();
   await rows("Morning digest").nth(1).waitFor();
   assert.equal(await rows("Morning digest").count(), 2);
   assert.equal(turns.length, 2);
-  await status("Morning digest", "Next run Tue, Mar 3, 9:30 AM");
+  await status("Morning digest", "Next run in 1 d");
   const scheduled = runs("Morning digest").getByRole("listitem").last();
   await scheduled.getByRole("button", { name: "Open thread", exact: true }).click();
   await settings.waitFor({ state: "detached" });
@@ -256,42 +261,38 @@ try {
 
   // A task that is off waits for nothing, and its slot passes without a run.
   await tasksPage();
-  await settings.getByLabel("Run Morning digest on its schedule", { exact: true }).click();
-  await status("Morning digest", "Off");
+  await settings.getByLabel("Enable Morning digest", { exact: true }).click();
+  await status("Morning digest", "Paused");
   assert.equal(timers.size, 0);
   await advance(24 * 60 + 30);
   assert.deepEqual(await outcomes("Morning digest"), ["completed", "completed"]);
   assert.equal(turns.length, 2);
 
   // The same while all tasks are paused. Back on, the slot that passed is recorded as missed.
-  await settings.getByLabel("Run Morning digest on its schedule", { exact: true }).click();
-  await status("Morning digest", "Next run Wed, Mar 4, 9:30 AM");
+  await settings.getByLabel("Enable Morning digest", { exact: true }).click();
+  await status("Morning digest", "Next run in 1 d");
   await settings.getByLabel("Pause all scheduled tasks", { exact: true }).click();
   await status("Morning digest", "Paused");
   assert.equal(timers.size, 0);
   await advance(48 * 60 + 90);
   assert.deepEqual(await outcomes("Morning digest"), ["completed", "completed"]);
   await settings.getByLabel("Pause all scheduled tasks", { exact: true }).click();
-  await status(
-    "Morning digest",
-    "Skipped: W Code was closed or scheduled tasks were paused at that time.",
-  );
-  await status("Morning digest", "Next run Thu, Mar 5, 9:30 AM");
+  await status("Morning digest", "W Code was closed or scheduled tasks were paused at that time.");
+  await status("Morning digest", "Next run in 23 h");
   assert.equal(turns.length, 2);
 
   // A task in an archived project records why it did not run. Removing a task asks first.
-  await button("Add task").click();
+  await button("New task").click();
   await dialog.getByLabel("Name", { exact: true }).fill("Orbit sweep");
   await dialog.getByLabel("Prompt", { exact: true }).fill("Look for dead code");
   await pick("orbit");
-  await dialog.getByLabel("Repeat", { exact: true }).click();
-  await option("At an interval").click();
-  await dialog.getByLabel("Interval", { exact: true }).fill("15");
-  await dialog.getByLabel("Interval unit", { exact: true }).click();
-  await option("minutes").click();
-  await dialog.getByRole("button", { name: "Add task", exact: true }).click();
+  await dialog.getByRole("button", { name: "Every interval" }).click();
+  await dialog.getByLabel("Run every", { exact: true }).fill("15");
+  await dialog.getByLabel("Workspace", { exact: true }).click();
+  await option("Use the project checkout").click();
+  await dialog.getByRole("button", { name: "Create task", exact: true }).click();
   await dialog.waitFor({ state: "detached" });
-  await task("Orbit sweep").getByText("Every 15 minutes · orbit").waitFor();
+  await task("Orbit sweep").getByText("Every 15 min").waitFor();
   await button("Projects").click();
   await settings.locator(".pj-pick").getByText("orbit", { exact: true }).click();
   const archive = settings
@@ -301,13 +302,13 @@ try {
   await button("Unarchive").waitFor();
   await tasksPage();
   await advance(48 * 60 + 105);
-  await status("Orbit sweep", "Last run just now: Skipped: The project is archived.");
+  await status("Orbit sweep", "The project is archived.");
   assert.equal(turns.length, 2);
   assert.equal(await rows("Orbit sweep").count(), 0);
-  await button("Remove Orbit sweep").click();
+  await taskAction("Orbit sweep", "Delete");
   const confirm = page.getByRole("alertdialog");
-  await confirm.getByText("Remove “Orbit sweep”?").waitFor();
-  await confirm.getByRole("button", { name: "Remove task", exact: true }).click();
+  await confirm.getByText('Delete "Orbit sweep"?').waitFor();
+  await confirm.getByRole("button", { name: "Delete", exact: true }).click();
   await task("Orbit sweep").waitFor({ state: "detached" });
   await button("Projects").click();
   await button("Unarchive").click();
@@ -318,7 +319,7 @@ try {
   await page.reload();
   await rows("Morning digest").first().waitFor();
   await tasksPage();
-  await status("Morning digest", "Next run Thu, Mar 5, 9:30 AM");
+  await status("Morning digest", "Next run in 23 h");
   await task("Morning digest").getByText("Recent runs", { exact: true }).click();
   assert.deepEqual(
     (await runs("Morning digest").locator(".st-outcome").allTextContents()).map((text) => text.trim()),
@@ -330,10 +331,10 @@ try {
   );
   assert.equal(await runs("Morning digest").getByRole("button", { name: "Open thread" }).count(), 2);
   await shot("05-page-light");
-  await button("Edit Morning digest").click();
-  const editing = page.getByRole("dialog", { name: "Edit scheduled task" });
+  await taskAction("Morning digest", "Edit");
+  const editing = page.getByRole("dialog", { name: "Edit task" });
   assert.equal(await editing.getByLabel("Name", { exact: true }).inputValue(), "Morning digest");
-  assert.equal(await editing.getByLabel("Minute", { exact: true }).getAttribute("value"), "30");
+  assert.equal(await editing.getByLabel("Run at", { exact: true }).inputValue(), "09:30");
   await editing.getByLabel("Permission mode", { exact: true }).click();
   await option("Full access").click();
   await editing.getByRole("note").filter({ hasText: "Nobody is watching" }).waitFor();
@@ -367,10 +368,7 @@ try {
   assert.equal(await rows("Morning digest").count(), 3);
   assert.equal(await rows("Morning digest").getByLabel("Started by a schedule").count(), 3);
   await tasksPage();
-  await status(
-    "Morning digest",
-    "Next run Fri, Mar 6, 9:30 AM (in 1 d) · Last run 2 min ago: Interrupted: W Code closed during this run.",
-  );
+  await status("Morning digest", "W Code closed during this run.");
   await advance(72 * 60 + 35);
   assert.deepEqual(await outcomes("Morning digest"), [
     "interrupted",

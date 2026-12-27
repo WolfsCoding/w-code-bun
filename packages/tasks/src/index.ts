@@ -13,6 +13,9 @@ export type TaskStep = {
   /** Empty leaves the model to the CLI. */
   model: string;
   access: Access;
+  effort?: string;
+  speed?: string;
+  ultracode?: boolean;
   /** How often a step of a workflow is tried again when it fails. */
   retries?: number;
 };
@@ -42,11 +45,15 @@ export type TaskSettings = TaskStep & {
   thread?: string | null;
   /** Each run in that one thread starts a session that knows nothing of the runs before it. */
   fresh?: true;
+  /** Try steering a busy conversation before queueing a new turn. */
+  sendMode?: "auto" | "queue";
+  /** The thread whose agent originally scheduled this task. */
+  createdFrom?: string;
   /**
    * A new worktree of the project for each run, or for the thread that the first run starts. Without
    * a `base` it starts from the branch the project folder has checked out.
    */
-  start?: { kind: "worktree"; base?: string };
+  start?: { kind: "worktree"; base?: string; fromRemote?: boolean } | { kind: "existing"; path: string };
   /** A command that decides whether a run on the schedule starts. Only exit code 0 lets it. */
   gate?: string;
 };
@@ -98,7 +105,16 @@ export type TaskList = {
 };
 
 /** What became of a request to a webhook. `accepted` ones wait for their run or have started it. */
-export type WebhookOutcome = "accepted" | "filtered" | "duplicate" | "unsigned" | "off" | "refused";
+export type WebhookOutcome =
+  | "accepted"
+  | "filtered"
+  | "duplicate"
+  | "unsigned"
+  | "off"
+  | "refused"
+  | "coalesced"
+  | "expired"
+  | "pending";
 export type WebhookDelivery = {
   id: number;
   received: number;
@@ -112,6 +128,10 @@ export type WebhookDelivery = {
 };
 /** A request as it is kept: without the values of credentials, and with the start of a long body. */
 export type WebhookDetails = WebhookDelivery & {
+  signatureVerified?: boolean;
+  promptPreview?: string;
+  promptSent?: boolean;
+  emptyFields?: string[];
   headers: [name: string, value: string][];
   query: string;
   body: string;
@@ -146,8 +166,15 @@ function parseStep(value: unknown): TaskStep {
   if (!isAccess(access)) throw Error("Choose a permission mode.");
   if (typeof retries !== "number" || !Number.isInteger(retries) || retries < 0 || retries > maxRetries)
     throw Error(`A step can be tried again up to ${maxRetries} times.`);
+  const { effort, speed, ultracode } = input;
+  for (const option of [effort, speed])
+    if (option !== undefined && (typeof option !== "string" || !modelPattern.test(option)))
+      throw Error("Choose a valid model option.");
   return {
     ...{ prompt, provider, model, access },
+    ...(typeof effort === "string" && { effort }),
+    ...(typeof speed === "string" && { speed }),
+    ...(ultracode === true && access === "full-access" && { ultracode }),
     ...(account === undefined ? {} : { account }),
     ...(retries && { retries }),
   };
@@ -173,11 +200,20 @@ export function stepGroups(steps: FlowStep[]) {
   return groups;
 }
 function parseStart(value: unknown): TaskSettings["start"] {
-  const { kind, base } = fields(value);
+  const { kind, base, path, fromRemote } = fields(value);
+  if (kind === "existing") {
+    if (typeof path !== "string" || !path.trim() || path.includes("\0"))
+      throw Error("Enter the path of the checkout to run in.");
+    return { kind, path: path.trim() };
+  }
   if (value === undefined || kind === "checkout") return;
   if (kind !== "worktree" || (base !== undefined && (typeof base !== "string" || base.length > 250)))
     throw Error("Choose where the task runs.");
-  return { kind, ...(base?.trim() && { base: base.trim() }) };
+  return {
+    kind,
+    ...(typeof fromRemote === "boolean" && { fromRemote }),
+    ...(base?.trim() && { base: base.trim() }),
+  };
 }
 /** The task in `value`. Throws what to tell the user when it is incomplete. */
 export function parseTask(value: unknown): TaskSettings {
@@ -201,6 +237,9 @@ export function parseTask(value: unknown): TaskSettings {
     ...{ name, project, ...parseStep(steps ? input : { ...input, retries: 0 }) },
     ...{ schedule, enabled: enabled !== false },
     ...(thread === undefined ? {} : { thread, ...(input.fresh === true && { fresh: true }) }),
+    ...(thread !== undefined && !input.fresh && input.sendMode === "auto" && { sendMode: "auto" }),
+    ...(typeof input.createdFrom === "string" &&
+      input.createdFrom && { createdFrom: input.createdFrom }),
     ...(start && { start }),
     ...(gate && onClock(schedule) && { gate }),
     ...(steps && { steps: steps.map(parseFlowStep) }),
