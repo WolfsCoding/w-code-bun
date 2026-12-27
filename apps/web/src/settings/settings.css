@@ -182,27 +182,28 @@
 }
 .pref-search {
   color: var(--muted);
-  /* The rows scroll away under it, so it has the color of the page. */
-  background: var(--surface);
-  border: 1px solid var(--line);
   position: sticky;
   top: 0;
   z-index: 1;
-  box-shadow: 0 0 0 8px var(--surface);
   margin-bottom: 8px;
 }
-.pref-search:hover,
+/* Keep scrolling rows behind the sidebar surface. */
+.pref-search::before {
+  content: "";
+  position: absolute;
+  inset: -8px;
+  z-index: -1;
+  background: var(--surface);
+  pointer-events: none;
+}
 .pref-search:focus-within {
-  border-color: var(--muted);
+  color: var(--fg);
 }
 .pref-search input {
   width: 100%;
   min-width: 0;
   padding: 0;
   color: var(--fg);
-}
-.pref-modal .pref-search:focus-within {
-  box-shadow: inset 0 0 0 1px var(--blue);
 }
 .pref-search button {
   width: 20px;
