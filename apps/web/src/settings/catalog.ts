@@ -7,6 +7,7 @@ import {
   FlaskConical,
   FolderTree,
   GitBranch,
+  Globe,
   Info,
   Keyboard,
   MessageSquareText,
@@ -16,6 +17,7 @@ import {
   Plug,
   Server,
   Settings2,
+  ShieldCheck,
   Smartphone2,
   Workflow,
   Wrench,
@@ -25,6 +27,7 @@ import { projectKeys, type NumericKey, type Preferences, type Scope } from "@w-c
 import { commandIds, commands } from "@w-code/preferences/keymap";
 import { snapShotSounds } from "@w-code/snapshots";
 import { languages } from "@w-code/preferences/languages";
+import { labs } from "./labsFields";
 import { browserSettings } from "../browser/settings";
 import { permissionLabels } from "../chat/permissions";
 import { numbered } from "../i18n";
@@ -35,19 +38,22 @@ export const sections = {
   Appearance: Palette,
   Chat: MessageSquareText,
   "Diffs & pull requests": FileDiff,
-  Hotkeys: Keyboard,
+  Keybindings: Keyboard,
   SnapShots: Camera,
-  Devices: Smartphone2,
   Providers: Bot,
   Tools: Plug,
   Threads: MessagesSquare,
+  Browser: Globe,
+  Devices: Smartphone2,
   "Scheduled tasks": CalendarClock,
   Workflows: Workflow,
   Projects: PanelsTopLeft,
   "Source control & issues": GitBranch,
   Worktrees: FolderTree,
   Environments: Server,
+  "Sharing & access": ShieldCheck,
   Maintenance: Wrench,
+  Diagnostics: Wrench,
   Labs: FlaskConical,
   About: Info,
   Archive: Archive,
@@ -58,38 +64,51 @@ export const groups: { label: string; hidden?: true; pages: Page[] }[] = [
   {
     label: "Preferences",
     hidden: true,
-    pages: ["General", "Appearance", "Chat", "Diffs & pull requests", "Hotkeys", "SnapShots", "Devices"],
+    pages: ["General", "Appearance", "Chat", "Diffs & pull requests", "Keybindings", "SnapShots"],
   },
   {
     label: "Agents",
-    pages: ["Providers", "Tools", "Threads", "Scheduled tasks", "Workflows"],
+    pages: ["Providers", "Tools", "Threads", "Browser", "Devices", "Scheduled tasks", "Workflows"],
   },
   { label: "Code", pages: ["Projects", "Source control & issues", "Worktrees"] },
-  { label: "Connections", pages: ["Environments"] },
+  { label: "Connections", pages: ["Environments", "Sharing & access"] },
   { label: "More", hidden: true, pages: ["Maintenance", "Labs", "About", "Archive"] },
 ];
 export const scoped = new Set<Page>([
+  "Devices",
+  "Scheduled tasks",
+  "Archive",
+  "Browser",
   "Providers",
   "Tools",
   "Threads",
   "Projects",
   "Source control & issues",
   "Worktrees",
-  "Hotkeys",
+  "Keybindings",
 ]);
 
 /** What decides whether a row applies: the app it runs in and the settings being edited. */
 export type Context = {
+  updates?: boolean;
+  cliCommand?: boolean;
+  paired?: boolean;
   desktop: boolean;
   mac: boolean;
+  popouts?: boolean;
+  fastCheckout?: boolean;
   snapShots?: boolean;
   /** The window of the Windows app. */
   windows?: boolean;
   scope: Scope;
   preferences: Preferences;
+  mixedWorktreeMode?: boolean;
+  mixedBranchNaming?: boolean;
 };
 type Base = {
   title: string;
+  resetLabel?: string;
+  descriptions?: Record<string, string>;
   description: string;
   terms?: string;
   when?: (context: Context) => boolean;
@@ -108,19 +127,24 @@ export type Field = Base &
   (
     | { kind: "switch"; id: Of<boolean> }
     | { kind: "choice"; id: Of<string>; options: Record<string, string> }
+    | { kind: "numericChoice"; id: "browserZoom" | "browserRecordingFrameRate"; options: Record<string, string> }
+    | { kind: "viewport"; id: "browserSize" }
+    | { kind: "browserProfiles"; id: "browserDefaultProfile" }
     | { kind: "slider"; id: NumericKey; step: number; unit: string; zero?: string }
-    | { kind: "number"; id: NumericKey; unit: string }
+    | { kind: "number"; id: NumericKey; unit: string; step?: number }
     | { kind: "text"; id: TextKey; placeholder: string }
     | { kind: "font"; id: FontKey; size: NumericKey; placeholder: string }
     | { kind: "entries"; id: "hiddenNavigationEntries" }
     | { kind: "snooze"; id: "snoozePresets" }
+    | { kind:"details"; id:"threadDetails" }
     | { kind: "rowLayout"; id: "sidebarRowLayout" }
     | { kind: "shell"; id: "terminalShell" }
     | { kind: "shells"; id: "terminalShells" }
-    | { kind: "deviceMachines"; id: "deviceMachines" }
-    | { kind: "model"; id: "defaultProvider" }
+
+    | { kind: "model"; id: "defaultProvider" | "fallbackModel" }
     | { kind: "textModel"; id: "textProvider" }
     | { kind: "guideModel"; id: "guideProvider" }
+    | { kind: "writerModel"; id: "sourceControlModel" }
     | { kind: "prose"; id: ProseKey; placeholder: string }
     | { kind: "nesting"; id: "fileNestingPatterns" }
     | { kind: "globalKey"; id: "snapShotKey" | "snapShotRegionKey" }
@@ -133,10 +157,13 @@ export type Section = {
   advanced?: Field[];
 };
 
-const monospace = 'Consolas, "Cascadia Mono"';
+const monospace = "Consolas";
 const separate = ({ preferences }: Context) => preferences.separateFonts;
 const captures = ({ snapShots, preferences }: Context) => !!snapShots && preferences.snapShots;
+const showRules = ({ scope, preferences, mixedWorktreeMode }: Context) =>
+  scope === "device" || (!mixedWorktreeMode && preferences.worktreeCleanup === "custom");
 export const pages: Partial<Record<Page, Section[]>> = {
+  Browser: browserSettings,
   Devices: [
     {
       title: "Devices",
@@ -145,27 +172,15 @@ export const pages: Partial<Record<Page, Section[]>> = {
           kind: "switch",
           id: "devices",
           title: "Use devices",
-          description:
-            "See and control Android emulators and phones beside a thread. Turning this off stops the emulators and helper processes W Code started.",
-          terms: "android ios simulator emulator phone adb",
+          description: "Open simulators and emulators in the Device panel. Hub:",
+          terms: "device hub simulator emulator ios android install start version phone adb",
         },
         {
           kind: "switch",
           id: "agentDevices",
           title: "Agents can use devices",
-          description:
-            "Agents can start, see and control devices as far as the thread's permission mode allows. It counts from the next message.",
-          terms: "android ios simulator emulator phone adb",
-          when: ({ preferences }) => preferences.devices,
-        },
-        {
-          kind: "deviceMachines",
-          id: "deviceMachines",
-          title: "Devices on other machines",
-          description:
-            "Lists the emulators, simulators and phones of a Mac or Linux machine next to your own. W Code uses your SSH login, which has to work without a password prompt, and the tools that machine has.",
-          terms: "ssh remote host mac mini android ios simulator emulator phone adb",
-          when: ({ preferences }) => preferences.devices,
+          description: "New agent sessions can open and drive these devices. agent-device:",
+          terms: "allow simulator emulator ios android drive tools sessions",
         },
       ],
     },
@@ -235,7 +250,7 @@ export const pages: Partial<Record<Page, Section[]>> = {
           id: "notificationMode",
           title: "Thread notifications",
           description:
-            "System alerts when a thread finishes, fails or needs you while W Code is in the background. Applies to this device while W Code is open.",
+            "System alerts when a thread finishes, fails, or needs input or approval. Applies to this device while W Code is open.",
           options: {
             off: "Off",
             notifications: "Notifications only",
@@ -247,36 +262,23 @@ export const pages: Partial<Record<Page, Section[]>> = {
           kind: "switch",
           id: "alertsWhenNeeded",
           title: "Only when a thread needs you",
-          description: "Approvals, questions and failures. Threads that finish stay quiet.",
-          when: ({ preferences }) => preferences.notificationMode !== "off",
-        },
-        {
-          kind: "switch",
-          id: "soundInFront",
-          title: "Sounds while you use W Code",
-          description: "Play the sounds also while this app has focus.",
-          when: ({ preferences }) => preferences.notificationMode.includes("sound"),
+          description: "Approvals, questions and failures. Finished turns stay quiet.",
         },
         {
           kind: "switch",
           id: "notifications",
           title: "In-app notifications",
           description:
-            "Show a toast when another thread finishes, fails or needs you while this app has focus.",
+            "Show a toast when another thread finishes, fails, or needs input or approval while this app has focus.",
         },
-      ],
-    },
-    {
-      title: "Window",
-      fields: [
         {
           kind: "switch",
-          id: "closeToTray",
-          title: "Keep running when the window closes",
+          id: "hostRequestNotificationsEnabled",
+          title: "W Connect join requests",
           description:
-            "Closing the window hides it, and agents and terminals keep working. Click the W Code icon in the notification area of the taskbar to open it again. Quit is in the File menu.",
-          terms: "tray background minimize hide quit exit system icon",
-          when: ({ windows }) => !!windows,
+            "Show a notification when a machine asks to join. Dismissing or rejecting a request silences new notifications for 24 hours.",
+          terms: "add machine desktop",
+          when: ({ desktop }) => desktop,
         },
       ],
     },
@@ -288,22 +290,20 @@ export const pages: Partial<Record<Page, Section[]>> = {
           id: "hiddenNavigationEntries",
           title: "Navigation entries",
           description:
-            "Choose which links appear in the bars at the window's edges. The others always stay visible. Saved on this device.",
+            "Choose which links appear in the sidebar. Settings always stays visible. Saved on this device.",
           terms: "pull requests issues usage links",
         },
         {
           kind: "switch",
           id: "projectGrouping",
           title: "Project grouping",
-          description:
-            "Show the folders of one repository as one project in the sidebar and its filter.",
+          description: "Combine matching repositories across environments.",
         },
         {
           kind: "choice",
           id: "projectOrder",
           title: "Project order",
-          description:
-            "Order of projects in the sidebar, the project pickers and the command palette. In Manual, drag a project folder in the sidebar.",
+          description: "Order of projects in the sidebar project picker and command palette.",
           options: {
             updated_at: "Last user message",
             created_at: "Created at",
@@ -315,34 +315,107 @@ export const pages: Partial<Record<Page, Section[]>> = {
           id: "workingSection",
           title: "Working section",
           description:
-            "Fold working and monitoring threads into a Working section. They return to the top of the inbox when they need you. Folder view keeps them in their project.",
-        },
-        {
-          kind: "switch",
-          id: "showActivity",
-          title: "Activity graph",
-          description: "Show daily message counts below the thread list.",
-          terms: "heatmap calendar sidebar",
-        },
-        {
-          kind: "rowLayout",
-          id: "sidebarRowLayout",
-          title: "Thread rows",
-          description:
-            "Choose what each thread shows in the sidebar, and where. Drag an item, or move it with the arrow keys. A line with nothing to show folds away.",
-          terms: "branch terminals subagents issues pull request layout customize",
-        },
-        {
-          kind: "choice",
-          id: "startSidebar",
-          title: "Thread sidebar",
-          description:
-            "Choose whether the sidebar opens at startup. Automatic follows the window width.",
-          options: { auto: "Automatic", open: "Open", closed: "Closed" },
+            "Fold working and monitoring threads into a Working section. They return to the top of the inbox when they need you. The boring sidebar in Labs has no Working section.",
         },
       ],
     },
-    browserSettings,
+    {
+      title: "Confirmations",
+      fields: [
+        {
+          kind: "switch",
+          id: "confirmUnpin",
+          title: "Unpin confirmation",
+          description: "Ask before unpinning a thread from the pinned section.",
+        },
+        {
+          kind: "switch",
+          id: "confirmArchive",
+          title: "Archive confirmation",
+          description:
+            "Require a second click on the inline archive action before a thread is archived.",
+        },
+        {
+          kind: "switch",
+          id: "confirmDelete",
+          title: "Delete confirmation",
+          description: "Ask before deleting a thread and its chat history.",
+        },
+        {
+          kind: "switch",
+          id: "confirmTerminalClose",
+          title: "Terminal close confirmation",
+          description: "Ask before closing terminals and stopping their running processes.",
+        },
+        {
+          kind: "choice",
+          id: "confirmQuit",
+          title: "Quit shortcut",
+          description: "Hold mode also quits on two quick presses.",
+          terms: "confirmation desktop exit ctrl cmd q twice",
+          options: { direct: "Direct", hold: "Hold", "double-click": "Double press" },
+          when: ({ desktop }) => desktop,
+        },
+      ],
+    },
+    {
+      title: "Display",
+      fields: [
+        {
+          kind: "switch",
+          id: "usageLimitsShowUsed",
+          title: "Show usage consumed",
+          description:
+            "Fill usage limit bars from 0% to 100% used instead of draining the remaining allowance.",
+          terms: "quota percent direction",
+        },
+        {
+          kind: "choice",
+          id: "language",
+          title: "Language",
+          description: "System default follows your browser or OS language.",
+          terms: "locale translation english deutsch español français",
+          options: { system: "System default", ...languages },
+        },
+        {
+          kind: "choice",
+          id: "timeFormat",
+          title: "Time format",
+          description: "System default follows your browser or OS clock preference.",
+          terms: "clock timestamp 12-hour 24-hour",
+          options: { locale: "System default", "12-hour": "12-hour", "24-hour": "24-hour" },
+        },
+      ],
+    },
+    {
+      title: "Privacy & telemetry",
+      fields: [
+        {
+          kind: "choice",
+          id: "telemetryTier",
+          title: "Telemetry",
+          description: "Sends no usage data, error reports or diagnostics.",
+          terms: "privacy analytics tracking opt out crash reports",
+          options: { off: "Off", minimal: "Minimal", full: "Full" },
+        },
+      ],
+    },
+  ],
+  Diagnostics: [
+    {
+      title: "Notifications",
+      fields: [
+        {
+          kind: "switch",
+          id: "soundInFront",
+          title: "Sounds while you use W Code",
+          description: "Play the sounds also while this app has focus.",
+          when: ({ preferences }) => preferences.notificationMode.includes("sound"),
+        },
+      ],
+    },
+  ],
+  Tools: [
     {
       title: "Explorer",
       fields: [
@@ -382,62 +455,6 @@ export const pages: Partial<Record<Page, Section[]>> = {
           description:
             "Add any shell on this computer, with arguments. It joins the shells W Code found in the menu next to New Terminal.",
           terms: "custom executable arguments fish zsh nushell pwsh bash",
-        },
-      ],
-    },
-    {
-      title: "Confirmations",
-      fields: [
-        {
-          kind: "switch",
-          id: "confirmUnpin",
-          title: "Unpin confirmation",
-          description: "Ask before unpinning a thread from the pinned section.",
-        },
-        {
-          kind: "switch",
-          id: "confirmArchive",
-          title: "Archive confirmation",
-          description: "Ask before moving a thread to the archive.",
-        },
-        {
-          kind: "switch",
-          id: "confirmDelete",
-          title: "Delete confirmation",
-          description: "Ask before deleting a thread and its history.",
-        },
-        {
-          kind: "switch",
-          id: "confirmTerminalClose",
-          title: "Terminal close confirmation",
-          description: "Ask before closing a terminal and stopping its process.",
-        },
-      ],
-    },
-    {
-      title: "Display",
-      fields: [
-        {
-          kind: "choice",
-          id: "language",
-          title: "Language",
-          description: "Language of the interface. System language follows your browser or OS.",
-          terms: "locale translation english deutsch español français",
-          options: { system: "System language", ...languages },
-        },
-        {
-          kind: "choice",
-          id: "timeFormat",
-          title: "Time format",
-          description: "System default follows your browser or OS clock preference.",
-          terms: "clock timestamp 12-hour 24-hour",
-          options: { locale: "System default", "12-hour": "12-hour", "24-hour": "24-hour" },
-        },
-        {
-          kind: "switch",
-          id: "reducedMotion",
-          title: "Reduce motion",
-          description: "Disable transitions and animations in the workbench.",
         },
       ],
     },
@@ -494,11 +511,42 @@ export const pages: Partial<Record<Page, Section[]>> = {
         },
         {
           kind: "choice",
+          id: "htmlPreviewWidth",
+          title: "HTML preview width",
+          description: "Let HTML previews in a chat grow wider than its messages, which stay centered.",
+          terms: "inline page render chart dashboard artifact",
+          options: { chat: "Match chat (default)", wide: "Wide", full: "Full" },
+        },
+        {
+          kind: "details",
+          id: "threadDetails",
+          title: "Thread details",
+          description:
+            "Choose what the thread details card shows. On the card, right-click for this list or drag an item to move it.",
+          terms: "usage limits context window machine load branch git actions servers",
+        },
+        {
+          kind: "rowLayout",
+          id: "sidebarRowLayout",
+          title: "Sidebar thread rows",
+          description: "Choose what sidebar thread cards show, and where.",
+          terms: "branch terminals subagents issues pull request layout customize",
+        },
+        {
+          kind: "choice",
           id: "effortDisplay",
           title: "Effort display",
           description: "Show reasoning effort in the composer as its name, such as High, or as bars.",
           terms: "thinking graph level",
           options: { word: "Word (default)", bars: "Bars" },
+        },
+        {
+          kind: "switch",
+          id: "mathRenderingEnabled",
+          title: "Render math",
+          description:
+            "Typeset LaTeX math, such as $x^2$ or \\[x^2\\], in messages and Markdown previews. The composer keeps TeX source editable.",
+          terms: "katex equations formulas",
         },
       ],
       advanced: [
@@ -506,16 +554,27 @@ export const pages: Partial<Record<Page, Section[]>> = {
           kind: "slider",
           id: "panelAnimations",
           title: "Panel animations",
-          description: "Set how fast panels open.",
+          description: "Set how fast panels open and close.",
           step: 25,
           unit: " ms",
-          zero: "Off",
+        },
+        {
+          kind: "choice",
+          id: "environmentIdentificationMode",
+          title: "Environment identification",
+          description: "Show Dev or Nightly artwork in the sidebar header.",
+          terms: "version pill",
+          options: {
+            artwork: "None",
+            "nightly-artwork": "Nightly artwork",
+            "dev-artwork": "Dev artwork",
+          },
         },
         {
           kind: "switch",
           id: "composerContext",
           title: "Composer context",
-          description: "Keep the checkout and branch below the composer after a thread starts.",
+          description: "Keep branch and worktree controls below the composer after a thread starts.",
           terms: "worktree branch",
         },
       ],
@@ -528,7 +587,7 @@ export const pages: Partial<Record<Page, Section[]>> = {
           id: "interfaceFont",
           size: "chatFontSize",
           title: "Interface font",
-          description: "Font for the app and size of messages in a thread.",
+          description: "Everything outside code blocks and the terminal.",
           terms: "typography family size system sans chat",
           placeholder: "Inter",
         },
@@ -537,7 +596,7 @@ export const pages: Partial<Record<Page, Section[]>> = {
           id: "codeFont",
           size: "fontSize",
           title: "Monospace font",
-          description: "Code blocks, diffs, the editor, and the terminal.",
+          description: "Code blocks, diffs, file previews, and the terminal.",
           terms: "typography family size code",
           placeholder: monospace,
           when: (context) => !separate(context),
@@ -547,7 +606,7 @@ export const pages: Partial<Record<Page, Section[]>> = {
           id: "promptFont",
           size: "promptFontSize",
           title: "Prompt font",
-          description: "Text you type in the composer.",
+          description: "Only the box you write prompts in. Mono works well here.",
           terms: "typography family size input",
           placeholder: "Interface font",
           when: separate,
@@ -557,7 +616,7 @@ export const pages: Partial<Record<Page, Section[]>> = {
           id: "codeFont",
           size: "fontSize",
           title: "Code font",
-          description: "Code blocks, diffs, and the editor.",
+          description: "Code blocks, diffs, and file previews.",
           terms: "typography family size monospace",
           placeholder: monospace,
           when: separate,
@@ -567,7 +626,7 @@ export const pages: Partial<Record<Page, Section[]>> = {
           id: "terminalFont",
           size: "terminalFontSize",
           title: "Terminal font",
-          description: "Terminal output and input.",
+          description: "Terminal output, independent from code blocks and diffs.",
           terms: "typography family size monospace",
           placeholder: monospace,
           when: separate,
@@ -576,8 +635,8 @@ export const pages: Partial<Record<Page, Section[]>> = {
           kind: "switch",
           id: "wordWrap",
           title: "Word wrap",
-          description: "Wrap long lines in code blocks and the editor by default.",
-          terms: "long lines file previews",
+          description: "Wrap long lines in code blocks, diffs, and file previews by default.",
+          terms: "long lines editor file previews",
         },
       ],
       advanced: [
@@ -599,7 +658,48 @@ export const pages: Partial<Record<Page, Section[]>> = {
         },
       ],
     },
+    {
+      title: "W Code",
+      fields: [
+        {
+          kind: "switch",
+          id: "reducedMotion",
+          title: "Reduce motion",
+          description: "Disable transitions and animations in the workbench.",
+        },
+        {
+          kind: "switch",
+          id: "wrapDiff",
+          title: "Word wrap in diffs",
+          description: "Wrap long lines in both sides of a split diff by default.",
+        },
+        {
+          kind: "switch",
+          id: "chatDiffs",
+          title: "Show file diffs in chat",
+          description:
+            "Start edits and changed files with their diff open. The list of changed files switches this too.",
+          terms: "edits changes inline",
+        },
+        {
+          kind: "switch",
+          id: "showActivity",
+          title: "Activity graph",
+          description: "Show daily message counts below the thread list.",
+          terms: "heatmap calendar sidebar",
+        },
+        {
+          kind: "choice",
+          id: "startSidebar",
+          title: "Thread sidebar",
+          description:
+            "Choose whether the sidebar opens at startup. Automatic follows the window width.",
+          options: { auto: "Automatic", open: "Open", closed: "Closed" },
+        },
+      ],
+    },
   ],
+  // Matches T3 Code’s ChatSettingsPanel. See licenses/t3code.txt.
   Chat: [
     {
       title: "Composer",
@@ -607,6 +707,7 @@ export const pages: Partial<Record<Page, Section[]>> = {
         {
           kind: "switch",
           id: "richComposer",
+          resetLabel: "Reset rich text composer to default",
           title: "Rich text composer",
           description: "Show formatted Markdown as you type.",
           terms: "markdown bold italic list code block format",
@@ -614,52 +715,88 @@ export const pages: Partial<Record<Page, Section[]>> = {
         {
           kind: "choice",
           id: "sendShortcut",
+          resetLabel: "Reset send shortcut to default",
           title: "Send shortcut",
-          description: "Choose when Enter sends a prompt or inserts a new line.",
+          description: "Choose when Enter sends a prompt or inserts a new line",
+          terms: "return command ctrl multiline composer",
           options: {
             enter: "Enter",
-            "mod-enter-multiline": "Ctrl+Enter for multiline prompts",
-            "mod-enter": "Ctrl+Enter always",
+            "mod-enter-multiline": "{modifier} + Enter for multiline prompts",
+            "mod-enter": "{modifier} + Enter always",
           },
-        },
-        {
-          kind: "choice",
-          id: "followUpBehavior",
-          title: "Follow-up behavior",
-          description:
-            "What a message sent while the agent works does. Steer sends it into the running turn, Queue holds it for the next one. Ctrl+Enter does the other for one message, or Ctrl+Shift+Enter where Ctrl+Enter sends. Codex reads nothing while it works, so its follow-ups always queue.",
-          options: { steer: "Steer", queue: "Queue" },
-          terms: "steering queued running turn interrupt",
         },
         {
           kind: "switch",
           id: "resizeImages",
+          resetLabel: "Reset image attachment resizing to default",
           title: "Resize image attachments",
           description:
-            "Scale attached images to at most 2000px on the longest edge. When off, images are sent at their original size.",
-          terms: "scale compress screenshot",
+            "Scale attached images to at most 2000px on the longest edge. Turn off to keep original dimensions up to 10 MB; some providers reject oversized images in long threads. Saved on this device.",
+          terms: "downscale scale compress screenshot full resolution photo upload composer",
         },
       ],
       advanced: [
         {
           kind: "switch",
           id: "skillsInSlashMenu",
+          resetLabel: "Reset skills in slash menu to default",
           title: "Show skills in slash menu",
-          description: "List skills next to commands when you type /. $ always lists them.",
+          description:
+            "Also include skills in the / command menu. Skills always appear when you type $.",
         },
       ],
     },
     {
-      title: "Files",
+      title: "Follow-ups",
+      fields: [
+        {
+          kind: "choice",
+          id: "followUpBehavior",
+          resetLabel: "Reset follow-up behavior to default",
+          title: "Follow-up behavior",
+          description:
+            "Queue follow-ups while the agent runs or steer the current run. Press {modifier} + Enter to do the opposite for one message.",
+          descriptions: {
+            "mod-enter":
+              "Queue follow-ups while the agent runs or steer the current run. Press {modifier} + Shift + Enter to do the opposite for one message.",
+            "mod-enter-multiline":
+              "Queue follow-ups while the agent runs or steer the current run. Press {modifier} + Enter for single-line prompts or {modifier} + Shift + Enter for multiline prompts to do the opposite for one message.",
+          },
+          options: { queue: "Queue", steer: "Steer" },
+          terms: "steering queued running turn interrupt send default composer",
+        },
+      ],
+    },
+    {
+      title: "Subagents and side chats",
+      fields: [
+        {
+          kind: "choice",
+          id: "sideThreadOpenTarget",
+          resetLabel: "Reset where subagents and side chats open to default",
+          title: "Open subagents and side chats in",
+          description:
+            "Where a click opens a subagent, a side chat, or a thread on a linked environment. {modifier}-click or middle-click opens it in the main view instead.",
+          descriptions: {
+            main: "Where a click opens a subagent, a side chat, or a thread on a linked environment. {modifier}-click or middle-click opens it in the side panel instead.",
+          },
+          options: { panel: "Side panel", main: "Main view" },
+          terms: "linked thread right panel command ctrl middle click",
+        },
+      ],
+    },
+    {
+      title: "File links",
       fields: [
         {
           kind: "choice",
           id: "fileLinks",
+          resetLabel: "Reset where file links open to default",
           title: "Open file links in",
           description:
-            "Where a click on a file in a reply shows it. Files the dialog cannot show open in the editor.",
-          options: { dialog: "Dialog", editor: "Editor" },
-          terms: "viewer preview link click path",
+            "Where a click on a file in the chat opens it. The dialog leaves the side panel as it is.",
+          options: { dialog: "Dialog", editor: "Side panel" },
+          terms: "viewer preview link click path chip popup modal editor right panel",
         },
       ],
     },
@@ -669,6 +806,7 @@ export const pages: Partial<Record<Page, Section[]>> = {
         {
           kind: "switch",
           id: "openAtLastMessage",
+          resetLabel: "Reset open threads at your last message to default",
           title: "Open threads at your last message",
           description:
             "Show your last message at the top with the reply below it, instead of jumping to the end.",
@@ -681,6 +819,7 @@ export const pages: Partial<Record<Page, Section[]>> = {
         {
           kind: "choice",
           id: "toolCalls",
+          resetLabel: "Reset tool calls in chat to default",
           title: "Tool calls in chat",
           description:
             "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.",
@@ -691,14 +830,6 @@ export const pages: Partial<Record<Page, Section[]>> = {
             zen: "Zen",
           },
         },
-        {
-          kind: "switch",
-          id: "chatDiffs",
-          title: "Show file diffs in chat",
-          description:
-            "Start edits and changed files with their diff open. The list of changed files switches this too.",
-          terms: "edits changes inline",
-        },
       ],
     },
     {
@@ -707,12 +838,14 @@ export const pages: Partial<Record<Page, Section[]>> = {
         {
           kind: "choice",
           id: "announcements",
+          resetLabel: "Reset screen reader announcements to default",
           title: "Screen reader announcements",
           description:
             "What a screen reader hears from the open thread: a turn starting, needing you, and ending. Status and messages adds what the agent writes before its last message. Everything adds each step.",
-          terms: "accessibility nvda voiceover aria",
+          terms:
+            "accessibility a11y nvda jaws voiceover orca narrator speech read aloud activity steps aria",
           options: {
-            status: "Status",
+            status: "Status only",
             messages: "Status and messages",
             everything: "Everything",
           },
@@ -720,9 +853,10 @@ export const pages: Partial<Record<Page, Section[]>> = {
         {
           kind: "switch",
           id: "announceTitle",
+          resetLabel: "Reset screen reader window title to default",
           title: "Screen reader window title",
           description:
-            "Start the window title with the thread's status, like Needs approval, and its name.",
+            "Start the window title with the thread's status, like Needs approval, and its name, so screen readers read them first when you switch apps. Taskbars, shared screens, and time trackers see it too.",
           terms: "accessibility",
         },
       ],
@@ -735,51 +869,40 @@ export const pages: Partial<Record<Page, Section[]>> = {
         {
           kind: "choice",
           id: "diffLayout",
+          resetLabel: "Reset diff layout to default",
           title: "Diff layout",
-          description: "Choose how the diff panel shows both sides. Its toolbar changes this too.",
-          options: { auto: "Automatic", stacked: "Stacked", split: "Split" },
+          description:
+            "Show diffs stacked or side by side. The toggle in the diff toolbar changes this too.",
+          terms: "stacked split side by side unified inline view",
+          options: { stacked: "Stacked", split: "Split" },
         },
         {
           kind: "switch",
           id: "hideWhitespace",
+          resetLabel: "Reset diff whitespace changes to default",
           title: "Hide whitespace changes",
-          description:
-            "Ignore edits to whitespace at the start and end of lines in the diff of a file. Its toolbar changes this too.",
+          description: "Set whether the diff panel ignores whitespace-only edits by default.",
+          terms: "diff ignore spaces edits default",
         },
         {
           kind: "choice",
           id: "diffFiles",
+          resetLabel: "Reset default diff file state to default",
           title: "Default diff file state",
           description:
-            "Choose whether files start expanded or collapsed when a diff or pull request lists them.",
+            "Start with files expanded or collapsed when opening diffs or a pull request's Code tab.",
+          terms: "collapsed expanded collapse expand files pull request pr code tab",
           options: { expanded: "Expanded", collapsed: "Collapsed" },
         },
         {
           kind: "choice",
           id: "diffColors",
+          resetLabel: "Reset diff colors to default",
           title: "Diff colors",
-          description: "Choose colors for additions and deletions.",
-          terms: "color blind accessibility",
+          description: "Choose colors for additions and deletions, including change counts.",
+          terms:
+            "red green blue orange additions deletions changes counts palette colorblind color blind accessibility",
           options: { "red-green": "Red & green (default)", "orange-blue": "Blue & orange" },
-        },
-        {
-          kind: "switch",
-          id: "wrapDiff",
-          title: "Word wrap in diffs",
-          description: "Wrap long lines in both sides of a split diff by default.",
-        },
-      ],
-    },
-    {
-      title: "Links",
-      fields: [
-        {
-          kind: "choice",
-          id: "browserLinkTarget",
-          title: "Open links in",
-          description: "Ctrl-click opens a link in the other one.",
-          terms: "browser web url",
-          options: { system: "Your default browser", app: "W Code" },
         },
       ],
     },
@@ -788,10 +911,22 @@ export const pages: Partial<Record<Page, Section[]>> = {
       fields: [
         {
           kind: "switch",
+          id: "proactivePanels",
+          resetLabel: "Reset proactive panels to default",
+          title: "Open subagents, pull requests, and changes panels proactively",
+          description:
+            "Open active subagents and linked pull requests first. Otherwise, open Changes for edits to at least 3 files or 50 lines.",
+          terms:
+            "proactive automatically open subagents agents diff pull request pr right panel agent completion",
+        },
+        {
+          kind: "switch",
           id: "openPullsInApp",
+          resetLabel: "Reset open pull requests in W Code to default",
           title: "Open pull requests in W Code",
           description:
-            "Open GitHub pull request links from a thread on the Pull Requests page instead of your browser.",
+            "Clicking a pull request link opens it in W Code. Turn off to open pull request links like any other link, on your git host.",
+          terms: "pr commit links github gitlab browser external click default pull request view panel",
         },
       ],
     },
@@ -804,8 +939,15 @@ export const pages: Partial<Record<Page, Section[]>> = {
           kind: "text",
           id: "addProjectFolder",
           title: "Add project starts in",
-          description: "Leave empty to start in your home folder.",
+          description: 'Leave empty to use "~/" when the Add Project browser opens.',
           placeholder: "~/",
+        },
+        {
+          kind: "switch",
+          id: "ghqCloneLayout",
+          title: "Clone into host folders",
+          description: "Clones go to github.com/owner/repo under the folder above, like ghq.",
+          terms: "git repository path destination",
         },
       ],
     },
@@ -816,9 +958,15 @@ export const pages: Partial<Record<Page, Section[]>> = {
           kind: "model",
           id: "defaultProvider",
           title: "Model",
-          description:
-            "Agent, model and reasoning effort for new threads. Last used follows the open thread.",
+          description: "Default model for new threads. Projects can override it.",
           terms: "default provider codex claude reasoning effort",
+        },
+        {
+          kind: "model",
+          id: "fallbackModel",
+          title: "Fallback model",
+          description: "Used for new threads when the default model's provider is out of usage.",
+          terms: "backup quota limits provider",
         },
         {
           kind: "choice",
@@ -831,23 +979,9 @@ export const pages: Partial<Record<Page, Section[]>> = {
           kind: "choice",
           id: "threadStart",
           title: "Workspace",
-          description:
-            "Where new threads work in projects with Git. A new worktree has a branch and folder of its own, so several threads can edit at once.",
+          description: "Where new threads start. Projects and their w.json can override it.",
           terms: "worktree checkout branch isolated",
           options: { checkout: "Current checkout", worktree: "New worktree" },
-        },
-        {
-          kind: "switch",
-          id: "reuseModel",
-          title: "Reuse model and effort",
-          description:
-            "Keep the current model and effort when no defaults are set for the same provider.",
-        },
-        {
-          kind: "switch",
-          id: "reuseTabs",
-          title: "Keep editor tabs",
-          description: "Bring the current files into each new thread.",
         },
       ],
     },
@@ -865,34 +999,57 @@ export const pages: Partial<Record<Page, Section[]>> = {
       ],
     },
     {
+      title: "Usage limits",
+      fields: [
+        {
+          kind: "switch",
+          id: "resumeAfterLimits",
+          title: "Resume after usage limits",
+          description:
+            "Automatically resume threads when their usage limits reset. You can cancel auto-resume in each thread.",
+          terms: "rate limit quota reset",
+        },
+        {
+          kind: "switch",
+          id: "snoozeAfterLimits",
+          title: "Snooze until limits reset",
+          description:
+            "Snooze threads until their usage limits reset. Enable auto-resume to continue the agent after the reset.",
+          terms: "rate limit quota usage wake",
+        },
+      ],
+    },
+    {
       title: "Auto-settle",
       fields: [
         {
           kind: "switch",
           id: "autoSettleMerged",
           title: "Auto-settle merged threads",
-          description: "Settle a thread when its linked pull requests merge or close.",
+          description:
+            "Settle a thread when its pull request merges. Closed pull requests still settle automatically.",
           terms: "pull request",
         },
         {
           kind: "switch",
           id: "autoSettleInactive",
           title: "Auto-settle inactive threads",
-          description: "Sidebar threads with no activity for a while settle automatically.",
+          description: "Sidebar threads with no activity for this long settle automatically.",
         },
         {
           kind: "number",
           id: "autoSettleDays",
-          title: "Days of inactivity",
-          description: "How long a thread stays idle before it settles.",
+          title: "Days of inactivity before auto-settle",
+          description: "Any new activity un-settles a thread automatically.",
           unit: "days",
           when: ({ preferences }) => preferences.autoSettleInactive,
         },
         {
           kind: "switch",
           id: "autoSettleKeepPulls",
-          title: "Keep threads with a pull request",
-          description: "Inactivity does not settle threads with an open pull request.",
+          title: "Keep threads with a PR",
+          description:
+            "Inactivity does not settle threads with a pull request. Merge and close still do.",
           when: ({ preferences }) => preferences.autoSettleInactive,
         },
       ],
@@ -901,30 +1058,12 @@ export const pages: Partial<Record<Page, Section[]>> = {
       title: "Text generation",
       fields: [
         {
-          kind: "choice",
-          id: "streaming",
-          title: "Response streaming",
-          description: "Choose how a reply appears while the agent writes it.",
-          options: {
-            live: "Show text as it arrives",
-            paragraph: "Show finished paragraphs",
-            turn: "Wait for the full response",
-          },
-        },
-        {
           kind: "textModel",
           id: "textProvider",
           title: "Text generation model",
           description:
-            "Writes thread titles, commit messages, pull request texts and suggested prompts, in one short call on your own account each time. Codex also sends your global AGENTS.md and keeps a few inert tools. Text generators from Providers can write everything but review guides.",
+            "For thread titles and other generated text. Source control has its own setting. Text generators from Providers also appear here.",
           terms: "provider codex claude small fast title commit message api openai anthropic openrouter",
-        },
-        {
-          kind: "switch",
-          id: "generateTitles",
-          title: "Generate thread titles",
-          description:
-            "Write a title from the first message of a new thread. When off, the start of the message is the title.",
         },
         {
           kind: "switch",
@@ -940,24 +1079,68 @@ export const pages: Partial<Record<Page, Section[]>> = {
           kind: "prose",
           id: "titleInstructions",
           title: "Thread title instructions",
-          description: "Added to the prompt for new and regenerated thread titles.",
+          description: "Appended to the prompt for new and regenerated thread titles.",
           terms: "prompt custom",
           placeholder: "Keep titles to a few words. Lead with the main subject.",
+        },
+        {
+          kind: "choice",
+          id: "streaming",
+          title: "Response streaming",
+          description: "Each paragraph or code block appears as soon as it is complete.",
+          options: {
+            turn: "Wait for the full response",
+            paragraph: "Show finished paragraphs",
+          },
         },
       ],
     },
   ],
   "Source control & issues": [
     {
-      title: "Commits",
+      title: "Repositories",
+      fields: [
+        {
+          kind: "switch",
+          id: "defaultAutoPull",
+          title: "Automatically pull",
+          description:
+            "Keeps the default branch current when the checkout has no local changes or commits. Projects can override it.",
+          terms: "git automatic pull fast forward",
+        },
+        {
+          kind: "switch",
+          id: "removeAgentCreditsOnMerge",
+          title: "Remove agent credits when merging",
+          description:
+            "Remove recognized agent credit lines from merge and squash messages on hosts that support it, keeping human co-authors. Includes auto-merge. Excludes merge queues, stack merges, and existing commits.",
+          terms: "coauthor trailers attribution",
+        },
+        {
+          kind: "choice",
+          id: "pullRequestMergeMethod",
+          title: "Default merge method",
+          description:
+            "Pull requests start with this method. Last selected reuses whatever you chose most recently on this device.",
+          options: {
+            last: "Last selected",
+            merge: "Merge",
+            squash: "Squash and merge",
+            rebase: "Rebase and merge",
+          },
+        },
+      ],
+    },
+    {
+      title: "Commits & pull requests",
       fields: [
         {
           kind: "choice",
           id: "commitStyle",
-          title: "Commit message style",
+          title: "Commit and pull request writing",
           description:
-            "How generated commit messages are written. Repository conventions sends the subjects of your latest 20 commits as examples.",
-          terms: "generate writing",
+            "Commit messages and pull request titles and descriptions match each project's history.",
+          terms: "style custom instructions conventional commits generate",
           options: {
             repository: "Repository conventions",
             conventional: "Conventional Commits",
@@ -965,44 +1148,45 @@ export const pages: Partial<Record<Page, Section[]>> = {
           },
         },
         {
-          kind: "prose",
-          id: "commitInstructions",
-          title: "Commit message instructions",
-          description: "Added to the prompt for generated commit messages.",
-          terms: "prompt custom",
-          placeholder: "Start with the area that changed. Explain why in the body.",
-          when: ({ preferences }) => preferences.commitStyle === "custom",
-        },
-      ],
-    },
-    {
-      title: "Pull requests",
-      fields: [
-        {
-          kind: "prose",
-          id: "pullInstructions",
-          title: "Pull request instructions",
+          kind: "switch",
+          id: "reviewGuidesEnabled",
+          title: "Review guides (beta)",
           description:
-            "Added to the prompt for generated pull request titles and descriptions. A template of the repository is used on its own.",
-          terms: "prompt custom generate text title description template",
-          placeholder: "Start with the problem. Keep the description under ten lines.",
+            "Add a Guide tab to pull requests. An agent explains the changes and points out decisions that need review.",
+          terms: "review guide model instructions tour",
         },
         {
           kind: "guideModel",
           id: "guideProvider",
           title: "Review guide model",
           description:
-            "Writes the guides of pull requests. A larger model than the one for titles and commit messages explains more, and costs more.",
-          terms: "provider codex claude tour",
+            "Must be a coding agent. Off uses the writer model, or Codex or Claude if that model is a text generator.",
+          when: ({ preferences }) => preferences.reviewGuidesEnabled,
         },
         {
           kind: "prose",
           id: "guideInstructions",
           title: "Review guide instructions",
           description:
-            "What guides should show first, dwell on or skip. Their format stays the same, and every changed file still gets a place.",
-          terms: "prompt custom tour",
-          placeholder: "Show interfaces before what implements them. Two sentences per summary.",
+            "Your preferences for review guides: what to show first, dwell on, or skip. The guide's format and coverage stay the same.",
+          placeholder:
+            "Show service interfaces before implementations. Skip test files unless they change behavior. Keep summaries to two sentences.",
+          when: ({ preferences }) => preferences.reviewGuidesEnabled,
+        },
+      ],
+      advanced: [
+        {
+          kind: "switch",
+          id: "followChangeRequestTemplates",
+          title: "Follow pull request templates",
+          description: "Use the repository's pull request template when it has one.",
+        },
+        {
+          kind: "writerModel",
+          id: "sourceControlModel",
+          title: "Source control writer model",
+          description:
+            "Model for commit messages, pull request text, and branch or bookmark names. When disabled, use the text generation model configured for this environment.",
         },
       ],
     },
@@ -1016,8 +1200,8 @@ export const pages: Partial<Record<Page, Section[]>> = {
           id: "worktreeFolder",
           title: "Worktree location",
           description:
-            "Folder where new worktrees are created, on any drive, such as D:\\worktrees or ~/worktrees. Existing worktrees stay where they are. Leave empty to use a folder next to the project.",
-          placeholder: "Next to the project",
+            "Folder where new worktrees are created, on any drive, such as D:\\worktrees or ~/worktrees. Existing worktrees stay where they are. Leave empty to use the W Code home folder.",
+          placeholder: "Default",
         },
         {
           kind: "switch",
@@ -1033,8 +1217,9 @@ export const pages: Partial<Record<Page, Section[]>> = {
           kind: "choice",
           id: "worktreeSubmodules",
           title: "Submodules",
-          description: "How new worktrees populate git submodules.",
-          options: { none: "Skip", "top-level": "Top level only", recursive: "Recursive" },
+          description:
+            "How new worktrees populate git submodules. Projects and their w.json can override it.",
+          options: { recursive: "Recursive", "top-level": "Top level only", none: "Skip" },
         },
       ],
     },
@@ -1045,8 +1230,7 @@ export const pages: Partial<Record<Page, Section[]>> = {
           kind: "choice",
           id: "branchNaming",
           title: "Worktree branch naming",
-          description:
-            "How a model names new worktree branches from your first message. With a semantic prefix it picks one that fits the work, such as feat/ or fix/.",
+          description: "Choose how new worktree branches are named from your first message.",
           terms: "worktree branch name generate",
           options: {
             static: "Static prefix",
@@ -1059,20 +1243,21 @@ export const pages: Partial<Record<Page, Section[]>> = {
           id: "branchInstructions",
           title: "Branch naming instructions",
           description:
-            "Added to the prompt for branch names. The model returns the complete name, without a prefix or suffix added.",
+            "Appended to the naming prompt. The model returns the complete branch name. No prefix or suffix is added.",
           terms: "worktree prompt custom",
-          placeholder: "Use w/ followed by the issue ID and a short description.",
-          when: ({ preferences }) => preferences.branchNaming === "custom",
+          placeholder: "Use julius/ followed by the issue ID and a short description.",
+          when: ({ preferences, mixedBranchNaming }) =>
+            !mixedBranchNaming && preferences.branchNaming === "custom",
         },
         {
           kind: "text",
           id: "branchPrefix",
           title: "Branch prefix",
-          description:
-            "Starts the name of each new worktree branch. For example, w or w/ begins with w/. Leave empty for no prefix.",
+          description: "For example, w or w/ produces w/add-search. Leave empty for no prefix.",
           terms: "worktree branch naming",
           placeholder: "No prefix",
-          when: ({ preferences }) => preferences.branchNaming === "static",
+          when: ({ preferences, mixedBranchNaming }) =>
+            !mixedBranchNaming && preferences.branchNaming === "static",
         },
       ],
     },
@@ -1080,47 +1265,87 @@ export const pages: Partial<Record<Page, Section[]>> = {
       title: "Cleanup",
       fields: [
         {
-          kind: "switch",
+          kind: "choice",
           id: "worktreeCleanup",
-          title: "Remove old worktrees automatically",
-          description:
-            "Checks once an hour for worktrees W Code made that a rule below picks. Only ones with nothing to lose are removed. Any uncommitted, untracked, ignored or unsaved file keeps a worktree, and branches always stay. Installed packages (node_modules) do not count. They are deleted from worktrees that stay, unless one was used in the last day.",
-          terms: "delete storage disk",
-        },
-        {
-          kind: "number",
-          id: "worktreeCleanupDays",
-          title: "Days without activity",
-          description:
-            "Removes a worktree no thread or file changed in for this long. Set to 0 to disable.",
-          unit: "days",
-          when: ({ preferences }) => preferences.worktreeCleanup,
-        },
-        {
-          kind: "number",
-          id: "worktreeCleanupSettledDays",
-          title: "Days after settling",
-          description:
-            "Removes a worktree once all its threads have been settled for this long. Set to 0 to disable.",
-          unit: "days",
-          when: ({ preferences }) => preferences.worktreeCleanup,
+          title: "Automatic worktree cleanup",
+          description: "Use each machine's worktree cleanup settings.",
+          options: { inherit: "Inherit", off: "Off", custom: "Custom" },
+          when: ({ scope }) => scope === "project",
         },
         {
           kind: "switch",
-          id: "worktreeCleanupMerged",
-          title: "After its pull request merges",
-          description: "Removes a worktree once the pull requests linked to its threads are merged.",
-          when: ({ preferences }) => preferences.worktreeCleanup,
+          id: "worktreeOnDelete",
+          title: "Delete worktrees with deleted threads",
+          description:
+            "Remove unused worktrees when active or archived threads are deleted. Worktrees with local changes are kept.",
+          when: showRules,
+        },
+        {
+          kind: "switch",
+          id: "worktreeOnMerge",
+          title: "Delete merged worktrees",
+          description:
+            "Remove worktrees whose pull request is merged and whose commits are included in the default branch.",
+          when: showRules,
+        },
+        {
+          kind: "number",
+          id: "worktreeAfterDays",
+          title: "Delete inactive worktrees",
+          description:
+            "Remove worktrees after their threads have been inactive for this many days. Branches and thread history are kept.",
+          unit: "days",
+          when: showRules,
+        },
+      ],
+      advanced: [
+        {
+          kind: "number",
+          id: "worktreeSettledAfterDays",
+          title: "Delete settled worktrees",
+          description:
+            "Remove worktrees this many days after their thread settles. Set 0 days to remove them at the next cleanup. Branches and thread history are kept.",
+          unit: "days",
+          when: showRules,
+        },
+        {
+          kind: "switch",
+          id: "worktreeUnchanged",
+          title: "Delete unchanged worktrees",
+          description: "Remove worktrees with no commits beyond the default branch.",
+          when: showRules,
+        },
+        {
+          kind: "choice",
+          id: "worktreeKeepWhen",
+          title: "Keep worktrees with local changes",
+          description:
+            "Keeps edits and untracked files. Deletes ignored files, including .env. Kept worktrees lose only installed packages and build caches.",
+          terms: "storage cleanup disk node_modules untracked ignored files changes",
+          options: {
+            "any-local-files": "Any local files",
+            "uncommitted-changes": "Uncommitted changes",
+            "tracked-changes": "Edited tracked files",
+          },
+          when: showRules,
         },
       ],
     },
   ],
 };
+export const providerUpdates: Field = {
+  kind: "switch",
+  id: "autoUpdateProviders",
+  title: "Automatically update provider CLIs",
+  description: "Install newer provider CLIs when no agent is working. Needs provider update checks. Pinned or manually installed CLIs are left alone.",
+  terms: "background updates install agents",
+};
 export const healthCheck: Field = {
   kind: "number",
   id: "providerCheckSeconds",
   title: "Health check interval",
-  description: "Refresh provider status in the background. Set to 0 to disable.",
+  description: "Refresh provider status, versions, and models in the background. Set to 0 to disable.",
+  step: 30,
   unit: "seconds",
 };
 export const compactIdle: Field = {
@@ -1131,80 +1356,81 @@ export const compactIdle: Field = {
     "Offer to compact a long Claude thread before your next message once Claude’s cache of it has expired. Reading it all again would cost more of your usage.",
   terms: "context tokens cache compaction summary",
 };
-export const background: Field[] = [
-  {
+export const providerChecks: Field = {
+  kind: "switch",
+  id: "providerUpdateChecks",
+  title: "Provider update checks",
+  description: "Check installed provider CLIs for newer available versions and fetch model catalog updates. When off, new models may not appear.",
+  terms: "check provider versions models updates",
+};
+export const keepAwake: Field = {
     kind: "switch",
     id: "keepAwake",
     title: "Keep awake while agents work",
     description:
       "Stop the computer from going to sleep while agents are working, and let it sleep once they finish. Closing a laptop lid still puts it to sleep.",
     terms: "sleep power caffeine",
-  },
-  {
+};
+export const continueAfterRestart: Field = {
     kind: "switch",
     id: "continueAfterRestart",
     title: "Continue threads after restarts",
     description:
-      "Automatically resume interrupted threads after an update, crash or restart. A thread that waited for your approval or answer stays stopped.",
+      "Automatically resume interrupted threads after an update, crash, or machine restart on the selected environments.",
     terms: "resume interrupted crash update",
-  },
-  {
-    kind: "switch",
-    id: "resumeAfterLimits",
-    title: "Resume after usage limits",
-    description:
-      "Automatically resume threads when their usage limits reset, while W Code is open. You can cancel auto-resume in each thread.",
-    terms: "rate limit quota reset",
-  },
-  {
-    kind: "switch",
-    id: "snoozeAfterLimits",
-    title: "Snooze until limits reset",
-    description:
-      "Move threads that reach a usage limit to Snoozed until it resets. You can wake each thread earlier.",
-    terms: "rate limit quota usage wake",
-  },
-  {
-    kind: "number",
-    id: "gitFetchSeconds",
-    title: "Git fetch interval",
-    description:
-      "Fetch the current branch’s remote in the background to keep ahead and behind counts fresh. Set to 0 to disable.",
-    unit: "seconds",
-  },
-  {
+};
+export const outsideUsage: Field = {
     kind: "switch",
     id: "outsideUsage",
     title: "Usage outside W Code",
     description:
       "Count sessions you run in a terminal or another app on the Usage page: Claude Code, Codex, Antigravity, OpenCode, Grok Build and Pi. Their logs are only read, and only on this computer.",
     terms: "tokens cost sessions logs terminal",
-  },
-];
+};
 export const autoUpdate: Field = {
   kind: "switch",
   id: "autoUpdate",
+  when: ({updates}) => !!updates,
   title: "Download updates automatically",
   description:
     "Look for a new version every hour and download it in the background. It is installed when you restart W Code, never while an agent works.",
   terms: "upgrade release version",
 };
-export const folderRows: Field = {
-  kind: "switch",
-  id: "twoLineFolderRows",
-  title: "Two-line folder rows",
-  description: "Show folder threads on two lines: the title, then its project details.",
-};
+
+
+export const threadExtras: Field[] = [
+  {
+    kind: "switch",
+    id: "reuseModel",
+    title: "Reuse model and effort",
+    description: "Keep the current model and effort when no defaults are set for the same provider.",
+  },
+  {
+    kind: "switch",
+    id: "reuseTabs",
+    title: "Keep editor tabs",
+    description: "Bring the current files into each new thread.",
+  },
+  {
+    kind: "switch",
+    id: "generateTitles",
+    title: "Generate thread titles",
+    description:
+      "Write a title from the first message of a new thread. When off, the start of the message is the title.",
+  },
+];
 
 export const allFields: Field[] = [
+  ...threadExtras,
   ...Object.values(pages).flatMap((page) =>
     page.flatMap(({ fields, advanced = [] }) => [...fields, ...advanced]),
   ),
+  providerUpdates,
   healthCheck,
   compactIdle,
-  ...background,
+  providerChecks, continueAfterRestart, keepAwake, outsideUsage,
   autoUpdate,
-  folderRows,
+  ...labs,
 ];
 
 /** Whether a row belongs on the page for the current app and scope. */
@@ -1226,19 +1452,44 @@ const result = (page: Page, group: string, field: Field): Result => ({
   id: field.id,
   title: field.title,
   when: field.when,
-  texts: [group, field.description, ...("options" in field ? Object.values(field.options) : [])],
+  texts: [
+    group,
+    field.description,
+    ...Object.values(field.descriptions ?? {}),
+    ...("options" in field ? Object.values(field.options) : []),
+  ],
   terms: field.terms,
 });
 export const searchItems: Result[] = [
+  ...threadExtras.map(field => result("Projects", "Thread defaults", field)),
+  { page: "Browser", id: "browserDefaultProfile", title: "Default browser profile", terms: "new tab profile sign-ins cookies" },
+  {
+    page: "Devices",
+    id: "deviceMachines",
+    title: "Device sources",
+    terms:
+      "device hosts ssh remote mac mini identity key connection eas expo cloud simlock pool gateway local simulators",
+  },
+  {page:"Devices",id:"localSimulators",title:"Local simulators",terms:"simulator support xcode android studio sdk avd runtime"},
   ...Object.entries(pages).flatMap(([page, groups]) =>
     groups.flatMap(({ title, fields, advanced = [] }) =>
       [...fields, ...advanced].map((field) => result(page as Page, title, field)),
     ),
   ),
+  result("Providers", "Advanced", providerUpdates),
   result("Providers", "Advanced", healthCheck),
   result("Providers", "Advanced", compactIdle),
-  ...background.map((field) => result("Maintenance", "Background activity", field)),
-  result("Labs", "Labs", folderRows),
+  result("Maintenance", "Updates", autoUpdate),
+  result("Providers", "Advanced", outsideUsage),
+  result("Maintenance", "Updates", providerChecks),
+  result("Maintenance", "Updates", continueAfterRestart),
+  result("Maintenance", "Background activity", keepAwake),
+  {page:"Maintenance", id:"backgroundProfile", title:"Background activity", terms:"balanced battery saver performance advanced shared policy Git fetch interval power monitor idle host client locked low power provider health"},
+  {page:"Maintenance", id:"browserArtifactsAfterDays", title:"Delete old browser artifacts", terms:"storage retention cleanup captures recordings days"},
+  {page:"Maintenance", id:"logsAfterDays", title:"Delete old rotated logs", terms:"storage retention cleanup days"},
+  {page:"Maintenance", id:"cleanup", title:"Delete now", terms:"storage cleanup last run results removed kept failed"},
+  {page:"Maintenance", id:"agentFeedback", title:"Agent feedback", terms:"automatic when I ask diagnostics reports"},
+  ...labs.map((field) => result("Labs", "Beta", field)),
   { page: "Appearance", id: "mode", title: "Color scheme", terms: "system light dark" },
   {
     page: "Appearance",
@@ -1273,7 +1524,7 @@ export const searchItems: Result[] = [
   {
     page: "Providers",
     id: "quota-add",
-    title: "Quota sources",
+    title: "Usage sources",
     terms: "usage limits hub cliproxyapi http endpoint management key token accounts",
   },
   {
@@ -1295,11 +1546,12 @@ export const searchItems: Result[] = [
     title: "Skills",
     terms: "add new write edit instructions import global claude codex SKILL.md markdown",
   },
+  { page: "Keybindings", id: "keybindings", title: "Keybindings", terms: "keyboard shortcuts hotkeys commands bindings json" },
   ...commandIds.map((id) => ({
-    page: "Hotkeys" as const,
+    page: "Keybindings" as const,
     id: "key-" + id,
     title: commands[id].title,
-    terms: "keyboard keybindings shortcuts " + commands[id].rules.map(({ key }) => key).join(" "),
+    terms: id + " keyboard keybindings shortcuts " + commands[id].rules.map(({ key }) => key).join(" "),
   })),
   {
     page: "Projects",
@@ -1311,7 +1563,13 @@ export const searchItems: Result[] = [
     page: "Source control & issues",
     id: "git",
     title: "Git",
-    terms: "version control installed rescan",
+    terms: "version control installed rescan source control providers",
+  },
+  {
+    page: "Source control & issues",
+    id: "jj",
+    title: "Jujutsu",
+    terms: "jj version control",
   },
   {
     page: "Source control & issues",
@@ -1323,7 +1581,7 @@ export const searchItems: Result[] = [
     page: "Source control & issues" as const,
     id: "forge-" + id,
     title: services[id].name,
-    terms: "account sign in token issues " + services[id].offers,
+    terms: "account sign in token issues issue trackers source control providers " + services[id].offers,
   })),
   {
     page: "Source control & issues",
@@ -1331,48 +1589,62 @@ export const searchItems: Result[] = [
     title: "Cursor Origin",
     terms: "origin CLI account sign in pull requests rescan",
   },
-  { page: "Environments", id: "local", title: "Local environment", terms: "machine providers" },
+  { page:"Environments",id:"local",title:"Local environment", terms:"turn off on disable enable local server agents remote only restart",when:({desktop})=>desktop },
+  { page:"Environments",id:"remote-environments",title:"Environments",terms:"add pair backend host code ssh config agent tunnel saved w connect map routes" },
+  { page:"Environments",id:"linked-environments",title:"Linked environments",terms:"link peer another machine vps agents work there handoff pairing code" },
+  { page:"Environments",id:"load-balancing",title:"Load balancing",terms:"automatic machine resources cpu memory capacity preference weight shared projects" },
+  { page:"Environments",id:"pull-request-routing",title:"Pull request sharing",terms:"routing trusted credentials permissions read actions source control" },
+  ...[
+    ["all-clients", "Clients on every environment", "authorized devices browsers sessions revoke pairing create link sign out"],
+    ["connections-environment", "This machine", "environment icon rename pin permissions version"],
+    ["network-access", "Network access", "expose backend remote pairing LAN interface host"],
+    ["tailscale-https", "Tailscale HTTPS", "serve magicdns endpoint port"],
+    ["wsl-backend", "WSL backend", "windows linux distro"],
+    ["w-connect", "W Connect", "tunnel relay cloud other devices remote"],
+    ["hold-webhooks-while-offline","Hold webhooks while offline","automations relay queue mailbox"],
+    ["mcp-url", "MCP URL", "outside agents Claude Codex address copy"],
+    ["connect-device-approval", "Require approval for new devices", "join requests discovery"],
+    ["publish-agent-activity", "Publish agent activity", "phone alerts push notifications mobile"],
+    ["preview-tunnel", "Preview tunnel", "dev servers port forwarding browser localhost"],
+  ].map(([id,title,terms]) => ({page: "Sharing & access" as const, id,title,terms})),
   { page: "Maintenance", id: "diagnostics", title: "Diagnostics", terms: "status refresh CLI" },
   {
-    page: "Maintenance",
+    page: "Diagnostics",
     id: "storage",
     title: "Storage",
     terms: "disk space size clean up clear delete compact database log temporary files secrets",
   },
   {
-    page: "Maintenance",
+    page: "Diagnostics",
     id: "report",
     title: "Diagnostics report",
     terms: "report a problem logs events errors copy save export",
   },
   {
-    page: "Maintenance",
+    page: "Diagnostics",
     id: "resources",
     title: "Memory and CPU",
     terms: "resource history usage over time ram processor load chart",
   },
   {
-    page: "Maintenance",
+    page: "Diagnostics",
     id: "processes",
     title: "Processes",
     terms: "stop end kill process task manager cpu memory pid",
   },
-  {
-    page: "Labs",
-    id: "folders",
-    title: "Boring sidebar",
-    terms: "group threads into project folders",
-  },
-  { page: "About", id: "about", title: "Version", terms: "about W Code" },
-  { page: "About", id: "update", title: "Updates", terms: "upgrade new version release restart" },
-  { page: "About", id: "setup", title: "Welcome page", terms: "setup first run agents sign in" },
-  { page: "About", id: "licenses", title: "Open source licenses", terms: "legal notices" },
-  { page: "Archive", id: "archive", title: "Archived threads", terms: "restore delete" },
+  { page: "About", id: "update", title: "Version", terms: "about W Code check for updates download install upgrade release restart" },
+  { page: "About", id: "update-track", title: "Update track", terms: "release channel stable latest nightly prerelease", when: ({desktop,updates}) => desktop || !!updates },
+  { page: "About", id: "cli-command", title: "w-code command", terms: "cli terminal shell path install command line", when: ({cliCommand}) => !!cliCommand },
+  { page: "About", id: "mobile-app", title: "Mobile app", terms: "phone tablet iPhone iPad iOS Android App Store Google Play QR" },
+  { page: "About", id: "setup", title: "Welcome page", terms: "onboarding setup first run getting started agents import projects sign in", when: ({paired}) => !paired },
+  { page: "About", id: "privacy-policy", title: "Privacy policy", terms: "legal telemetry analytics usage data tracking opt out" },
+  { page: "About", id: "licenses", title: "Open source licenses", terms: "legal third-party notices" },
+  { page: "Archive", id: "archive", title: "Archived threads", terms: "restore reopen deleted history projects unarchive" },
   {
     page: "Scheduled tasks",
     id: "tasks",
     title: "Scheduled tasks",
-    terms: "schedule timer recurring automation prompt daily weekly interval run now webhook url",
+    terms: "schedule timer recurring automation prompt daily weekly interval run now webhook url new task templates gate script coalesce delivery",
   },
   {
     page: "Scheduled tasks",
@@ -1387,7 +1659,7 @@ export const searchItems: Result[] = [
     terms: "workflow steps agents chain pipeline automation run stop result history",
   },
   {
-    page: "General",
+    page: "Diagnostics",
     id: "frontend",
     title: "Custom frontend",
     terms:
@@ -1395,22 +1667,28 @@ export const searchItems: Result[] = [
     when: ({ desktop }) => desktop,
   },
   {
-    page: "General",
+    page: "Diagnostics",
     id: "frontend-window",
     title: "Separate frontend window",
     terms: "desktop index.html custom",
     when: ({ desktop }) => desktop,
   },
 ];
-export function searchSettings(query: string, context: Omit<Context, "scope">) {
+export function searchSettings(query: string, context: Omit<Context, "scope"> & { scope?: Scope }) {
   const words = lower(query.trim().normalize("NFC")).split(/\s+/);
   return searchItems
     .filter((item) => {
+      if (item.page === "Worktrees" && context.scope === "project" && item.id === "worktreeFolder") return false;
       const texts = [item.title, item.page, ...(item.texts ?? [])];
       const text = lower([...texts, ...texts.map(numbered), item.terms].join(" "));
       return (
         words.every((word) => text.includes(word)) &&
-        (item.when?.({ ...context, scope: "device" }) ?? true)
+        (item.id === "promptFont" ||
+          item.id === "terminalFont" ||
+          (item.when?.({
+            ...context,
+            scope: item.page === "Worktrees" ? context.scope ?? "device" : "device",
+          }) ?? true))
       );
     })
     .sort(

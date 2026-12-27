@@ -22,6 +22,7 @@ import { SearchField } from "./ui/TextField";
 export { FileIcon };
 
 type GlobalProps = {
+  reviewRequest?: import("./connect/JoinRequests").Review;
   panel: Panel;
   info: Info;
   state: State;
@@ -191,7 +192,7 @@ export function GlobalPanel(props: GlobalProps) {
     return info.remote?.device ? (
       <PairedDevice remote={info.remote} browser={!!info.browser} />
     ) : (
-      <ConnectPanel />
+      <ConnectPanel review={props.reviewRequest} />
     );
   return (
     <>

@@ -8,6 +8,19 @@ import { searchSettings } from "@w-code/web/settings/catalog";
 
 const builtin = (root: string) => root;
 
+test("the side thread destination persists across projects and resets to the panel", () => {
+  using db = new Database(":memory:");
+  const prefs = preferenceStore(db, builtin);
+  expect(resolvePreferences(prefs.read("A")).sideThreadOpenTarget).toBe("panel");
+  prefs.update("device", { sideThreadOpenTarget: "main" });
+  const reopened = preferenceStore(db, builtin);
+  expect(resolvePreferences(reopened.read("B")).sideThreadOpenTarget).toBe("main");
+  expect(() => reopened.update("device", { sideThreadOpenTarget: "invalid" as "main" })).toThrow();
+  expect(() => reopened.update("project", { sideThreadOpenTarget: "panel" }, "A")).toThrow();
+  reopened.update("device", { sideThreadOpenTarget: null });
+  expect(resolvePreferences(prefs.read("A")).sideThreadOpenTarget).toBe("panel");
+});
+
 test("both scopes start with a 13px editor and 14px chat and inherit device typography", () => {
   using db = new Database(":memory:");
   const prefs = preferenceStore(db, builtin);
@@ -118,7 +131,12 @@ test("setting search matches sections, descriptions and aliases and hides deskto
 });
 test("setting search only offers rows that are on screen", () => {
   const web = { desktop: false, mac: false, preferences: defaults };
-  expect(searchSettings("days of inactivity", web)).toEqual([]);
+  expect(
+    searchSettings("days of inactivity", {
+      ...web,
+      preferences: { ...defaults, autoSettleInactive: false },
+    }),
+  ).toEqual([]);
   const preferences = { ...defaults, autoSettleInactive: true };
   expect(searchSettings("days of inactivity", { ...web, preferences })[0].id).toBe("autoSettleDays");
 });
@@ -179,4 +197,102 @@ test("the host refuses values no control can produce", () => {
     commitInstructions: "One\n\ttwo",
   });
   expect(resolvePreferences(prefs.read("B")).generateTitles).toBeTrue();
+});
+
+test("automatic selection uses the first installed account enabled for the project", () => {
+  const previous = createThread("codex", { project: "A" });
+  const accounts = [
+    { id: "codex", provider: "codex" as const, installed: false, enabled: true },
+    { id: "work", provider: "codex" as const, installed: true, enabled: false },
+    { id: "claude", provider: "claude" as const, installed: true, enabled: true },
+  ];
+  const available = { accounts, limits: [] };
+  expect(freshThreadDefaults(previous, defaults, available).provider).toBe("claude");
+  const prefs = { ...defaults, providerOverrides: { work: true } };
+  expect(freshThreadDefaults(previous, prefs, available)).toMatchObject({
+    provider: "codex",
+    account: "work",
+  });
+});
+
+test("a provider restriction drops incompatible accounts and fallback models", () => {
+  const prefs = resolvePreferences({
+    policy: { organization: "Orbit", settings: {}, limits: { providers: ["claude"] } },
+    device: {
+      defaultProvider: "codex",
+      defaultAccount: "work",
+      textProvider: "codex",
+      textAccount: "work",
+      fallbackModel: { provider: "codex", model: "test", effort: "medium" },
+    },
+    project: {},
+  });
+  expect(prefs).toMatchObject({
+    defaultProvider: "claude",
+    defaultAccount: "",
+    textProvider: "claude",
+    textAccount: "",
+    fallbackModel: null,
+  });
+});
+
+test("fallback applies only while a matching account and model are exhausted", () => {
+  const previous = createThread("codex", { project: "A" });
+  const fallbackModel = {
+    provider: "claude",
+    account: "work",
+    model: "sonnet",
+    effort: "medium",
+  } as const;
+  const prefs = {
+    ...defaults,
+    defaultProvider: "codex" as const,
+    codexModel: "gpt-test",
+    fallbackModel,
+  };
+  const accounts = [{ id: "work", provider: "claude" as const, enabled: true, installed: true }];
+  const window = { label: "Weekly", usedPercent: 100, resetsAt: 200 };
+  const primary = { provider: "codex" as const, checkedAt: 90, windows: [window] };
+  const availability = { now: 100, accounts, limits: [primary] };
+  const fresh = (input: Parameters<typeof freshThreadDefaults>[2]) =>
+    freshThreadDefaults(previous, prefs, input);
+  expect(fresh(availability)).toMatchObject(fallbackModel);
+  expect(fresh({ ...availability, now: 200 }).provider).toBe("codex");
+  expect(fresh({ ...availability, accounts: [] }).provider).toBe("codex");
+  expect(fresh({ ...availability, limits: [{ ...primary, account: "other" }] }).provider).toBe("codex");
+  expect(
+    fresh({
+      ...availability,
+      limits: [{ ...primary, windows: [{ ...window, label: "Session · Another model" }] }],
+    }).provider,
+  ).toBe("codex");
+  expect(fresh({ ...availability, limits: [primary, { ...primary, ...fallbackModel }] }).provider).toBe(
+    "codex",
+  );
+  expect(
+    freshThreadDefaults(previous, { ...prefs, providerOverrides: { work: false } }, availability)
+      .provider,
+  ).toBe("codex");
+});
+
+test("Threads settings are searchable and stored at their intended scope", () => {
+  using db = new Database(":memory:");
+  const store = preferenceStore(db, builtin);
+  const fallbackModel = { provider: "claude", model: "haiku", effort: "low" } as const;
+  store.update("device", { ghqCloneLayout: true, fallbackModel });
+  store.update("project", { streaming: "turn" }, "A");
+  expect(resolvePreferences(store.read("A"))).toMatchObject({
+    ghqCloneLayout: true,
+    fallbackModel,
+    streaming: "turn",
+  });
+  expect(resolvePreferences(store.read("B")).streaming).toBe("paragraph");
+  expect(() => store.update("project", { fallbackModel }, "A")).toThrow();
+  expect(() =>
+    store.update("device", { fallbackModel: { ...fallbackModel, model: "--bad" } }),
+  ).toThrow();
+  for (const query of ["ghq", "fallback model", "resume after usage limits", "response streaming"])
+    expect(searchSettings(query, { desktop: false, mac: false, preferences: defaults })[0].page).toBe(
+      "Threads",
+    );
 });

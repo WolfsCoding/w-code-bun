@@ -14,6 +14,7 @@ import { roleGroups } from "@w-code/themes";
 import { permissionOptions } from "../src/chat/permissions";
 import type { Messages } from "../src/i18n";
 import { allFields, groups, pages, searchItems, sections } from "../src/settings/catalog";
+import { examples, hints } from "../src/tasks/examples";
 import { deliveryLabels, outcomes } from "../src/tasks/model";
 
 const root = join(import.meta.dir, "../../..");
@@ -25,6 +26,7 @@ function tableTexts() {
   const fields = allFields.flatMap((field) => [
     field.title,
     field.description,
+    ...(field.resetLabel ? [field.resetLabel] : []),
     ...("options" in field ? Object.values(field.options) : []),
     ...("zero" in field && field.zero ? [field.zero] : []),
     ...(field.kind === "number" ? [field.unit] : []),
@@ -51,6 +53,10 @@ function tableTexts() {
       title,
       ...fields.map(({ label }) => label),
     ]),
+    "tasks/examples.ts": [
+      ...examples.flatMap(({ title, prompt, badge }) => [title, prompt, badge]),
+      ...hints.flatMap(({ title, description }) => [title, description]),
+    ],
     "tasks/model.ts": [...Object.values(outcomes), ...Object.values(deliveryLabels)],
     "forges/services.ts": Object.values(services).map(({ offers }) => offers),
     "preferences/rowLayout.ts": [...Object.values(rowItems), ...Object.values(rowLineNames)],

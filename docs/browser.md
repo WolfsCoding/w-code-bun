@@ -13,7 +13,14 @@ Use the globe in the rail or **Ctrl+Shift+J** to open web pages beside a thread'
 | Next, previous match           | Enter, Shift+Enter                   |
 | Zoom in, zoom out, actual size | Ctrl++, Ctrl+-, Ctrl+0 or Ctrl+wheel |
 
-**Settings → Open links in** chooses where links of the conversation open. Ctrl-click uses the other place. **Settings → General → Built-in browser** has the search engine for words in the address field, and the page size, zoom and appearance a new tab starts with. A search page of your own needs `%s` where the words go.
+Open **Settings → Browser** to choose how you and agents use the browser.
+
+- **Agent access** lets you turn browser tools on or off for all projects or override the choice in one project.
+- **Browsing** lets you choose a default profile, where chat and terminal links open, and whether to show a floating preview when an agent opens a page or device or you close its panel. Ctrl-click or ⌘-click opens links in your system browser. A custom search URL needs `%s` where the search terms go.
+- Expand **Advanced** to set the viewport, zoom and appearance for new tabs. Choose **Fill panel**, enter dimensions under **Responsive**, or pick a device and rotate it.
+- **Recordings** lets you choose a maximum of 30 or 60 fps and show key presses or highlight mouse presses. Both overlays start off. Password fields are excluded from the key overlay.
+
+Select **All projects** in the desktop app to edit device defaults. The search engine and agent access settings are also available on the web.
 
 The buttons beside the address mark up the page for the agent, add a picture of it to the message, record a video, set the page size, set light or dark, and show the console. A recording ends when you stop it or show another tab. It is an MP4 where the window can write one and a WebM otherwise, and is kept in `browser-recordings` in the profile folder.
 
@@ -54,7 +61,7 @@ An agent can open, read, click, type, wait and take pictures in its thread's tab
 The browser has its own cookies, shared by all threads. The arrow beside **New tab** opens two other kinds of tabs:
 
 - A **private tab** is not saved and not listed under recent pages. Private tabs share cookies that are only held in memory, and lose them with the last one.
-- A tab in a **profile** has the cookies and storage of that profile, kept in `browser-profiles` in the profile folder. **Manage profiles…** adds, renames and removes them. Each open profile runs a browser of its own.
+- A tab in a **profile** has the cookies and storage of that profile, kept in `browser-profiles` in the profile folder. Each open profile runs a browser of its own. In **Settings → Browser → Browser profiles**, add a blank profile or import selected sign-ins from Firefox or Zen. Use a profile’s menu to make it the default, clear its cookies and cache, or remove it. Clearing or removing a profile closes its tabs.
 
 Windows a page opens stay in its profile. An agent can use every tab of its thread, whichever kind it is.
 

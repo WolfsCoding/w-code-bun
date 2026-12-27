@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { Check, ChevronRight } from "@w-code/icons";
-import { shortcutText } from "../ui/shortcut";
+import { Keys } from "../ui/Keys";
 
 export type MenuItem = {
   label: string;
@@ -68,7 +68,6 @@ export function Menu({ menu, close }: { menu: MenuState; close: () => void }) {
           role={item.checked === undefined ? "menuitem" : "menuitemcheckbox"}
           aria-checked={item.checked}
           aria-keyshortcuts={item.shortcut?.replace("Ctrl", "Control")}
-          data-shortcut={item.shortcut && shortcutText(item.shortcut)}
           className={item.divider ? "tb-divided" : ""}
           data-destructive={item.destructive || undefined}
           disabled={item.disabled}
@@ -79,6 +78,7 @@ export function Menu({ menu, close }: { menu: MenuState; close: () => void }) {
         >
           <span className="tb-tick">{item.checked ? <Check /> : item.icon}</span>
           {item.label}
+          {item.shortcut && <Keys keys={item.shortcut} aria-hidden />}
           {item.sub && <ChevronRight />}
         </button>
       ))}

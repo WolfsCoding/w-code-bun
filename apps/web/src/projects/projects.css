@@ -385,10 +385,6 @@
   padding: 2px 8px;
   font-size: 12px;
 }
-.pj-shortcut {
-  color: var(--muted);
-  font-size: 12px;
-}
 .pref-control .pj-edit {
   min-height: 24px;
   width: 24px;
@@ -721,9 +717,6 @@
 }
 .workbench .pj-add-submit[aria-busy="true"] {
   padding-right: 9px;
-}
-.pj-add-submit kbd {
-  font-size: 11px;
 }
 .workbench .pj-add button[aria-disabled="true"] {
   cursor: default;

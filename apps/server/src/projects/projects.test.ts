@@ -935,6 +935,37 @@ test("a project's image is its picked file or the favicon in its folder, and nev
   expect(await image(pa.id, "huge.png")).toBeNull();
 });
 
+test("Archive can manage individual threads while their project stays hidden", async () => {
+  const { host, pb, b, state, loaded } = await pair();
+  state.threads.push(
+    { ...thread("restore", pb), archivedAt: 1, settled: true },
+    { ...thread("side", pb), parent: "tb", side: true },
+    { ...thread("child", pb), parent: "tb" },
+  );
+  Object.assign(state.threads[1], { settled: true, archivedAt: 2 });
+  await call(host, "persist", [state, loaded]);
+  const edit = (id: string, action: string) => [pb.id, id, action];
+  expect(await refusal(host, "editArchivedThread", edit("tb", "delete"))).toContain("project");
+  await call(host, "archiveProject", [pb.id]);
+  const { threads: index } = await call<{ threads: Thread[] }>(host, "archiveIndex");
+  expect(index.map((item) => item.id)).toEqual(["tb", "restore"]);
+  expect(index[0]).not.toHaveProperty("messages");
+  await call(host, "editArchivedThread", edit("restore", "unarchive"));
+  expect(await refusal(host, "editArchivedThread", edit("restore", "delete"))).toContain("thread");
+  await call(host, "editArchivedThread", edit("tb", "delete"));
+  expect(await call(host, "archiveIndex")).toMatchObject({ threads: [] });
+  expect((await call<Info>(host, "init")).projects[1].archived).toBeTrue();
+  await host.close();
+  const next = start();
+  const back = await call<AddedProject>(next, "restoreProject", [pb.id]);
+  expect(back.threads.map((item) => item.id)).toEqual(["restore", "child"]);
+  expect(back.threads[0].settled).toBeFalse();
+  expect(back.threads[0].archivedAt).toBeUndefined();
+  expect(back.threads[0].autoSettled).toBe(back.threads[0].updated);
+  expect(back.threads[1].parent).toBeUndefined();
+  expect(back.recovery?.[b]["notes.md"]).toEqual(unsaved("beta draft"));
+});
+
 test("an archived project keeps its row and files untouched and comes back with its threads", async () => {
   const { host, a, b, pa, pb, state, loaded } = await pair({ run: waiting });
   await call(host, "persist", [state, loaded]);

@@ -1,6 +1,7 @@
 // The lines, states and actions of a row follow T3 Code's SidebarThreadRow. See licenses/t3code.txt.
 import {
   Fragment,
+  useEffect,
   useState,
   type DragEvent,
   type MouseEvent,
@@ -8,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import {
+  Archive,
   Bell,
   Bot,
   CalendarClock,
@@ -78,6 +80,8 @@ type Props = {
   open: (e: MouseEvent) => void;
   options: (e: MouseEvent, snooze?: boolean) => void;
   action: (action: "Settled" | "Active" | "Wake") => void;
+  archive?: () => void;
+  confirmArchive?: boolean;
   /** Empties the message box. */
   discard: () => void;
   /** The button is pressed. Dragged on, it does the same to the rows it passes. */
@@ -176,6 +180,31 @@ function linesOf(variant: RowVariant, layout: RowLayout, filled: (item: RowItem)
   );
 }
 
+function ArchiveButton({ confirm, archive }: { confirm?: boolean; archive: () => void }) {
+  const [armed, arm] = useState(false);
+  useEffect(() => {
+    if (!armed) return;
+    const timer = setTimeout(() => arm(false), 3000);
+    return () => clearTimeout(timer);
+  }, [armed]);
+  return (
+    <button
+      data-tip
+      data-tip-side="right"
+      aria-label={armed ? "Confirm archive" : "Archive Thread"}
+      onBlur={() => arm(false)}
+      onPointerLeave={() => arm(false)}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") arm(false);
+        if (e.repeat && e.key === "Enter") e.preventDefault();
+      }}
+      onClick={() => (confirm && !armed ? arm(true) : archive())}
+    >
+      {armed ? <Check /> : <Archive />}
+    </button>
+  );
+}
+
 export function ThreadRow(p: Props) {
   const { row, project, variant, current, selected, now, busy, timeFormat } = p;
   const { name } = project;
@@ -194,8 +223,18 @@ export function ThreadRow(p: Props) {
   const { facts } = p;
   const shown = { thread: t, project, provider, facts };
   const items: Partial<Record<RowItem, ReactNode>> = {
-    ...rowItems(shown, p.links),
-    title: <span className={"subject tb-title clip" + (p.titling ? " titling" : "")}>{t.title}</span>,
+    ...rowItems(shown, p.links, p.layout),
+    title: (
+      <span
+        className={
+          "subject tb-title clip" +
+          (p.layout.wrapTitle ? " tb-wrap" : "") +
+          (p.titling ? " titling" : "")
+        }
+      >
+        {t.title}
+      </span>
+    ),
     time:
       draft && !row.label && section === "Active" && variant !== "outline" ? (
         <span className="tb-time" data-status="Draft">
@@ -292,6 +331,9 @@ export function ThreadRow(p: Props) {
             tipCards.set(node, <ThreadCard {...shown} {...{ origin, failed }} />);
           }}
           onClick={p.open}
+          onAuxClick={(e) => {
+            if (e.button === 1 && t.agent === "delegate") p.open(e);
+          }}
           draggable={!busy}
           onDragStart={p.drag}
           onKeyDown={(e) => {
@@ -341,15 +383,18 @@ export function ThreadRow(p: Props) {
       {!p.renaming && !busy && !(row.nested && ["Snoozed", "Settled"].includes(section)) && (
         <div className="tb-tools">
           {section === "Settled" ? (
-            <button
-              data-tip
-              data-tip-side="right"
-              aria-label="Un-settle Thread"
-              onPointerDown={(e) => p.sweep(e, "Active")}
-              onClick={() => p.action("Active")}
-            >
-              <History />
-            </button>
+            <>
+              {p.archive && <ArchiveButton confirm={p.confirmArchive} archive={p.archive} />}
+              <button
+                data-tip
+                data-tip-side="right"
+                aria-label="Un-settle Thread"
+                onPointerDown={(e) => p.sweep(e, "Active")}
+                onClick={() => p.action("Active")}
+              >
+                <History />
+              </button>
+            </>
           ) : section === "Snoozed" ? (
             <button
               data-tip

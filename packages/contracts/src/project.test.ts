@@ -56,9 +56,11 @@ test("only an icon of a known shape is saved, without anything else it carried",
 });
 
 test("actions are saved as one line commands, or not at all", () => {
-  const check = { id: "a", name: "Check", command: "bun run check", icon: "test", shortcut: "F5" };
+  const check = { id: "a", name: "Check", command: "bun run check", icon: "test", shortcut: "F5" } as const;
   const dev = { id: "b", name: "Dev", command: "bun dev", icon: "play", shortcut: "Ctrl+Alt+D" };
   expect(parseProjectActions([])).toEqual([]);
+  const conditional = { ...check, shortcutWhen: "threadOpen && !inputFocus" };
+  expect(parseProjectActions([conditional])).toEqual([conditional]);
   expect(parseProjectActions([{ ...check, name: " Check ", extra: 1 }, dev])).toEqual([
     { ...check, icon: "test" },
     { ...dev, icon: "play" },
@@ -70,6 +72,7 @@ test("actions are saved as one line commands, or not at all", () => {
     { command: "echo one\rrm two" },
     { icon: "rocket" },
     { shortcut: "" },
+    { shortcutWhen: "threadOpen &&" },
   ])
     expect(parseProjectActions([dev, { ...check, ...patch }])).toBeUndefined();
   for (const value of [null, {}, [null], ["bun dev"]])

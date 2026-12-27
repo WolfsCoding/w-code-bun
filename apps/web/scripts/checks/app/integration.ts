@@ -82,8 +82,8 @@ await withCleanup(async (defer) => {
     [".rail .selected", "background-color", "rgb(71, 73, 77)"],
     [".rail .selected", "color", "rgb(223, 225, 229)"],
     [".chat-log", "font-size", "14px"],
-    [".composer .cm-content", "font-size", "15px"],
-    [".composer", "border-radius", "15px"],
+    [".composer .cm-content", "font-size", "14px"],
+    [".composer", "border-radius", "16px"],
     [".tab.active", "background-color", "rgb(37, 54, 83)"],
   ] as const) {
     await checkStyle(selector, property, expected);
@@ -94,10 +94,10 @@ await withCleanup(async (defer) => {
   await checkMixedColor(".submit:disabled", "background-color", [223, 225, 229, 43]);
   await checkMixedColor(".thread .meta", "color", [223, 225, 229, 255]);
   await checkMixedColor(".tab.active", "border-top-color", [117, 170, 255, 97]);
-  await checkMixedColor(".chat-bubble", "background-color", [50, 58, 69, 255]);
-  await checkStyle(".chat-bubble", "border-radius", "12px 12px 3px");
-  await checkStyle(".chat-bubble", "padding", "8px 11px");
-  await checkStyle(".chat-bubble", "max-width", "92%");
+  await checkMixedColor(".chat-bubble", "background-color", [41, 42, 44, 255]);
+  await checkStyle(".chat-bubble", "border-radius", "16px");
+  await checkStyle(".chat-bubble", "padding", "12px");
+  await checkStyle(".chat-bubble", "max-width", "80%");
   await checkStyle(".subject", "font-weight", "500");
   await page.locator(".thread:not(.current)").first().hover();
   await checkStyle(".thread:not(.current):hover", "background-color", "rgba(255, 255, 255, 0.08)");

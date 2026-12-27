@@ -31,6 +31,7 @@ export function withLegacyDefaults(
       mode: state.theme === "light" ? "light" : "dark",
       darkTheme: state.theme === "dark" ? "dark" : "midnight",
     }),
+    boringSidebarEnabled: !!state.threadbar?.folders,
     fontSize: state.fontSize,
     wordWrap: state.wordWrap,
   };
@@ -38,13 +39,23 @@ export function withLegacyDefaults(
   for (const key of Object.keys(policy?.settings ?? {}) as (keyof Preferences)[]) delete legacy[key];
   return {
     device: { ...legacy, ...device },
+    keybindingsProblem: preferences?.keybindingsProblem,
     projects: preferences?.projects ?? {},
     shared: preferences?.shared,
   };
 }
 
-type Write = { scope: Scope; patch: PreferencePatch; project?: string };
-function applyWrite(snapshot: PreferenceSnapshot, { scope, patch, project }: Write): PreferenceSnapshot {
+type Write = {
+  scope: Scope;
+  patch: PreferencePatch;
+  project?: string;
+  complete?: (ok: boolean) => void;
+};
+function applyWrite(
+  snapshot: PreferenceSnapshot,
+  { scope, patch, project, complete }: Write,
+): PreferenceSnapshot {
+  if (complete) return snapshot;
   if (scope === "device")
     return { ...snapshot, device: applyPatch(pair(snapshot), scope, patch).device };
   if (project === undefined) return snapshot;
@@ -167,14 +178,18 @@ export function useSettings(
   const flush = Effect.fn("Settings.flush")(function* () {
     const queue = pending.current;
     while (queue.length) {
-      const { scope, patch, project } = queue[0];
+      const { scope, patch, project, complete } = queue[0];
       const write =
         project === undefined
           ? callEffect("preferences", scope, patch)
           : callEffect("preferences", scope, patch, project);
       yield* Effect.match(write, {
-        onSuccess: take,
+        onSuccess(latest) {
+          take(latest);
+          complete?.(true);
+        },
         onFailure(error) {
+          complete?.(false);
           setFailure("Could not save settings. " + String(error));
           report(error);
         },
@@ -214,6 +229,16 @@ export function useSettings(
     cssTrial,
     tryCss,
     setPreview,
+    keybindingsProblem: snapshot.keybindingsProblem,
+    // Keep the editor mounted with its draft until the host accepts the change.
+    saveBindings(bindings: Preferences["bindings"]) {
+      setFailure("");
+      return new Promise<boolean>((complete) => {
+        const queue = pending.current;
+        queue.push({ scope: "device", patch: { bindings }, complete });
+        if (queue.length === 1) runtime.runFork(flush());
+      });
+    },
     write,
     open,
     setOpen(value: boolean) {

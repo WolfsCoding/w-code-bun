@@ -56,7 +56,9 @@ const start = Effect.gen(function* () {
     // Install the host finalizers after the account, so the hosts close first.
     const hosts = Context.get(yield* Layer.build(DesktopHosts.layer), DesktopHosts);
     const updates =
-      policy?.limits.updates === false ? undefined : yield* openDesktopUpdates(profile, hosts.running);
+      policy?.limits.updates === false
+        ? undefined
+        : yield* openDesktopUpdates(profile, hosts.running, undefined, policy?.limits.allowNightly);
     if (updates) yield* updates.service.installAtStart;
     if (target.kind === "remote") {
       const control = yield* HostControl;

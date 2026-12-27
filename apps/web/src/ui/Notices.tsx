@@ -87,11 +87,13 @@ function NoticeCard({
 }
 
 export function Notices({
+  children,
   notices: { list, close },
   shown,
   asking,
   open,
 }: {
+  children?: React.ReactNode;
   notices: ReturnType<typeof useNotices>;
   /** The threads the user sees. News of them is no news. */
   shown: (string | undefined)[];
@@ -104,9 +106,10 @@ export function Notices({
       ({ thread, news }) => !!thread && (shown.includes(thread) || (news === "asks" && !asking(thread))),
     ),
   );
-  if (!list.length) return null;
+  if (!list.length && !children) return null;
   return (
     <div className="notices">
+      {children}
       {list.map((notice) => {
         const { id, thread } = notice;
         const remove = () => close((item) => item.id === id);

@@ -304,7 +304,7 @@ main.term-layout {
   gap: 8px;
   padding: 4px 8px;
 }
-.term-popup kbd {
+.term-popup .wc-keys {
   margin-left: auto;
   padding-left: 16px;
 }

@@ -395,10 +395,12 @@ try {
   await ui.footer("orbit").waitFor();
 
   // So does New Thread, which starts in the one project in scope.
-  const hint = "New Thread\nNew thread in current project: Shift+click (Ctrl+N)";
+  const hint = "New Thread\nNew thread in current project: Shift+click or";
   assert.equal(await create.getAttribute("data-tip"), hint);
   await create.hover();
-  await page.locator(".wc-tooltip:popover-open").getByText("Shift+click (Ctrl+N)").waitFor();
+  const shownTip = page.locator(".wc-tooltip:popover-open");
+  await shownTip.getByText("Shift+click or").waitFor();
+  assert.deepEqual(await shownTip.locator("kbd").allInnerTexts(), ["Ctrl", "N"]);
   await create.click();
   await ui.footer("comet").waitFor();
   assert.equal(await rowsOf("comet"), comets);

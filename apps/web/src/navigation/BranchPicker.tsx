@@ -29,7 +29,7 @@ import type { BranchAction, Branches, Repo } from "@w-code/contracts";
 import type { PullRef } from "@w-code/pulls/model";
 import { shownKey } from "@w-code/preferences/keys";
 import { ActionMenu, Popover, type MenuItem } from "../ui/popover";
-import { shortcutText } from "../ui/shortcut";
+import { Keys } from "../ui/Keys";
 import { useWorkspace } from "../app/workspace";
 import {
   branchRows,
@@ -62,7 +62,7 @@ type ActionRow = {
   icon?: ReactNode;
   label: string;
   count?: number;
-  hint?: string;
+  hint?: ReactNode;
   separated?: boolean;
   disabled?: boolean;
   run: () => void;
@@ -234,7 +234,7 @@ export function BranchPicker({
       icon: <GitCommitHorizontal />,
       label: "Commit…",
       count: repo.changes.length,
-      hint: shortcutText(shownKey("changes") ?? ""),
+      hint: <Keys keys={shownKey("changes")} />,
       run: () => {
         close();
         openChanges();

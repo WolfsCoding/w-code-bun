@@ -15,18 +15,20 @@ const pages = [
   "Appearance",
   "Chat",
   "Diffs & pull requests",
-  "Hotkeys",
+  "Keybindings",
   "SnapShots",
-  "Devices",
   "Providers",
   "Tools",
   "Threads",
+  "Browser",
+  "Devices",
   "Scheduled tasks",
   "Workflows",
   "Projects",
   "Source control & issues",
   "Worktrees",
   "Environments",
+  "Sharing & access",
   "Maintenance",
   "Labs",
   "About",
@@ -149,7 +151,7 @@ export async function everyPage(browser: Browser, shots?: string) {
         await settings(name);
         for (const more of await dialog.getByRole("button", { name: "Advanced" }).all())
           await more.click();
-        if (name === "Source control & issues") await dialog.getByText("Signed in as example").waitFor();
+        if (name === "Source control & issues") await dialog.locator("#pref-github").getByText("Authenticated as").waitFor();
         await page.evaluate(() => document.fonts.ready);
         // Grow until the whole page is on screen.
         const height = await dialog
@@ -210,7 +212,7 @@ export async function everyPage(browser: Browser, shots?: string) {
     await settings("Chat");
     await pick("Tool calls in chat", "hideAll");
     await flip("Screen reader window title");
-    await settings("Threads");
+    await settings("Threads", true);
     await pick("Reasoning effort", "high");
     await pick("Response streaming", "paragraph");
     const options = dialog.getByRole("group", { name: /^Snooze option/ });
@@ -218,14 +220,15 @@ export async function everyPage(browser: Browser, shots?: string) {
     await button("Add option").click();
     assert.equal(await options.count(), count + 1);
     const last = options.nth(count);
-    await choose(last.getByLabel("Snooze until"), "after");
-    await choose(last.getByLabel("Snooze unit"), "minutes");
-    await last.getByLabel("Snooze amount").fill("37");
-    await last.getByLabel("Snooze amount").press("Enter");
-    assert.equal(await label("Days of inactivity").count(), 0);
+    await choose(last.getByLabel("When"), "after");
+    await choose(last.getByLabel("Unit"), "minutes");
+    await last.getByLabel("Amount").fill("37");
+    await last.getByLabel("Amount").press("Enter");
     await flip("Auto-settle inactive threads");
-    await label("Days of inactivity").fill("14");
-    await label("Days of inactivity").press("Enter");
+    assert.equal(await label("Days of inactivity before auto-settle").count(), 0);
+    await flip("Auto-settle inactive threads");
+    await label("Days of inactivity before auto-settle").fill("14");
+    await label("Days of inactivity before auto-settle").press("Enter");
     await close();
 
     // The quiet thread went to Settled. Its row offers to bring it back.
@@ -266,7 +269,10 @@ export async function everyPage(browser: Browser, shots?: string) {
     await page.locator(".xterm-rows").waitFor({ state: "detached" });
 
     await settings("Diffs & pull requests");
+    assert.equal(await valueOf(label("Diff layout")), "stacked");
+    assert.equal(await valueOf(label("Default diff file state")), "collapsed");
     await pick("Diff layout", "split");
+    await pick("Default diff file state", "expanded");
     await pick("Default diff file state", "collapsed");
     await close();
     await title("Source Control").click();
@@ -284,7 +290,7 @@ export async function everyPage(browser: Browser, shots?: string) {
     const hint = page.getByText("Show Whitespace Differences", { exact: true });
     await hint.waitFor();
     await settings("Diffs & pull requests");
-    await flip("Hide whitespace changes");
+    await flip("Hide whitespace changes by default");
     await close();
     await hint.waitFor({ state: "detached" });
     await title("Stacked diff view").click();
@@ -293,9 +299,10 @@ export async function everyPage(browser: Browser, shots?: string) {
 
     await settings("Maintenance");
     const behind = page.getByLabel("1 behind", { exact: true }).first();
-    assert.equal(await behind.count(), 0);
-    await label("Git fetch interval").fill("1");
-    await label("Git fetch interval").press("Enter");
+    await choose(label("Background activity"), "advanced");
+    await label("Git fetch interval in seconds").fill("1");
+    await label("Git fetch interval in seconds").press("Enter");
+    await button("Done").click();
     await behind.waitFor();
 
     await settings("Providers");
@@ -316,7 +323,10 @@ export async function everyPage(browser: Browser, shots?: string) {
     await label("Worktree location").press("Enter");
     await label("Branch prefix").fill("team/");
     await label("Branch prefix").press("Enter");
-    await flip("Start from remote");
+    const fromRemote = "Start new worktrees from remote by default";
+    assert.equal(await isOn(fromRemote), true);
+    await flip(fromRemote);
+    await flip(fromRemote);
     await close();
     await title("Manage Worktrees").click();
     await page.locator(".wt-new").click();
@@ -336,11 +346,12 @@ export async function everyPage(browser: Browser, shots?: string) {
     await page.getByRole("banner").getByRole("button", { name: "Branch: team/tags" }).waitFor();
 
     await settings("Labs");
-    await flip("Boring sidebar");
+    await flip("Boring sidebar (group by project)");
     await flip("Two-line folder rows");
     await page.locator(".threadbar .tb-group").first().waitFor();
 
     await settings("About");
+    await button("View licenses").click();
     await dialog.getByText("T3 Code", { exact: true }).click();
     await dialog.locator("details[open] pre").getByText("Permission is hereby granted").waitFor();
 
@@ -382,23 +393,25 @@ export async function everyPage(browser: Browser, shots?: string) {
       await on("Screen reader window title");
       await settings("Diffs & pull requests");
       await value("Diff layout", "stacked");
-      await on("Hide whitespace changes", false);
+      await on("Hide whitespace changes by default", false);
       await value("Default diff file state", "collapsed");
       await settings("Providers");
       await value("Health check interval", "900");
-      await settings("Threads");
+      await settings("Threads", true);
       await value("Reasoning effort", "high");
       await value("Response streaming", "paragraph");
-      await value("Days of inactivity", "14");
-      assert.equal(await label("Snooze amount").last().inputValue(), "37");
+      await value("Days of inactivity before auto-settle", "14");
+      await dialog.getByText(/Menu now:.*37 minutes/).waitFor();
       await settings("Worktrees");
       await value("Worktree location", folder);
       await value("Branch prefix", "team/");
-      await on("Start from remote");
+      await on(fromRemote);
       await settings("Maintenance");
-      await value("Git fetch interval", "1");
+      await button("Configure advanced background activity").click();
+      await value("Git fetch interval in seconds", "1");
+      await button("Done").click();
       await settings("Labs");
-      await on("Boring sidebar");
+      await on("Boring sidebar (group by project)");
       await on("Two-line folder rows");
       await settings("Archive");
       await dialog.getByText("No archived threads", { exact: true }).waitFor();

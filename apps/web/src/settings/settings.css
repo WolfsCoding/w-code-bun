@@ -1,3 +1,39 @@
+.pref-modal button.telemetry-link {
+  display: inline;
+  padding: 0;
+  min-height: 0;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  color: inherit;
+}
+#pref-telemetryTier.pref-tall > .pref-control {
+  flex-basis: auto;
+}
+.telemetry-hosts, .telemetry-peer {
+  display: flex;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.telemetry-hosts {
+  flex-direction: column;
+  align-items: flex-start;
+}
+.telemetry-peer {
+  align-items: center;
+}
+.quit-hint {
+  inset: 22% 0 auto;
+  margin: 0 auto;
+  padding: 16px 32px;
+  border: none;
+  border-radius: 100px;
+  background: var(--fg);
+  color: var(--bg);
+  font-size: 24px;
+  font-weight: 700;
+  box-shadow: 0 12px 24px #0003;
+  pointer-events: none;
+}
 .workbench[data-reduced-motion="true"] * {
   animation: none !important;
   transition: none !important;
@@ -285,6 +321,12 @@
   color: var(--muted);
   border-radius: 0 0 11px 11px;
 }
+[data-page="Chat"] .pref-advanced {
+  min-height: 40px;
+  font-size: 12px;
+  font-weight: 500;
+  gap: 6px;
+}
 .pref-advanced[aria-expanded="true"] {
   border-radius: 0;
 }
@@ -478,27 +520,7 @@
 .pref-modal .pref-shells .pref-control .wc-field {
   width: 100%;
 }
-.pref-machines,
-.pref-machines > div {
-  width: 100%;
-}
-.pref-machines .pref-control {
-  display: grid;
-  grid-template-columns: 1fr 1.5fr auto auto;
-  align-items: start;
-}
-.pref-modal .pref-machines .pref-control .wc-field {
-  width: 100%;
-}
-.pref-modal .pref-machines > div > p {
-  margin: 4px 0 0;
-  padding: 0;
-  color: var(--muted);
-  overflow-wrap: anywhere;
-}
-.pref-modal .pref-machines > div > p[role="alert"] {
-  color: var(--negative);
-}
+
 .pref-table {
   overflow: hidden;
   background: var(--bg);
@@ -640,10 +662,18 @@
 .pref-links label {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 8px;
   cursor: pointer;
   padding: 4px 8px;
   border-radius: 5px;
+}
+.pref-links label svg {
+  color: var(--muted);
+  width: 14px;
+  height: 14px;
+}
+.pref-links label input {
+  margin-left: auto;
 }
 .pref-links label:hover {
   background: var(--hover);
@@ -694,15 +724,71 @@
 .pref-choice .wc-select {
   min-width: 176px;
 }
-#pref-notificationMode .wc-select {
-  width: 224px;
+@container (width >= 570px) {
+  :is(#pref-diffLayout, #pref-diffFiles) .wc-select {
+    width: 160px;
+    min-width: 0;
+  }
+  #pref-diffColors .wc-select {
+    min-width: 160px;
+  }
+}
+#pref-diffColors .wc-select::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-right: 12px;
+  border-radius: 50%;
+  background: var(--negative);
+  box-shadow: 12px 0 var(--positive);
+}
+#pref-diffColors .wc-select[value="orange-blue"]::before {
+  background: var(--diff-add);
+  box-shadow: 12px 0 var(--diff-del);
+}
+.pref-modal :is([data-page="General"], [data-page="Chat"], [data-page="Diffs & pull requests"], [data-page="Worktrees"], [data-page="Maintenance"]) .pref-row p {
+  max-width: 672px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--muted);
+}
+@media (min-width: 640px) {
+  .pref-modal :is([data-page="General"], [data-page="Chat"], [data-page="Diffs & pull requests"], [data-page="Worktrees"], [data-page="Maintenance"]) .pref-row .wc-switch[role] {
+    width: 30px;
+    height: 18px;
+    padding: 2px;
+  }
+  .pref-modal :is([data-page="General"], [data-page="Chat"], [data-page="Diffs & pull requests"], [data-page="Worktrees"], [data-page="Maintenance"]) .pref-row .wc-switch[role] > span {
+    width: 14px;
+    height: 14px;
+  }
+  .pref-modal :is([data-page="General"], [data-page="Chat"], [data-page="Diffs & pull requests"], [data-page="Worktrees"], [data-page="Maintenance"]) .pref-row .wc-switch[aria-checked="true"] > span {
+    translate: 12px;
+  }
+}
+@container (width >= 570px) {
+  :is(#pref-sendShortcut, #pref-followUpBehavior, #pref-sideThreadOpenTarget, #pref-fileLinks) .wc-select {
+    min-width: 0;
+    width: auto;
+  }
+  #pref-toolCalls .wc-select {
+    min-width: 160px;
+  }
+  #pref-announcements .wc-select {
+    min-width: 192px;
+  }
+  #pref-notificationMode .wc-select {
+    width: 224px;
+  }
+  [data-page="General"] .pref-row:not(#pref-projectOrder, #pref-notificationMode) .wc-select {
+    width: 160px;
+    min-width: 160px;
+  }
 }
 .pref-control .wc-field:not(:where(textarea, .wc-popover *)) {
   width: 210px;
   max-width: 100%;
-}
-.pref-filter {
-  margin-bottom: 12px;
 }
 .pref-scope,
 .pref-scope > span {
@@ -833,6 +919,9 @@
   .pref-control :is(.pref-choice, .pref-model, .wc-field) {
     width: 100%;
   }
+  .pref-links, .pref-links .pref-action {
+    width: 100%;
+  }
   .pref-control .wc-slider {
     min-width: 0;
     flex: 1;
@@ -925,4 +1014,32 @@
 .pref-rows [data-after]::after {
   left: auto;
   right: -5px;
+}
+
+/* Threads */
+.pref-modal #pref-addProjectFolder .wc-field { width: 288px; }
+.pref-modal #pref-autoSettleDays .wc-field { width: 96px; }
+.pref-modal #pref-streaming .wc-select { width: 224px; }
+.pref-modal [data-page="Threads"] .pref-control { min-width: 0; }
+.pref-modal [data-page="Threads"] .pref-control:has(.pj-model) { max-width: 55%; }
+.pref-modal #pref-titleInstructions .wc-field { max-width: 672px; }
+.pref-modal [data-page="Threads"] .pref-tall > .pref-control:empty { display: none; }
+.pref-modal [data-page="Threads"] .wc-switch[data-mixed] > span { transform: translateX(8px); }
+.pref-modal .pref-snooze { width: 100%; gap: 6px; }
+.pref-modal .pref-snooze .pref-control { width: 100%; gap: 8px; }
+.pref-modal .pref-snooze small { color: var(--muted); font-size: 12px; }
+.pref-modal .pref-snooze .pref-control small { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+.pref-modal .pref-snooze small span { color: var(--fg); margin-inline-end: 8px; }
+.pref-modal .pref-snooze .pref-choice .wc-select { min-width: 0; width: 128px; }
+.pref-modal .pref-snooze .pref-choice:not(:first-child) .wc-select { width: 112px; }
+.pref-duration { display: flex; align-items: center; border: 1px solid var(--line); background: var(--control); border-radius: 7px; }
+.pref-modal .pref-duration .wc-field { appearance: textfield; width: 68px; text-align: center; padding-inline: 0; background: transparent; border: 0; box-shadow: none; }
+.pref-duration input::-webkit-inner-spin-button { appearance: none; }
+.pref-modal .pref-duration button { width: 29px; justify-content: center; }
+.pref-modal .pref-duration:focus-within { outline: 1px solid var(--accent); }
+.pref-modal .pref-snooze .pref-action { background: transparent; border-color: transparent; }
+.pref-modal .pref-snooze .pref-action:hover { background: var(--hover); }
+.pref-modal .pref-snooze .pref-action[aria-disabled] { opacity: .5; }
+@media (max-width: 720px) {
+  .pref-modal #pref-addProjectFolder .wc-field, .pref-modal #pref-streaming .wc-select { width: 100%; }
 }

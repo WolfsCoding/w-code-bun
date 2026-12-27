@@ -1,13 +1,14 @@
-import { useEffect, useState, type ComponentProps, type ReactNode } from "react";
-import { ChevronDown, ChevronRight, Undo2 } from "@w-code/icons";
+import { SourceModel } from "./SourceModel";
+import { Button } from "../ui/Button";
+import { useState, type ComponentProps, type ReactNode } from "react";
+import { Minus, Plus, ChartNoAxesColumn, ChevronDown, ChevronRight, CircleDot, GitPullRequest, Undo2 } from "@w-code/icons";
 import {
   type PreferencePatch,
   type Preferences,
   type Scope,
   accountPattern,
   baseline,
-  fontPattern,
-  isTextApi,
+
   modelPattern,
   ranges,
   resolvePreferences,
@@ -16,11 +17,13 @@ import {
   textModels,
 } from "@w-code/preferences";
 import type { Access } from "@w-code/agents/access";
-import { cliProviders, providerNames } from "@w-code/agents/providers";
+import { permissionModes } from "../chat/permissions";
+import { pastedPath } from "../projects/paths";
+import { DefaultModel, defaultModelKeys } from "./DefaultModel";
+import { ThreadNumber } from "./ThreadNumber";
 import { validSearchUrl } from "@w-code/browser/types";
-import { allowsAccess, allowsProvider, isDecided } from "@w-code/policy";
-import type { TextApi } from "@w-code/contracts";
-import { call } from "../app/api";
+import { ViewportControl } from "../browser/ViewportControl";
+import { allowsAccess, isDecided } from "@w-code/policy";
 import { t } from "../i18n";
 import { Held, ManagedBy, usePolicy } from "../policy/Managed";
 import { Checkbox } from "../ui/Checkbox";
@@ -32,11 +35,14 @@ import type { Field, TextKey } from "./catalog";
 import type { SettingsController } from "./preferences";
 import { enableAlerts } from "./notifications";
 import { SnapShotKey } from "./SnapShotKey";
-import { DeviceMachines } from "./DeviceMachines";
+
 import { DefaultShell, ShellEditor } from "./Shells";
 import { NestingPatterns } from "./NestingPatterns";
-import { RowLayoutEditor } from "./RowLayout";
-import { SnoozeEditor } from "./Snooze";
+import {RowLayoutDialog} from "./RowLayout";
+import {DetailPicker} from "../threads/DetailOptions";
+import {channel} from "../threadbar/Stage";
+import { FontInput, FontPreview, PanelPreview } from "./AppearancePreviews";
+import { sameSnoozes, SnoozeEditor } from "./Snooze";
 
 export function Group({
   title,
@@ -69,6 +75,8 @@ export function Row({
   description,
   reset,
   resetTip = t("Reset to default"),
+  resetLabel,
+  unavailable,
   mark,
   below,
   children,
@@ -79,6 +87,8 @@ export function Row({
   description?: ReactNode;
   reset?: () => void;
   resetTip?: string;
+  resetLabel?: string;
+  unavailable?: string;
   /** Says where the value comes from, after the title. */
   mark?: ReactNode;
   /** Wider content under the row, such as a list editor. */
@@ -90,14 +100,15 @@ export function Row({
       {icon}
       {title}
       {reset && (
-        <button data-tip={resetTip} aria-label={t("Reset {title}", { title })} onClick={reset}>
+        <button data-tip={resetTip} aria-label={resetLabel ?? t("Reset {title}", { title })} onClick={reset}>
           <Undo2 />
         </button>
       )}
     </h3>
   );
   return (
-    <div id={"pref-" + id} tabIndex={-1} className={below ? "pref-row pref-tall" : "pref-row"}>
+    <div id={"pref-" + id} tabIndex={-1} className={below ? "pref-row pref-tall" : "pref-row"}
+      aria-disabled={unavailable ? true : undefined} data-tip={unavailable}>
       <div>
         {mark ? (
           <div className="pref-marked">
@@ -131,29 +142,33 @@ export function Choice({
   title,
   value,
   shown,
+  disabled,
+  hideIndicator,
+  align,
   options,
   select,
 }: {
   title: string;
   value: string;
   shown?: string;
+  disabled?: boolean;
+  hideIndicator?: boolean;
+  align?: "start" | "end";
   options: Record<string, string>;
   select: (value: string) => void;
 }) {
   return (
     <div className="pref-choice">
-      <Select label={title} {...{ value, shown }} options={Object.entries(options)} onChange={select} />
+      <Select label={title} {...{ value, shown, disabled, hideIndicator, align }} options={Object.entries(options)} onChange={select} />
     </div>
   );
 }
-function textProblem(id: TextKey, text: string) {
+export function textProblem(id: TextKey, text: string) {
   if (!text) return;
+  if (id === "addProjectFolder") return;
   if (id === "onePasswordAccount")
     return accountPattern.test(text) ? undefined : t("Enter an account that op account list shows.");
-  if (id === "browserSearchUrl")
-    return validSearchUrl(text)
-      ? undefined
-      : t("Enter a web address with %s where the words go, like https://example.com/?q=%s.");
+  if (id === "browserSearchUrl") return;
   if (id === "branchPrefix")
     return /^-|[\s~^:?*[\\]|\.\.|\/\//.test(text)
       ? t("Use characters that Git allows in a branch name.")
@@ -171,6 +186,8 @@ export function TextInput({
   save,
   options,
   width,
+  normalize,
+  maxLength = 1000,
 }: {
   label: string;
   value: string;
@@ -180,6 +197,8 @@ export function TextInput({
   save: (text: string) => void;
   options?: string[];
   width?: number;
+  normalize?: (previous: string, next: string) => string;
+  maxLength?: number;
 }) {
   const [draft, setDraft] = useState(value);
   const [saved, setSaved] = useState(value);
@@ -195,7 +214,7 @@ export function TextInput({
   };
   const input: ComponentProps<"input"> = {
     placeholder,
-    maxLength: 1000,
+    maxLength,
     style: { width },
     "aria-invalid": !!problem,
     onKeyDown(e) {
@@ -233,7 +252,8 @@ export function TextInput({
           aria-label={label}
           value={draft}
           spellCheck={false}
-          onChange={(e) => edit(e.target.value)}
+          dir={normalize ? "ltr" : undefined}
+          onChange={(e) => edit(normalize ? normalize(draft, e.target.value) : e.target.value)}
         />
       )}
       {problem && <small role="alert">{problem}</small>}
@@ -241,7 +261,7 @@ export function TextInput({
   );
 }
 /** Longer text that saves on blur and puts the saved value back on Escape. */
-function ProseInput({
+export function ProseInput({
   label,
   value,
   placeholder,
@@ -262,7 +282,7 @@ function ProseInput({
     <div>
       <TextArea
         aria-label={label}
-        rows={3}
+        rows={4}
         maxLength={4000}
         {...{ placeholder }}
         value={draft}
@@ -283,6 +303,7 @@ function ProseInput({
   );
 }
 export function NumberInput({
+  mixed,
   label,
   value,
   min,
@@ -290,6 +311,7 @@ export function NumberInput({
   save,
 }: {
   label: string;
+  mixed?: boolean;
   value: number;
   min: number;
   max: number;
@@ -298,7 +320,8 @@ export function NumberInput({
   return (
     <TextInput
       label={label}
-      value={String(value)}
+      value={mixed ? "" : String(value)}
+      placeholder={mixed ? t("Mixed") : undefined}
       width={72}
       check={(text) =>
         /^\d{1,9}$/.test(text) && +text >= min && +text <= max
@@ -313,7 +336,11 @@ export function NumberInput({
 export type ControlProps = { controller: SettingsController; scope: Scope };
 function Entries({ hidden, update }: { hidden: string[]; update: (hidden: string[]) => void }) {
   const [open, setOpen] = useState(false);
-  const links = { pullRequests: t("Pull requests"), issues: t("Issues"), usage: t("Usage") };
+  const links = [
+    ["pullRequests", t("Pull requests"), GitPullRequest],
+    ["issues", t("Issues"), CircleDot],
+    ["usage", t("Usage"), ChartNoAxesColumn],
+  ] as const;
   return (
     <div
       className="pref-links"
@@ -340,8 +367,9 @@ function Entries({ hidden, update }: { hidden: string[]; update: (hidden: string
       </button>
       {open && (
         <div>
-          {Object.entries(links).map(([id, title]) => (
+          {links.map(([id, title, Icon]) => (
             <label key={id}>
+              <Icon aria-hidden />
               {title}
               <Checkbox
                 checked={!hidden.includes(id)}
@@ -356,22 +384,6 @@ function Entries({ hidden, update }: { hidden: string[]; update: (hidden: string
     </div>
   );
 }
-
-// document.fonts.check accepts names it has never seen. A font that is really there
-// changes the width of a line next to at least one generic fallback.
-function fontAvailable(name: string) {
-  const context = document.createElement("canvas").getContext("2d");
-  if (!context) return true;
-  const width = (family: string) => {
-    context.font = "72px " + family;
-    return context.measureText("mmMWli10O@ ragged").width;
-  };
-  return ["monospace", "serif", "sans-serif"].some(
-    (generic) => width(`"${name}", ${generic}`) !== width(generic),
-  );
-}
-const codeFonts = ["Cascadia Code", "Cascadia Mono", "Consolas", "JetBrains Mono", "Menlo"];
-const textFonts = ["Inter", "Segoe UI", "Arial", "Georgia", "Verdana"];
 
 type ModelProps = { prefs: Preferences; update: (patch: PreferencePatch) => void };
 export const models = {
@@ -402,160 +414,61 @@ export function ModelInput({
     />
   );
 }
-function NewThreadModel({ prefs, update }: ModelProps) {
-  const policy = usePolicy();
-  const provider = prefs.defaultProvider;
-  const key = provider === "codex" ? "codexModel" : "claudeModel";
-  return (
-    <div className="pref-stack">
-      <Held when={isDecided(policy, "defaultProvider")}>
-        <Choice
-          title={t("Default provider")}
-          options={{
-            last: t("Last used"),
-            ...Object.fromEntries(
-              cliProviders
-                .filter((id) => allowsProvider(policy, id) || id === provider)
-                .map((id) => [id, providerNames[id]]),
-            ),
-          }}
-          value={provider}
-          select={(value) => update({ defaultProvider: value as Preferences["defaultProvider"] })}
-        />
-      </Held>
-      {(provider === "codex" || provider === "claude") && (
-        <Held when={isDecided(policy, key)}>
-          <ModelInput
-            title={provider === "codex" ? "Codex" : "Claude Code"}
-            provider={provider}
-            value={prefs[key]}
-            save={(model) => update({ [key]: model })}
-          />
-        </Held>
-      )}
-      <Held when={isDecided(policy, "effort")}>
-        <Choice
-          title={t("Reasoning effort")}
-          options={{
-            "": t("Default effort"),
-            low: t("Low"),
-            medium: t("Medium"),
-            high: t("High"),
-          }}
-          value={prefs.effort}
-          select={(value) => update({ effort: value as Preferences["effort"] })}
-        />
-      </Held>
-    </div>
-  );
-}
-
-function TextModel({ prefs, update }: ModelProps) {
-  const policy = usePolicy();
-  const [apis, setApis] = useState<TextApi[]>([]);
-  const off = !!policy?.limits.providers;
-  useEffect(() => {
-    if (off) return;
-    let active = true;
-    // Without the list the agents can still be chosen.
-    call("textApis").then(
-      (found) => active && setApis(found),
-      () => {},
-    );
-    return () => {
-      active = false;
-    };
-  }, [off]);
-  const chosen = prefs.textProvider;
-  const api = apis.find((item) => item.id === chosen);
-  // A generator that was removed leaves the thread's provider.
-  const provider = isTextApi(chosen) ? "thread" : chosen;
-  const shown = api ? [] : provider === "thread" ? (["codex", "claude"] as const) : [provider];
-  return (
-    <div className="pref-stack">
-      <Held when={isDecided(policy, "textProvider")}>
-        <Choice
-          title={t("Text generation provider")}
-          options={{
-            thread: t("The thread’s provider"),
-            codex: "Codex",
-            claude: "Claude Code",
-            ...Object.fromEntries(apis.map((item) => [item.id, `${item.label} · ${item.model}`])),
-          }}
-          value={api?.id ?? provider}
-          select={(value) => update({ textProvider: value as Preferences["textProvider"] })}
-        />
-      </Held>
-      {shown.map((id) => {
-        const key = id === "codex" ? "codexTextModel" : "claudeTextModel";
-        return (
-          <Held key={id} when={isDecided(policy, key)}>
-            <TextInput
-              label={t("{agent} text model", { agent: id === "codex" ? "Codex" : "Claude Code" })}
-              value={prefs[key]}
-              placeholder={textModels[id]}
-              options={[textModels[id], ...models[id]]}
-              check={checkModel}
-              save={(model) => update({ [key]: model })}
-            />
-          </Held>
-        );
-      })}
-    </div>
-  );
-}
-
-function GuideModel({ prefs, update }: ModelProps) {
-  const policy = usePolicy();
-  const provider = prefs.guideProvider;
-  const usual =
-    provider !== "text" &&
-    (prefs[provider === "codex" ? "codexTextModel" : "claudeTextModel"] || textModels[provider]);
-  return (
-    <div className="pref-stack">
-      <Held when={isDecided(policy, "guideProvider")}>
-        <Choice
-          title={t("Review guide provider")}
-          options={{ text: t("Same as other texts"), codex: "Codex", claude: "Claude Code" }}
-          value={provider}
-          select={(value) =>
-            update({ guideProvider: value as Preferences["guideProvider"], guideModel: "" })
-          }
-        />
-      </Held>
-      {provider !== "text" && usual && (
-        <Held when={isDecided(policy, "guideModel")}>
-          <TextInput
-            label={t("Review guide model")}
-            value={prefs.guideModel}
-            placeholder={usual}
-            options={[...new Set([usual, ...models[provider]])]}
-            check={checkModel}
-            save={(guideModel) => update({ guideModel })}
-          />
-        </Held>
-      )}
-    </div>
-  );
-}
 
 /** The settings one row edits. Font and model rows hold more than one. */
 export function fieldKeys(field: Field): (keyof Preferences)[] {
+  if (field.id === "browserSearch") return ["browserSearch", "browserSearchUrl"];
   if (field.kind === "font") return [field.id, field.size];
-  if (field.kind === "model") return ["defaultProvider", "effort"];
-  if (field.kind === "guideModel") return ["guideProvider", "guideModel"];
-  if (field.kind === "textModel") return ["textProvider", "codexTextModel", "claudeTextModel"];
+  if (field.kind === "model" && field.id === "defaultProvider") return [...defaultModelKeys];
+  if (field.id === "autoSettleInactive") return ["autoSettleInactive", "autoSettleDays"];
+  if (field.id === "commitStyle") return ["commitStyle", "commitInstructions", "pullInstructions"];
+  if (field.kind === "guideModel") return ["guideProvider", "guideModel", "guideAccount", "guideEffort"];
+  if (field.kind === "textModel") return ["textProvider", "textAccount", "textEffort", "codexTextModel", "claudeTextModel"];
   return [field.id];
 }
 
-export function FieldControl({ field, controller, scope }: ControlProps & { field: Field }) {
+export function FieldControl({
+  field,
+  controller,
+  scope,
+  unavailable,
+}: ControlProps & { field: Field; unavailable?: string }) {
   const { id } = field;
   const title = t(field.title);
+  const modifier = navigator.platform.startsWith("Mac") ? "⌘" : "Ctrl";
   const [warning, warn] = useState("");
+  const generalChoice =
+    ["notificationMode", "projectOrder", "language", "timeFormat", "confirmQuit"].includes(id);
+  const [requesting, setRequesting] = useState(false);
   const { stored } = controller;
   const prefs = resolvePreferences(stored, scope);
   const { policy } = stored;
   const base = baseline(policy);
+  let description = field.description;
+  if (scope === "project" && id === "defaultAutoPull")
+    description =
+      "Keeps this project's default branch current when the checkout has no local changes or commits.";
+  if (scope === "project" && id === "pullRequestMergeMethod")
+    description = "Pull requests in this project start with this method.";
+  if (id === "commitStyle" && prefs.commitStyle === "custom")
+    description = "Your instructions shape commit messages and pull request titles and descriptions.";
+  if (id === "commitStyle" && prefs.commitStyle === "conventional")
+    description = "Conventional Commit prefixes, with short pull request titles and descriptions.";
+  if (id === "agentBrowser" && scope === "project")
+    description =
+      "Allow agents in this project to use the shared browser. Applies when the agent session next starts.";
+  if (id === "environmentIdentificationMode") {
+    const custom = !!prefs.customThemes[controller.activeTheme.id];
+    const art = prefs.environmentIdentificationMode;
+    if (custom && (art.endsWith("-artwork") || (channel && art === "artwork")))
+      description = channel
+        ? "Only built-in themes show artwork, so this theme shows the version pill."
+        : "Only built-in themes show artwork.";
+    else if (channel) description = "Choose how Dev and Nightly environments are identified.";
+  }
+  if (id === "followUpBehavior") description = field.descriptions?.[prefs.sendShortcut] ?? description;
+  if (id === "sideThreadOpenTarget")
+    description = field.descriptions?.[prefs.sideThreadOpenTarget] ?? description;
   const shownKeys = fieldKeys(field);
   const decided = shownKeys.filter((key) => isDecided(policy, key));
   const keys = shownKeys.filter((key) => !decided.includes(key));
@@ -564,12 +477,28 @@ export function FieldControl({ field, controller, scope }: ControlProps & { fiel
     const other = resolvePreferences(member);
     return shownKeys.some((key) => !sameValue(other[key], prefs[key]));
   });
+  if (id === "defaultProvider") {
+    if (scope === "project") description = "Model for new threads in this project.";
+    else if (prefs.defaultProvider === "last")
+      description = "Default model for new threads, selected automatically. Projects can override it.";
+  }
+  if (id === "defaultAccess" && scope === "project")
+    description = "Permissions for new threads in this project.";
+  if (id === "threadStart" && scope === "project")
+    description = "Where new threads in this project start.";
+  if (id === "streaming") {
+    if (mixed) description = "The selected targets use different streaming modes.";
+    else if (prefs.streaming === "turn") description = "Text appears once the agent finishes its turn.";
+    else if (prefs.streaming === "live") description = "Show text as it arrives.";
+  }
   const changed = keys.some((key) =>
     scope === "project"
       ? members.some((member) => Object.hasOwn(member.project, key))
       : sharedKeys.has(key)
         ? Object.hasOwn(stored.device, key)
-        : !sameValue(prefs[key], base[key]),
+        : key === "snoozePresets"
+          ? !sameSnoozes(prefs[key], base[key])
+          : !sameValue(prefs[key], base[key]),
   );
   const suggested =
     scope === "project" &&
@@ -582,7 +511,11 @@ export function FieldControl({ field, controller, scope }: ControlProps & { fiel
     warn("");
     controller.write(scope, patch);
   };
-  const set = (value: Preferences[keyof Preferences]) => update({ [id]: value } as PreferencePatch);
+  const set = (value: Preferences[keyof Preferences]) => {
+    if (id === "autoSettleInactive" && typeof value === "boolean" && keys.includes("autoSettleDays"))
+      return update({ autoSettleInactive: value, autoSettleDays: 7 });
+    update({ [id]: value } as PreferencePatch);
+  };
   function reset() {
     // A saved default would still go before what a project suggests.
     const inherits = (key: keyof Preferences) => scope === "project" || sharedKeys.has(key);
@@ -591,11 +524,14 @@ export function FieldControl({ field, controller, scope }: ControlProps & { fiel
   async function select(value: string) {
     if (id === "notificationMode") {
       warn("");
+      setRequesting(true);
       try {
         await enableAlerts(value);
       } catch (error) {
         warn(error instanceof Error ? t(error.message) : String(error));
         return;
+      } finally {
+        setRequesting(false);
       }
     }
     set(value as Preferences[keyof Preferences]);
@@ -603,18 +539,147 @@ export function FieldControl({ field, controller, scope }: ControlProps & { fiel
   function control() {
     switch (field.kind) {
       case "switch":
-        return <Switch label={title} checked={prefs[field.id]} onChange={set} />;
-      case "choice":
+        return (
+          <Switch
+            label={
+              id === "composerContext"
+                ? t("Keep composer context visible in active threads")
+                : id === "providerUpdateChecks"
+                ? t("Check provider versions")
+                : id === "defaultAutoPull"
+                  ? t("Default automatic pull")
+                  : id === "reviewGuidesEnabled"
+                    ? t("Review guides")
+                    : id === "hideWhitespace"
+                      ? t("Hide whitespace changes by default")
+                      : title
+            }
+            checked={mixed ? false : prefs[field.id]}
+            mixed={mixed}
+            onChange={set}
+            disabled={!!unavailable || (id === "alertsWhenNeeded" && prefs.notificationMode === "off")}
+          />
+        );
+      case "details":
+        return <DetailPicker layout={prefs.threadDetails} save={set} />;
+      case "rowLayout":
+        return (
+          <RowLayoutDialog
+            layout={prefs.sidebarRowLayout}
+            save={set}
+            reset={changed ? reset : undefined}
+          />
+        );
+      case "viewport":
+        return <ViewportControl disabled={!!unavailable} value={prefs.browserSize} save={set} />;
+      case "numericChoice":
         return (
           <Choice
             title={title}
+            options={field.options}
+            value={String(prefs[field.id])}
+            hideIndicator
+            align="end"
+            disabled={!!unavailable}
+            shown={field.id === "browserZoom" ? prefs.browserZoom + "%" : undefined}
+            select={(value) => set(Number(value))}
+          />
+        );
+      case "choice":
+        if (id === "defaultAccess")
+          return (
+            <Select
+              align="end"
+              label={t("Default permissions")}
+              value={mixed ? "" : prefs.defaultAccess}
+              shown={mixed ? t("Mixed") : undefined}
+              options={(Object.keys(permissionModes) as Access[])
+                .filter((mode) => allowsAccess(policy, mode))
+                .map((mode) => {
+                  const { icon: Icon, label, description } = permissionModes[mode];
+                  return [
+                    mode,
+                    t(label),
+                    <Icon aria-hidden="true" />,
+                    { detail: t(description) },
+                  ] as const;
+                })}
+              onChange={select}
+            />
+          );
+        if (id === "environmentIdentificationMode" && channel) {
+          const other = channel === "Dev" ? "Nightly" : "Dev";
+          return (
+            <Choice
+              title={title}
+              value={prefs.environmentIdentificationMode}
+              options={{
+                artwork: t(channel === "Dev" ? "Dev artwork" : "Nightly artwork"),
+                [other.toLowerCase() + "-artwork"]: t(
+                  channel === "Dev" ? "Nightly artwork" : "Dev artwork",
+                ),
+                pill: t("Version pill"),
+                none: t("None"),
+              }}
+              select={select}
+            />
+          );
+        }
+        return (
+          <Choice
+            title={
+              id === "pullRequestMergeMethod"
+                ? t("Default pull request merge method")
+                : id === "threadStart"
+                  ? t("Default workspace")
+                  : title
+            }
+            disabled={requesting || !!unavailable}
+            hideIndicator={
+              generalChoice || id === "streaming" || id.startsWith("browser") || id === "diffLayout" || id === "diffFiles"
+            }
+            align={
+              id === "streaming" ||
+              id === "threadStart" ||
+              id.startsWith("browser") ||
+              generalChoice ||
+              [
+                "sendShortcut",
+                "followUpBehavior",
+                "sideThreadOpenTarget",
+                "fileLinks",
+                "toolCalls",
+                "announcements",
+                "environmentIdentificationMode",
+                "htmlPreviewWidth",
+                "chatWidth",
+                "effortDisplay",
+              ].includes(id) ||
+              id === "diffLayout" ||
+              id === "diffFiles" ||
+              id === "diffColors"
+                ? "end"
+                : "start"
+            }
             options={Object.fromEntries(
-              Object.entries(field.options)
-                .filter(([value]) => id !== "defaultAccess" || allowsAccess(policy, value as Access))
-                .map(([value, label]) => [value, t(label)]),
+              Object.entries(field.options).map(([value, label]) => [value, t(label, { modifier })]),
             )}
             value={mixed ? "" : prefs[field.id]}
-            shown={mixed ? t("Mixed") : undefined}
+            shown={
+              mixed
+                ? t("Mixed")
+                : id === "chatWidth" && prefs.chatWidth === "comfortable"
+                  ? t("Comfortable")
+                  : id === "htmlPreviewWidth" && prefs.htmlPreviewWidth === "chat"
+                    ? t("Match chat")
+                    : id === "effortDisplay" && prefs.effortDisplay === "word"
+                      ? t("Word")
+                      : id === "diffColors" && prefs.diffColors === "red-green"
+                        ? t("Red & green")
+                        : id === "diffLayout" && prefs.diffLayout === "auto"
+                          ? t("Automatic")
+                          : undefined
+            }
             select={select}
           />
         );
@@ -623,11 +688,13 @@ export function FieldControl({ field, controller, scope }: ControlProps & { fiel
         const [min, max] = ranges[field.id];
         return (
           <>
+            {id === "panelAnimations" && <PanelPreview />}
             <output>{value || !field.zero ? value + field.unit : t(field.zero)}</output>
             <Slider
               {...{ min, max, value }}
               step={field.step}
-              aria-label={title}
+              style={{ "--progress": (value - min) / (max - min) } as React.CSSProperties}
+              aria-label={id === "panelAnimations" ? t("Panel animation duration") : title}
               onChange={(e) => set(+e.target.value)}
             />
           </>
@@ -635,10 +702,36 @@ export function FieldControl({ field, controller, scope }: ControlProps & { fiel
       }
       case "number": {
         const [min, max] = ranges[field.id];
+        if (field.id === "autoSettleDays")
+          return <ThreadNumber label={title} value={prefs.autoSettleDays} max={max} save={set} />;
         return (
           <>
+            {field.step && (
+              <Button
+                size="icon-xs"
+                variant="outline"
+                aria-label={t("Decrease provider health check interval")}
+                disabled={prefs[field.id] <= min}
+                onClick={() => set(Math.max(min, prefs[field.id] - field.step!))}
+              >
+                <Minus />
+              </Button>
+            )}
             <NumberInput label={title} value={prefs[field.id]} {...{ min, max }} save={set} />
-            <span className="pref-unit">{t(field.unit)}</span>
+            {field.step && (
+              <Button
+                size="icon-xs"
+                variant="outline"
+                aria-label={t("Increase provider health check interval")}
+                disabled={prefs[field.id] >= max}
+                onClick={() => set(Math.min(max, prefs[field.id] + field.step!))}
+              >
+                <Plus />
+              </Button>
+            )}
+            <span className="pref-unit">
+              {t(field.unit === "seconds" && prefs[field.id] === 1 ? "second" : field.unit)}
+            </span>
           </>
         );
       }
@@ -649,27 +742,27 @@ export function FieldControl({ field, controller, scope }: ControlProps & { fiel
             value={prefs[field.id]}
             placeholder={t(field.placeholder)}
             check={(text) => textProblem(field.id, text)}
+            normalize={id === "addProjectFolder" ? pastedPath : undefined}
+            maxLength={field.id === "browserSearchUrl" ? 2048 : undefined}
             save={set}
           />
         );
       case "font": {
         const [min, max] = ranges[field.size];
-        const sizes = Array.from({ length: max - min + 1 }, (_, i) => min + i);
+        const bounds =
+          field.id === "terminalFont" ? [8, 20] : field.id === "codeFont" ? [10, 18] : [12, 20];
+        // Keep displaying any size saved by older builds.
+        const sizes = Array.from({ length: max - min + 1 }, (_, i) => min + i).filter(
+          (size) => (size >= bounds[0] && size <= bounds[1]) || size === prefs[field.size],
+        );
         return (
           <>
             <Held when={isDecided(policy, field.id)}>
-              <TextInput
+              <FontInput
                 label={title}
                 value={prefs[field.id]}
-                placeholder={t(field.placeholder)}
-                options={
-                  field.id === "interfaceFont" || field.id === "promptFont" ? textFonts : codeFonts
-                }
-                check={(text) =>
-                  text && (!fontPattern.test(text) || !fontAvailable(text))
-                    ? t("This font is not installed.")
-                    : undefined
-                }
+                placeholder={id === "promptFont" ? prefs.interfaceFont || "Inter" : t(field.placeholder)}
+                mono={id === "codeFont" || id === "terminalFont"}
                 save={set}
               />
             </Held>
@@ -689,11 +782,23 @@ export function FieldControl({ field, controller, scope }: ControlProps & { fiel
       case "entries":
         return <Entries hidden={prefs[field.id]} update={set} />;
       case "model":
-        return <NewThreadModel {...{ prefs, update }} />;
       case "textModel":
-        return <TextModel {...{ prefs, update }} />;
+        return (
+          <DefaultModel
+            {...{ prefs, mixed, update }}
+            kind={field.id}
+            setFavorites={(favoriteModels) => controller.write("device", { favoriteModels })}
+          />
+        );
       case "guideModel":
-        return <GuideModel {...{ prefs, update }} />;
+      case "writerModel":
+        return (
+          <SourceModel
+            guide={field.kind === "guideModel"}
+            {...{ prefs, update, mixed }}
+            setFavorites={(favoriteModels) => controller.write("device", { favoriteModels })}
+          />
+        );
       case "globalKey":
         return (
           <SnapShotKey
@@ -708,21 +813,56 @@ export function FieldControl({ field, controller, scope }: ControlProps & { fiel
   }
   return (
     <Row
-      {...{ id, title }}
+      {...{ id, title, unavailable }}
+      resetLabel={field.resetLabel && t(field.resetLabel)}
       description={
         <>
-          {warning || t(field.description)}
+          {warning || t(description, { modifier })}
+          {id === "browserSearchUrl" && !validSearchUrl(prefs.browserSearchUrl) && (
+            <span className="policy-note" role="status">
+              {t("Enter an http or https URL containing %s. Searches use DuckDuckGo until then.")}
+            </span>
+          )}
           {suggested && " " + t("The project’s w.json sets this.")}
           {mixed && " " + t("The checkouts of this project differ here.")}
           {policy && decided.length > 0 && <ManagedBy policy={policy} />}
         </>
       }
-      reset={changed ? reset : undefined}
+      reset={
+        !unavailable &&
+        changed &&
+        ![
+          "resumeAfterLimits",
+          "snoozeAfterLimits",
+          "autoSettleDays",
+          ...(scope === "project" ? [] : ["autoSettleKeepPulls"]),
+          "browserSearchUrl",
+          "browserRecordingShowKeyPresses",
+          "browserRecordingShowMousePresses",
+          "notificationMode",
+          "alertsWhenNeeded",
+          "notifications",
+          "hostRequestNotificationsEnabled",
+        ].includes(id)
+          ? reset
+          : undefined
+      }
       below={
-        field.kind === "rowLayout" ? (
-          <Held when={!keys.length}>
-            <RowLayoutEditor layout={prefs.sidebarRowLayout} save={set} />
+        id === "commitStyle" && prefs.commitStyle === "custom" ? (
+          <Held when={!keys.includes("commitInstructions")}>
+            <ProseInput
+              label={t("Custom commit and pull request instructions")}
+              value={mixed ? "" : prefs.commitInstructions || prefs.pullInstructions}
+              placeholder={t(
+                mixed
+                  ? "Mixed. Enter instructions to apply to all selected targets."
+                  : "Keep commit subjects under 60 characters. Keep pull request descriptions short and plain.",
+              )}
+              save={(commitInstructions) => update({ commitInstructions, pullInstructions: "" })}
+            />
           </Held>
+        ) : field.kind === "font" && (field.id !== "interfaceFont" || !prefs.separateFonts) ? (
+          <FontPreview id={field.id} prefs={prefs} look={controller.look} />
         ) : field.kind === "snooze" ? (
           <Held when={!keys.length}>
             <SnoozeEditor presets={prefs.snoozePresets} format={prefs.timeFormat} save={set} />
@@ -730,10 +870,6 @@ export function FieldControl({ field, controller, scope }: ControlProps & { fiel
         ) : field.kind === "shells" ? (
           <Held when={!keys.length}>
             <ShellEditor found={controller.foundShells} prefs={prefs} update={update} />
-          </Held>
-        ) : field.kind === "deviceMachines" ? (
-          <Held when={!keys.length}>
-            <DeviceMachines machines={prefs.deviceMachines} save={set} />
           </Held>
         ) : field.kind === "nesting" ? (
           <Held when={!keys.length}>
@@ -743,15 +879,27 @@ export function FieldControl({ field, controller, scope }: ControlProps & { fiel
           <Held when={!keys.length}>
             <ProseInput
               label={title}
-              value={prefs[field.id]}
-              placeholder={t(field.placeholder)}
+              value={mixed ? "" : prefs[field.id]}
+              placeholder={
+                mixed
+                  ? t("Mixed. Enter instructions to apply to all selected targets.")
+                  : t(field.placeholder)
+              }
               save={set}
             />
           </Held>
         ) : undefined
       }
     >
-      <Held when={shownKeys.length === 1 && !keys.length}>{control()}</Held>
+      <Held
+        when={
+          !!unavailable ||
+          (isDecided(policy, id) &&
+            (shownKeys.length === 1 || id === "browserSearch" || id === "commitStyle"))
+        }
+      >
+        {control()}
+      </Held>
     </Row>
   );
 }

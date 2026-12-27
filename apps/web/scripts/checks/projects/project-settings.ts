@@ -236,8 +236,8 @@ try {
   // Ctrl and a number start a thread in the project of that row, as the picker shows it.
   await create.click();
   assert.deepEqual(await threadPicker.locator('[role="option"] kbd').allTextContents(), [
-    "Ctrl+1",
-    "Ctrl+2",
+    ...["Ctrl", "1"],
+    ...["Ctrl", "2"],
   ]);
   await page.keyboard.press("Control+9");
   assert(await threadPicker.isVisible());
@@ -266,16 +266,18 @@ try {
   await shot("inheritance");
   await page.keyboard.press("Escape");
   const model = dialog.locator("#pref-project-model");
-  await model.getByRole("button", { name: "Default model: Last used" }).click();
+  const defaultModel = model.getByRole("button", { name: /^Default model:/ });
+  const automatic = await defaultModel.getAttribute("aria-label");
+  await defaultModel.click();
   const models = page.getByRole("dialog", { name: "Choose model" });
   await models.getByRole("button", { name: "Claude Code", exact: true }).click();
   await shot("model-picker");
   await models.getByRole("option").first().click();
-  await model.getByRole("button", { name: /^Default model: (?!Last used)/ }).waitFor();
+  assert.notEqual(await defaultModel.getAttribute("aria-label"), automatic);
   await choose(model.getByRole("combobox", { name: "Reasoning effort" }), "high");
   await shot("new-threads");
   await setting("Reset Model").click();
-  await model.getByRole("button", { name: "Default model: Last used" }).waitFor();
+  await model.getByRole("button", { name: automatic!, exact: true }).waitFor();
   const start = dialog.locator("#pref-threadStart");
   await setting("Threads").click();
   assert.equal((await scope.innerText()).trim(), "Orbit Search");

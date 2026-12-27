@@ -387,10 +387,23 @@ textarea.wc-field {
   cursor: default;
   overflow-wrap: anywhere;
 }
+.wc-options-list .wc-option-heading,
+.wc-options-list .wc-option-detail {
+  color: var(--muted);
+  font-size: 12px;
+}
+.wc-options-list .wc-option-heading {
+  padding: 6px 8px;
+}
+.wc-options-list .wc-option-detail {
+  margin-left: auto;
+  padding-left: 12px;
+  font-variant-numeric: tabular-nums;
+}
 .wc-options-list > [data-active] {
   background: var(--active);
 }
-.workbench .wc-options-list > [role="option"] > :first-child {
+.workbench .wc-options-list > [role="option"] > :first-child:not(:only-child) {
   flex: none;
   width: 16px;
 }

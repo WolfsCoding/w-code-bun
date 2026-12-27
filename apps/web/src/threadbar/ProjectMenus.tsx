@@ -1,6 +1,6 @@
 // The project filter follows T3 Code's SidebarProjectScopeMenu, the picker its "New thread in..."
 // palette view, and the button its SidebarThreadHeader.
-import { useId, useLayoutEffect, useState, type ComponentProps, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import {
   ArrowDown,
@@ -20,7 +20,7 @@ import { Popover } from "../ui/popover";
 import { keepOrder } from "../projects/model";
 import type { ProjectGroup } from "../projects/order";
 import { ProjectIcon } from "../projects/ProjectIcon";
-import { shortcutText } from "../ui/shortcut";
+import { Keys } from "../ui/Keys";
 import type { ProjectActions } from "../app/workspace";
 import { ariaKey, commandOf } from "@w-code/preferences/keys";
 import { jumpIndex, matchProjects, newThreadProject, pickerProjects, toggleScope } from "./model";
@@ -184,7 +184,7 @@ export function Picker(props: {
               onContextMenu={() => row.project && openSettings(row.project)}
             >
               {row.content}
-              {props.jumps && i < 9 && <kbd>Ctrl+{i + 1}</kbd>}
+              {props.jumps && i < 9 && <Keys keys={`Ctrl+${i + 1}`} />}
               {row.project && (
                 <>
                   {!props.inSettings && (
@@ -340,8 +340,8 @@ export function ProjectSwitcher({ projects }: { projects: ProjectActions }) {
 }
 
 /**
- * An empty chat's heading, in T3 Code's words. It names the project, if there is one. Another
- * one takes the unsent message along.
+ * An empty chat's heading, T3 Code's DraftHeroHeadline. It names the project, if there is one, on
+ * a line of its own when the sentence is too long. Another project takes the unsent message along.
  */
 export function DraftHeading({
   projects,
@@ -395,6 +395,20 @@ export function DraftHeading({
       {current === scratch ? "No project" : shown?.name}
     </button>
   );
+  const sentence = `What should we build in ${shown?.name}?`;
+  const measure = useRef<HTMLSpanElement>(null);
+  const [fits, setFits] = useState(true);
+  useLayoutEffect(() => {
+    const text = measure.current;
+    const box = text?.parentElement;
+    if (!text || !box) return;
+    const update = () => setFits(text.offsetWidth <= box.clientWidth);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(box);
+    observer.observe(text);
+    return () => observer.disconnect();
+  }, [current === scratch]);
   return (
     <>
       {current === scratch ? (
@@ -404,10 +418,18 @@ export function DraftHeading({
         </>
       ) : (
         <>
-          <h1>What should we build in {trigger}?</h1>
+          {/* The whole sentence in one line, whichever of the two layouts shows. */}
+          <span ref={measure} className="chat-intro-measure" data-text={sentence} aria-hidden />
+          <h1 data-stacked={!fits || undefined}>
+            <span>{fits ? "What should we build in " : "What should we build? "}</span>
+            <span>
+              {trigger}
+              {fits && "?"}
+            </span>
+          </h1>
           {scratch && (
             <p>
-              <button className="tb-draft-project" onClick={() => moveTo(scratch)}>
+              <button className="tb-draft-project tb-draft-none" onClick={() => moveTo(scratch)}>
                 or start without a project
               </button>
             </p>
@@ -503,10 +525,10 @@ export function NewThreadButton({
       <button
         data-tip={
           choice
-            ? "New Thread\nNew thread in current project: Shift+click" +
-              (shortcut ? " (" + shortcutText(shortcut) + ")" : "")
+            ? "New Thread\nNew thread in current project: Shift+click" + (shortcut ? " or" : "")
             : true
         }
+        data-tip-keys={(choice && shortcut) || undefined}
         aria-label="New Thread"
         aria-keyshortcuts={choice ? undefined : shortcut?.replace("Ctrl", "Control")}
         aria-haspopup={choice ? "dialog" : undefined}

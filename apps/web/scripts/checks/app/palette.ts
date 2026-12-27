@@ -170,7 +170,7 @@ try {
   // Settings open at the row.
   await search("motion");
   await shot("settings");
-  await row("Reduce motion", "General").click();
+  await row("Reduce motion", "Appearance").click();
   const settings = page.getByRole("dialog", { name: "Settings" });
   await settings.waitFor();
   assert.equal(await page.evaluate(() => document.activeElement?.id), "pref-reducedMotion");

@@ -1,4 +1,5 @@
 import type { SharedPreferences } from "@w-code/preferences";
+import { parseWhen } from "@w-code/preferences/when";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { HyphenatedName, NonBlankString } from "./baseSchemas";
@@ -46,6 +47,7 @@ export type ProjectAction = {
   icon: ActionIcon;
   /** A chord such as Ctrl+Alt+T or F5. */
   shortcut?: string;
+  shortcutWhen?: string;
   /** Runs by itself in each worktree W Code makes. */
   runOnWorktreeCreate?: true;
   /** With `runOnWorktreeCreate`, holds messages to the agent until the command has succeeded. */
@@ -170,6 +172,7 @@ const decodeAction = Schema.decodeUnknownOption(
     command: line(4096),
     icon: Schema.Literals(actionIcons),
     shortcut: Schema.optional(line(40)),
+    shortcutWhen: Schema.optional(line(256).check(Schema.makeFilter((text) => !!parseWhen(text)))),
     runOnWorktreeCreate: Schema.optional(Schema.Boolean),
     async: Schema.optional(Schema.Boolean),
     runOnSettle: Schema.optional(Schema.Boolean),
@@ -193,6 +196,7 @@ export function parseProjectActions(value: unknown): ProjectAction[] | undefined
       command,
       icon,
       shortcut,
+      shortcutWhen,
       runOnWorktreeCreate,
       async: wait,
       runOnSettle,
@@ -209,6 +213,7 @@ export function parseProjectActions(value: unknown): ProjectAction[] | undefined
       command: command.trim(),
       icon,
       ...(shortcut !== undefined && { shortcut }),
+      ...(shortcut && shortcutWhen && { shortcutWhen }),
       ...(runOnWorktreeCreate && { runOnWorktreeCreate, ...(wait === false && { async: wait }) }),
       ...(runOnSettle && { runOnSettle }),
       ...(stopOnSettle && { stopOnSettle }),
