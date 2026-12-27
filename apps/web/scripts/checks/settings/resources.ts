@@ -142,6 +142,7 @@ try {
   await settings(page).getByRole("button", { name: "Appearance", exact: true }).click();
   await settings(page).getByRole("button", { name: "Light", exact: true }).first().click();
   await settings(page).getByRole("button", { name: "Maintenance", exact: true }).click();
+  await settings(page).getByRole("button", { name: "View diagnostics", exact: true }).click();
   await memory.scrollIntoViewIfNeeded();
   await shot(page, "05-light");
   await page.keyboard.press("Escape");

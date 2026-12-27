@@ -123,14 +123,14 @@ function Chart({
 }
 
 /** What the app and all it started used over the last hour. `read` changes with a new report. */
-export function ResourceHistory({ read, format }: { read: unknown; format: TimeFormat }) {
+export function ResourceHistory({ read, format, machine }: { read: unknown; format: TimeFormat; machine?: string }) {
   const [history, setHistory] = useState<ResourceSample[]>();
   const [failure, setFailure] = useState("");
   const [period, setPeriod] = useState<Period>("15");
   useEffect(() => {
     let active = true;
     const load = () =>
-      void call("resourceHistory").then(
+      void (machine ? call("linkedMaintenance", machine, "resourceHistory", []) as Promise<ResourceSample[]> : call("resourceHistory")).then(
         (next) => {
           if (!active) return;
           setHistory(next);
