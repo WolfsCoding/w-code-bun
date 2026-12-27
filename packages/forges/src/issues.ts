@@ -71,8 +71,8 @@ export type IssueService = {
   key?(number: number): string;
 };
 
-export function issuesOf(service: IssueService): IssueProvider {
-  const scope = { host: service.host, repository: service.repository };
+export function issuesOf(service: IssueService, account?: string): IssueProvider {
+  const scope = { ...(account && { account }), host: service.host, repository: service.repository };
   const place = (number: number) => ({
     ...scope,
     number,

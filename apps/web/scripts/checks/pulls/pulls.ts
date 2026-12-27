@@ -270,6 +270,7 @@ await withCleanup(async (defer) => {
   await page.locator(".pr-comment").first().waitFor();
   await shot("timeline");
   await text("Code").click();
+  await page.getByRole("button", { name: "Expand all files" }).click();
   await page.locator('.pr-files .patch-line[data-sign="+"]').first().waitFor();
   await shot("code");
   await text("Summary").click();

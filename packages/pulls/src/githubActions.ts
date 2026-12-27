@@ -1,4 +1,5 @@
 import { githubMethod, type GitHubEffects } from "@w-code/github";
+import { removeAgentCredits } from "./mergeMessage";
 import { Effect } from "effect";
 import { checked, problem, refuse } from "./effects";
 import type { StackRebase } from "@w-code/workspace/restack";
@@ -90,6 +91,7 @@ export const actEffect = Effect.fn("pulls.act")(function* (
   ref: PullRef,
   action: PullAction,
   rebase: StackRebase,
+  removeCredits = false,
 ) {
   const variables = yield* checked(() => target(client, ref));
   // The ID is read here, so a page can only name pull requests of this repository.
@@ -116,19 +118,35 @@ export const actEffect = Effect.fn("pulls.act")(function* (
       return id;
     });
   switch (action.kind) {
-    case "merge": {
-      const { mergeMethod, expectedHeadOid } = yield* checked(() => pinned(action));
-      const { id, isMergeQueueEnabled } = yield* find;
-      const input = { pullRequestId: id, expectedHeadOid };
-      // A merge queue picks its own method.
-      if (isMergeQueueEnabled) yield* client.mutate(mutations.enqueue, { input });
-      else yield* client.mutate(mutations.merge, { input: { ...input, mergeMethod } });
-      return;
-    }
+    case "merge":
     case "autoMerge": {
       const merge = yield* checked(() => pinned(action));
-      const { id } = yield* find;
-      yield* client.mutate(mutations.autoMerge, { input: { pullRequestId: id, ...merge } });
+      const { id, isMergeQueueEnabled } = yield* find;
+      if (isMergeQueueEnabled && action.kind === "merge") {
+        yield* client.mutate(mutations.enqueue, {
+          input: { pullRequestId: id, expectedHeadOid: action.sha },
+        });
+        return;
+      }
+      const input: { pullRequestId: string; commitBody?: string } = { pullRequestId: id, ...merge };
+      if (removeCredits && !isMergeQueueEnabled && action.method !== "rebase") {
+        const { repository } = yield* client.query<{
+          repository: { pullRequest: { viewerMergeBodyText: string; headRefOid: string } };
+        }>(
+          `query WorkspaceMergeMessage($owner:String!, $name:String!, $number:Int!, $method:PullRequestMergeMethod!) {
+            repository(owner:$owner, name:$name) { pullRequest(number:$number) {
+              headRefOid viewerMergeBodyText(mergeType:$method)
+            } }
+          }`,
+          { ...variables, method: merge.mergeMethod },
+        );
+        const message = repository?.pullRequest;
+        if (message?.headRefOid !== action.sha)
+          return yield* refuse("The pull request changed. Reload it before merging.");
+        const cleaned = removeAgentCredits(message.viewerMergeBodyText);
+        if (cleaned !== message.viewerMergeBodyText) input.commitBody = cleaned;
+      }
+      yield* client.mutate(mutations[action.kind], { input });
       return;
     }
     case "mergeStack":

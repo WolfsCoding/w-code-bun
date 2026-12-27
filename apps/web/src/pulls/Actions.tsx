@@ -1,3 +1,4 @@
+import { usePreferences } from "../settings/context";
 import { useState } from "react";
 import {
   Check,
@@ -53,7 +54,10 @@ export function PullActions({ item, act }: { item: PullDetail; act: Act }) {
   const [dialog, ask] = useState<Confirmation>();
   const [busy, setBusy] = useState<PullAction["kind"]>();
   const [refused, refuse] = useState("");
-  const method = picked && merge.methods.includes(picked) ? picked : merge.preferred;
+  const { pullRequestMergeMethod } = usePreferences();
+  const preference =
+    pullRequestMergeMethod === "last" ? localStorage.getItem("lastMergeMethod") : pullRequestMergeMethod;
+  const method = merge.methods.find((name) => name === (picked ?? preference)) ?? merge.preferred;
   const offers = (kind: PullAction["kind"]) => can.includes(kind);
   async function run(kind: Immediate) {
     return perform({ kind });
@@ -192,7 +196,10 @@ export function PullActions({ item, act }: { item: PullDetail; act: Act }) {
                     className="item"
                     key={name}
                     aria-pressed={name === method}
-                    onClick={() => pick(name)}
+                    onClick={() => {
+                      pick(name);
+                      localStorage.setItem("lastMergeMethod", name);
+                    }}
                   >
                     {methodLabels[name]}
                     <span className="fill" />

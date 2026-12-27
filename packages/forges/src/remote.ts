@@ -84,7 +84,13 @@ export function accountFor<T extends ForgeAccount>(remote: Remote, accounts: T[]
       ? remote.host === site.hostname || remote.host === account.sshHost
       : remote.host === site.host;
     if (same && remote.path.startsWith(prefix) && remote.path.length > prefix.length)
-      return { account, repository: remote.path.slice(prefix.length) };
+      return {
+        account,
+        repository:
+          account.service === "bitbucketdc"
+            ? remote.path.slice(prefix.length).replace(/^scm\//i, "")
+            : remote.path.slice(prefix.length),
+      };
   }
 }
 

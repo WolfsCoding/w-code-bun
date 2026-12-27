@@ -98,7 +98,7 @@ try {
     await press("Source control & issues");
     await page
       .locator("#pref-github")
-      .getByText(/Signed in as/)
+      .getByText(/Authenticated as/)
       .waitFor();
   };
   await page.goto(host.url);
@@ -142,15 +142,18 @@ try {
   // Settings lists the server, and picks another account for github.com.
   await settings();
   const hub = page.locator("#pref-github");
-  const account = hub.getByRole("combobox", { name: "Account for github.com" });
-  await page.getByText("GitHub Enterprise · signed in as sam-acme").waitFor();
-  await hub.getByText("Signed in as sam ·").waitFor();
+  const account = hub.getByRole("combobox", { name: "GitHub account for github.com" });
+  await hub.getByLabel("Toggle GitHub details").click();
+  await hub.getByText(enterprise).waitFor();
+  await hub.getByLabel("Toggle source control account visibility").first().click();
+  await hub.getByText("sam", { exact: true }).waitFor();
   await shot("accounts");
   await choose(account, "sam-work");
-  await hub.getByText("Signed in as sam-work ·").waitFor();
+  await hub.getByText("sam-work", { exact: true }).waitFor();
   await page.reload();
   await settings();
-  await hub.getByText("Signed in as sam-work ·").waitFor();
+  await hub.getByLabel("Toggle source control account visibility").first().click();
+  await hub.getByText("sam-work", { exact: true }).waitFor();
   await page.emulateMedia({ colorScheme: "light" });
   await shot("accounts-light");
   await page.setViewportSize({ width: 700, height: 900 });
@@ -169,8 +172,10 @@ try {
   await list(`https://github.com/${repository}.git`, /Make project search|No pull requests/);
   assert.deepEqual(used(), [`${work} to github.com`]);
   await settings();
+  await hub.getByLabel("Toggle GitHub details").click();
+  await hub.getByLabel("Toggle source control account visibility").first().click();
   await choose(account, "");
-  await hub.getByText("Signed in as sam ·").waitFor();
+  await hub.getByText("sam", { exact: true }).waitFor();
   await list(`https://github.com/${repository}.git`, /Make project search|No pull requests/);
   assert.deepEqual(used(), [`${own} to github.com`]);
 

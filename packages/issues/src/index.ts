@@ -38,6 +38,7 @@ function checkScope(scope: IssueScope) {
   if (
     !scope ||
     !line(scope.repository) ||
+    !(scope.account === undefined || (line(scope.account) && scope.account !== "")) ||
     !(scope.host === undefined || (line(scope.host) && scope.host !== ""))
   )
     throw Error("Invalid issue repository.");

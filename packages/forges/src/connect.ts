@@ -28,11 +28,21 @@ const connections: Record<ServiceId, Connection> = {
   bitbucket: {
     api: ({ email = "", token }) => ({
       base: "https://api.bitbucket.org/2.0",
-      headers: basic(email, token),
+      headers: email ? basic(email, token) : bearer(token),
     }),
     async who(api) {
       const user = await api.get<{ uuid: string; display_name?: string; nickname?: string }>("/user");
       return { login: user.nickname ?? user.display_name ?? user.uuid, user: user.uuid };
+    },
+  },
+  bitbucketdc: {
+    api: ({ site, token }) => ({ base: site + "/rest/api/latest", headers: bearer(token) }),
+    async who(api) {
+      const { headers } = await api.json("/projects", { query: { limit: 1 } });
+      const login = headers.get("x-ausername");
+      if (!login || login === "anonymous")
+        throw Error("Bitbucket Data Center did not accept your token.");
+      return { login };
     },
   },
   azure: {
@@ -76,10 +86,14 @@ const connections: Record<ServiceId, Connection> = {
     api: ({ token }) => ({ base: "https://api.linear.app", headers: { authorization: token } }),
     async who(api) {
       const { viewer, organization } = await linear<{
-        viewer: { name: string };
+        viewer: { name: string; id?: string };
         organization: { urlKey: string };
-      }>(api, "{ viewer { name } organization { urlKey } }");
-      return { login: viewer.name, site: "https://linear.app" + path`/${organization.urlKey}` };
+      }>(api, "{ viewer { id name } organization { urlKey } }");
+      return {
+        login: viewer.name,
+        user: viewer.id,
+        site: "https://linear.app" + path`/${organization.urlKey}`,
+      };
     },
   },
   jira: {

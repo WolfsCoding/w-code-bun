@@ -1,3 +1,4 @@
+import { memoryStore, fakeNetwork } from "@w-code/forges/fixtures";
 import { Database } from "bun:sqlite";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -10,7 +11,8 @@ import { githubPulls } from "@w-code/pulls";
 import { defaults, pullReference } from "@w-code/pulls/model";
 import { githubChoices, githubHosts, onGitHub } from "./accounts";
 import { fakeGh } from "./fixtures/gh";
-import { github } from ".";
+import { github, readJobLog, renderMarkdown } from ".";
+import { appSignIn } from "./appSignIn";
 
 const loose = ["GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "GH_HOST"];
 const before = loose.map((name) => [name, process.env[name]] as const);
@@ -163,4 +165,101 @@ test("links of Enterprise servers are read, and those of unknown servers only wh
   const shown = { host: "code.acme.com", repository: "team/web" };
   expect(pullReference(pull(shown.host))).toBeNull();
   expect(pullReference(pull(shown.host), shown)).toEqual(ref(shown.host));
+});
+
+test("saved tokens work without gh, stay on the selected host and respect disabling", async () => {
+  const { secrets, saved } = memoryStore();
+  const { request, sent } = fakeNetwork({
+    "https://api.github.com": {
+      authorization: "Bearer confidential",
+      answer: (_, url) => (url.pathname === "/user" ? { login: "pat" } : { ok: true }),
+    },
+  });
+  const settings = githubChoices(db, { secrets, request });
+  const hosts = await settings.token("github.com", "confidential");
+  expect(hosts.find((item) => item.host === "github.com")?.saved).toBe("pat");
+  expect(JSON.stringify(hosts)).not.toContain("confidential");
+  expect(JSON.stringify(db.query("SELECT * FROM githubTokens").all())).not.toContain("confidential");
+  const client = await github(await at("https://github.com/team/orbit"));
+  expect(await client.get("")).toEqual({ ok: true });
+  await settings.configure("github.com", false);
+  await expect(client.get("")).rejects.toThrow("turned off");
+  await settings.configure("github.com", true);
+  await settings.token("github.com", null);
+  expect(saved.size).toBe(0);
+  expect(sent.map((item) => item.path)).toEqual(["/user", "/repos/team/orbit"]);
+});
+
+test("repository rules override owner rules and the host default", async () => {
+  const client = await github(await at("https://github.com/team/orbit"));
+  await choices.configure("github.com", true, "team", "sam-work");
+  await client.get("");
+  await choices.configure("github.com", true, "team/orbit", "sam");
+  await client.get("");
+  expect(used().map(([, token]) => token)).toEqual(["sam-work@github.com", "sam@github.com"]);
+});
+
+test("GitHub device codes stay on the host and respect polling delays and cancellation", async () => {
+  const previous = process.env.W_CODE_GITHUB_APP_CLIENT_ID;
+  process.env.W_CODE_GITHUB_APP_CLIENT_ID = "test-client";
+  try {
+    let now = 0;
+    let count = 0;
+    const { request } = fakeNetwork({
+      "https://github.com": {
+        authorization: "",
+        answer: async (req, url) => {
+          const data = await req.json();
+          expect(data.client_id).toBe("test-client");
+          if (url.pathname === "/login/device/code")
+            return { device_code: "server-only", user_code: "ABC-DEF", interval: 2, expires_in: 30 };
+          expect(data.device_code).toBe("server-only");
+          count++;
+          return count === 1
+            ? { error: "authorization_pending" }
+            : count === 2
+              ? { error: "slow_down" }
+              : { access_token: "signed-in" };
+        },
+      },
+    });
+    const app = appSignIn(request, () => now);
+    const first = await app.start();
+    expect(JSON.stringify(first)).not.toContain("server-only");
+    app.cancel(first.id);
+    await expect(app.poll(first.id)).rejects.toThrow("expired");
+    const { id } = await app.start();
+    expect((await app.poll(id)).interval).toBe(2000);
+    expect(count).toBe(0);
+    now = 2000;
+    expect((await app.poll(id)).interval).toBe(2000);
+    now = 4000;
+    expect((await app.poll(id)).interval).toBe(7000);
+    now = 11000;
+    expect((await app.poll(id)).session?.access).toBe("signed-in");
+    await expect(app.poll(id)).rejects.toThrow("expired");
+  } finally {
+    if (previous === undefined) delete process.env.W_CODE_GITHUB_APP_CLIENT_ID;
+    else process.env.W_CODE_GITHUB_APP_CLIENT_ID = previous;
+  }
+});
+
+test("saved GitHub tokens render markdown and fetch logs without following credentials to storage", async () => {
+  const { secrets } = memoryStore();
+  const { request, sent } = fakeNetwork({
+    "https://api.github.com": {
+      authorization: "Bearer login",
+      answer: (_, url) => {
+        if (url.pathname === "/user") return { login: "pat" };
+        if (url.pathname === "/markdown") return new Response("<p>hi</p>");
+        return Response.redirect("https://logs.blob.core.windows.net/build/12", 302);
+      },
+    },
+    "https://logs.blob.core.windows.net": { authorization: "", answer: () => new Response("done") },
+  });
+  const settings = githubChoices(db, { secrets, request });
+  await settings.token("github.com", "login");
+  expect(await renderMarkdown("team/orbit", "hi")).toBe("<p>hi</p>");
+  expect(await readJobLog("team/orbit", "12")).toBe("done");
+  expect(sent.at(-1)?.authorization).toBe("");
 });

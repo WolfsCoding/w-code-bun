@@ -284,9 +284,10 @@ export function samePull(a: PullRef, b: PullRef) {
 export function pullReference(text: string, shown?: Omit<PullRef, "number">): PullRef | null {
   const number = /^#?([1-9]\d{0,9})$/.exec(text.trim())?.[1];
   if (number) return shown ? pullRef({ ...shown, number: Number(number) }) : null;
-  const match = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/([1-9]\d{0,9})\/?(?:[?#].*)?$/i.exec(
-    text.trim(),
-  );
+  const match =
+    /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/([1-9]\d{0,9})(?:\/(?:files|changes|checks|commits(?:\/[a-f0-9]+)?))?\/?(?:[?#].*)?$/i.exec(
+      text.trim(),
+    );
   return match
     ? { repository: match[1], number: Number(match[2]) }
     : pullAddress(text.trim(), shown?.host);

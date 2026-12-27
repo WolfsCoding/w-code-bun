@@ -71,6 +71,7 @@ await pullPage([pull, long], async ({ page, detail, open, tab, last, button, sho
   const paths = () => files.locator("article").evaluateAll((all) => all.map((a) => a.ariaLabel));
   await open(283);
   await tab("Code");
+  await tool("Expand all files").click();
   const code = article("src/search.ts");
   await code.locator(".we-keyword").first().waitFor();
   await code.getByRole("region", { name: "Conversation on src/search.ts:10-11" }).waitFor();
@@ -163,6 +164,7 @@ await pullPage([pull, long], async ({ page, detail, open, tab, last, button, sho
   // Of many files only those in view are rendered, and one further down once it is asked for.
   await open(284);
   await tab("Code");
+  await tool("Expand all files").click();
   await article("src/data/table0.ts").getByText("row0").waitFor();
   assert.ok((await files.locator(".patch-code").count()) < 5);
   await row("src/data/table11.ts").click();
@@ -170,6 +172,7 @@ await pullPage([pull, long], async ({ page, detail, open, tab, last, button, sho
   assert.ok((await files.locator(".patch-code").count()) < 10);
   await open(283);
   await tab("Code");
+  await tool("Expand all files").click();
 
   await page.evaluate(() => document.querySelector(".workbench")!.setAttribute("data-theme", "light"));
   await shot("light");

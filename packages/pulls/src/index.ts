@@ -18,7 +18,7 @@ import type { PullLink } from "./model";
 import type { PullProvider } from "./provider";
 
 /** The pull requests of a checkout whose origin is on GitHub. */
-export async function githubPulls(root: string): Promise<PullProvider> {
+export async function githubPulls(root: string, removeCredits = false): Promise<PullProvider> {
   const client = await github(root);
   const { host, repository } = client;
   const at = host && { host };
@@ -39,7 +39,7 @@ export async function githubPulls(root: string): Promise<PullProvider> {
     reactions: async (_, ids) => readReactions(client, ids),
     async act(ref, action, signal) {
       const opened = await runGitHub(
-        actEffect(githubEffects(client), ref, action, (stack) => restack(root, stack)),
+        actEffect(githubEffects(client), ref, action, (stack) => restack(root, stack), removeCredits),
         signal,
       );
       return opened && { ...opened, ...at };

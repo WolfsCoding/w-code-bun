@@ -3,7 +3,17 @@ import { ForgeCommand, commandLayer } from "@w-code/forges/command";
 import { providerCall, runProvider } from "@w-code/forges/operation";
 import { parseRemote } from "@w-code/forges/remote";
 import type { RepositoryInfo, SourceControlStatus } from "@w-code/contracts";
-import { accountEnv, chosenAccount, dotCom, onGitHub, withheld } from "./accounts";
+import {
+  environmentToken,
+  tokenApi,
+  githubEnabled,
+  savedLogin,
+  accountEnv,
+  chosenAccount,
+  dotCom,
+  onGitHub,
+  withheld,
+} from "./accounts";
 
 // Host-only transport. Repository paths and GraphQL documents come from server code,
 // never from the browser. The CLI keeps credentials out of the webview and app state.
@@ -70,10 +80,10 @@ export function refusal(output: string, problem: string) {
 }
 
 /** gh acts as the account picked for the server a call is for. */
-async function identity([command, ...args]: string[]) {
+async function identity([command, ...args]: string[], repository?: string) {
   const at = args.indexOf("--hostname");
   const host = at < 0 ? dotCom : args[at + 1];
-  return command === "api" || command === "repo" ? accountEnv(host) : withheld(host);
+  return command === "api" || command === "repo" ? accountEnv(host, repository) : withheld(host);
 }
 export class GitHubError extends Data.TaggedError("GitHubError")<{ message: string }> {}
 const problem = (cause: unknown) =>
@@ -86,13 +96,14 @@ export const executeEffect = Effect.fn("github.execute")(function* (
   input?: string,
   timeout = 20000,
   refused = (_output: string, problem: string) => failure(problem),
+  repository?: string,
 ) {
   const env = { ...process.env, GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1", LC_ALL: "C" };
   for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"])
     delete (env as NodeJS.ProcessEnv)[key];
   if (command === "gh")
     for (const [key, value] of Object.entries(
-      yield* Effect.tryPromise({ try: () => identity(args), catch: problem }),
+      yield* Effect.tryPromise({ try: () => identity(args, repository), catch: problem }),
     ))
       if (value === undefined) delete (env as NodeJS.ProcessEnv)[key];
       else (env as NodeJS.ProcessEnv)[key] = value;
@@ -128,8 +139,31 @@ export const runGitHub = <A, E>(effect: Effect.Effect<A, E, ForgeCommand>, signa
 
 export const execute = (...args: Parameters<typeof executeEffect>) => runGitHub(executeEffect(...args));
 
-export function apiEffect<T>(args: string[], input?: string, refused?: typeof refusal, host = dotCom) {
+export function apiEffect<T>(
+  args: string[],
+  input?: string,
+  refused?: typeof refusal,
+  host = dotCom,
+  repository?: string,
+) {
   return Effect.gen(function* () {
+    const api = yield* Effect.tryPromise({
+      try: () => tokenApi(host, args[0] === "graphql"),
+      catch: problem,
+    });
+    if (api) {
+      const graph = args[0] === "graphql";
+      const method = graph ? "POST" : (args[1] as "GET" | "PATCH" | "DELETE" | "POST" | "PUT");
+      const path = graph ? "/graphql" : "/" + args[2];
+      const body = input ? JSON.parse(input) : undefined;
+      return yield* Effect.tryPromise({
+        try: async (signal) => {
+          const result = await api.run(api.effects.send(path, { method, body }), { signal });
+          return result.text ? (JSON.parse(result.text) as T) : (undefined as T);
+        },
+        catch: problem,
+      });
+    }
     const raw = yield* executeEffect(
       "gh",
       ["api", "--hostname", host, ...args],
@@ -137,6 +171,7 @@ export function apiEffect<T>(args: string[], input?: string, refused?: typeof re
       input,
       undefined,
       refused,
+      repository,
     );
     // A write without anything to report, such as a removed label, has no body.
     if (refused && !raw.trim()) return undefined as T;
@@ -149,24 +184,47 @@ export function apiEffect<T>(args: string[], input?: string, refused?: typeof re
 
 /** The whole log of a GitHub Actions job, as text. */
 export const jobLogEffect = (repository: string, job: string, host = dotCom) =>
-  executeEffect(
-    "gh",
-    ["api", "--hostname", host, `repos/${repository}/actions/jobs/${job}/logs`],
-    undefined,
-    undefined,
-    60000,
-  );
+  Effect.gen(function* () {
+    const path = "repos/" + repository + "/actions/jobs/" + job + "/logs";
+    const api = yield* Effect.tryPromise({ try: () => tokenApi(host, false, true), catch: problem });
+    if (api)
+      return yield* Effect.tryPromise({
+        try: (signal) =>
+          api
+            .run(api.effects.send("/" + path, { accept: "text/plain" }), { signal })
+            .then((result) => result.text),
+        catch: problem,
+      });
+    return yield* executeEffect(
+      "gh",
+      ["api", "--hostname", host, path],
+      undefined,
+      undefined,
+      60000,
+      undefined,
+      repository,
+    );
+  });
 export const readJobLog = (repository: string, job: string, host = dotCom, signal?: AbortSignal) =>
   runGitHub(jobLogEffect(repository, job, host), signal);
 
 /** The HTML that GitHub makes of a comment in this repository. */
-export const renderMarkdown = (repository: string, text: string) =>
-  execute(
+export async function renderMarkdown(repository: string, text: string) {
+  const api = await tokenApi(dotCom);
+  const body = { text, mode: "gfm", context: repository };
+  if (api)
+    return (await api.run(api.effects.send("/markdown", { method: "POST", body, accept: "text/html" })))
+      .text;
+  return execute(
     "gh",
-    ["api", "--hostname", "github.com", "--method", "POST", "markdown", "--input", "-"],
+    ["api", "--hostname", dotCom, "--method", "POST", "markdown", "--input", "-"],
     undefined,
-    JSON.stringify({ text, mode: "gfm", context: repository }),
+    JSON.stringify(body),
+    undefined,
+    undefined,
+    repository,
   );
+}
 
 /** Creates an issue or a comment, or changes an issue. `path` comes from server code only. */
 export function writeIssueEffect<T>(
@@ -181,6 +239,7 @@ export function writeIssueEffect<T>(
     JSON.stringify(data),
     undefined,
     host,
+    repository,
   );
 }
 
@@ -192,18 +251,39 @@ export function writeIssue<T>(...args: Parameters<typeof writeIssueEffect>) {
 export const sourceControlEffect = Effect.gen(function* () {
   const probe = (...args: Parameters<typeof executeEffect>) =>
     executeEffect(...args).pipe(Effect.catch(() => Effect.succeed("")));
-  const [git, gh, auth] = yield* Effect.all(
+  const { which, run } = yield* ForgeCommand;
+  const jj = which("jj");
+  const [git, gh, auth, version] = yield* Effect.all(
     [
       probe("git", ["--version"]),
       probe("gh", ["--version"]),
       probe("gh", ["auth", "status", "--active", "--hostname", "github.com"]),
+      jj
+        ? run({ executable: jj, args: ["--version"], env: process.env, timeout: 3000 }).pipe(
+            Effect.map(({ code, out }) => (code === 0 ? out.match(/^jj\s+(\S+)/)?.[1] : undefined)),
+            Effect.orElseSucceed(() => undefined),
+          )
+        : Effect.succeed(undefined),
     ],
     { concurrency: "unbounded" },
   );
+  const environment =
+    githubEnabled(dotCom) && !savedLogin(dotCom) && environmentToken(dotCom)
+      ? yield* apiEffect<{ login: string }>(["--method", "GET", "user"]).pipe(
+          Effect.map((item) => item.login),
+          Effect.orElseSucceed(() => undefined),
+        )
+      : undefined;
   return {
+    ...(version && { jj: version }),
     git: git.match(/version (\S+)/)?.[1],
     gh: gh.match(/version (\S+)/)?.[1],
-    account: chosenAccount(dotCom) ?? auth.match(/github\.com account ([a-z0-9-]+)/i)?.[1],
+    account: githubEnabled(dotCom)
+      ? (savedLogin(dotCom) ??
+        environment ??
+        chosenAccount(dotCom) ??
+        auth.match(/github\.com account ([a-z0-9-]+)/i)?.[1])
+      : undefined,
   };
 });
 
@@ -226,11 +306,13 @@ export const findRepositoryEffect = Effect.fn("github.findRepository")(function*
   const path = name.includes("/") ? name : (yield* account) + "/" + name;
   const [found, protocol] = yield* Effect.all(
     [
-      apiEffect<{ full_name: string; html_url: string; clone_url: string; ssh_url: string }>([
-        "--method",
-        "GET",
-        "repos/" + path,
-      ]).pipe(
+      apiEffect<{ full_name: string; html_url: string; clone_url: string; ssh_url: string }>(
+        ["--method", "GET", "repos/" + path],
+        undefined,
+        undefined,
+        dotCom,
+        path,
+      ).pipe(
         Effect.mapError((error) =>
           error.message.startsWith("GitHub could not find")
             ? problem(`GitHub could not find ${path}. Check the name and your access.`)
@@ -280,6 +362,8 @@ export const publishRepositoryEffect = Effect.fn("github.publishRepository")(fun
     root,
     undefined,
     120000,
+    undefined,
+    repository,
   ).pipe(
     Effect.catch((error) =>
       Effect.gen(function* () {
@@ -340,7 +424,9 @@ function validatePath(path: string) {
 
 export function repositoryClient(repository: string, host?: string): GitHubEffects {
   const request = <T>(args: string[], input?: string, write = false) =>
-    apiEffect<T>(args, input, write ? refusal : undefined, host).pipe(Effect.mapError(problem));
+    apiEffect<T>(args, input, write ? refusal : undefined, host, repository).pipe(
+      Effect.mapError(problem),
+    );
   function graph<T>(document: string, variables: object, mutation: boolean) {
     return Effect.gen(function* () {
       if (

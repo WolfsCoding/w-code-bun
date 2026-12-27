@@ -46,7 +46,13 @@ export async function readPlaces(places: Place[], filters: IssueFilters, before?
     for (let next = queue.shift(); next; next = queue.shift()) {
       const [at, place] = next;
       const wanted =
-        before?.parts.find((part) => part.place.ws.project === place.ws.project)?.pages ?? 1;
+        before?.parts.find(
+          (part) =>
+            part.place.ws.project === place.ws.project &&
+            (!place.scope
+              ? !part.place.scope
+              : !!part.place.scope && sameScope(place.scope, part.place.scope)),
+        )?.pages ?? 1;
       try {
         let page = await read(place, filters);
         let pages = 1;
