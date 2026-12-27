@@ -125,7 +125,6 @@ await withCleanup(async (defer) => {
   assert.equal(await input.innerText(), prompt + " @");
   await input.press("Escape");
   await input.fill("");
-  const toggle = button("Toggle thread sidebar");
   const sidebar = page.locator(".sidebar-host");
   const wrap = button("Wrap lines in this editor");
   await page.setViewportSize({ width: 1060, height: 690 });
@@ -140,7 +139,7 @@ await withCleanup(async (defer) => {
   await page.locator('.we-editor[data-wrap="false"]').waitFor();
   await wrap.click();
   await page.locator('.we-editor[data-wrap="true"]').waitFor();
-  await toggle.click();
+  await page.keyboard.press("Control+b");
   const search = sidebar.getByRole("searchbox");
   assert(await search.evaluate((el) => el === document.activeElement));
   await shot("drawer");
@@ -152,12 +151,12 @@ await withCleanup(async (defer) => {
   assert(await search.evaluate((el) => el === document.activeElement));
   await page.keyboard.press("Escape");
   await sidebar.waitFor({ state: "hidden" });
-  assert(await toggle.evaluate((el) => document.activeElement === el));
+  assert(await page.locator(".wc-hamburger").evaluate((el) => document.activeElement === el));
   await page.keyboard.press("Control+b");
   await sidebar.waitFor();
   await button("Close threads").click();
   await sidebar.waitFor({ state: "hidden" });
-  await toggle.click();
+  await page.keyboard.press("Control+b");
   await sidebar.locator(".current .tb-open").click();
   await sidebar.waitFor({ state: "hidden" });
   await page.locator(".chat-file-ref").click({ button: "right" });

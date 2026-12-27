@@ -23,8 +23,7 @@
   height: 32px;
   border-radius: 4px;
 }
-.wc-titlebar .wc-hamburger,
-.wc-titlebar .wc-sidebar-toggle {
+.wc-titlebar .wc-hamburger {
   width: 38px;
   color: var(--muted);
 }
@@ -317,8 +316,7 @@ html.wc-maximized .workbench [data-window-action="maximize"] {
   gap: 8px;
   transition: none;
 }
-.wc-menu button kbd {
-  font: inherit;
+.wc-menu button .wc-keys {
   margin-left: auto;
   padding-left: 22px;
 }

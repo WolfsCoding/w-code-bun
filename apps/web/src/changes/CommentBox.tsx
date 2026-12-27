@@ -52,7 +52,12 @@ export function CommentBox({
         <button type="button" onClick={cancel}>
           Cancel
         </button>
-        <button className="wc-primary" disabled={!written} data-tip="Ctrl+Enter">
+        <button
+          className="wc-primary"
+          disabled={!written}
+          data-tip="Add to Message"
+          aria-keyshortcuts="Control+Enter"
+        >
           Add to Message
         </button>
       </div>

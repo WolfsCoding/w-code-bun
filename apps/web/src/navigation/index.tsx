@@ -9,7 +9,6 @@ import {
   Insights,
   Menu as MenuIcon,
   MessagesSquare,
-  PanelLeft,
   Search,
   Settings,
   Smartphone2,
@@ -17,8 +16,7 @@ import {
 } from "@w-code/icons";
 import type { Page, Panel } from "../app/state";
 import { ProjectSwitcher } from "../threadbar/ProjectMenus";
-import { shortcutText } from "../ui/shortcut";
-import { ariaKey } from "@w-code/preferences/keys";
+import { Keys } from "../ui/Keys";
 import type { ProjectActions } from "../app/workspace";
 import type { Menu, NavigationTools } from "./commands";
 import "./navigation.css";
@@ -91,7 +89,12 @@ function ApplicationMenu({ menus }: { menus: Menu[] }) {
       e.stopPropagation();
     }
     function release(e: KeyboardEvent) {
-      if (e.key !== "Alt" || !altOnly.current) return;
+      // The keymap may consume a shortcut's keydown before the menu sees it.
+      if (e.key !== "Alt") {
+        altOnly.current = false;
+        return;
+      }
+      if (!altOnly.current) return;
       altOnly.current = false;
       if (active === null) open(0);
       else dismiss(true);
@@ -202,7 +205,7 @@ function ApplicationMenu({ menus }: { menus: Menu[] }) {
                   >
                     <Glyph />
                     {name}
-                    {hint && <kbd>{shortcutText(hint)}</kbd>}
+                    {hint && <Keys keys={hint} />}
                   </button>
                 ))}
               </div>
@@ -231,15 +234,11 @@ const captions = [
 ];
 export function Titlebar({
   windows,
-  sidebarOpen,
-  toggleSidebar,
   menus,
   projects,
   children,
 }: {
   windows: boolean;
-  sidebarOpen: boolean;
-  toggleSidebar: () => void;
   menus: Menu[];
   projects: ProjectActions;
   children?: ReactNode;
@@ -248,17 +247,6 @@ export function Titlebar({
     <header className="wc-titlebar row">
       {windows && <span className="wc-mark" role="img" aria-label="W Code" />}
       <ApplicationMenu menus={menus} />
-      <button
-        className="wc-sidebar-toggle"
-        aria-label="Toggle thread sidebar"
-        data-tip
-        aria-expanded={sidebarOpen}
-        aria-controls="thread-sidebar"
-        aria-keyshortcuts={ariaKey("sidebar")}
-        onClick={toggleSidebar}
-      >
-        <PanelLeft />
-      </button>
       <ProjectSwitcher projects={projects} />
       {children}
       <span className="fill" />

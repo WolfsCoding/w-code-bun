@@ -2063,7 +2063,7 @@ export function Workbench({ info }: { info: Info }) {
   const toggleLeft = () => sidebar(!left);
   const closeDrawer = () => {
     setDrawer(false);
-    document.querySelector<HTMLButtonElement>('[aria-controls="thread-sidebar"]')?.focus();
+    document.querySelector<HTMLButtonElement>(".wc-hamburger")?.focus();
   };
   useEffect(() => {
     if (!overlay) setDrawer(false);
@@ -2417,13 +2417,7 @@ export function Workbench({ info }: { info: Info }) {
         {...attributes}
         style={{ ...style, ...paletteVars(settings.look) }}
       >
-        <Titlebar
-          windows={info.windows}
-          menus={menus}
-          projects={projectActions}
-          sidebarOpen={left}
-          toggleSidebar={toggleLeft}
-        >
+        <Titlebar windows={info.windows} menus={menus} projects={projectActions}>
           {listed && branchTools && s.repo.branch && (
             <BranchSwitcher
               key={s.ws.root}

@@ -1000,19 +1000,11 @@ a.chat-mention:hover {
   width: 16px;
   height: 16px;
 }
-.chat-attach-label {
-  font-size: 12px;
-}
-@container (width < 435px) {
-  .chat-attach-label {
-    display: none;
-  }
-}
 .agent-chat .compose-tools .model {
   max-width: 60%;
-  font-size: 12px;
+  font-size: 14px;
   color: var(--fg);
-  font-weight: 550;
+  font-weight: 500;
   white-space: nowrap;
   min-width: 0;
 }

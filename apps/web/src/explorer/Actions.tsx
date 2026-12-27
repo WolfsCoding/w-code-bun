@@ -36,7 +36,7 @@ import {
 } from "@w-code/preferences/fileGroups";
 import { shownKey } from "@w-code/preferences/keys";
 import { usePreferences } from "../settings/context";
-import { shortcutText } from "../ui/shortcut";
+import { Keys } from "../ui/Keys";
 import { TextField } from "../ui/TextField";
 import type { Info } from "@w-code/contracts";
 import { absolute, bare, parent } from "./paths";
@@ -203,12 +203,7 @@ export function Actions({
     checked,
   ];
   items.push(
-    checkbox(
-      preferences.showHiddenFiles,
-      "Show hidden files",
-      toggleHidden,
-      shortcutText(shownKey("hiddenFiles")),
-    ),
+    checkbox(preferences.showHiddenFiles, "Show hidden files", toggleHidden, shownKey("hiddenFiles")),
     checkbox(preferences.showIgnoredFiles, "Show git-ignored files", toggleIgnored),
   );
   if (name) {
@@ -316,7 +311,7 @@ export function Actions({
                 <Icon />
                 {label}
                 <span className="fill" />
-                {hint && <kbd>{hint}</kbd>}
+                {hint && <Keys keys={hint} />}
               </button>
             );
           })}

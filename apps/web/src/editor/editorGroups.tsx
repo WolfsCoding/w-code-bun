@@ -30,12 +30,14 @@ import { hasSource, previewOf, showsPreview } from "../previews/kinds";
 import { OpenInButton, placeIn } from "../app/openIn";
 import { nameOf, positionLabel } from "../app/state";
 import { ActionMenu, type MenuItem } from "../ui/popover";
-import { shortcutText } from "../ui/shortcut";
+import { Keys } from "../ui/Keys";
 import { useWorkspace } from "../app/workspace";
 import "./editorGroups.css";
 
 type Props = {
   covered: boolean;
+  /** Automatic panels hide the editor without remounting it and taking focus on return. */
+  behindPanel?: boolean;
   thread: Thread;
   /** The root the thread works in. Its files are separate from every other root's. */
   workspace: string;
@@ -78,6 +80,7 @@ function Group(props: GroupProps) {
 }
 
 function GroupView({
+  behindPanel,
   findSession,
   group,
   focused,
@@ -121,6 +124,7 @@ function GroupView({
   // A file can take a while to load. Whoever moved on to another field by then keeps typing there.
   const openedFrom = useMemo(() => document.activeElement, [thread.id, active]);
   const takesFocus = () => {
+    if (behindPanel) return false;
     const now = document.activeElement;
     return now === openedFrom || !now?.matches("input, textarea, [contenteditable]");
   };
@@ -177,7 +181,7 @@ function GroupView({
         label: "Close",
         icon: <X />,
         action: () => close([path], id),
-        hint: shortcutText(shownKey("closeEditor")),
+        hint: <Keys keys={shownKey("closeEditor")} />,
       },
       closing("Close others", <ListX />, others),
       closing("Close to the right", <ArrowRightToLine />, tabs.slice(tabs.indexOf(path) + 1)),
@@ -439,7 +443,7 @@ export function EditorGroups(props: Props) {
   return (
     <section
       className="pane editor-pane fill"
-      style={props.covered ? { display: "none" } : undefined}
+      style={props.covered || props.behindPanel ? { display: "none" } : undefined}
       onKeyDown={(e) => {
         if (props.covered) return;
         const command = commandOf(e);

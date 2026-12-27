@@ -1275,7 +1275,6 @@ export function Chat(props: ChatProps) {
                 onClick={() => pick("attach")}
               >
                 <Paperclip />
-                <span className="chat-attach-label">Attach</span>
               </button>
               <span className="fill" />
               {stale && (

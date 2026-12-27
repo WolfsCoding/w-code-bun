@@ -375,7 +375,7 @@ try {
   await page.keyboard.press("Control+z");
   await page.setViewportSize({ width: 830, height: 660 });
   await bar.waitFor({ state: "hidden" });
-  await page.getByRole("button", { name: "Toggle thread sidebar", exact: true }).click();
+  await page.keyboard.press("Control+b");
   await search.fill("orbit");
   await shot("narrow-search");
   assert(await bar.evaluate((node) => node.scrollWidth === node.clientWidth));
