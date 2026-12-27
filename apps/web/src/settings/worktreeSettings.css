@@ -1,0 +1,56 @@
+.pref-modal [data-page="Worktrees"] .pref-advanced {
+  min-height: 40px;
+  font-size: 12px;
+}
+.pref-worktree-status {
+  display: block;
+  margin-top: 6px;
+}
+@container (width >= 570px) {
+  .pref-page[data-page="Worktrees"] .pref-row .wc-select {
+    min-width: 160px;
+  }
+}
+#pref-branchInstructions textarea {
+  max-width: 672px;
+}
+.pref-retention,
+.pref-retention-days {
+  display: flex;
+  align-items: center;
+  font-size: 12px;
+}
+.pref-retention {
+  gap: 12px;
+  color: var(--muted);
+}
+.pref-retention-days {
+  color: var(--fg);
+  border: 1px solid var(--input-edge);
+  background: var(--control, var(--raised));
+  border-radius: 7px;
+  height: 28px;
+}
+.pref-retention-days:focus-within {
+  border-color: var(--blue);
+}
+.pref-retention-days > span {
+  padding: 0 8px 0 4px;
+}
+.pref-modal .pref-retention-days button {
+  width: 34px;
+  height: 26px;
+  padding: 0;
+}
+.pref-modal .pref-retention-days input {
+  width: 6ch;
+  min-width: 0;
+  padding: 0;
+  text-align: right;
+  font: inherit;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  background: none;
+  border: none;
+  outline: none;
+}

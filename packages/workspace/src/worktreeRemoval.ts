@@ -368,6 +368,33 @@ export const installedPackages = ({ loss, tree }: Reviewed) =>
       return { path, frees: own.reduce((sum, file) => sum + file.bytes, 0) };
     });
 
+/** Only caches explicitly marked disposable by their tool, in ignored, untracked directories. */
+export async function buildCaches({ loss, tree }: Reviewed) {
+  const caches: { path: string; frees: number }[] = [];
+  for (const { path } of loss.ignored) {
+    if (
+      !path.endsWith("/") ||
+      /(^|\/)node_modules\//.test(path) ||
+      tree.repositories.some((folder) => (folder + "/").startsWith(path))
+    )
+      continue;
+    const tag = join(loss.path, path, "CACHEDIR.TAG");
+    if (!tree.files.some((file) => file.path === path + "CACHEDIR.TAG")) continue;
+    const stat = await lstat(tag);
+    if (
+      !stat.isFile() ||
+      stat.size > 4096 ||
+      !(await Bun.file(tag).text()).startsWith("Signature: 8a477f597d28d172789f06886806bc55")
+    )
+      continue;
+    if ((await git(loss.path, "--literal-pathspecs", "ls-tree", "-z", "HEAD", "--", path)).length)
+      continue;
+    const own = tree.files.filter((file) => file.path.startsWith(path) && !file.shared);
+    caches.push({ path, frees: own.reduce((sum, file) => sum + file.bytes, 0) });
+  }
+  return caches;
+}
+
 const packagesAside = (root: string) => root + ".packages";
 /** Finishes what `deletePackages` did not get to. */
 const sweep = (root: string) =>
@@ -380,8 +407,15 @@ export const sweepPackages = workspaceMethod(sweep);
 /** Each folder moves aside in one step first, so one that a program uses stays whole. */
 const free = Effect.fn("WorktreeRemoval.free")(function* (root: string, folders: string[]) {
   for (const folder of folders) {
+    const path = join(root, folder);
+    if (
+      !inside(root, path) ||
+      same(root, path) ||
+      !same(yield* io("worktree.cache", () => realpath(path)), path)
+    )
+      return yield* refused("worktree.cache", "A cache folder leads outside the worktree.");
     yield* sweep(root);
-    yield* move(join(root, folder), packagesAside(root));
+    yield* move(path, packagesAside(root));
   }
   yield* sweep(root);
 }, Effect.uninterruptible);

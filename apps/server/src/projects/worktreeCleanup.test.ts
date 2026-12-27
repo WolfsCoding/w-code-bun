@@ -359,6 +359,121 @@ test("settled threads and merged pull requests pick a worktree by their own rule
   expect(existsSync(waiting)).toBeTrue();
 });
 
+test("deletion requires the last thread to be gone and respects project cleanup mode", async () => {
+  const unused = await create("w/no-thread");
+  const shared = await create("w/shared");
+  const archived = await create("w/archived");
+  await save({}, { worktree: shared }, { worktree: shared }, { worktree: archived, archivedAt: now });
+  await settings({ worktreeOnDelete: true });
+  await save({}, { worktree: shared });
+  expect(timers.some(({ at }) => at === now + 1000)).toBeTrue();
+  const run = async () =>
+    (await call<CleanupReport>("cleanWorktrees", true)).removed.map((item) => item.root);
+  expect(await run()).toEqual([archived]);
+  await call("preferences", "project", { worktreeCleanup: "off" }, root);
+  await save({});
+  expect(await run()).toEqual([]);
+  await call("preferences", "project", { worktreeCleanup: "custom", worktreeOnDelete: true }, root);
+  await settings({ worktreeOnDelete: false });
+  await save({}, { worktree: shared });
+  await save({});
+  expect(await run()).toEqual([shared]);
+  expect(existsSync(unused)).toBeTrue();
+});
+
+test("unchanged requires a finished thread and both Git rules require integration", async () => {
+  const done = await create("w/done");
+  const active = await create("w/active");
+  const ahead = await create("w/ahead");
+  await Bun.write(join(ahead, "unmerged.txt"), "Work only on this branch");
+  project.git("-C", ahead, "add", "unmerged.txt");
+  project.git("-C", ahead, "commit", "-m", "Unmerged work");
+  const pull = {
+    repository: "orbit/orbit",
+    number: 2,
+    title: "",
+    state: "merged" as const,
+    draft: false,
+    url: "",
+    head: "w/ahead",
+  };
+  await save(
+    {},
+    { worktree: done, archivedAt: now },
+    { worktree: active },
+    { worktree: ahead, settled: true, pullRequests: [pull] },
+  );
+  await settings({ worktreeUnchanged: true, worktreeOnMerge: true });
+  const run = async () =>
+    (await call<CleanupReport>("cleanWorktrees", true)).removed.map((item) => item.root);
+  expect(await run()).toEqual([done]);
+  expect(existsSync(active)).toBeTrue();
+  expect(existsSync(ahead)).toBeTrue();
+  project.git("merge", "--no-edit", "w/ahead");
+  await settings({ worktreeUnchanged: false });
+  expect(await run()).toEqual([ahead]);
+});
+
+test("unchanged waits for equivalent patches on the remote default branch", async () => {
+  const path = await create("w/rebased");
+  const remote = join(project.profile, "origin.git");
+  project.git("clone", "--bare", "--quiet", root, remote);
+  project.git("remote", "add", "origin", remote);
+  await Bun.write(join(path, "change.txt"), "A new file");
+  project.git("-C", path, "add", "change.txt");
+  project.git("-C", path, "commit", "-m", "New file");
+  project.git("cherry-pick", "w/rebased");
+  await save({}, { worktree: path, settled: true });
+  await settings({ worktreeUnchanged: true });
+  const run = async () =>
+    (await call<CleanupReport>("cleanWorktrees", true)).removed.map((item) => item.root);
+  expect(await run()).toEqual([]);
+  project.git("push", "origin", "main");
+  expect(await run()).toEqual([path]);
+});
+
+test("zero settled days and file protection distinguish ignored, untracked and edited files", async () => {
+  const ignored = await create("w/ignored");
+  const untracked = await create("w/untracked");
+  const edited = await create("w/edited");
+  await Bun.write(join(root, ".git", "info", "exclude"), ".env\n");
+  await Bun.write(join(ignored, ".env"), "LOCAL=1");
+  await Bun.write(join(untracked, "draft.md"), "unsaved");
+  await Bun.write(join(edited, "README.md"), "changed");
+  await save(
+    {},
+    ...[ignored, untracked, edited].map((worktree) => ({ worktree, settled: true, settledAt: now })),
+  );
+  const run = async () =>
+    (await call<CleanupReport>("cleanWorktrees", true)).removed.map((item) => item.root);
+  await settings({ worktreeSettledAfterDays: 0, worktreeKeepWhen: "any-local-files" });
+  expect(await run()).toEqual([]);
+  await settings({ worktreeKeepWhen: "uncommitted-changes" });
+  expect(await run()).toEqual([ignored]);
+  await settings({ worktreeKeepWhen: "tracked-changes" });
+  expect(await run()).toEqual([untracked]);
+  expect(existsSync(edited)).toBeTrue();
+});
+
+test("kept worktrees only lose tagged ignored caches under the less restrictive rules", async () => {
+  const path = await create("w/cache");
+  await Bun.write(join(root, ".git", "info", "exclude"), "target/\nbuild/\n");
+  await Bun.write(join(path, "README.md"), "edited");
+  await Bun.write(join(path, "target/CACHEDIR.TAG"), "Signature: 8a477f597d28d172789f06886806bc55\n");
+  await Bun.write(join(path, "target/out.bin"), new Uint8Array(51 * 1024 * 1024));
+  await Bun.write(join(path, "build/notes"), "keep");
+  await save({}, { worktree: path, settled: true, settledAt: now });
+  now += 2 * day;
+  await settings({ worktreeSettledAfterDays: 1, worktreeKeepWhen: "any-local-files" });
+  await call("cleanWorktrees", true);
+  expect(existsSync(join(path, "target/out.bin"))).toBeTrue();
+  await settings({ worktreeKeepWhen: "uncommitted-changes" });
+  await call("cleanWorktrees", true);
+  expect(existsSync(join(path, "target"))).toBeFalse();
+  expect(existsSync(join(path, "build/notes"))).toBeTrue();
+  expect(existsSync(join(path, "README.md"))).toBeTrue();
+});
+
 test("a removal the app did not finish is settled at the next start", async () => {
   const path = await create("w/tags");
   await Bun.write(join(path, "draft.md"), "draft");

@@ -60,6 +60,8 @@ async function api(name: string, ...args: unknown[]) {
   if (!response.ok) throw Error(await response.text());
   return response.json();
 }
+// Exercise the local base and an unprefixed model name independently of the defaults.
+await api("preferences", "device", { worktreeFromRemote: false, branchPrefix: "" });
 const browser = await chromium.launch();
 const page = await browser.newPage({
   viewport: { width: 1450, height: 900 },
@@ -160,8 +162,8 @@ try {
   await settings.getByRole("button", { name: "Threads", exact: true }).click();
   await settings.getByLabel("Project scope", { exact: true }).click();
   await page.getByRole("option", { name: "orbit", exact: true }).click();
-  await choose(settings.getByLabel("Workspace", { exact: true }), "worktree");
-  await settings.getByLabel("Workspace", { exact: true }).scrollIntoViewIfNeeded();
+  await choose(settings.getByLabel("Default workspace", { exact: true }), "worktree");
+  await settings.getByLabel("Default workspace", { exact: true }).scrollIntoViewIfNeeded();
   await shot("6-settings-threads");
   await settings.getByRole("button", { name: "Worktrees", exact: true }).click();
   await choose(settings.getByLabel("Worktree branch naming", { exact: true }), "custom");
