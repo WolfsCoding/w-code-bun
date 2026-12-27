@@ -80,6 +80,13 @@ test("each agent is told the thread's mode before its first prompt", async () =>
   ]);
 });
 
+test("disabling OpenCode background compaction preserves other compaction settings", () => {
+  const env = { OPENCODE_CONFIG_CONTENT: '{"compaction":{"auto":true}}' };
+  const config = (disable: boolean) => JSON.parse(openCodeEnv(env, disable).OPENCODE_CONFIG_CONTENT!);
+  expect(config(true).compaction).toEqual({ auto: true, background: false });
+  expect(config(false).compaction).toEqual({ auto: true });
+});
+
 test("OpenCode asks in Supervised, whatever its configuration says", () => {
   const own = '{ "model": "a/b", // mine\n "agent": { "review": { "mode": "primary" } }, }';
   const { OPENCODE_CONFIG_CONTENT } = openCodeEnv({ OPENCODE_CONFIG_CONTENT: own });

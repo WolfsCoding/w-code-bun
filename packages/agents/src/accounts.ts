@@ -7,6 +7,10 @@ type Shape<Value> = {
   /** Empty shows the provider's own name. */
   name: string;
   enabled: boolean;
+  /** Existing accounts keep their prior Usage behavior until explicitly opted out. */
+  usageAccess?: boolean;
+  /** A private Codex installation, independent of the command on PATH. */
+  managedCodex?: boolean;
   /** The program to start. Empty finds the provider's CLI by its name. */
   binary: string;
   args: string[];
@@ -24,7 +28,7 @@ type Shape<Value> = {
  * has the provider's ID and cannot be removed.
  */
 export type Account = Shape<McpValue> & { id: string };
-export type AccountInput = Shape<McpInputValue> & { id?: string };
+export type AccountInput = Shape<McpInputValue> & { id?: string; requestedId?: string };
 /** `installed` is whether the program was found. */
 export type AccountEntry = Account & { installed: boolean };
 /** What a thread runs on. Without `account` it is the provider's first one. */
@@ -45,8 +49,27 @@ export const firstAccount = (provider: Provider): Account => ({
   home: "",
 });
 /** Whether a first account is as W Code Bun made it, apart from being on or off. */
-export const isUntouched = ({ id, provider, name, binary, args, env, home, color }: Account) =>
-  id === provider && !name && !binary && !args.length && !env.length && !home && !color;
+export const isUntouched = ({
+  id,
+  provider,
+  name,
+  binary,
+  args,
+  env,
+  home,
+  color,
+  usageAccess,
+  managedCodex,
+}: Account) =>
+  id === provider &&
+  !name &&
+  !binary &&
+  !args.length &&
+  !env.length &&
+  !home &&
+  !color &&
+  usageAccess !== false &&
+  !managedCodex;
 export const accountName = ({ provider, name }: Pick<Account, "provider" | "name">) =>
   name || providerInfo[provider].name;
 
@@ -108,11 +131,20 @@ const lockedVariables: Partial<Record<Provider, RegExp>> = {
 };
 
 export type AccountProblem = {
-  field: "name" | "binary" | "args" | "home" | "value";
+  field: "requestedId" | "name" | "binary" | "args" | "home" | "value";
   /** The position of the variable the problem is in. */
   index?: number;
   message: string;
 };
+export function validInstanceId(id: string) {
+  return (
+    /^[a-z0-9][a-z0-9_-]{0,39}$/.test(id) &&
+    !/^(?:con|prn|aux|nul|com[0-9]|lpt[0-9]|constructor|prototype)$/i.test(id) &&
+    !isProvider(id)
+  );
+}
+export const codexRuntime = "_codex";
+
 const control = /[\0-\x1f\x7f]/;
 const fullPath = /^([a-z]:)?[\\/]|^~[\\/]/i;
 /** The first thing that stops a save. `others` are the other accounts. */
@@ -122,6 +154,18 @@ export function accountProblem(
 ): AccountProblem | undefined {
   const { provider, id, name, binary, args, env, home, registry } = input;
   const { homeVariable, custom } = providerInfo[provider];
+  if (input.requestedId !== undefined) {
+    if (id || !validInstanceId(input.requestedId))
+      return {
+        field: "requestedId",
+        message:
+          "Use up to 40 lowercase letters, digits, hyphens or underscores. Start with a letter or digit and avoid reserved names.",
+      };
+    if (others.some((other) => other.id === input.requestedId))
+      return { field: "requestedId", message: "Another provider already uses this ID." };
+  }
+  if (input.managedCodex && (provider !== "codex" || binary || id === provider || home))
+    return { field: "binary", message: "A managed Codex account uses its own program and folder." };
   if (id !== provider && !name)
     return { field: "name", message: `Enter a name for this ${custom ? "agent" : "account"}.` };
   if (name.length > 60 || control.test(name))
@@ -170,16 +214,29 @@ const isText = (value: unknown) => typeof value === "string";
 /** Whether a request has the shape of an account. `accountProblem` checks what it says. */
 export function isAccountInput(input: unknown): input is AccountInput {
   if (!input || typeof input !== "object") return false;
-  const { id, provider, name, enabled, binary, args, env, home, color } = input as Record<
-    string,
-    unknown
-  >;
+  const {
+    id,
+    provider,
+    name,
+    enabled,
+    binary,
+    args,
+    env,
+    home,
+    color,
+    usageAccess,
+    requestedId,
+    managedCodex,
+  } = input as Record<string, unknown>;
   return (
     (id === undefined || isText(id)) &&
     (color === undefined || (typeof color === "string" && /^#[\da-f]{6}$/i.test(color))) &&
     isProvider(provider) &&
     [name, binary, home].every(isText) &&
     typeof enabled === "boolean" &&
+    (requestedId === undefined || isText(requestedId)) &&
+    (managedCodex === undefined || typeof managedCodex === "boolean") &&
+    (usageAccess === undefined || typeof usageAccess === "boolean") &&
     Array.isArray(args) &&
     args.length <= 100 &&
     args.every(isText) &&

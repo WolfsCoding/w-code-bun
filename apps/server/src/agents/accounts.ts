@@ -1,10 +1,11 @@
 import type { Database } from "bun:sqlite";
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { findCli, type Launch } from "@w-code/agents";
 import {
+  codexRuntime,
   accountId,
   accountName,
   accountProblem,
@@ -47,6 +48,8 @@ export function accountStore(
   installed: (agent: string) => InstalledAgent | undefined = () => undefined,
 ) {
   db.run("CREATE TABLE IF NOT EXISTS accounts(id TEXT PRIMARY KEY, data TEXT NOT NULL)");
+  db.run("CREATE TABLE IF NOT EXISTS provider_installs(provider TEXT PRIMARY KEY, path TEXT NOT NULL)");
+  db.run("CREATE TABLE IF NOT EXISTS retired_accounts(id TEXT PRIMARY KEY)");
   const rows = db.query<{ data: string }, []>("SELECT data FROM accounts ORDER BY rowid");
   const write = db.query(
     "INSERT INTO accounts VALUES (?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data",
@@ -63,7 +66,8 @@ export function accountStore(
   }
   const homeOf = ({ id, provider, home }: Account) =>
     home ? fromHome(home) : id === provider ? undefined : join(folder, id);
-  function program({ provider, binary, registry }: Account, env: Env) {
+  function program({ provider, binary, registry, managedCodex }: Account, env: Env) {
+    if (managedCodex) return installed(codexRuntime)?.path ?? null;
     if (registry && !binary) return installed(registry)?.path ?? null;
     const all = withEnv(env);
     const PATH = Object.entries(all).find(([name]) => name.toUpperCase() === "PATH")?.[1];
@@ -88,13 +92,13 @@ export function accountStore(
   // A leftover entry is unreachable without its key, so a failed delete does not undo the change.
   const forget = (keys: string[]) => Promise.allSettled(keys.map((key) => secrets(key).delete()));
   /** The account a thread names. It never falls back to another one, which could bill someone else. */
-  function find(ref: AccountRef) {
+  function find(ref: AccountRef, override?: boolean) {
     const account = list().find((item) => item.id === accountId(ref) && item.provider === ref.provider);
     if (!account)
       throw Error("The account of this thread was removed. Choose another one in the model picker.");
     if (!allows(account.provider))
       throw Error(`${accountName(account)} is not allowed on this computer. Choose another agent.`);
-    if (!account.enabled)
+    if (!(override ?? account.enabled))
       throw Error(`${accountName(account)} is turned off. Turn it on under Settings → Providers.`);
     return account;
   }
@@ -111,6 +115,22 @@ export function accountStore(
 
   return {
     entries,
+    allowed: allows,
+    recordInstall(provider: Provider, path: string) {
+      db.run("INSERT OR REPLACE INTO provider_installs VALUES (?,?)", [provider, path]);
+    },
+    managed(account: Account) {
+      if (account.binary || account.env.some((item) => item.name.toUpperCase() === "PATH")) return false;
+      if (account.managedCodex) return !!installed(codexRuntime);
+      if (account.registry) return !!installed(account.registry);
+      const path = findCli(account.provider);
+      return (
+        !!path &&
+        !!db
+          .query("SELECT 1 FROM provider_installs WHERE provider=? AND path=?")
+          .get(account.provider, path)
+      );
+    },
     /** The folders of the accounts that do not leave it to the CLI. */
     homes: () =>
       list().flatMap((account) => {
@@ -149,6 +169,14 @@ export function accountStore(
           all.filter((account) => account !== before),
         );
         if (problem) throw Error(problem.message);
+        const id = before?.id ?? input.requestedId ?? crypto.randomUUID().slice(0, 8);
+        if (
+          !before &&
+          (all.some((item) => item.id === id) ||
+            existsSync(join(folder, id)) ||
+            db.query("SELECT 1 FROM retired_accounts WHERE id=?").get(id))
+        )
+          throw Error("This instance ID has already been used. Choose another one.");
         const saved = new Set(before && keysOf(before));
         const added: string[] = [];
         try {
@@ -169,11 +197,12 @@ export function accountStore(
             } else env.push({ name: value.name, value: value.value });
           }
           const { provider, name, enabled, binary, args, home, color } = input;
-          const id = before?.id ?? crypto.randomUUID().slice(0, 8);
           const account: Account = {
             ...{ id, provider, name, enabled, binary, args, env, home },
             ...(registry && { registry }),
             ...(color && { color }),
+            ...(input.managedCodex && { managedCodex: true }),
+            ...(input.usageAccess === false && { usageAccess: false }),
           };
           write.run(id, JSON.stringify(account));
           const kept = keysOf(account);
@@ -189,6 +218,7 @@ export function accountStore(
         if (!account || account.id === account.provider) throw Error("This account no longer exists.");
         if (busy({ provider: account.provider, account: account.id }))
           throw Error(`Stop the running threads of ${accountName(account)} first.`);
+        db.run("INSERT OR IGNORE INTO retired_accounts VALUES (?)", [account.id]);
         drop.run(account.id);
         await forget(keysOf(account));
         // The sign-in goes with it. A folder the user named is theirs to keep.
@@ -197,8 +227,8 @@ export function accountStore(
             () => {},
           );
       }),
-    async launch(ref: AccountRef): Promise<Launch> {
-      const account = find(ref);
+    async launch(ref: AccountRef, override?: boolean): Promise<Launch> {
+      const account = find(ref, override);
       requireCli(account.provider);
       const { homeVariable, credentials = [] } = providerInfo[account.provider];
       const env: Env = {};
@@ -232,7 +262,11 @@ export function accountStore(
             ? `${accountName(account)} was not found at ${account.binary}. Check Settings → Providers.`
             : `${accountName(account)} is not installed.`,
         );
-      const agent = account.registry && !account.binary ? installed(account.registry) : undefined;
+      const agent = account.managedCodex
+        ? installed(codexRuntime)
+        : account.registry && !account.binary
+          ? installed(account.registry)
+          : undefined;
       if (agent)
         return {
           command: agent.command,
@@ -250,7 +284,8 @@ type Accounts = ReturnType<typeof accountStore>;
 export async function accountLimits(accounts: Accounts, signal: AbortSignal) {
   const asked = accounts.entries().map(async (entry): Promise<LimitAccount[]> => {
     const { provider } = entry;
-    if (!entry.enabled || !entry.installed || !isLimitProvider(provider)) return [];
+    if (entry.usageAccess === false || !entry.enabled || !entry.installed || !isLimitProvider(provider))
+      return [];
     const { account } = refOf(entry);
     // An account that cannot start says so in its threads and in Settings.
     const launch = await accounts.launch({ provider, account }).catch(() => undefined);

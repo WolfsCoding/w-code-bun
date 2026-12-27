@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Download, EllipsisVertical, LoaderCircle } from "@w-code/icons";
+import { Undo2, Download, EllipsisVertical, LoaderCircle } from "@w-code/icons";
 import {
   accountName,
   accountProblem,
@@ -21,12 +21,16 @@ import { CommandLine } from "../ui/CommandLine";
 import { ConfirmDialog, type Confirmation, type MenuItem } from "../ui/dialogs";
 import { MenuButton } from "../ui/MenuButton";
 import { useSaveMark } from "../ui/SaveMark";
+import { Inheritance } from "./Inheritance";
+import { Redacted } from "../ui/Redacted";
 import { summary, versionLabel } from "./AccountStatus";
 import { Switch } from "../ui/Switch";
 import { Group, ModelInput, Row, TextInput, type ControlProps } from "./Controls";
 import { CircleArrowUp } from "./icons";
 import { commands, ProviderFields } from "./ProviderFields";
+import { ProviderKey, signInVariable } from "./ProviderKey";
 import { ProviderLogo } from "./ProviderLogo";
+import { NativeSessions } from "./NativeSessions";
 import { ProviderModels } from "./ProviderModels";
 import { actionOf, hasSetup, ProviderSetup, type SetupProps } from "./ProviderSetup";
 import { modelKeys } from "./Providers";
@@ -50,12 +54,18 @@ type Props = Pick<ControlProps, "controller"> & {
 };
 /** Everything about one account, after T3 Code's ProviderInstanceDetail. */
 export function ProviderEditor({ controller, setup, others, change }: Props) {
-  const { account, info, run, busy, start } = setup;
+  const { account, info, run, busy, start, project } = setup;
+  const usage = useSaveMark();
+  const variable = signInVariable(account);
+  const keyValues = account.env.filter((item) => item.name === variable);
+  const readsUsage = ["codex", "claude", "antigravity"].includes(account.provider);
   const [asking, ask] = useState<Confirmation>();
   const look = useSaveMark();
   const { stored, write } = controller;
   const { policy } = stored;
   const prefs = resolvePreferences(stored, "device");
+  const modelScope = project ? "project" : "device";
+  const modelPrefs = resolvePreferences(stored, modelScope);
   const { id, provider } = account;
   const providerName = providerInfo[provider].name;
   const name = accountName(account);
@@ -64,13 +74,14 @@ export function ProviderEditor({ controller, setup, others, change }: Props) {
   const key = first ? modelKeys[provider] : undefined;
   const locked = !!key && isLocked(policy, key);
   const base = baseline(policy);
-  const { headline } = summary(account, info, policy);
+  const enabled = project?.enabled ?? account.enabled;
+  const { headline } = summary({ ...account, enabled }, info, policy);
   const on = account.enabled && allowed;
   const install = actionOf(info, "install");
   const update = actionOf(info, "update");
   const lastUpdate = update && run?.label === update.label ? run.status : undefined;
   const updating = lastUpdate === "running";
-  const again = account.installed ? install : undefined;
+  const again = account.installed ? actionOf(info, "reinstall") : undefined;
   const removable = !first || !isUntouched(account);
   const menu: MenuItem[] = [];
   if (again)
@@ -120,7 +131,15 @@ export function ProviderEditor({ controller, setup, others, change }: Props) {
           destructive: true,
           onConfirm: () => {
             const { name, binary, args, env, home } = firstAccount(provider);
-            return changeAccount(id, { name, binary, args, env, home, color: undefined });
+            return changeAccount(id, {
+              name,
+              binary,
+              args,
+              env,
+              home,
+              usageAccess: undefined,
+              color: undefined,
+            });
           },
         }),
     });
@@ -133,9 +152,19 @@ export function ProviderEditor({ controller, setup, others, change }: Props) {
       <div className="provider-header">
         <ProviderLogo account={account} />
         <div>
-          <h2 className="clip">{name}</h2>
+          <h2 dir="auto" className="clip">
+            {name}
+            {provider === "kiro" && <small className="provider-badge">{t("Early Access")}</small>}
+          </h2>
           <p aria-live="polite">
             {updating ? t("Updating") : headline}
+            {on && info?.plan && " · " + info.plan}
+            {on && info?.user && (
+              <>
+                {" "}
+                · <Redacted label={t("Toggle account email visibility")} text={info.user} />
+              </>
+            )}
             {on && info?.version && " · " + versionLabel(info.version)}
           </p>
         </div>
@@ -153,15 +182,80 @@ export function ProviderEditor({ controller, setup, others, change }: Props) {
         )}
         {allowed && (
           <span className="pref-control">
+            {project?.overridden && (
+              <>
+                <Inheritance
+                  title={name}
+                  mixed={project.mixed}
+                  sources={controller.members.map((id) => {
+                    const value = controller.storedOf(id).project.providerOverrides?.[account.id];
+                    return {
+                      id,
+                      place: controller.members.length > 1 ? id : undefined,
+                      layers: {
+                        project: { value: value === undefined ? undefined : value ? t("On") : t("Off") },
+                        environment: account.enabled ? t("On") : t("Off"),
+                        builtIn: firstAccount(provider).enabled ? t("On") : t("Off"),
+                      },
+                    };
+                  })}
+                />
+                <Button
+                  size="icon-xs"
+                  variant="muted"
+                  aria-label={t("Reset {name} enablement to default", { name })}
+                  data-tip={t("Reset to the device setting")}
+                  onClick={() => project.set()}
+                >
+                  <Undo2 />
+                </Button>
+              </>
+            )}
+            {project?.mixed && <small>{t("Mixed")}</small>}
             <Switch
               label={t("Enable {name}", { name })}
-              checked={account.enabled}
-              onChange={(enabled) => void change({ enabled }).catch(() => {})}
+              checked={enabled && !project?.mixed}
+              mixed={project?.mixed}
+              disabled={!!project && isLocked(policy, "providerOverrides")}
+              onChange={(enabled) =>
+                project ? project.set(enabled) : void change({ enabled }).catch(() => {})
+              }
             />
           </span>
         )}
       </div>
-      {on && !account.installed && info && !install && (
+      {project && (
+        <p className="provider-scope">
+          {key
+            ? t(
+                "The switch and default model apply to this project. Other settings apply to the whole environment.",
+              )
+            : t("The switch applies to this project. Other settings apply to the whole environment.")}
+        </p>
+      )}
+      {project && allowed && !account.enabled && (
+        <Alert
+          action={
+            <Button
+              variant="outline"
+              size="xs"
+              onClick={() => void change({ enabled: true }).catch(() => {})}
+            >
+              {t("Turn on")}
+            </Button>
+          }
+        >
+          {t("{name} is off for this environment. Turn it on there to install it or sign in.", { name })}
+        </Alert>
+      )}
+      {on && !account.installed && info && !install && account.managedCodex && (
+        <Alert tone="warning">
+          {t(
+            "Could not find a Codex release. Check your connection and refresh provider status to try again.",
+          )}
+        </Alert>
+      )}
+      {on && !account.installed && info && !install && !account.managedCodex && (
         <Alert
           tone="warning"
           title={t("Can't start {command}", { command: account.binary || commands[provider] })}
@@ -205,9 +299,24 @@ export function ProviderEditor({ controller, setup, others, change }: Props) {
           {update && lastUpdate === "failed" && <CommandLine command={update.command} />}
         </Alert>
       )}
-      {allowed && hasSetup(setup) && (
+      {allowed && (hasSetup(setup) || readsUsage || variable) && (
         <Group title={t("Account")} hideTitle>
-          <ProviderSetup {...setup} />
+          {hasSetup(setup) && <ProviderSetup {...setup} usingKey={!!keyValues.length} />}
+          {variable && <ProviderKey {...{ account, change, variable }} />}
+          {readsUsage && (
+            <Row
+              id="provider-usage"
+              title={t("Show in Usage")}
+              mark={usage.mark}
+              description={t("Read this account’s subscription limits and reset times for Usage.")}
+            >
+              <Switch
+                label={t("Show {name} in Usage", { name })}
+                checked={account.usageAccess !== false}
+                onChange={(usageAccess) => usage.save(() => change({ usageAccess }))}
+              />
+            </Row>
+          )}
         </Group>
       )}
       {(allowed || key) && (
@@ -224,26 +333,29 @@ export function ProviderEditor({ controller, setup, others, change }: Props) {
                 </>
               }
               reset={
-                !locked && prefs[key] !== base[key]
-                  ? () => write("device", { [key]: base[key] })
+                !locked && (project ? Object.hasOwn(stored.project, key) : prefs[key] !== base[key])
+                  ? () => write(modelScope, { [key]: project ? null : base[key] })
                   : undefined
               }
             >
               <Held when={locked || !allowed}>
                 <ModelInput
                   title={providerName}
-                  value={prefs[key]}
+                  value={modelPrefs[key]}
                   provider={key === "codexModel" ? "codex" : "claude"}
-                  save={(model) => write("device", { [key]: model })}
+                  save={(model) => write(modelScope, { [key]: model })}
                 />
               </Held>
             </Row>
           )}
           {allowed && (
             <ProviderVariables
-              saved={account.env}
-              save={(env) => change({ env })}
+              saved={account.env.filter((item) => item.name !== variable)}
+              save={(env) => change({ env: [...env, ...keyValues] })}
               check={(env) => {
+                const index = env.findIndex((value) => value.name === variable);
+                if (index >= 0)
+                  return { field: "value", index, message: "Use the account key field above." };
                 const problem = accountProblem({ ...account, env }, others);
                 return problem?.field === "value" ? problem : undefined;
               }}
@@ -275,6 +387,9 @@ export function ProviderEditor({ controller, setup, others, change }: Props) {
               />
             </Row>
           </Group>
+          {account.registry && account.ready && (
+            <NativeSessions account={id} preferred={project ? controller.members[0] : undefined} />
+          )}
           <ProviderModels
             {...{ account, prefs }}
             extendable={!!modelKeys[provider]}

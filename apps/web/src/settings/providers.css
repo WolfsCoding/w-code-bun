@@ -20,14 +20,14 @@
 .provider-panel {
   display: grid;
   grid-template-columns: 240px minmax(0, 1fr);
-  height: min(768px, 100dvh - var(--inset) * 2 - 288px);
+  height: min(768px, 100dvh - 264px);
   min-height: 448px;
 }
 .provider-list,
 .provider-editor {
   overflow: auto;
   scrollbar-width: thin;
-  overscroll-behavior: contain;
+  overscroll-behavior: auto;
   mask-image: linear-gradient(
     transparent,
     black var(--fade-top) calc(100% - var(--fade-bottom)),
@@ -190,6 +190,44 @@
   line-height: 12px;
 }
 
+.provider-runtime {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px;
+  padding: 12px 16px;
+}
+.provider-runtime label {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  border: 1px solid var(--line);
+  padding: 12px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.provider-runtime input {
+  accent-color: var(--button);
+  margin: 3px 0;
+}
+.provider-runtime label:has(:checked) {
+  border-color: var(--button);
+  background: color-mix(in srgb, var(--button) 10%, transparent);
+}
+.provider-runtime p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.model-undo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+  margin: 0 16px 8px;
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--active);
+}
 .provider-editor {
   container-type: inline-size;
   display: grid;
@@ -219,11 +257,37 @@
   gap: 12px;
   padding: 0 16px;
 }
+.provider-native {
+  display: grid;
+  gap: 8px;
+  padding: 12px 16px;
+}
+.provider-editor > .provider-scope {
+  padding: 0 16px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.provider-header .provider-badge {
+  display: inline-block;
+  margin-left: 8px;
+  border-radius: 6px;
+  padding: 1px 6px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--t-warningForeground, #ca853a);
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
 .provider-header > div {
   flex: 1;
   min-width: 0;
 }
 .workbench .provider-header p {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  flex-wrap: wrap;
+  color: var(--muted);
+  font-size: 12px;
   margin: 0;
   font-variant-numeric: tabular-nums;
   line-height: 16px;
@@ -682,4 +746,22 @@
   .provider-options {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.provider-generator-models {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow: auto;
+  max-height: min(42vh, 360px);
+  font: 12px/1.6 var(--mono);
+  overflow-wrap: anywhere;
+}
+.provider-generator-models li {
+  padding: 4px 8px;
+}
+.provider-generator-models [aria-current="true"] {
+  font-weight: 600;
+  background: var(--active);
+  border-radius: 6px;
 }

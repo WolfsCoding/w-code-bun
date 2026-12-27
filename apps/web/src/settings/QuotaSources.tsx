@@ -3,6 +3,7 @@ import { Pencil, Plus, RefreshCw, Trash2 } from "@w-code/icons";
 import type { LimitSource, LimitSourceInput, SourceLimits } from "@w-code/contracts";
 import { call } from "../app/api";
 import { ConfirmDialog, DialogActions, DialogButton, Modal } from "../ui/dialogs";
+import { MenuButton } from "../ui/MenuButton";
 import { TextField } from "../ui/TextField";
 import { counted, t } from "../i18n";
 import { Group, Row } from "./Controls";
@@ -152,15 +153,32 @@ export function QuotaSources() {
   return (
     <>
       <Group
-        title={t("Quota sources")}
+        title={t("Usage sources")}
+        description={t("Other places to read subscription limits from. They show in Usage → Limits.")}
         action={
-          !!sources?.length && (
-            <button data-tip aria-label={t("Check quota sources")} disabled={busy} onClick={check}>
-              <RefreshCw className={busy ? "spin" : ""} />
-            </button>
-          )
+          <div className="provider-tools">
+            {!!sources?.length && (
+              <button data-tip aria-label={t("Check quota sources")} disabled={busy} onClick={check}>
+                <RefreshCw className={busy ? "spin" : ""} />
+              </button>
+            )}
+            <MenuButton
+              size="xs"
+              variant="outline"
+              id="pref-quota-add"
+              label={t("Add source")}
+              items={[
+                { label: t("CLIProxyAPI hub"), action: () => edit({ kind: "hub" }) },
+                { label: t("HTTP source"), action: () => edit({ kind: "http" }) },
+              ]}
+            >
+              <Plus />
+              {t("Add source")}
+            </MenuButton>
+          </div>
         }
       >
+        {sources?.length === 0 && <Row id="quota-empty" title={t("No usage sources yet")} />}
         {sources?.map((source) => (
           <Row
             key={source.id}
@@ -188,22 +206,6 @@ export function QuotaSources() {
             </button>
           </Row>
         ))}
-        <Row
-          id="quota-add"
-          title={t("Add a quota source")}
-          description={t(
-            "Show quotas on the Usage page that the installed CLIs don't report, from a CLIProxyAPI hub or an address of your own.",
-          )}
-        >
-          <button className="pref-action" onClick={() => edit({ kind: "hub" })}>
-            <Plus />
-            {t("Add hub…")}
-          </button>
-          <button className="pref-action" onClick={() => edit({ kind: "http" })}>
-            <Plus />
-            {t("Add HTTP source…")}
-          </button>
-        </Row>
       </Group>
       {failure && <p role="alert">{failure}</p>}
       {editing && (

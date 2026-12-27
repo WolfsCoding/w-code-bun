@@ -7,7 +7,13 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import { homedir } from "node:os";
 import { agents, findCli, type Launch } from "@w-code/agents";
-import { accountName, refOf, type Account, type AccountRef } from "@w-code/agents/accounts";
+import {
+  codexRuntime,
+  accountName,
+  refOf,
+  type Account,
+  type AccountRef,
+} from "@w-code/agents/accounts";
 import type { CliAction, CliInfo, CliRun } from "@w-code/agents/clis";
 import { redactor, startOfSecret } from "@w-code/agents/mcp";
 import { captureCli, commandFor, withEnv } from "@w-code/agents/process";
@@ -94,9 +100,11 @@ const typed = (argv: string[]) => argv.map((part) => (/\s/.test(part) ? `"${part
 
 type Options = {
   accounts: ReturnType<typeof accountStore>;
+  updateChecks?: () => boolean;
   /** Installs the agents that are from the ACP Registry. */
   registry?: {
     installed: AgentRegistry["installed"];
+    installCodex?: AgentRegistry["installCodex"];
     find: Injected<AgentRegistry["find"]>;
     install: Injected<AgentRegistry["install"]>;
   };
@@ -129,6 +137,7 @@ const ask = Effect.fn("CliTools.ask")(function* (
 const make = Effect.fn("CliTools.open")(function* ({
   accounts,
   registry,
+  updateChecks = () => true,
   source = (url) => url,
   changed,
 }: Options) {
@@ -179,7 +188,7 @@ const make = Effect.fn("CliTools.open")(function* ({
 
   /** The newest version for an agent of the ACP Registry, unless it is installed. */
   const agentStep = Effect.fn("CliTools.agentStep")(function* ({ registry: id, name, binary }: Account) {
-    if (!id || binary || !registry) return [];
+    if (!id || binary || !registry || (registry.installed(id) && !updateChecks())) return [];
     const agent = yield* findAgent(id).pipe(Effect.orElseSucceed(() => undefined));
     const current = registry.installed(id);
     if (!agent || agent.version === current?.version) return [];
@@ -229,7 +238,23 @@ const make = Effect.fn("CliTools.open")(function* ({
     const { provider, binary } = account;
     const { cli } = agents[provider];
     const { homeVariable } = providerInfo[provider];
-    // Only a missing CLI can be installed. Any other trouble is the user's to know.
+    const privateSteps: Step[] = [];
+    if (account.managedCodex) {
+      const current = registry?.installed(codexRuntime);
+      const install = registry?.installCodex;
+      const version = current && !updateChecks() ? undefined : yield* Cache.get(releases, "codex");
+      if (install && version && (!current || isNewer(current.version, version))) {
+        privateSteps.push({
+          kind: current ? "update" : "install",
+          label: current ? "Update Codex" : "Install Codex",
+          command: "bun add --exact --trust @openai/codex@" + version,
+          source: "registry.npmjs.org",
+          launch: { command: [] },
+          work: (print) => install(version, print),
+        });
+      }
+      if (!current) return privateSteps;
+    }
     const launch = yield* launchFor(account).pipe(
       Effect.catch((error) =>
         binary || findCli(provider) ? Effect.fail(error) : Effect.succeed(undefined),
@@ -237,8 +262,8 @@ const make = Effect.fn("CliTools.open")(function* ({
     );
     if (providerInfo[provider].custom)
       return [...(yield* agentStep(account)), ...(launch ? yield* ownSignIns(account, launch) : [])];
-    if (!launch) {
-      if (!cli.install) return [];
+    function installer(): Step[] {
+      if (!cli.install || binary) return [];
       const url = source(cli.install.url);
       const line = cli.install.line(url);
       const shell =
@@ -257,6 +282,7 @@ const make = Effect.fn("CliTools.open")(function* ({
         },
       ];
     }
+    if (!launch) return installer();
     const [program, ...prefix] = launch.command;
     const step = (kind: CliAction["kind"], label: string, args: string[], source: string): Step => {
       const argv = commandFor(program, [...prefix, ...args]);
@@ -275,14 +301,20 @@ const make = Effect.fn("CliTools.open")(function* ({
     };
     const name = providerInfo[provider].name;
     return [
-      ...(cli.update ? [step("update", `Update ${name}`, cli.update, `${name}'s own updater`)] : []),
+      ...privateSteps,
+      ...(!account.managedCodex && cli.signIn.length && accounts.managed(account)
+        ? installer().map((step) => ({ ...step, kind: "reinstall" as const }))
+        : []),
+      ...(!account.managedCodex && cli.update
+        ? [step("update", `Update ${name}`, cli.update, `${name}'s own updater`)]
+        : []),
       ...cli.signIn.map(({ label, args }) => step("signIn", label, args, `the ${name} CLI`)),
       ...(cli.signOut ? [step("signOut", "Sign out", cli.signOut, `the ${name} CLI`)] : []),
     ];
   });
   /** Whether it replaces a program that other accounts and running turns use. */
-  const replaces = ({ registry }: Account, kind: CliAction["kind"]) =>
-    !registry && (kind === "install" || kind === "update");
+  const replaces = ({ registry, managedCodex }: Account, kind: CliAction["kind"]) =>
+    !managedCodex && !registry && (kind === "install" || kind === "reinstall" || kind === "update");
   function inUse(account: Account, kind: CliAction["kind"]) {
     const { provider, id, registry } = account;
     // Each version of an agent of the ACP Registry has its own folder.
@@ -315,7 +347,7 @@ const make = Effect.fn("CliTools.open")(function* ({
     id: string,
   ): Effect.fn.Return<CliInfo, SetupIOError | Effect.Error<ReturnType<typeof findAgent>>> {
     const account = yield* accountById(id);
-    if (!account.enabled) return { actions: [] };
+    if (!account.enabled || !accounts.allowed(account.provider)) return { actions: [] };
     const found = yield* steps(account);
     const actions = found.map(({ kind, label, command, line, source, folder }): CliAction => ({
       ...{ kind, label, command, source },
@@ -328,7 +360,9 @@ const make = Effect.fn("CliTools.open")(function* ({
       const latest = update ? (yield* findAgent(account.registry!)).version : undefined;
       return { version: agent.version, ...(latest && { latest }), actions };
     }
-    const program = found.find((step) => "argv" in step && step.kind !== "install")?.launch;
+    const program = found.find(
+      (step) => "argv" in step && step.kind !== "install" && step.kind !== "reinstall",
+    )?.launch;
     if (!program) return { actions };
     const [current, newest, signIn] = yield* Effect.all(
       [
@@ -336,7 +370,7 @@ const make = Effect.fn("CliTools.open")(function* ({
           Effect.map(({ all }) => semver.exec(all)?.[0]),
           Effect.orElseSucceed(() => undefined),
         ),
-        Cache.get(releases, account.provider),
+        updateChecks() ? Cache.get(releases, account.provider) : Effect.succeed(undefined),
         status(account),
       ],
       { concurrency: "unbounded" },
@@ -350,8 +384,10 @@ const make = Effect.fn("CliTools.open")(function* ({
   });
 
   /** Starts what `info` listed under this exact command. */
-  const start = Effect.fn("CliTools.start")(function* (id: string, command: string) {
+  const start = Effect.fn("CliTools.start")(function* (id: string, command: string, automatic = false) {
     const account = yield* accountById(id);
+    if (!account.enabled || !accounts.allowed(account.provider))
+      return yield* new CliProblem({ stage: "command", message: "This provider is not enabled." });
     const step = (yield* steps(account)).find((item) => item.command === command);
     if (!step)
       return yield* new CliProblem({
@@ -360,6 +396,16 @@ const make = Effect.fn("CliTools.open")(function* ({
       });
     const { kind, launch, label } = step;
     if (closed.signal.aborted) return yield* Effect.interrupt;
+    if (
+      automatic &&
+      (!updateChecks() ||
+        kind !== "update" ||
+        turns.size ||
+        changing.size ||
+        !accounts.managed(account) ||
+        JSON.stringify(account) !== JSON.stringify(yield* accountById(id)))
+    )
+      return;
     const problem = busy(account, kind);
     if (problem) return yield* new CliProblem({ stage: "busy", message: problem });
     const { provider } = account;
@@ -423,11 +469,15 @@ const make = Effect.fn("CliTools.open")(function* ({
         }),
       );
       current.answer = () => {};
-      if (shared && kind === "install" && !findCli(provider))
+      if (shared && (kind === "install" || kind === "reinstall") && !findCli(provider))
         return yield* new CliProblem({
           stage: "verify",
           message: `It ended, but ${name} was not found afterwards.`,
         });
+      if (shared && kind === "install") {
+        const path = findCli(provider);
+        if (path) accounts.recordInstall(provider, path);
+      }
       if (kind === "signIn" && (yield* status(account)).signedIn === false)
         return yield* new CliProblem({
           stage: "verify",
@@ -466,7 +516,27 @@ const make = Effect.fn("CliTools.open")(function* ({
     const { stop: _, answer: __, ...shown } = run;
     return { ...shown, version };
   });
+  // Update a shared program once, even if it has several configured accounts.
+  const attempted = new Map<string, number>();
+  const maintain = Effect.fn("CliTools.maintain")(function* () {
+    for (const account of accounts.entries()) {
+      if (!updateChecks() || turns.size || changing.size || run?.status === "running") return;
+      if (!account.enabled || !account.installed || !accounts.managed(account)) continue;
+      const key = account.managedCodex ? codexRuntime : (account.registry ?? account.provider);
+      if ((attempted.get(key) ?? 0) > Date.now() - HOUR) continue;
+      const current = yield* info(account.id).pipe(Effect.orElseSucceed(() => undefined));
+      const update = current?.actions.find((action) => action.kind === "update");
+      if (!current?.latest || !update || turns.size) continue;
+      attempted.set(key, Date.now());
+      yield* start(account.id, update.command, true).pipe(Effect.ignore);
+      let result = yield* watch(0);
+      while (result?.account === account.id && result.status === "running")
+        result = yield* watch(result.version);
+    }
+  });
   return {
+    refresh: () => Cache.invalidateAll(releases),
+    maintain,
     info,
     start,
     watch,
@@ -487,6 +557,8 @@ export function cliTools(options: Options) {
   const boundary = { signal: cli.closed.signal, error: cliPublicError };
   let closing: Promise<void> | undefined;
   return {
+    refresh: setupMethod(cli.refresh, boundary),
+    maintain: setupMethod(cli.maintain, boundary),
     info: setupMethod(cli.info, boundary),
     start: setupMethod(cli.start, boundary),
     watch: setupMethod(cli.watch),

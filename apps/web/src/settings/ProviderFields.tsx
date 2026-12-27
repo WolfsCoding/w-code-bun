@@ -109,22 +109,33 @@ export function ProviderFields({ account, change, check }: Props) {
   const first = id === provider;
   return (
     <>
-      <Field
-        id="provider-binary"
-        title={t("Command")}
-        description={commandNote(account)}
-        value={binary}
-        placeholder={
-          registry
-            ? t("Registry default")
-            : custom
-              ? t("e.g. {example}", { example: commands[provider] })
-              : commands[provider]
-        }
-        check={(binary) => check?.({ binary })}
-        save={(binary) => change({ binary })}
-      />
-      {homeVariable && (
+      {account.managedCodex ? (
+        <>
+          <Row id="provider-binary" title={t("Command")} description={t("Codex managed by W Code")} />
+          <Row
+            id="provider-home"
+            title={t("Account folder")}
+            description={t("Private to this ChatGPT account.")}
+          />
+        </>
+      ) : (
+        <Field
+          id="provider-binary"
+          title={t("Command")}
+          description={commandNote(account)}
+          value={binary}
+          placeholder={
+            registry
+              ? t("Registry default")
+              : custom
+                ? t("e.g. {example}", { example: commands[provider] })
+                : commands[provider]
+          }
+          check={(binary) => check?.({ binary })}
+          save={(binary) => change({ binary })}
+        />
+      )}
+      {!account.managedCodex && homeVariable && (
         <Field
           id="provider-home"
           title={t("Config folder")}

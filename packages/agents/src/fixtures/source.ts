@@ -82,6 +82,7 @@ export function withoutClis(home: string) {
     USERPROFILE: home,
     HOME: home,
     LOCALAPPDATA: home,
+    BUN_INSTALL_CACHE_DIR: home + "/test-package-cache",
     CLAUDE_CONFIG_DIR: home,
     CODEX_HOME: home,
     GROK_HOME: home,

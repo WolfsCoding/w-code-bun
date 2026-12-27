@@ -116,12 +116,53 @@ try {
   await tip(page, "Stop agent").first().click();
   await tip(page, "Stop agent").first().waitFor({ state: "detached" });
   await providers();
-  await action("Update now").click();
+  await settings.getByRole("button", { name: "Update all", exact: true }).click();
   await claude.getByText("Downloading 100%").waitFor();
   await claude.getByText("Done.").waitFor();
   await shot("06-updated");
   await row("Claude Code").getByText("v2.0.0", { exact: true }).waitFor();
   await shot("07-providers");
+
+  const usage = claude.getByRole("switch", { name: "Show Claude Code in Usage" });
+  await usage.click();
+  await claude.getByRole("switch", { name: "Show Claude Code in Usage", checked: false }).waitFor();
+  await settings.getByRole("button", { name: "Refresh provider status" }).click();
+  await settings.getByRole("button", { name: "Refresh provider status", disabled: false }).waitFor();
+  assert.equal(await usage.getAttribute("aria-checked"), "false");
+
+  await settings.getByLabel("Project scope", { exact: true }).click();
+  await page.locator('[role="option"][data-value]:not([data-value="device"])').first().click();
+  await row("Claude Code").click();
+  await claude.getByRole("switch", { name: "Enable Claude Code" }).click();
+  await row("Claude Code").getByText("Off", { exact: true }).waitFor();
+  await shot("08-project");
+  await claude.getByRole("button", { name: "Reset Claude Code enablement to default" }).click();
+  await claude.getByRole("switch", { name: "Enable Claude Code", checked: true }).waitFor();
+
+  await settings.getByRole("button", { name: "Add provider", exact: true }).click();
+  const add = page.getByRole("dialog", { name: "Add provider", exact: true });
+  await add.getByText("Codex", { exact: true }).click();
+  await add.getByRole("button", { name: "Next" }).click();
+  await add.getByText("ChatGPT account", { exact: true }).click();
+  await add.getByLabel("Name", { exact: true }).fill("Private Codex");
+  await add.getByRole("button", { name: "Advanced" }).click();
+  await add.getByLabel("Instance ID", { exact: true }).fill("private-codex");
+  await shot("09-managed");
+  await add.getByRole("button", { name: "Add provider", exact: true }).click();
+  await settings.locator("#pref-account-private-codex").waitFor();
+  await settings.getByText("bun add --exact --trust @openai/codex@2.0.0", { exact: true }).waitFor();
+  await shot("10-managed-install");
+  const managed = settings.getByRole("region", { name: "Private Codex", exact: true });
+  await managed.getByRole("button", { name: "Install Codex" }).click();
+  await managed.getByText("Done.").waitFor();
+  await managed.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Sign in with ChatGPT" }).click();
+  await managed.getByLabel("Reply to the command").fill("good-code-456");
+  await managed.getByRole("button", { name: "Send", exact: true }).click();
+  await managed.getByText("Signed in.", { exact: true }).first().waitFor();
+  await row("Private Codex").getByText("Signed in", { exact: true }).waitFor();
+  await settings.locator("#pref-account-codex").getByText("Not installed").waitFor();
+  await shot("11-managed-signed-in");
   assert.deepEqual(errors, []);
   console.log(
     "CLIs passed: the exact command before an install, a sign-in with a pasted code, an update refused while a thread ran, and the update.",

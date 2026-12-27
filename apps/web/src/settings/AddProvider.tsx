@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
-import { Check, ExternalLink, LoaderCircle } from "@w-code/icons";
+import { Blocks, Check, ExternalLink, LoaderCircle } from "@w-code/icons";
 import {
   accountName,
   accountProblem,
@@ -65,10 +65,11 @@ type GridProps = {
   free: Provider[];
   /** The ones with an account already. */
   added: Provider[];
-  value: Provider | undefined;
-  choose: (provider: Provider) => void;
+  agents: RegistryAgent[];
+  value: Provider | RegistryAgent | undefined;
+  choose: (provider: Provider | RegistryAgent) => void;
 };
-const ProviderGrid = ({ options, free, added, value, choose }: GridProps) => (
+const ProviderGrid = ({ options, agents, free, added, value, choose }: GridProps) => (
   <div className="provider-options" role="radiogroup" aria-label={t("Provider")}>
     {options.map((id) => (
       <label key={id}>
@@ -83,6 +84,26 @@ const ProviderGrid = ({ options, free, added, value, choose }: GridProps) => (
         <span className="clip">{providerInfo[id].name}</span>
         {added.includes(id) && <small>{t("Added")}</small>}
         {id === value && (
+          <span className="provider-chosen" aria-hidden="true">
+            <Check />
+          </span>
+        )}
+      </label>
+    ))}
+    {agents.map((agent) => (
+      <label key={"agent-" + agent.id}>
+        <Radio
+          name="provider"
+          checked={typeof value === "object" && value.id === agent.id}
+          disabled={agent.adding || agent.added}
+          onChange={() => choose(agent)}
+        />
+        <span className="provider-logo">
+          {agent.icon ? <img width={16} height={16} alt="" src={agent.icon} /> : <Blocks />}
+        </span>
+        <span className="clip">{agent.name}</span>
+        {agent.added && <small>{t("Added")}</small>}
+        {typeof value === "object" && value.id === agent.id && (
           <span className="provider-chosen" aria-hidden="true">
             <Check />
           </span>
@@ -120,13 +141,25 @@ export function AddProvider({ accounts, added, report, close }: Props) {
   const present = options.filter(
     (id) => accounts.some(({ provider }) => provider === id) && !isWaiting(accounts, id),
   );
-  const [selected, select] = useState(
+  const [agents, setAgents] = useState<RegistryAgent[]>([]);
+  const featured = allowsProvider(policy, "acp")
+    ? agents.filter((agent) =>
+        /^(github-copilot(-cli)?|copilot|pi(-acp)?|muse(-code)?|cursor(-agent)?)$/.test(agent.id),
+      )
+    : [];
+  const [selected, select] = useState<Provider | RegistryAgent | undefined>(
     () =>
       options.find((id) => free.includes(id) && !present.includes(id)) ??
       options.find((id) => free.includes(id)),
   );
   const [step, go] = useState(0);
-  const [choice, setChoice] = useState<Choice>({ kind: "provider", provider: selected ?? "acp" });
+  const selection: Choice | undefined =
+    typeof selected === "string"
+      ? { kind: "provider", provider: selected }
+      : selected && featured.some((agent) => agent.id === selected.id && !agent.adding && !agent.added)
+        ? { kind: "agent", agent: selected }
+        : undefined;
+  const [choice, setChoice] = useState<Choice>(selection ?? { kind: "provider", provider: "acp" });
   // What was entered for each choice, so that a look at another one loses nothing.
   const [drafts, setDrafts] = useState<Record<string, Partial<AccountInput>>>({});
   const [open, setOpen] = useState(false);
@@ -163,6 +196,7 @@ export function AddProvider({ accounts, added, report, close }: Props) {
           : "",
     ...(choice.kind === "agent" && { registry: choice.agent.id }),
     ...drafts[key],
+    ...(drafts[key]?.managedCodex && { binary: "", home: "" }),
   };
   const edit = (patch: Partial<AccountInput>) =>
     setDrafts((all) => ({ ...all, [key]: { ...all[key], ...patch } }));
@@ -179,7 +213,7 @@ export function AddProvider({ accounts, added, report, close }: Props) {
   const folded =
     problem &&
     problem.field !== "name" &&
-    (choice.kind === "provider" || (choice.kind === "command" && problem.field === "value"));
+    (choice.kind === "provider" || problem.field === "requestedId" || problem.field === "value");
   const complaint = attempted && problem && problem.field !== "name" && (
     <p role="alert">{t(problem.message)}</p>
   );
@@ -202,17 +236,17 @@ export function AddProvider({ accounts, added, report, close }: Props) {
       await changeAccount(provider, account);
       return provider;
     }
-    const entries = await call("addRegistryAgent", input.registry!);
+    const entries = await call("addRegistryAgent", input.registry!, input.requestedId);
     await checkAccounts();
     const { id } = entries.findLast(({ registry }) => registry === input.registry)!;
     // It is added by now. A name that cannot be saved is no reason to stay here.
-    await changeAccount(id, { name: input.name, color: input.color }).catch(report);
+    await changeAccount(id, { name: input.name, color: input.color, env: input.env }).catch(report);
     return id;
   }
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (saving) return;
-    if (!step) return selected && details({ kind: "provider", provider: selected });
+    if (!step) return selection && details(selection);
     if (problem) {
       setAttempted(true);
       if (folded) setOpen(true);
@@ -251,7 +285,7 @@ export function AddProvider({ accounts, added, report, close }: Props) {
           go={(to) => {
             if (to === step) return;
             if (!to) back();
-            else if (selected) details({ kind: "provider", provider: selected });
+            else if (selection) details(selection);
           }}
           disabled={saving}
         />
@@ -260,11 +294,18 @@ export function AddProvider({ accounts, added, report, close }: Props) {
       <form onSubmit={submit} onChange={() => setAttempted(false)} noValidate>
         <WizardPanel>
           <div className="provider-choice" hidden={step !== 0}>
-            {options.length > 0 && (
-              <ProviderGrid {...{ options, free }} added={present} value={selected} choose={select} />
+            {(options.length > 0 || featured.length > 0) && (
+              <ProviderGrid
+                agents={featured}
+                {...{ options, free }}
+                added={present}
+                value={selected}
+                choose={select}
+              />
             )}
             {allowsProvider(policy, "acp") && (
               <RegistryList
+                onAgents={setAgents}
                 choose={(agent) => details({ kind: "agent", agent })}
                 manual={(kind) => details({ kind })}
               />
@@ -314,6 +355,29 @@ export function AddProvider({ accounts, added, report, close }: Props) {
                   onChange={(e) => edit({ name: e.target.value })}
                 />
               </Row>
+              {provider === "codex" && (
+                <div className="provider-runtime" role="radiogroup" aria-label={t("How to run Codex")}>
+                  {[false, true].map((managed) => (
+                    <label key={String(managed)}>
+                      <Radio
+                        name="runtime"
+                        checked={!!input.managedCodex === managed}
+                        onChange={() => edit({ managedCodex: managed })}
+                      />
+                      <span>
+                        <strong>{managed ? t("ChatGPT account") : t("Codex CLI")}</strong>
+                        <p>
+                          {managed
+                            ? t(
+                                "W Code installs its own copy of Codex and signs it in with your browser.",
+                              )
+                            : t("Uses the Codex CLI on Local and its sign-in.")}
+                        </p>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              )}
               {choice.kind === "command" && <ProviderFields account={input} change={edit} />}
               {choice.kind === "agentId" && (
                 <Row
@@ -353,21 +417,46 @@ export function AddProvider({ accounts, added, report, close }: Props) {
                 )}
               </p>
             )}
-            {(choice.kind === "provider" || choice.kind === "command") && (
+            {(!first || choice.kind === "provider") && (
               <Fold label={t("Advanced")} open={open} toggle={setOpen}>
                 <div className="pref-group">
-                  {choice.kind === "provider" ? (
-                    <ProviderFields account={input} change={edit} />
-                  ) : (
-                    <ProviderVariables
-                      saved={noValues}
-                      save={(env) => edit({ env })}
-                      check={(env) => {
-                        const found = problemOf({ ...input, name: "-", binary: "-", args: [], env });
-                        return found?.field === "value" ? found : undefined;
-                      }}
-                    />
+                  {!first && (
+                    <Row
+                      id="provider-instance"
+                      title={t("Instance ID")}
+                      description={t(
+                        "How settings files refer to this provider. It can't be changed later.",
+                      )}
+                    >
+                      <TextField
+                        size="sm"
+                        aria-label={t("Instance ID")}
+                        spellCheck={false}
+                        autoComplete="off"
+                        placeholder={t("Automatic")}
+                        value={input.requestedId ?? ""}
+                        maxLength={40}
+                        onChange={(event) =>
+                          edit({ requestedId: event.target.value.trim() || undefined })
+                        }
+                      />
+                    </Row>
                   )}
+                  {choice.kind === "provider" && <ProviderFields account={input} change={edit} />}
+                  <ProviderVariables
+                    saved={noValues}
+                    save={(env) => edit({ env })}
+                    check={(env) => {
+                      const found = problemOf({
+                        ...input,
+                        name: "-",
+                        binary: input.managedCodex ? "" : "-",
+                        args: [],
+                        env,
+                      });
+                      return found?.field === "value" ? found : undefined;
+                    }}
+                  />
                   {folded && complaint}
                 </div>
               </Fold>
@@ -384,7 +473,7 @@ export function AddProvider({ accounts, added, report, close }: Props) {
             {step ? t("Back") : t("Cancel")}
           </Button>
           {(step > 0 || options.length > 0) && (
-            <Button type="submit" disabled={saving || (!step && !selected)}>
+            <Button type="submit" disabled={saving || (!step && !selection)}>
               {saving && <LoaderCircle className="spin" />}
               {!step ? t("Next") : saving ? t("Adding…") : t("Add provider")}
             </Button>

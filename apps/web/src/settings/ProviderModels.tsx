@@ -271,9 +271,16 @@ export function ProviderModels({ account, prefs, extendable, write }: Props) {
   const without = (keys: readonly string[], key: string) => keys.filter((other) => other !== key);
   const toggled = (keys: readonly string[], key: string) =>
     keys.includes(key) ? without(keys, key) : [...keys, key];
+  const [undo, setUndo] = useState<{ keys: string[]; hidden: boolean }>();
+  useEffect(() => {
+    if (!undo) return;
+    const timeout = setTimeout(() => setUndo(undefined), 8000);
+    return () => clearTimeout(timeout);
+  }, [undo]);
   function toggleAll() {
     hold({});
-    const keys = switchable.map(keyOf);
+    const keys = (showing.length ? showing : switchable).map(keyOf);
+    setUndo({ keys, hidden: !!showing.length });
     const others = hiddenModels.filter((key) => !keys.includes(key));
     write({ hiddenModels: showing.length ? [...others, ...keys] : others });
   }
@@ -419,6 +426,35 @@ export function ProviderModels({ account, prefs, extendable, write }: Props) {
             {bulk}
           </div>
         )}
+        {undo && (
+          <div role="status" className="model-undo">
+            <span>
+              {undo.hidden
+                ? counted(
+                    undo.keys.length,
+                    "{count} model hidden from the model picker",
+                    "{count} models hidden from the model picker",
+                  )
+                : counted(
+                    undo.keys.length,
+                    "{count} model shown in the model picker",
+                    "{count} models shown in the model picker",
+                  )}
+            </span>
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() => {
+                const others = hiddenModels.filter((key) => !undo.keys.includes(key));
+                write({ hiddenModels: undo.hidden ? others : [...others, ...undo.keys] });
+                setUndo(undefined);
+                hold({});
+              }}
+            >
+              {t("Undo")}
+            </Button>
+          </div>
+        )}
         {words && !matches.length && (
           <div className="model-none">
             <span>{t("No models match.")}</span>
@@ -454,6 +490,7 @@ export function ProviderModels({ account, prefs, extendable, write }: Props) {
                   edit={() => edit(editing === model.id ? undefined : model.id)}
                   remove={() => setRemoving(custom.find(({ id }) => id === model.id))}
                   show={(on) => {
+                    setUndo(undefined);
                     hold({ ...held, [model.id]: held[model.id] ?? isHidden(model) });
                     write({ hiddenModels: on ? without(hiddenModels, key) : [...hiddenModels, key] });
                   }}

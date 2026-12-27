@@ -65,7 +65,7 @@ try {
 
   // The account to read from.
   await page.keyboard.press("Control+,");
-  await button("General").click();
+  await button("Tools").click();
   const account = settings.getByRole("textbox", { name: "1Password account" });
   await account.fill("--config=x");
   await account.press("Enter");

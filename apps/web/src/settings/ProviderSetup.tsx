@@ -4,6 +4,7 @@ import type { CliAction, CliInfo, CliRun } from "@w-code/agents/clis";
 import type { ShownAccount } from "../agents/accounts";
 import { CliOutput } from "../agents/CliOutput";
 import { rich, t } from "../i18n";
+import { CommandLine } from "../ui/CommandLine";
 import { Button } from "../ui/Button";
 import { MenuButton } from "../ui/MenuButton";
 import type { MenuItem } from "../ui/popover";
@@ -12,6 +13,12 @@ import { Row } from "./Controls";
 
 export type SetupProps = {
   account: ShownAccount;
+  project?: {
+    enabled: boolean;
+    mixed: boolean;
+    overridden: boolean;
+    set: (value?: boolean) => void;
+  };
   info?: CliInfo;
   /** The last command for this account. */
   run?: CliRun;
@@ -34,7 +41,7 @@ export const hasSetup = (props: SetupProps) =>
   !!(props.run || props.failure || missing(props) || actionOf(props.info, "signIn"));
 
 /** Installs the CLI of an account and signs it in, after T3 Code's ProviderSetupSection. */
-export function ProviderSetup(props: SetupProps) {
+export function ProviderSetup(props: SetupProps & { usingKey?: boolean }) {
   const { account, info, run, busy, failure, start, reply, stop } = props;
   const { name } = providerInfo[account.provider];
   const install = missing(props);
@@ -107,17 +114,17 @@ export function ProviderSetup(props: SetupProps) {
               {t("Not installed. Installing runs this command from {source}:", {
                 source: install.source,
               })}{" "}
-              <code>{install.command}</code>
+              <CommandLine command={install.command} />
             </>
           }
         >
           {button(install, t("Install {name}", { name }), "primary")}
         </Row>
       )}
-      {signIns.length > 0 && (
+      {!props.usingKey && signIns.length > 0 && (
         <Row
           id="provider-account"
-          title={t("Account")}
+          title={account.managedCodex ? t("ChatGPT account") : t("Account")}
           description={
             info?.signedIn
               ? info.user

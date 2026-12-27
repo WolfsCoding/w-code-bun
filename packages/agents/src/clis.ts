@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-type Status = { signedIn?: boolean; user?: string };
+type Status = { signedIn?: boolean; user?: string; plan?: string };
 /** How the app installs, signs in to and updates a provider's CLI. What is absent it cannot do. */
 export type CliSetup = {
   /** Where the installer puts the command. A running app does not see a PATH that it changed. */
@@ -18,7 +18,7 @@ export type CliSetup = {
 };
 
 export type CliAction = {
-  kind: "install" | "update" | "signIn" | "signOut";
+  kind: "install" | "reinstall" | "update" | "signIn" | "signOut";
   label: string;
   /** Exactly what is started. */
   command: string;
@@ -69,10 +69,12 @@ export const claudeCli: CliSetup = {
   status: {
     args: ["auth", "status", "--json"],
     read(output) {
-      const { loggedIn, email } = JSON.parse(output);
+      const { loggedIn, email, subscriptionType } = JSON.parse(output);
       return {
         ...(typeof loggedIn === "boolean" && { signedIn: loggedIn }),
         ...(typeof email === "string" && { user: email }),
+        ...(typeof subscriptionType === "string" &&
+          subscriptionType.trim() && { plan: subscriptionType.trim() }),
       };
     },
   },

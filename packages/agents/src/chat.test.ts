@@ -7,7 +7,7 @@ import { createReplies } from "@w-code/server/agents/agentReplies";
 import { permission } from "./requests";
 import { checkImages, claudeMessage } from "./media";
 import { imageItem } from "./codex";
-import { codexStep } from "./activity";
+import { claudeStep, codexStep } from "./activity";
 import { catalogEntries } from "./catalog";
 
 const base: RunInput = {
@@ -224,6 +224,15 @@ test("Codex reports completed changes and failed commands without exposing reaso
   expect(codexStep({ type: "fileChange", id: "3", changes }, true)?.changes).toEqual([
     { path: "a.ts", kind: "update" },
   ]);
+});
+test("a step names the server of its tool, and what the agent says a command is for", () => {
+  const call = { type: "mcpToolCall", id: "4", server: "w-code", tool: "read_thread" };
+  expect(codexStep(call, true)?.name).toBe("mcp__w-code__read_thread");
+  const input = { command: "bun test", description: "Run the tests" };
+  expect(claudeStep({ type: "tool_use", id: "5", name: "Bash", input }, new Map())).toMatchObject({
+    detail: "bun test",
+    about: "Run the tests",
+  });
 });
 test("Codex preserves reported command exit codes without inferring one from a failure", () => {
   const command = { type: "commandExecution", id: "run", command: "bun test" };

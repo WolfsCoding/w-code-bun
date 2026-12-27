@@ -2,6 +2,7 @@ import { Deferred, Effect, Exit, Option, Queue } from "effect";
 import { diffLines } from "diff";
 import { tmpdir } from "node:os";
 import type { RunAccess } from "./access";
+import { manage, type AcpAction } from "./acpManagement";
 import { appBridge, type AppBridge } from "./acpBridge";
 import { readForm } from "./acpForm";
 import { keptAgents } from "./acpKept";
@@ -15,7 +16,7 @@ import type { CliSetup } from "./clis";
 import { thisRequest } from "./grants";
 import { commandLine, envOf, type Launch } from "./launch";
 import { checkImages, readImage } from "./media";
-import { startCli, type Env } from "./process";
+import { captureCli, startCli, type Env } from "./process";
 import { acpPatches } from "./stepPatches";
 import type { AgentCommand, AgentProvider, Emit, RunInput } from "./provider";
 import { providerInfo, type Provider } from "./providers";
@@ -41,7 +42,7 @@ export type AcpAgent = {
   /** The request that hands a running turn a message, and the field for it. */
   steer?: { method: string; field: string };
   /** What goes over the account's environment. */
-  env?: (env: Env) => Env;
+  env?: (env: Env, disableBackground?: boolean) => Env;
   extras?: AcpExtras;
 };
 /** What an agent adds to ACP. */
@@ -98,7 +99,9 @@ type Initialized = {
     loadSession?: boolean;
     promptCapabilities?: { image?: boolean };
     mcpCapabilities?: { http?: boolean };
-    sessionCapabilities?: { resume?: unknown };
+    sessionCapabilities?: { resume?: unknown; list?: unknown; delete?: unknown };
+    auth?: { logout?: unknown };
+    providers?: unknown;
   };
 };
 type Content = {
@@ -308,17 +311,29 @@ const start = Effect.fn("Acp.start")(function* (
   launch: Launch,
   scope: { cwd: string; signal: AbortSignal; access?: RunAccess; heard?: (text: string) => void },
   handlers: Partial<Handlers> = {},
+  backgroundCompaction?: boolean,
 ) {
   const { name } = providerInfo[agent.provider];
   const { extras, signIn } = agent;
   const { access, ...where } = scope;
   const args = typeof agent.args === "function" ? agent.args(access) : agent.args;
   const env = envOf(launch);
+  let disableBackground = false;
+  // OpenCode 2.3.1+ precomputes by default. Older versions reject the setting.
+  if (agent.provider === "opencode" && backgroundCompaction === false) {
+    const version = yield* captureCli(commandLine(launch, ["--version"]), {cwd:scope.cwd,env,timeout:3000}).pipe(
+      Effect.map(({stdout})=>stdout.trim()), Effect.orElseSucceed(()=>""));
+    const match = /^v?(\d+)\.(\d+)\.(\d+)/.exec(version);
+    if (match) {
+      const [major,minor,patch] = match.slice(1).map(Number);
+      disableBackground = major > 2 || (major === 2 && (minor > 3 || (minor === 3 && patch >= 1)));
+    }
+  }
   const cli = yield* Effect.try({
     try: () =>
       startCli(commandLine(launch, [...args, ...(launch.args ?? [])]), {
         ...where,
-        env: { ...launch.env, ...agent.env?.(env) },
+        env: { ...launch.env, ...agent.env?.(env, disableBackground) },
       }),
     catch: asError,
   });
@@ -432,6 +447,42 @@ const opens = ({ agentCapabilities }: Initialized) =>
     : agentCapabilities?.loadSession
       ? "session/load"
       : undefined;
+
+export function manageAcp(
+  launch: Launch,
+  project: string | undefined,
+  action: AcpAction,
+  signal: AbortSignal,
+) {
+  const agent: AcpAgent = {
+    provider: "acp",
+    command: "",
+    args: [],
+    cli: { folders: () => [], signIn: [] },
+  };
+  const cwd = project ?? tmpdir();
+  return Effect.runPromise(
+    start(agent, launch, { cwd, signal }).pipe(
+      Effect.flatMap(({ about, call, dispose }) => {
+        const caps = about.agentCapabilities;
+        return manage(
+          {
+            list: caps?.sessionCapabilities?.list != null,
+            resume: !!opens(about),
+            delete: caps?.sessionCapabilities?.delete != null,
+            logout: caps?.auth?.logout != null,
+            providers: caps?.providers != null,
+          },
+          cwd,
+          action,
+          call,
+        ).pipe(Effect.ensuring(dispose));
+      }),
+      Effect.timeout(20000),
+    ),
+    { signal },
+  );
+}
 
 /** Sets one option and returns the state after it. The agent answers with every option. */
 const setOption = Effect.fn("Acp.setOption")(function* (
@@ -697,7 +748,7 @@ const run = Effect.fn("Acp.run")(function* (
     signal.addEventListener("abort", halt, { once: true });
     if (signal.aborted) halt();
     open = {
-      server: yield* start(agent, launch, { cwd, signal: starting.signal, access }, handlers).pipe(
+      server: yield* start(agent, launch, { cwd, signal: starting.signal, access }, handlers, input.backgroundCompactionEnabled).pipe(
         Effect.ensuring(Effect.sync(() => signal.removeEventListener("abort", halt))),
       ),
     };

@@ -335,6 +335,20 @@ test("a stopped parent takes its tasks along, and one task can be cancelled", as
   await stopped;
 });
 
+test("browser tools honor the project override and refuse direct calls when disabled", async () => {
+  const { projects } = await api<Info>("init");
+  const id = projects.find((project) => project.root === root)!.id;
+  await api("preferences", "device", { agentBrowser: false });
+  const run = await begin("t1");
+  expect(await names(run)).not.toContain("browser_open");
+  expect((await tool(run, "browser_tabs")).isError).toBeTrue();
+  await api("preferences", "project", { agentBrowser: true }, id);
+  expect(await names(run)).toContain("browser_open");
+  expect((await tool(run, "browser_tabs")).isError).toBeFalse();
+  await api("preferences", "project", { agentBrowser: null }, id);
+  expect(await names(run)).not.toContain("browser_open");
+});
+
 test("a run shows pages in its reply and uses its thread's browser", async () => {
   const run = await begin("t1", "approval-required");
   const page = "<!doctype html><p>Hi</p>";

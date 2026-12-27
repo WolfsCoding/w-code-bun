@@ -1,6 +1,6 @@
 // A fake ACP agent: one session, no model. The prompt picks the script, and `mode` what is wrong
 // with the agent. It keeps nothing on disk, so it takes every session ID for one of its own.
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -342,12 +342,27 @@ export async function fakeAcp(provider: string, mode: string, lines: AsyncIterat
           _meta: { modelState: models },
         }),
         agentCapabilities: {
+          ...(mode === "registry" && {sessionCapabilities:{list:{}, delete:{}}, providers:{}, auth:{logout:{}}}),
           loadSession: mode !== "forgetful",
           promptCapabilities: { image: provider === "acp" || provider === "opencode" },
           mcpCapabilities: { http: provider === "fx" || provider === "opencode" },
           ...((provider === "fx" || provider === "opencode") && { sessionCapabilities: { resume: {} } }),
         },
       };
+    }
+    if (mode === "registry") {
+      if (method === "session/list")
+        return {
+          sessions: [{ sessionId: "example-1", title: "A native conversation", cwd: params.cwd }],
+        };
+      if (method === "providers/list")
+        return { providers: [{ providerId: "Example", supported: ["openai"], required: false }] };
+      if (method === "providers/set" || method === "providers/disable" || method === "session/delete")
+        return {};
+      if (method === "logout") {
+        rmSync(signInFile(), { force: true });
+        return {};
+      }
     }
     if (method === "authenticate" && mode === "registry") {
       console.error("Opened https://agents.example/login");

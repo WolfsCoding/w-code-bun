@@ -39,6 +39,7 @@ import { leavesControl, listTargets, pickTarget, targetFields } from "./runTarge
 
 type Turns = ReturnType<typeof agentThreads>;
 type Deps = {
+  groupForChild?: (parent: string) => Promise<Thread["group"]>;
   threads: Pick<Turns, "delegates" | "done" | "stop" | "collect"> & {
     start: TurnCallback<Parameters<Turns["start"]>, string>;
     steer: TurnCallback<Parameters<Turns["steer"]>, boolean>;
@@ -58,6 +59,7 @@ type Deps = {
   workspace: (root: string) => Promise<Workspace>;
   /** The service that hosts the origin of a workspace root. */
   pulls: (root: string) => Promise<PullProvider>;
+  issueBindings?: (root: string) => IssueScope[];
   issues: (root: string, scope?: IssueScope) => Promise<IssueProvider>;
   /** Creates a Git worktree on a new branch from the commit checked out in `root`. */
   createWorktree: (root: string, branch: string) => Promise<string>;
@@ -334,6 +336,8 @@ export function agentTools(deps: Deps): AgentTool[] {
       offered: notDelegate,
       *run({ prompt, project, ...args }, caller) {
         const thread = yield* create(prompt, args, caller, yield* projectOf(project, caller), "thread");
+        if (deps.groupForChild)
+          thread.group = yield* io("group related threads", () => deps.groupForChild!(caller.thread));
         yield* start(thread, prompt, yield* titleOf(caller), {
           fromThread: caller.thread,
           created: true,
@@ -622,16 +626,29 @@ export function agentTools(deps: Deps): AgentTool[] {
     }),
     threadTool({
       name: "create_issue",
-      description: "Open an issue for the repository. Only when the user asked for it.",
+      description:
+        "Open an issue in the first linked tracker or the repository. Specify a linked team or project key to choose another. Only when the user asked for it.",
       effect: "outside",
       fields: {
+        tracker: { type: "string", maxLength: 500 },
         title: { type: "string", maxLength: 256 },
         body: { type: "string", maxLength: 65536 },
         labels: { type: "array", items: { type: "string" }, maxItems: 20 },
       },
       required: ["title"],
-      *run({ title, body = "", labels = [] }, caller) {
-        const { scope } = yield* io("open the issue provider", () => deps.issues(caller.root));
+      *run({ title, body = "", labels = [], tracker }, caller) {
+        const linked = deps.issueBindings?.(caller.root) ?? [];
+        const selected = tracker ? linked.find((item) => item.repository === tracker) : linked[0];
+        if (tracker && !selected)
+          return yield* refuse("Choose a team or project linked in Source control & issues.");
+        const { scope } = yield* io("open the issue provider", () => deps.issues(caller.root, selected));
+        if (
+          selected &&
+          (scope.account !== selected.account ||
+            scope.host !== selected.host ||
+            scope.repository !== selected.repository)
+        )
+          return yield* refuse("Reconnect the linked tracker in Source control & issues.");
         return yield* issuesAt(
           caller.root,
           "create an issue",
