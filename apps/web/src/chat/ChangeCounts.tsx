@@ -10,9 +10,31 @@ export function ChangeCounts({ changes }: { changes: Changes }) {
   return <LineCounts added={sum("added")} removed={sum("removed")} />;
 }
 
-export const LineCounts = ({ added, removed }: { added: number; removed: number }) => (
+// T3 Code's DiffStatLabel keeps exact totals until they would crowd out the comparison label.
+const exact = new Intl.NumberFormat();
+const decimal = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
+export function diffTotal(value: number) {
+  if (value < 100_000) return exact.format(value);
+  if (value < 999_500) return decimal.format(Math.round(value / 1000)) + "k";
+  const scale = value < 999_500_000 ? 1_000_000 : 1_000_000_000;
+  const units = value / scale;
+  return (
+    decimal.format(units < 10 ? Math.round(units * 10) / 10 : Math.round(units)) +
+    (scale === 1_000_000 ? "m" : "b")
+  );
+}
+
+export const LineCounts = ({
+  added,
+  removed,
+  format = String,
+}: {
+  added: number;
+  removed: number;
+  format?: (count: number) => string;
+}) => (
   <span className="chat-counts" role="img" aria-label={`${added} added, ${removed} removed`}>
-    <span data-none={!added || undefined}>+{added}</span>
-    <span data-none={!removed || undefined}>−{removed}</span>
+    <span data-none={!added || undefined}>+{format(added)}</span>
+    <span data-none={!removed || undefined}>−{format(removed)}</span>
   </span>
 );

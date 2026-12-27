@@ -404,11 +404,15 @@ export type GitEntry = {
   unavailable?: string;
   deleted?: boolean;
 };
+export type ChangeBreakdown = Record<
+  "code" | "tests" | "mocks" | "generated" | "docs",
+  { added: number; removed: number }
+>;
 export type Repo = {
   branch: string;
   changes: { path: string; status: string }[];
-  /** How much the changes add and remove since the last commit, new files included. */
-  lines?: { added: number; removed: number };
+  /** Changes since the merge base with baseRef, or since HEAD without one. Includes new files. */
+  lines?: { added: number; removed: number; baseRef?: string; breakdown?: ChangeBreakdown };
   checkout?: {
     revision: string;
     /** Changes with what is staged, and not with the files on disk. */

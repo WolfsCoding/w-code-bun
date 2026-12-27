@@ -1,5 +1,5 @@
-// Run after build:web. The details of a thread are in a card beside the conversation, and in the
-// thread's menu where the card has no room or is hidden. Screenshots go to the folder given, or
+// Run after build:web. The details of a thread are in a card beside the conversation or a
+// popover on smaller screens. Screenshots go to the folder given, or
 // artifacts/thread-details.
 import assert from "node:assert/strict";
 import { Database } from "bun:sqlite";
@@ -10,12 +10,21 @@ import { memorySecrets } from "@w-code/connect/secrets";
 import { startHost } from "@w-code/server";
 import type { Info, State } from "@w-code/contracts";
 import { repoPath } from "@w-code/testing/repo";
-import { inLight, tip } from "@w-code/testing/ui";
+import { callOverRequests, inLight, tip } from "@w-code/testing/ui";
 import { worktreeFixture } from "@w-code/testing/worktreeFixture";
 
 const shots = resolve(process.argv[2] ?? "artifacts/thread-details");
 await mkdir(shots, { recursive: true });
-const { git: _, ...project } = await worktreeFixture();
+const { git, ...project } = await worktreeFixture();
+const base = "origin/release/a-very-long-comparison-branch-that-cannot-fit-in-the-card";
+await Bun.write(join(project.root, "large.ts"), "before\n".repeat(23456));
+git("add", "large.ts");
+git("commit", "-m", "Before");
+git("update-ref", "refs/remotes/" + base, "HEAD");
+git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/" + base);
+await Bun.write(join(project.root, "large.ts"), "after\n".repeat(12345));
+git("add", "large.ts");
+git("commit", "-m", "After");
 await Bun.write(join(project.root, "README.md"), "# Orbit\n");
 await Bun.write(join(project.root, "notes.md"), "# Notes\n\nTry the feed.\n");
 const linked = "Add keyboard shortcuts";
@@ -46,6 +55,7 @@ const linked = "Add keyboard shortcuts";
   db.run("UPDATE projects SET data=?", [JSON.stringify(state)]);
 }
 const opened: string[] = [];
+const finish = Promise.withResolvers<void>();
 const host = startHost({
   database: project.database,
   assets: repoPath("dist"),
@@ -63,7 +73,17 @@ const host = startHost({
     machineSecrets: () => memorySecrets(),
     exec: async () => ({ code: 1, stdout: "", stderr: "" }),
   },
-  run: async (_input, emit) => emit({ type: "text", value: "Done." }),
+  run: async (_input, emit) => {
+    const subagent = { title: "Check shortcuts", started: Date.now(), steps: [] };
+    const step = { id: "reader", name: "Agent", subagent };
+    emit({ type: "tool", value: { ...step, status: "running" } });
+    await finish.promise;
+    emit({
+      type: "tool",
+      value: { ...step, status: "completed", subagent: { ...subagent, finished: Date.now() } },
+    });
+    emit({ type: "text", value: "Done." });
+  },
 });
 async function api(method: string, ...args: unknown[]) {
   const reply = await fetch(host.origin + "/api/" + method, {
@@ -87,12 +107,23 @@ try {
   page.setDefaultTimeout(6000);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
+  await callOverRequests(page);
+  const local = [3000, 4000, 5173, 6006, 8080].map((port) => ({
+    port,
+    title: port === 3000 ? "Orbit dashboard" : "Very long title ".repeat(10),
+    url: "http://localhost:" + port + "/",
+  }));
+  await page.route("**/api/devServers", (route) => route.fulfill({ json: local }));
   await page.goto(host.url);
   const card = page.getByRole("complementary", { name: "Thread details" });
   const menu = page.getByRole("menu", { name: "Thread actions" });
   const item = (name: string | RegExp) => menu.getByRole("menuitem", { name });
   const branches = page.getByRole("dialog", { name: /branch/i });
   const actions = tip(page, "Thread actions");
+  const toggle = page.getByRole("button", { name: "Toggle thread details panel" });
+  const previous = card.getByRole("button", { name: /Previous agents/ });
+  const panel = page.locator(".pane[aria-label=Subagents]");
+  const openAgents = card.getByRole("button", { name: "Open subagents in panel" });
   const shot = (name: string) => page.screenshot({ path: join(shots, name + ".png") });
   const composer = page.getByRole("textbox", { name: "Message agent" });
 
@@ -105,14 +136,64 @@ try {
   assert.equal(await card.count(), 0);
   await composer.fill("Hello");
   await composer.press("Enter");
+  await card.getByRole("heading", { name: "Lineage · 1 running" }).waitFor();
+  await card.getByRole("button", { name: /Check shortcuts/ }).waitFor();
+  await shot("running");
+  await openAgents.click();
+  await panel.getByText("Check shortcuts").waitFor();
+  finish.resolve();
+  await panel.getByRole("button", { name: "Close subagents" }).click();
   await page.locator(".agent-chat").getByText("Done.").waitFor();
+  assert.equal(await previous.getAttribute("aria-expanded"), "false");
+  await previous.click();
+  await card.getByRole("button", { name: /Check shortcuts/ }).click();
+  const timeline = page.getByRole("region", { name: "Subagent: Check shortcuts" });
+  await timeline.getByRole("button", { name: "Back" }).click();
+  await timeline.waitFor({ state: "detached" });
   await card.waitFor();
   const box = (await card.boundingBox())!;
   const lane = (await page.locator(".agent-chat .composer").boundingBox())!;
   assert(box.x >= lane.x + lane.width);
-  const counts = "3 added, 2 removed";
-  await card.getByRole("button", { name: "Changes Uncommitted " + counts }).waitFor();
+  const changeLabel = "Changes vs " + base + " 12348 added, 23458 removed";
+  const totals = card.getByRole("button", { name: changeLabel });
+  const servers = card.getByRole("heading", { name: "Servers" });
+  const list = card.getByRole("region", { name: "Servers" });
+  const checkFit = async () => {
+    assert(await card.evaluate((node) => node.scrollWidth <= node.clientWidth));
+    assert(await totals.evaluate((node) => node.scrollWidth <= node.clientWidth));
+    assert(
+      await totals
+        .locator("small")
+        .evaluate(
+          (node) =>
+            node.scrollWidth > node.clientWidth && getComputedStyle(node).textOverflow === "ellipsis",
+        ),
+    );
+  };
+  await totals.waitFor();
+  await servers.waitFor();
+  await checkFit();
+  const ports = list.getByRole("button", { name: /localhost:/ });
+  assert.equal(await ports.count(), 4);
+  assert((await ports.nth(1).boundingBox())!.y >= (await ports.first().boundingBox())!.y + 40);
+  await list.getByRole("button", { name: "Show 1 more" }).click();
+  assert.equal(await ports.count(), 5);
+  await list.getByRole("button", { name: "Show less" }).click();
   await shot("wide");
+  await totals.locator("small").hover();
+  await page
+    .getByRole("tooltip")
+    .getByText("vs " + base)
+    .waitFor();
+  await totals.locator("svg").hover();
+  const breakdown = page.getByRole("tooltip");
+  await breakdown.getByText("Docs").waitFor();
+  await breakdown.getByText("Total").waitFor();
+  await shot("changes");
+  await toggle.click();
+  await card.waitFor({ state: "detached" });
+  await toggle.click();
+  await card.waitFor();
 
   // The first row is this machine, and lists the ones of W Connect.
   const machine = card.getByRole("button").first();
@@ -142,7 +223,9 @@ try {
   await page.locator(".threadbar").getByRole("button", { name: linked, exact: true }).click();
   await card.getByRole("button", { name: "#42: Move with the keys" }).waitFor();
   await card.getByRole("button", { name: /^Issue .*Keep focus/ }).waitFor();
+  await previous.click();
   await card.getByRole("button", { name: "List the shortcuts" }).waitFor();
+  await card.getByRole("heading", { name: "Side chats" }).waitFor();
   await card.getByRole("button", { name: "Which keys are free?" }).waitFor();
   await shot("links");
   await card.getByRole("button", { name: /^main/ }).click();
@@ -158,7 +241,6 @@ try {
   await item("Show thread details").click();
   await card.waitFor();
 
-  const servers = card.getByRole("button", { name: "Servers" });
   const changes = card.getByRole("button", { name: /^Changes/ });
   await servers.dragTo(changes);
   assert((await servers.boundingBox())!.y < (await changes.boundingBox())!.y);
@@ -167,13 +249,48 @@ try {
   await page.keyboard.press("Escape");
   await servers.waitFor({ state: "detached" });
   await changes.click({ button: "right" });
+  const reset = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/preferences") &&
+      response.request().postData()?.includes('"threadDetails"') === true,
+  );
   await page.getByRole("menuitem", { name: "Reset to default" }).click();
+  await reset;
   await servers.waitFor();
   await inLight(page, host.url, async () => {
     if (await page.locator(".sidebar-shade").isVisible()) await page.keyboard.press("Control+B");
     assert.equal(await card.count(), 0);
+    await toggle.click();
+    await totals.waitFor();
+    await servers.waitFor();
+    await checkFit();
+    await previous.click();
+    await card.getByRole("button", { name: "List the shortcuts" }).waitFor();
+    await shot("popover");
+    await openAgents.click();
+    const listed = panel.getByRole("button", { name: /List the shortcuts/ });
+    await listed.click({ trial: true });
+    await panel.getByRole("button", { name: "Close subagents" }).click();
+    await toggle.click();
+    await card.getByRole("button", { name: /^main/ }).click();
+    await branches.waitFor();
+    await page.keyboard.press("Escape");
+    await toggle.click();
+    await card.waitFor();
+    await page.keyboard.press("Escape");
+    await card.waitFor({ state: "detached" });
+    await page.setViewportSize({ width: 360, height: 640 });
+    await toggle.click();
+    await totals.waitFor();
+    await servers.waitFor();
+    await checkFit();
+    await shot("small");
+    await openAgents.click();
+    await listed.click({ trial: true });
+    await panel.getByRole("button", { name: "Close subagents" }).click();
+    await page.setViewportSize({ width: 620, height: 800 });
     await actions.click();
-    await item("Changes " + counts).waitFor();
+    await item(changeLabel).waitFor();
     await item("Open in").hover();
     await page.getByRole("menuitem", { name: "VS Code" }).waitFor();
     await shot("narrow");
@@ -194,8 +311,9 @@ try {
   await page.getByText("notes.md").first().waitFor();
   await read;
   assert.deepEqual(errors, []);
-  console.log("The details were beside the conversation, and in the menu without room for them.");
+  console.log("Verified thread details, change totals, agent timelines and the narrow popover.");
 } finally {
+  finish.resolve();
   await browser.close();
   await host.close();
   await rm(project.profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });

@@ -553,9 +553,26 @@ test("counts the changed lines since the last commit, with new files and what is
   write("new.ts", "first\nlast without a newline");
   write("empty.ts", "");
   write("logo.bin", "a\0b\n");
-  expect((await ws.git()).lines).toEqual({ added: 3, removed: 2 });
+  expect((await ws.git()).lines).toMatchObject({
+    added: 3, removed: 2, breakdown: { code: { added: 3, removed: 2 } },
+  });
   write("new.ts", "first\n");
-  expect((await ws.git()).lines).toEqual({ added: 2, removed: 2 });
+  expect((await ws.git()).lines).toMatchObject({ added: 2, removed: 2 });
+  git("mv", "a.ts", "a.test.ts");
+  write("a.test.ts", "one\ntwo\n3\n");
+  write("README.md", "Example\n");
+  write("bun.lock", "generated\n");
+  write("search.mock.ts", "mock\n");
+  expect((await ws.git()).lines).toEqual({
+    added: 5, removed: 1,
+    breakdown: {
+      code: { added: 1, removed: 0 },
+      tests: { added: 1, removed: 1 },
+      docs: { added: 1, removed: 0 },
+      generated: { added: 1, removed: 0 },
+      mocks: { added: 1, removed: 0 },
+    },
+  });
 });
 
 test("files past the size limit are listed without being read", async () => {

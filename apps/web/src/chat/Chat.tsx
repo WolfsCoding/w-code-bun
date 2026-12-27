@@ -135,6 +135,8 @@ import { ThreadPlace } from "../worktrees/ThreadPlace";
 import type { ModelPick } from "../threads/severalModels";
 import { sideQuestion } from "../threads/sideChats";
 import { ThreadDetails, useDetailsRoom, type ThreadDetail } from "../threads/ThreadDetails";
+import type { NativeDetails } from "../threads/ThreadRelationships";
+import { recordedSubagents } from "./delegates";
 import { ProviderLimits } from "../usage/ProviderLimits";
 import type { LimitsState } from "../usage/limits";
 import { modelLimit } from "../usage/model";
@@ -178,10 +180,13 @@ type ChatProps = {
   cancel: () => void;
   fork: (through?: number) => void;
   /** Absent while the thread is not on the list. It joins the list with its first change. */
-  menu?: (event?: React.MouseEvent<HTMLButtonElement>, room?: boolean) => void;
+  menu?: (event?: React.MouseEvent<HTMLButtonElement>, room?: boolean, native?: NativeDetails) => void;
   menuOpen?: boolean;
-  /** Shown beside the conversation. The menu has them where they find no room. */
-  details?: ThreadDetail[][];
+  /** Shown beside the conversation or as a popover on smaller screens. */
+  details?: (native: NativeDetails) => ThreadDetail[][];
+  detailsHidden?: boolean;
+  toggleDetails?: () => void;
+  toggleAgents?: () => void;
   saveDetails?: (layout: import("@w-code/preferences").DetailLayout) => void;
 
   /** More buttons for the header. */
@@ -445,10 +450,22 @@ export function Chat(props: ChatProps) {
     return () => clearTimeout(pause);
   }, [typing, t.draft]);
   const subagent = useOpenSubagent(t);
-  const openNative = (step: string, alternate = false) => subagent.show([step], alternate);
+  const openNative = (step: string, alternate = false, turn?: string) => {
+    if (props.subagentPanel) props.toggleAgents?.();
+    subagent.show([step], alternate, turn);
+  };
+  const history = useMemo(
+    () => recordedSubagents(whole ?? t),
+    [whole?.messages, t.messages, t.id, t.parent, t.createdAt, t.moved],
+  );
+  const native = { history, open: openNative };
   const nativeHost = subagent.panel !== !!props.inPanel ? props.oppositePane : null;
   const nativeView = whole && subagent.path.length > 0 && (
-    <SubagentView {...{ thread: whole, ...subagent, actions, reuse }} openDiff={props.openDiff} />
+    <SubagentView
+      key={subagent.turnId}
+      {...{ thread: whole, ...subagent, actions, reuse }}
+      openDiff={props.openDiff}
+    />
   );
   const wasPending = useRef(false);
   useLayoutEffect(() => {
@@ -468,11 +485,8 @@ export function Chat(props: ChatProps) {
   const queued = !!busy || !!t.queue?.length;
   // Worktree setup can queue the first message before the thread has any history.
   const draft = t.messages.length === 0 && !isClosed(t) && !queued && !t.editing;
-  const details =
-    room &&
-    !draft &&
-    props.details?.some((rows) => rows.some((row) => !preferences.threadDetails.hidden.includes(row.id))) &&
-    props.details;
+  const inlineDetails = room && !draft;
+  const details = props.details;
   const showContext =
     !t.side && t.project !== props.projects.scratch && (draft || preferences.composerContext);
   const accounts = useProjectAccounts();
@@ -816,7 +830,7 @@ export function Chat(props: ChatProps) {
           else warn("Finish queued turns before changing providers or permissions.");
           break;
         case "actions":
-          menu?.();
+          menu?.(undefined, false, native);
           break;
         case "fork":
           props.fork();
@@ -915,18 +929,18 @@ export function Chat(props: ChatProps) {
               <Square />
             </button>
           )}
-          {!details && (
-            <>
+          {(!inlineDetails || props.detailsHidden || !details) && (
+            <span className="th-quick-tools">
               {props.projectActions && <ActionButtons {...props.projectActions} />}
               <OpenInButton opened={() => ({ ws, path: "" })} />
-            </>
+            </span>
           )}
           {menu && (
             <>
               <button
                 data-tip
                 aria-label="Thread actions"
-                onClick={(e) => menu(e, room && !draft)}
+                onClick={(e) => menu(e, inlineDetails, native)}
                 aria-haspopup="menu"
                 aria-expanded={!!props.menuOpen}
               >
@@ -940,11 +954,20 @@ export function Chat(props: ChatProps) {
             </>
           )}
           {props.tools}
+          {details && props.toggleDetails && (
+            <ThreadDetails
+              sections={() => details(native)}
+              lane={inlineDetails ? lane : null}
+              hidden={props.detailsHidden}
+              toggleInline={props.toggleDetails}
+              save={props.saveDetails}
+              agentsOpen={!!props.subagentPanel}
+              toggleAgents={t.movedTo ? undefined : props.toggleAgents}
+            />
+          )}
         </div>
       )}
-      <div className="th-details-lane" ref={setLane}>
-        {details && <ThreadDetails sections={details} save={props.saveDetails} />}
-      </div>
+      <div className="th-details-lane" ref={setLane} />
       {t.parent && !t.side && (
         <button className="parent" onClick={props.openParent}>
           <GitFork />
@@ -1078,6 +1101,7 @@ export function Chat(props: ChatProps) {
           <Tasks thread={t} busy={!!busy} />
           <Subagents
             panel={props.subagentPanel}
+            history={history}
             {...{ thread: whole ?? t, status, delegates: props.delegates, actions }}
             openNative={openNative}
           />

@@ -60,8 +60,15 @@
   position: relative;
 }
 .agent-chat .chat-log {
-  height: 100%;
-  padding: 12px 0;
+  --footer: var(--chat-footer, 0px);
+  height: calc(100% + var(--footer));
+  padding: 12px 0 calc(12px + var(--footer));
+  scroll-padding-bottom: var(--footer);
+  /* Below the messages, expose only the workbench's 6px scrollbar beside the composer. */
+  clip-path: polygon(
+    0 0, 100% 0, 100% 100%, calc(100% - 6px) 100%,
+    calc(100% - 6px) calc(100% - var(--footer)), 0 calc(100% - var(--footer))
+  );
   overflow-anchor: none;
   font-size: var(--chat-size);
   line-height: 1.625;

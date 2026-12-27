@@ -33,7 +33,6 @@ import {
   History,
   Laptop,
   Link,
-  MessageCircleQuestionMark,
   MessageSquare,
   Pencil,
   PictureInPicture2,
@@ -117,7 +116,7 @@ import { OutsideSignIn } from "./connect/OutsideAgents";
 import { JoinRequests, type Review as JoinReview } from "./connect/JoinRequests";
 import { Chat, type ChatHandle } from "./chat/Chat";
 import { Announcer } from "./chat/Announcer";
-import { LineCounts } from "./chat/ChangeCounts";
+import { diffTotal, LineCounts } from "./chat/ChangeCounts";
 import { fenceShell } from "./chat/reply/fence";
 import { delegatesOf } from "./chat/delegates";
 import { useProactivePanels } from "./chat/useProactivePanels";
@@ -159,6 +158,7 @@ import { sendToModels, type ModelPick } from "./threads/severalModels";
 import { SideChatHead, SideChatPane, SideChatsButton } from "./threads/SideChat";
 import {contextOf} from "./chat/context";
 import { detailSections, detailItems, MachineLoad, type ThreadDetail } from "./threads/ThreadDetails";
+import { relationshipSections, type NativeDetails } from "./threads/ThreadRelationships";
 import { sideTarget } from "./threads/sideChats";
 import { useSideChats } from "./threads/useSideChats";
 import { GlobalPanel, Panels } from "./panels";
@@ -1889,7 +1889,7 @@ export function Workbench({ info }: { info: Info }) {
     }).catch(report);
   const menuOpen = dialog?.title === "Thread actions" && "anchor" in dialog && !!dialog.anchor;
   const settlesItself = preferences.autoSettleMerged || preferences.autoSettleInactive;
-  function threadDetails(): ThreadDetail[][] {
+  function threadDetails(native?: NativeDetails): ThreadDetail[][] {
     if (!s) return [];
     const { thread: t, repo, ws } = s;
     const openChanges = () => view("Source Control");
@@ -1954,7 +1954,8 @@ export function Workbench({ info }: { info: Info }) {
         run: () => showIssue(link),
       })),
     ];
-    // Looking up servers fetches their titles. Wait for a click before contacting local apps.
+    // The thread actions menu also offers a searchable picker.
+    const openServer = (url: string) => browser.open(url, t.id);
     const showServers = () => {
       const servers = call("devServers");
       show({
@@ -1971,7 +1972,7 @@ export function Workbench({ info }: { info: Info }) {
                 .map(({ title, url }) => ({
                   label: title,
                   description: url,
-                  open: () => browser.open(url, t.id),
+                  open: () => openServer(url),
                 })),
               note:
                 list === null
@@ -1989,8 +1990,7 @@ export function Workbench({ info }: { info: Info }) {
     const usage = limits.limits?.list.find(
       (entry) => entry.provider === t.provider && entry.account === t.account,
     );
-    return [
-      workspace,
+    const versionControl: ThreadDetail[] =
       repo.branch
         ? [
             {
@@ -2024,33 +2024,35 @@ export function Workbench({ info }: { info: Info }) {
             {
               id: "changes" as const,
               label: "Changes",
-              note: "Uncommitted",
-              hint: repo.lines ? <LineCounts {...repo.lines} /> : String(repo.changes.length || "None"),
+              note: repo.lines?.baseRef ? "vs " + repo.lines.baseRef : "Uncommitted",
+              lines: repo.lines,
+              hint: repo.lines ? (
+                <LineCounts {...repo.lines} format={diffTotal} />
+              ) : (
+                repo.changes.length + (repo.changes.length === 1 ? " file" : " files")
+              ),
               icon: <FileDiff />,
               run: openChanges,
             },
           ]
-        : links,
-      [
-        ...delegatesOf(state.threads, t.id).map((thread) => ({
-          label: thread.title,
-          hint: status[thread.id],
-          id: "lineage" as const,
-          icon: <Bot />,
-          run: () => openRelated(thread.id),
-          alternate: () => openRelated(thread.id, true),
-        })),
-        ...sides.list(t.id).map((thread) => ({
-          label: thread.title,
-          hint: status[thread.id],
-          id: "sideChats" as const,
-          icon: <MessageCircleQuestionMark />,
-          run: () => openRelated(thread.id),
-          alternate: () => openRelated(thread.id, true),
-        })),
-      ],
-      [{ id: "servers", label: "Servers", icon: <Globe />, run: showServers, picks: true }],
-      [{ id: "repositories", label: "Repositories", icon: <FolderGit2 />, run: openChanges }],
+        : links;
+    versionControl.push({ id: "repositories", label: "Repositories", icon: <FolderGit2 />, run: openChanges });
+    return [
+      workspace,
+      versionControl,
+      ...relationshipSections({
+        thread: t,
+        threads: state.threads,
+        delegates: delegatesOf(state.threads, t.id),
+        sides: sides.list(t.id),
+        status,
+        waiting: (id) => !!requests[id]?.length,
+        select: openThread,
+        open: openRelated,
+        cancel: (id) => void call("cancel", id).catch(report),
+        native,
+      }),
+      [{ id: "servers", label: "Servers", icon: <Globe />, run: showServers, openServer }],
       t.scheduled !== undefined
         ? [
             {
@@ -2114,13 +2116,13 @@ export function Workbench({ info }: { info: Info }) {
     ];
   }
   /** `room` is whether the card with the thread's details fits beside the conversation. */
-  function threadMenu(event?: MouseEvent<HTMLButtonElement>, room = false) {
+  function threadMenu(event?: MouseEvent<HTMLButtonElement>, room = false, native?: NativeDetails) {
     if (!s) return;
     const t = s.thread;
     if (event && menuOpen) return show(null);
     const anchor = event?.currentTarget;
     const details =
-      room && !state.detailsHidden ? [] : detailSections(threadDetails(), preferences.threadDetails);
+      room && !state.detailsHidden ? [] : detailSections(threadDetails(native), preferences.threadDetails);
     const main: Action[] = [
       [
         "Rename thread",
@@ -2827,7 +2829,7 @@ export function Workbench({ info }: { info: Info }) {
                 />
               )}
               {automatic.panel === "agents" && (
-                <section className="pane fill" aria-label="Subagents">
+                <section className="pane fill th-agents-panel" aria-label="Subagents">
                   <div className="panel-title row">
                     <Bot />
                     <span className="fill">Subagents</span>
@@ -3027,7 +3029,17 @@ export function Workbench({ info }: { info: Info }) {
                   links={s && <LinkBadges thread={s.thread} {...{ showPulls, showIssue }} />}
                   menu={s && threadMenu}
                   menuOpen={menuOpen}
-                  details={s && !state.detailsHidden ? threadDetails() : undefined}
+                  details={s && threadDetails}
+                  detailsHidden={state.detailsHidden}
+                  toggleDetails={() => change({ detailsHidden: !state.detailsHidden })}
+                  toggleAgents={() => {
+                    if (automatic.panel === "agents") return automatic.close();
+                    if (maximized) maximize();
+                    if (side) sides.show(at);
+                    browser.show(false);
+                    view("Threads");
+                    automatic.openAgents();
+                  }}
                   saveDetails={(layout) => settings.write("device", { threadDetails: layout })}
 
                   projectActions={runnable}

@@ -94,7 +94,7 @@ export function CommandOutput({ step }: { step: ToolStep }) {
     if (following.current) element.scrollTop = element.scrollHeight;
     // The box grows line by line. Its end stays in view unless the user scrolled away from it.
     const { top, height: tall } = element.getBoundingClientRect();
-    const end = element.closest(".chat-log")?.getBoundingClientRect().bottom ?? Infinity;
+    const end = element.closest(".chat-stream")?.getBoundingClientRect().bottom ?? Infinity;
     const seen = !height.current || top + height.current <= end;
     if (live && seen && tall > height.current) element.scrollIntoView({ block: "nearest" });
     height.current = tall;

@@ -165,6 +165,9 @@ try {
   await settings.getByRole("button", { name: "Light", exact: true }).click();
   await settings.getByRole("button", { name: "Close", exact: true }).click();
   await page.setViewportSize({ width: 830, height: 660 });
+  // The sidebar is a closed drawer at this width.
+  await bar.waitFor({ state: "hidden" });
+  await page.keyboard.press("Control+B");
   await row("Write a poem").click({ button: "right" });
   await shot("menu-light-narrow");
   assert.deepEqual(errors, []);

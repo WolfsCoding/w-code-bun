@@ -26,6 +26,7 @@ export function useProactivePanels({
   review,
 }: Input) {
   const [agentHost, setAgentHost] = useState<HTMLElement | null>(null);
+  const [manual, showAgents] = useState(false);
   const [dismissed, dismiss] = useState<{ key: string; agents?: string[] }>();
   const last = thread?.messages.at(-1);
   const id = thread?.id;
@@ -34,9 +35,11 @@ export function useProactivePanels({
   const active = thread?.active;
   const [place, setPlace] = useState({ id, active });
   if (place.id !== id || place.active !== active) {
+    showAgents(false);
     setPlace({ id, active });
     dismiss(place.id === id ? { key } : undefined);
   }
+  if (manual && blocked) showAgents(false);
   const visible = enabled && thread && !blocked;
   const agents = visible
     ? [
@@ -52,13 +55,15 @@ export function useProactivePanels({
   const previous = dismissed?.key === key ? dismissed.agents : undefined;
   if (previous && agents.some((id) => !previous.includes(id))) dismiss(undefined);
   const available = visible && dismissed?.key !== key;
-  const panel = !available
-    ? undefined
-    : agents.length
-      ? "agents"
-      : thread.pullRequests?.length
-        ? "pulls"
-        : undefined;
+  const panel = manual
+    ? "agents"
+    : !available
+      ? undefined
+      : agents.length
+        ? "agents"
+        : thread.pullRequests?.length
+          ? "pulls"
+          : undefined;
   const completed =
     available &&
     !panel &&
@@ -90,5 +95,14 @@ export function useProactivePanels({
       current = false;
     };
   }, [workspace, id, completed]);
-  return { panel, agentHost, setAgentHost, close: () => dismiss({ key, agents }) };
+  return {
+    panel,
+    agentHost,
+    setAgentHost,
+    openAgents: () => showAgents(true),
+    close: () => {
+      showAgents(false);
+      dismiss({ key, agents });
+    },
+  };
 }

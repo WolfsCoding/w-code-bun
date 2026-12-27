@@ -43,6 +43,31 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(folder, { recursive: true, force: true }));
 
+test("review totals use the merge base, including pending files, and follow a moving remote", async () => {
+  expect((await ws.git()).lines).toEqual({ added: 0, removed: 0 });
+  git("branch", "topic");
+  commit("only on main", "main.txt");
+  git("checkout", "topic");
+  commit("on topic\ntwo lines", "feature.ts");
+  write("untracked.md", "notes");
+  expect((await ws.git()).lines).toMatchObject({ baseRef: "main", added: 3, removed: 0 });
+  git("update-ref", "refs/remotes/origin/trunk", "main");
+  git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk");
+  expect((await ws.git()).lines).toMatchObject({ baseRef: "origin/trunk", added: 3, removed: 0 });
+  git("update-ref", "refs/remotes/origin/trunk", "HEAD");
+  expect((await ws.git()).lines).toMatchObject({ baseRef: "origin/trunk", added: 1, removed: 0 });
+  git("config", "branch.topic.t3-merge-base-ref", "refs/heads/main");
+  expect((await ws.git()).lines).toMatchObject({ baseRef: "main", added: 3, removed: 0 });
+  git("checkout", "--detach");
+  expect((await ws.git()).lines?.baseRef).toBeUndefined();
+});
+
+test("the default branch compares to its remote counterpart", async () => {
+  git("update-ref", "refs/remotes/origin/main", "HEAD");
+  commit("updated");
+  expect((await ws.git()).lines).toMatchObject({ baseRef: "origin/main", added: 1, removed: 1 });
+});
+
 test("creates a branch with the uncommitted changes and switches back", async () => {
   write("new.txt", "new");
   await ws.branchAction({ kind: "create", name: "feature/tags" });

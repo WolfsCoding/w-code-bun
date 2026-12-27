@@ -8,13 +8,21 @@ import { call } from "../app/api";
 import { formatBytes } from "@w-code/diagnostics";
 import { DetailMenu, moveDetail } from "./DetailOptions";
 import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
-import { ChevronDown } from "@w-code/icons";
-import { ActionMenu, type MenuItem } from "../ui/popover";
+import { createPortal } from "react-dom";
+import { ChevronDown, SlidersHorizontal } from "@w-code/icons";
+import { ActionMenu, Popover, type MenuItem } from "../ui/popover";
+import { ThreadRelationships, type Relationship } from "./ThreadRelationships";
+import { ThreadServers, useThreadServers } from "./ThreadServers";
+import type { Repo } from "@w-code/contracts";
+import { tipCards } from "../ui/Tooltip";
 import { alternateClick } from "./sideChats";
 import "./threads.css";
 
 export type ThreadDetail = {
   id: DetailId;
+  relationship?: Relationship;
+  openServer?: (url: string) => void;
+  lines?: Repo["lines"];
   label: string;
   /** Muted, right after the label. */
   note?: string;
@@ -31,7 +39,7 @@ export type ThreadDetail = {
 };
 
 /** The card's width, with a gap on each side. */
-const ROOM = 288;
+const ROOM = 304;
 
 /** Whether the card fits between the conversation and the edge of the pane. */
 export function useDetailsRoom(lane: HTMLElement | null) {
@@ -39,7 +47,10 @@ export function useDetailsRoom(lane: HTMLElement | null) {
   useLayoutEffect(() => {
     if (!lane) return;
     const pane = lane.parentElement!;
-    const measure = () => setRoom((pane.clientWidth - lane.offsetWidth) / 2 >= ROOM);
+    const measure = () => {
+      lane.style.setProperty("--details-height", pane.clientHeight - 80 + "px");
+      setRoom((pane.clientWidth - lane.offsetWidth) / 2 >= ROOM && pane.clientHeight >= 240);
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(pane);
@@ -52,8 +63,8 @@ export function useDetailsRoom(lane: HTMLElement | null) {
 /** The same rows for a menu. */
 export const detailItems = (sections: ThreadDetail[][], anchor?: HTMLElement): MenuItem[] =>
   sections.flatMap((rows) =>
-    rows.map(({ label, hint, icon, run, alternate, more }, index) => ({
-      label: more?.label ?? label,
+    rows.map(({ label, note, hint, icon, run, alternate, more }, index) => ({
+      label: more?.label ?? (note ? label + " " + note : label),
       ...{ hint, icon },
       separatorBefore: !index,
       children: more?.items,
@@ -101,9 +112,19 @@ export function detailSections(sections: ThreadDetail[][], layout: DetailLayout)
 export function ThreadDetails({
   sections,
   save,
+  lane,
+  hidden,
+  toggleInline,
+  agentsOpen,
+  toggleAgents,
 }: {
-  sections: ThreadDetail[][];
+  sections: () => ThreadDetail[][];
   save?: (value: DetailLayout) => void;
+  lane: HTMLElement | null;
+  hidden?: boolean;
+  toggleInline: () => void;
+  agentsOpen: boolean;
+  toggleAgents?: () => void;
 }) {
   const { threadDetails: layout } = usePreferences();
   const policy = usePolicy();
@@ -111,9 +132,23 @@ export function ThreadDetails({
   const [menu, open] = useState<{ x: number; y: number }>();
   const [from, drag] = useState<DetailId>();
   const [over, aim] = useState<DetailId>();
-  const groups = detailSections(sections, layout);
-  if (!groups.length && !menu) return null;
-  return (
+  const [anchor, setAnchor] = useState<HTMLElement>();
+  const close = () => {
+    setAnchor(undefined);
+    open(undefined);
+  };
+  useLayoutEffect(() => {
+    if (!lane || !anchor) return;
+    if (hidden) toggleInline();
+    close();
+  }, [lane, anchor, hidden, toggleInline]);
+  const shown = lane ? !hidden : !!anchor;
+  const servers = useThreadServers(shown && !layout.hidden.includes("servers"));
+  const groups = shown
+    ? detailSections(sections(), layout).filter(([first]) => !first.openServer || servers.length)
+    : [];
+  if (!editable && layout.hidden.length === layout.order.length) return null;
+  const card = (
     <aside
       className="popup th-details scroll"
       aria-label="Thread details"
@@ -124,9 +159,24 @@ export function ThreadDetails({
         open({ x: e.clientX, y: e.clientY });
       }}
     >
+      {!groups.length && editable && (
+        <div>
+          <div className="th-detail">
+            <button
+              onClick={(event) => {
+                const rect = event.currentTarget.getBoundingClientRect();
+                open({ x: rect.right, y: rect.bottom });
+              }}
+            >
+              <SlidersHorizontal />
+              Choose what to show
+            </button>
+          </div>
+        </div>
+      )}
       {groups.map((rows) => (
         <div key={rows[0].id}>
-          {rows.map((detail, row) => (
+          {(rows[0].relationship ? [rows[0]] : rows).map((detail, row) => (
             <div
               key={row}
               draggable={editable}
@@ -155,7 +205,18 @@ export function ThreadDetails({
                 aim(undefined);
               }}
             >
-              <DetailRow {...detail} />
+              {detail.openServer ? (
+                <ThreadServers servers={servers} open={detail.openServer} close={anchor && close} />
+              ) : detail.relationship ? (
+                <ThreadRelationships
+                  rows={rows}
+                  panel={agentsOpen}
+                  toggle={toggleAgents}
+                  close={anchor && close}
+                />
+              ) : (
+                <DetailRow {...detail} anchor={anchor} close={anchor && close} />
+              )}
             </div>
           ))}
         </div>
@@ -165,22 +226,109 @@ export function ThreadDetails({
       )}
     </aside>
   );
+  return (
+    <>
+      <button
+        className="th-details-toggle"
+        aria-label="Toggle thread details panel"
+        data-tip="Toggle thread details"
+        aria-pressed={shown}
+        aria-haspopup={lane ? undefined : "dialog"}
+        aria-expanded={lane ? undefined : shown}
+        onClick={(e) => (lane ? toggleInline() : anchor ? close() : setAnchor(e.currentTarget))}
+      >
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+        >
+          <rect x="3" y="3" width="18" height="18" rx="3" />
+          <path d="M8 8h8M8 12h8M8 16h8" />
+        </svg>
+      </button>
+      {lane
+        ? shown && createPortal(card, lane)
+        : anchor && (
+            <Popover
+              label="Thread details"
+              anchor={anchor}
+              align="end"
+              className="th-details-popup"
+              onClose={close}
+            >
+              {card}
+            </Popover>
+          )}
+    </>
+  );
 }
 
-function DetailRow({ label, note, hint, icon, run, alternate, picks, more }: ThreadDetail) {
+const kinds = { code: "Code", tests: "Tests", mocks: "Mocks", generated: "Generated", docs: "Docs" };
+
+function ChangeBreakdownGrid({ lines }: { lines: NonNullable<Repo["lines"]> }) {
+  const counts = (name: string, { added, removed }: { added: number; removed: number }) => (
+    <div key={name}>
+      <span>{name}</span>
+      <span>+{added.toLocaleString()}</span>
+      <span>−{removed.toLocaleString()}</span>
+    </div>
+  );
+  return (
+    <div className="th-breakdown">
+      {(Object.keys(kinds) as (keyof typeof kinds)[]).map((kind) => {
+        const bucket = lines.breakdown?.[kind];
+        return bucket && (bucket.added || bucket.removed) ? counts(kinds[kind], bucket) : null;
+      })}
+      {counts("Total", lines)}
+    </div>
+  );
+}
+
+function DetailRow({
+  id,
+  label,
+  note,
+  hint,
+  lines,
+  icon,
+  run,
+  alternate,
+  picks,
+  more,
+  anchor,
+  close,
+}: ThreadDetail & {
+  anchor?: HTMLElement;
+  close?: () => void;
+}) {
   const [menu, open] = useState<{ anchor: HTMLElement; keyboard: boolean }>();
   return (
-    <div className="th-detail">
+    <div className="th-detail" data-detail={id}>
       <button
+        data-tip={lines?.breakdown ? JSON.stringify(lines.breakdown) : undefined}
+        ref={(node) => {
+          if (node && lines?.breakdown) tipCards.set(node, <ChangeBreakdownGrid lines={lines} />);
+        }}
         aria-haspopup={picks ? "dialog" : undefined}
-        onClick={(e) => (alternate && alternateClick(e) ? alternate() : run(e.currentTarget))}
+        onClick={(e) => {
+          close?.();
+          if (alternate && alternateClick(e)) alternate();
+          else run(anchor ?? e.currentTarget);
+        }}
         onAuxClick={(e) => {
           if (e.button === 1) alternate?.();
         }}
       >
         {icon}
         <span className="clip">{label}</span>
-        {note && <small className="clip">{note}</small>}
+        {note && (
+          <small className="clip" dir="ltr" data-tip={lines?.baseRef ? note : undefined}>
+            {note}
+          </small>
+        )}
         {hint && <span className="th-detail-hint">{hint}</span>}
         {picks && <ChevronDown />}
       </button>

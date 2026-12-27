@@ -773,6 +773,22 @@ export function Timeline({
   const load = (from: number) => show(thread.messages.length - from);
   const { messages } = thread;
   useQuoteSources({ log, messages, start, load, missing: actions.quoteMissing });
+  // The track extends past the visible messages to the bottom of the pane. Include notices
+  // as well as the growing composer. An embedded subagent inherits the same inset.
+  useLayoutEffect(() => {
+    const stream = log.current!.parentElement!;
+    const pane = stream.parentElement!;
+    if (!pane.classList.contains("agent-chat")) return;
+    const measure = () => {
+      const inset = pane.getBoundingClientRect().bottom - stream.getBoundingClientRect().bottom;
+      stream.style.setProperty("--chat-footer", Math.max(0, inset) + "px");
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(pane);
+    observer.observe(stream);
+    return () => observer.disconnect();
+  }, []);
   useLayoutEffect(() => {
     const el = log.current!;
     const last = Array.from(el.querySelectorAll<HTMLElement>(".chat-user")).at(-1);

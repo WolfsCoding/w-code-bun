@@ -122,7 +122,7 @@ export function reveal(log: Element, match: StaticRange) {
   const range = rangeOf(match);
   const sent = from.closest(".chat-from > .scroll");
   if (sent) sent.scrollTop += range.getBoundingClientRect().top - sent.getBoundingClientRect().top;
-  const view = log.getBoundingClientRect();
+  const view = log.parentElement!.getBoundingClientRect();
   // A wide table or line of code scrolls sideways in a box of its own.
   for (let at: Element | null = from; at && at !== log; at = at.parentElement) {
     if (at.scrollWidth <= at.clientWidth) continue;
@@ -133,5 +133,5 @@ export function reveal(log: Element, match: StaticRange) {
   }
   const rect = range.getBoundingClientRect();
   if (rect.top < view.top + 48 || rect.bottom > view.bottom - 24)
-    log.scrollTop += rect.top - view.top - log.clientHeight / 2;
+    log.scrollTop += rect.top - view.top - view.height / 2;
 }

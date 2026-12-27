@@ -30,7 +30,7 @@ import {
   indexBytesEffect,
   recentSubjectsEffect,
 } from "./git";
-import { branchActionEffect, branchesEffect } from "./branches";
+import { branchActionEffect, branchesEffect, reviewBaseEffect } from "./branches";
 import {
   branchChangesEffect,
   comparisonEffect,
@@ -421,11 +421,12 @@ function makeCheckout(
     provide(Effect.flatMap(root, (path) => mutate(path, work(path))));
   const status = Effect.fn("WorkspaceGit.status")(function* (root: string) {
     const repo = yield* gitStatusEffect(root, target);
-    const revision = repo.checkout?.revision;
-    if (!revision) return repo;
+    if (!repo.checkout?.head) return repo;
+    const base = yield* reviewBaseEffect(root, repo.branch).pipe(Effect.orElseSucceed(() => undefined));
+    const revision = JSON.stringify([repo.checkout.revision, base]);
     if (counted?.revision !== revision) {
       const lines = yield* Effect.cached(
-        changedLinesEffect(root, repo, target).pipe(Effect.orElseSucceed(() => undefined)),
+        changedLinesEffect(root, repo, target, base).pipe(Effect.orElseSucceed(() => undefined)),
       );
       counted = { revision, lines };
     }

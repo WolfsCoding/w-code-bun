@@ -76,7 +76,7 @@ const host = startHost({
   },
 });
 
-const browser = await chromium.launch();
+const browser = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
 const errors: string[] = [];
 try {
   const page = await browser.newPage({
@@ -99,6 +99,45 @@ try {
   await log.locator("article").first().waitFor();
   assert.ok((await log.locator("article").count()) <= 80);
   const shot = (name: string) => page.screenshot({ path: join(shots, name + ".png") });
+
+  // The track must reach the bottom even as the composer grows, with the last reply above it.
+  const checkTrack = () =>
+    page.waitForFunction(() => {
+      const log = document.querySelector(".chat-log")!;
+      const pane = log.closest(".agent-chat")!;
+      const track = log.getBoundingClientRect();
+      const last = log.lastElementChild!.getBoundingClientRect();
+      const composer = pane.querySelector(".chat-compose")!.getBoundingClientRect();
+      return (
+        log.scrollHeight > log.clientHeight &&
+        Math.abs(track.bottom - pane.getBoundingClientRect().bottom) < 1 &&
+        document.elementFromPoint(track.right - 3, track.bottom - 8) === log &&
+        last.bottom <= composer.top &&
+        last.bottom > composer.top - 24
+      );
+    });
+  await log.evaluate((el) => (el.scrollTop = el.scrollHeight));
+  await checkTrack();
+  const input = page.getByLabel("Message agent");
+  const before = await chat.locator(".chat-compose").evaluate((el) => el.clientHeight);
+  await input.fill("More context\n".repeat(6));
+  await page.waitForFunction(
+    (height) => document.querySelector(".chat-compose")!.clientHeight > height,
+    before,
+  );
+  await checkTrack();
+  await shot("full-track");
+  const track = (await log.boundingBox())!;
+  const right = track.x + track.width - 3;
+  const bottom = track.y + track.height;
+  await page.mouse.move(right, bottom - 8);
+  await page.mouse.down();
+  await page.mouse.move(right, bottom - 100, { steps: 5 });
+  await page.mouse.up();
+  await tip(chat, "Scroll to bottom").click();
+  await checkTrack();
+  await input.fill("");
+  await checkTrack();
 
   /** Streams the long reply and measures the time between frames. */
   async function stream(when: string) {
@@ -153,7 +192,7 @@ try {
       range.setStart(match.startContainer, match.startOffset);
       range.setEnd(match.endContainer, match.endOffset);
       const box = range.getBoundingClientRect();
-      const view = document.querySelector(".chat-log")!.getBoundingClientRect();
+      const view = document.querySelector(".chat-stream")!.getBoundingClientRect();
       return {
         text: range.toString(),
         near: match.startContainer

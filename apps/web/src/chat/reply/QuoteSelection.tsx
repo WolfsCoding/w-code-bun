@@ -19,7 +19,7 @@ function selected(log: Element) {
   }
   const text = selection.toString();
   const rect = range.getBoundingClientRect();
-  const view = log.getBoundingClientRect();
+  const view = log.parentElement!.getBoundingClientRect();
   if (!text.trim() || rect.bottom < view.top || rect.top > view.bottom) return;
   const above = rect.top - 36;
   return {

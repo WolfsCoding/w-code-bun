@@ -16,7 +16,8 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stopProcess } from "@w-code/agents/process";
-import type { GitAction, GitEntry, GitScope, Repo } from "@w-code/contracts";
+import type { ChangeBreakdown, GitAction, GitEntry, GitScope, Repo } from "@w-code/contracts";
+import { classifyChangedFile } from "./changedFileKind";
 import { gitProgram } from "./gitProgram";
 import { hunkId, isolatedHunk, selectedPatch, textHunks } from "./git-hunks";
 import { looksSecret } from "./secrets";
@@ -454,24 +455,72 @@ async function linesOf(file: string) {
   return lines;
 }
 
-/** The lines that differ from the last commit. Absent before the first one, or with too many new files. */
+/** Compare the working tree with the common ancestor, including committed and pending edits. */
 export const changedLinesEffect = Effect.fn("Git.changedLines")(function* (
   root: string,
   { changes, checkout }: Repo,
   validate: Validate,
+  base?: { baseRef: string; tip: string },
 ) {
   const created = changes.filter(({ status }) => status === "??");
   if (!checkout?.head || created.length > MAX_COUNTED_FILES) return;
-  const stat = yield* command(root, [...diffArgs, "--shortstat", "HEAD", "--", "."]);
-  const count = (unit: RegExp) => Number(unit.exec(stat)?.[1] ?? 0);
-  let added = count(/(\d+) insertion/);
+  const common =
+    base && base.tip !== checkout.head
+      ? yield* command(root, ["merge-base", "--end-of-options", base.tip, checkout.head]).pipe(
+          Effect.map((out) => out.trim()),
+          Effect.orElseSucceed(() => undefined),
+        )
+      : base?.tip;
+  let added = 0;
+  let removed = 0;
+  const empty = () => ({ added: 0, removed: 0 });
+  const breakdown: ChangeBreakdown = {
+    code: empty(), tests: empty(), mocks: empty(), generated: empty(), docs: empty(),
+  };
+  const count = (path: string, plus: number, minus: number) => {
+    const bucket = breakdown[classifyChangedFile(path)];
+    bucket.added += plus;
+    bucket.removed += minus;
+    added += plus;
+    removed += minus;
+  };
+  // Keep the output bounded on large checkouts. Otherwise one diff supplies both totals and
+  // the file kinds for the thread card. -z leaves tabs and newlines in filenames intact.
+  const detailed = changes.length <= MAX_COUNTED_FILES;
+  const args = detailed ? ["--numstat", "-z", "--relative"] : ["--shortstat"];
+  const stat = yield* command(root, [...diffArgs, ...args, common || checkout.head, "--", "."]);
+  if (detailed) {
+    const records = stat.split("\0");
+    for (let i = 0; i < records.length - 1; i++) {
+      const record = records[i];
+      const first = record.indexOf("\t");
+      const second = record.indexOf("\t", first + 1);
+      // A rename has an empty name followed by the old and new names in separate fields.
+      let path = record.slice(second + 1);
+      if (!path) {
+        i += 2;
+        path = records[i];
+      }
+      if (!path || first < 0 || second < 0 || record.startsWith("-")) continue;
+      count(path, Number(record.slice(0, first)), Number(record.slice(first + 1, second)));
+    }
+  } else {
+    added = Number(/(\d+) insertion/.exec(stat)?.[1] ?? 0);
+    removed = Number(/(\d+) deletion/.exec(stat)?.[1] ?? 0);
+  }
   for (const { path } of created) {
     // It can be removed between status and counting.
-    added += yield* io("git.countLines", () => linesOf(validate(path))).pipe(
+    const lines = yield* io("git.countLines", () => linesOf(validate(path))).pipe(
       Effect.orElseSucceed(() => 0),
     );
+    count(path, lines, 0);
   }
-  return { added, removed: count(/(\d+) deletion/) };
+  return {
+    added,
+    removed,
+    ...(common && base && { baseRef: base.baseRef }),
+    ...(detailed && (added || removed) ? { breakdown } : {}),
+  };
 });
 export const changedLines = gitMethod(changedLinesEffect);
 

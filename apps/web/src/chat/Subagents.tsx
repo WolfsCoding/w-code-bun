@@ -17,7 +17,7 @@ import type { SubagentWork as Work } from "@w-code/agents/activity";
 import type { Thread } from "@w-code/contracts";
 import { alternateClick } from "../threads/sideChats";
 import { Request } from "./Controls";
-import { delegateState, nativeSubagents, subagentSummary } from "./delegates";
+import { delegateState, nativeSubagents, subagentSummary, type recordedSubagents } from "./delegates";
 import { modelName } from "./models";
 import { sentHere } from "./rewind";
 import { toolLabel } from "./toolGroups";
@@ -113,6 +113,7 @@ export function SubagentWork({ work, open }: { work: Work; open?: (alternate: bo
 /** The agents working for this thread: its delegated threads and those its own agent started. */
 export function Subagents({
   panel,
+  history,
   thread,
   status,
   delegates: { threads, requests, open, cancel, respond },
@@ -120,18 +121,22 @@ export function Subagents({
   actions,
 }: {
   panel?: HTMLElement | null;
+  history: ReturnType<typeof recordedSubagents>;
   thread: Thread;
   status: Record<string, string>;
   delegates: DelegateActions;
   /** Opens the timeline of an agent the thread's own agent started with this step. */
-  openNative: (step: string, alternate?: boolean) => void;
+  openNative: (step: string, alternate?: boolean, turn?: string) => void;
   actions: ReplyActions;
 }) {
   const [chosen, choose] = useState<boolean>();
   const live = useLiveModels();
-  const native = nativeSubagents(thread);
   const reply = thread.messages.findLast((message) => message.role === "assistant");
   const recorded = !!reply && sentHere(thread, reply);
+  const native =
+    panel && history.length
+      ? history
+      : nativeSubagents(thread).map((step) => ({ ...step, turn: recorded ? reply.turnId : undefined }));
   const delegates = threads.map((child) => ({
     child,
     ...delegateState(child, !!status[child.id]),
@@ -178,9 +183,12 @@ export function Subagents({
         )}
       </div>
     )),
-    ...native.map(({ id, status, subagent: work }) => (
+    ...native.map(({ id, turn, status, subagent: work }) => (
       // The list folds when all are done, but not under someone who reads one.
-      <details key={id} onToggle={(event) => event.currentTarget.open && choose(true)}>
+      <details
+        key={JSON.stringify([turn, id])}
+        onToggle={(event) => event.currentTarget.open && choose(true)}
+      >
         <summary className="row">
           <SubagentHeading
             state={status}
@@ -192,7 +200,7 @@ export function Subagents({
         </summary>
         <SubagentWork
           work={work}
-          open={recorded ? (alternate) => openNative(id, alternate) : undefined}
+          open={turn ? (alternate) => openNative(id, alternate, turn) : undefined}
         />
       </details>
     )),

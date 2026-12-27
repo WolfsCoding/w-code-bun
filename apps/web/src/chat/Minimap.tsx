@@ -37,7 +37,7 @@ export function Minimap({
   function look(): Measured {
     const el = log.current!;
     const boxes = Array.from(el.querySelectorAll(".chat-user"), (row) => row.getBoundingClientRect());
-    const box = el.getBoundingClientRect();
+    const box = el.parentElement!.getBoundingClientRect();
     return {
       ...seen(latest.current.turns.length, boxes, box),
       end: el.scrollHeight - el.clientHeight - el.scrollTop <= 1,

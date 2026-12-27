@@ -1,6 +1,7 @@
 import type { ToolStep } from "@w-code/agents";
 import type { Thread } from "@w-code/contracts";
 import { isUserStop } from "./work";
+import { sentHere } from "./rewind";
 
 /** The threads that work on a task of `parent` and are not put away, oldest first. */
 export const delegatesOf = (threads: Thread[], parent: string) =>
@@ -16,6 +17,18 @@ export function nativeSubagents({ messages }: Pick<Thread, "messages">) {
   return (last.steps ?? []).flatMap((step) =>
     step.subagent ? [{ ...step, subagent: step.subagent }] : [],
   );
+}
+
+/** The details panel also links to earlier turns, excluding history inherited from a fork. */
+export function recordedSubagents(thread: Thread) {
+  const agents = [];
+  for (const message of thread.messages) {
+    if (message.role !== "assistant" || !message.turnId || !sentHere(thread, message)) continue;
+    for (const step of message.steps ?? []) {
+      if (step.subagent) agents.push({ ...step, subagent: step.subagent, turn: message.turnId });
+    }
+  }
+  return agents;
 }
 
 /** How the latest turn of a delegated thread is doing, and when it ran. */

@@ -1,7 +1,13 @@
 import { expect, test } from "bun:test";
 import type { Message } from "@w-code/contracts";
 import { createThread } from "../app/state";
-import { delegatesOf, delegateState, nativeSubagents, subagentSummary } from "./delegates";
+import {
+  delegatesOf,
+  delegateState,
+  nativeSubagents,
+  recordedSubagents,
+  subagentSummary,
+} from "./delegates";
 
 const thread = (id: string, change = {}) => ({
   ...createThread("codex", { project: "p" }),
@@ -36,6 +42,31 @@ test("shows the agents of the latest turn only", () => {
   };
   expect(nativeSubagents({ messages: [user, answer] }).map((step) => step.id)).toEqual(["2"]);
   expect(nativeSubagents({ messages: [user, answer, user] })).toEqual([]);
+});
+
+test("the details card retains native agents by turn, excluding the parent's history", () => {
+  const answer = (turnId: string, createdAt: number): Message => ({
+    role: "assistant",
+    turnId,
+    createdAt,
+    text: "",
+    steps: [
+      {
+        id: "reader",
+        name: "Agent",
+        status: "completed",
+        subagent: { title: "Read", started: createdAt, steps: [] },
+      },
+    ],
+  });
+  const child = thread("child", {
+    createdAt: 4,
+    messages: [answer("parent", 1), user, answer("first", 6), user, answer("second", 9), user],
+  });
+  expect(recordedSubagents(child).map(({ id, turn }) => [id, turn])).toEqual([
+    ["reader", "first"],
+    ["reader", "second"],
+  ]);
 });
 
 test("tells how a delegated thread is doing", () => {

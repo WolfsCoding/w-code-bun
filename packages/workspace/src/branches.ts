@@ -15,6 +15,61 @@ const files = (text: string) => text.split("\0").filter(Boolean);
 /** The default branch of a repository whose origin names none. */
 export const mainBranch = (names: string[]) => ["main", "master"].find((name) => names.includes(name));
 
+/** T3 Code's review base selection. Resolve local refs only, including the remote's cached HEAD.
+ * The tip is part of the diff cache key because a fetch need not change the checkout. */
+export const reviewBaseEffect = Effect.fn("Git.reviewBase")(function* (root: string, branch: string) {
+  if (!branch || branch === "(detached)") return;
+  const [refs, config] = yield* Effect.all(
+    [
+      command(root, ["for-each-ref", "--format=%(refname)%00%(objectname)%00%(symref)", heads, remotes]),
+      command(root, [
+        "config",
+        "--null",
+        "--get-regexp",
+        "^branch\\..*\\.(t3-merge-base-ref|t3-merge-base|gh-merge-base)$",
+      ]).pipe(Effect.orElseSucceed(() => "")),
+    ],
+    { concurrency: 2 },
+  );
+  const tips = new Map<string, string>();
+  const defaults = new Map<string, string>();
+  const sources = new Set<string>();
+  for (const row of lines(refs)) {
+    const [ref, hash, alias] = row.split("\0");
+    tips.set(ref, hash);
+    if (!ref.startsWith(remotes)) continue;
+    const remote = ref.slice(remotes.length).split("/")[0];
+    sources.add(remote);
+    if (alias && ref.endsWith("/HEAD")) defaults.set(remote, alias);
+  }
+  const resolve = (ref: string) => {
+    const tip = tips.get(ref);
+    if (!tip || ref === heads + branch) return;
+    const short = ref.replace(/^refs\/(heads|remotes)\//, "");
+    const ambiguous = ref.startsWith(remotes) && tips.has(heads + short);
+    return { baseRef: ambiguous ? ref : short, tip };
+  };
+  const settings = config.split("\0");
+  for (const key of ["t3-merge-base-ref", "t3-merge-base", "gh-merge-base"]) {
+    const prefix = "branch." + branch + "." + key + "\n";
+    const name = settings.findLast((entry) => entry.startsWith(prefix))?.slice(prefix.length);
+    if (!name) continue;
+    const base = name.startsWith("refs/")
+      ? resolve(name)
+      : (resolve(heads + name) ?? resolve(remotes + name));
+    if (base) return base;
+  }
+  const remote = sources.has("origin") ? "origin" : sources.values().next().value;
+  if (remote) {
+    const ref = defaults.get(remote);
+    if (ref && tips.has(ref)) return resolve(ref);
+  }
+  for (const name of ["main", "master"]) {
+    const base = (remote && resolve(remotes + remote + "/" + name)) || resolve(heads + name);
+    if (base) return base;
+  }
+});
+
 /** The branches and tags of the repository, the ones with the latest commits first. */
 export const branchesEffect = Effect.fn("Git.branches")(function* (root: string) {
   const fields = [

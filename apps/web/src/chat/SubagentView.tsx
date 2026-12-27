@@ -45,14 +45,17 @@ function useSubagentEvents(id: string, turnId?: string) {
 export function useOpenSubagent({ messages }: Thread) {
   const prompts = messages.filter((message) => message.role === "user").length;
   const { sideThreadOpenTarget } = usePreferences();
-  const [open, setOpen] = useState<{ path: string[]; prompts: number; panel: boolean }>();
+  const [open, setOpen] = useState<{ path: string[]; prompts: number; panel: boolean; turn?: string }>();
   return {
     path: open?.prompts === prompts ? open.path : [],
     panel: open?.panel,
-    show: (path: string[], alternate?: boolean) =>
+    turnId: open?.turn,
+    show: (path: string[], alternate?: boolean, turn?: string) =>
       setOpen({
         path,
         prompts,
+        // Descending into a nested call and going back both stay in the selected turn.
+        turn: path.length > 1 || alternate === undefined ? open?.turn : turn,
         panel:
           alternate === undefined && open
             ? open.panel
@@ -64,6 +67,7 @@ export function useOpenSubagent({ messages }: Thread) {
 /** Everything an agent that the thread's agent started was asked and did. Nobody can answer it. */
 export function SubagentView({
   thread,
+  turnId,
   path,
   show,
   actions,
@@ -71,6 +75,7 @@ export function SubagentView({
   openDiff,
 }: {
   thread: Thread;
+  turnId?: string;
   path: string[];
   show: (path: string[], alternate?: boolean) => void;
   actions: ComponentProps<typeof Timeline>["actions"];
@@ -78,7 +83,10 @@ export function SubagentView({
   openDiff?: (turnId: string, step: string) => void;
 }) {
   const turn = thread.messages.findLast(
-    (message) => sentHere(thread, message) && message.steps?.some((step) => step.id === path[0]),
+    (message) =>
+      (!turnId || message.turnId === turnId) &&
+      sentHere(thread, message) &&
+      message.steps?.some((step) => step.id === path[0]),
   );
   const { events, failure } = useSubagentEvents(thread.id, turn?.turnId);
   const view = useMemo(() => {
