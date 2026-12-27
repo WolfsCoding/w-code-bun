@@ -6,6 +6,8 @@ import {
   defaultTheme,
   freeId,
   library,
+  maxCustomThemes,
+  type CustomThemes,
   modesOf,
   themeFor,
   type Appearance,
@@ -18,6 +20,7 @@ import { serializeTheme, type ImportedTheme } from "@w-code/themes/files";
 import { ConfirmDialog } from "../ui/dialogs";
 import type { SettingsController } from "../settings/preferences";
 import { Circle, Wireframe } from "./Preview";
+import { CollectionCard } from "./CollectionCard";
 import { CssRow } from "./ThemeCss";
 import { ThemeEditor, type Draft } from "./ThemeEditor";
 import { ThemeImport } from "./ThemeImport";
@@ -81,6 +84,24 @@ export function ThemeSection({
   }
   function save(imported: ImportedTheme, id = freeId(imported.name, customThemes)) {
     add({ ...imported, id } as ThemeEntry);
+  }
+  function addMany(themes: ImportedTheme[], selected?: ImportedTheme) {
+    const additions: CustomThemes = {};
+    let activate = {};
+    for (const theme of themes) {
+      const id = freeId(theme.name, { ...customThemes, ...additions });
+      const entry = { ...theme, id } as ThemeEntry;
+      additions[id] = entry;
+      if (theme === selected) activate = assign(entry);
+    }
+    if (Object.keys(customThemes).length + themes.length > maxCustomThemes) {
+      close();
+      setStatus(t("The library can hold up to {count} custom themes.", { count: maxCustomThemes }));
+      return;
+    }
+    write("device", { customThemes: additions, ...activate });
+    close();
+    setStatus(t("{count} themes added.", { count: themes.length }));
   }
   function remove(theme: ThemeEntry) {
     const reset = appearances.filter((half) => preferences[`${half}Theme`] === theme.id);
@@ -161,6 +182,22 @@ export function ThemeSection({
         <div className="theme-library">
           {library(customThemes).map((theme) => {
             const { id, name } = theme;
+            if (theme.collection) {
+              const variants = Object.values(customThemes).filter(
+                (item) => item.collection?.id === theme.collection!.id,
+              );
+              if (variants[0] !== theme) return null;
+              if (variants.length > 1)
+                return (
+                  <CollectionCard
+                    key={id}
+                    {...{ variants, chosen, controller }}
+                    duplicate={(item) => edit(item, t("{name} copy", { name: item.name }))}
+                    edit={(item) => edit(item, item.name, item.id)}
+                    exportTheme={exportTheme}
+                  />
+                );
+            }
             const modes = modesOf(theme);
             const custom = Object.hasOwn(customThemes, id);
             return (
@@ -246,7 +283,11 @@ export function ThemeSection({
                 const old = customThemes[id];
                 const kept = !!theme.css && theme.css === old.css;
                 const cssOn = kept && old.cssOn;
-                write("device", { customThemes: { [id]: { ...theme, id, cssOn } as ThemeEntry } });
+                write("device", {
+                  customThemes: {
+                    [id]: { ...theme, id, cssOn, collection: old.collection } as ThemeEntry,
+                  },
+                });
                 if (theme.css && !kept && controller.activeTheme.id === id) controller.tryCss(id);
               } else save(theme);
               close();
@@ -256,6 +297,7 @@ export function ThemeSection({
         {layer?.kind === "import" && (
           <ThemeImport
             custom={customThemes}
+            addMany={addMany}
             preview={controller.setPreview}
             close={close}
             add={(theme, id) => {

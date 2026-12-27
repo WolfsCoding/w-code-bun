@@ -112,6 +112,8 @@ export type ThemeEntry = {
   css?: string;
   /** The user saw this style sheet at work and kept it. A theme file cannot say so. */
   cssOn?: boolean;
+  /** Open VSX variants installed together share a library card. */
+  collection?: { id: string; name: string };
 } & ({ light: Palette; dark?: Palette } | { light?: Palette; dark: Palette });
 export type CustomThemes = Record<string, ThemeEntry>;
 export type CustomThemePatch = Record<string, ThemeEntry | null>;
@@ -198,7 +200,7 @@ function isPalette(value: unknown) {
 // Guards the stored copy. Every color must already be hex, so only `css` can carry CSS.
 export function isCustomTheme(value: unknown): value is ThemeEntry {
   if (!isRecord(value)) return false;
-  const { id, name, light, dark, css, cssOn, ...rest } = value;
+  const { id, name, light, dark, css, cssOn, collection, ...rest } = value;
   return (
     isThemeId(id) &&
     !isReserved(id) &&
@@ -209,6 +211,14 @@ export function isCustomTheme(value: unknown): value is ThemeEntry {
     [light, dark].every((palette) => palette === undefined || isPalette(palette)) &&
     (css === undefined || (typeof css === "string" && css.length <= maxThemeCss)) &&
     (cssOn === undefined || typeof cssOn === "boolean") &&
+    (collection === undefined ||
+      (isRecord(collection) &&
+        Object.keys(collection).length === 2 &&
+        typeof collection.id === "string" &&
+        /^[\w$~+-]{1,200}\.[\w$~+-]{1,200}$/.test(collection.id) &&
+        typeof collection.name === "string" &&
+        collection.name.length > 0 &&
+        collection.name.length <= 200)) &&
     !Object.keys(rest).length
   );
 }

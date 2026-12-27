@@ -9,6 +9,7 @@ import {
   SignedContext,
   type Gallery,
 } from "../chat/reply/images";
+import { usePreferences } from "../settings/context";
 import { remarkMath } from "../chat/reply/math";
 import { components as reply, plugins, SourceContext } from "../chat/reply/ReplyMarkdown";
 import { Checkbox } from "./Checkbox";
@@ -71,7 +72,11 @@ const Body = memo(function Body({ text }: { text: string }) {
     <SourceContext value={text}>
       <Markdown
         skipHtml
-        remarkPlugins={remotePlugins}
+        remarkPlugins={
+          usePreferences().mathRenderingEnabled
+            ? remotePlugins
+            : remotePlugins.filter((plugin) => !Array.isArray(plugin) || plugin[0] !== remarkMath)
+        }
         urlTransform={(url) =>
           page && /^(?:\/|\.\.\/)/.test(url) && URL.canParse(url, page) ? new URL(url, page).href : url
         }

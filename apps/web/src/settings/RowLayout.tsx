@@ -1,8 +1,24 @@
+import { Radio } from "../ui/Checkbox";
 // Moving items between the lines follows T3 Code's SidebarRowLayoutRow. See licenses/t3code.txt.
-import { useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
-import { GripVertical, Plus } from "@w-code/icons";
+import { Fragment, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
+import { DialogActions, DialogButton, Modal } from "../ui/dialogs";
+import { Select } from "../ui/Select";
+import {
+  GripVertical,
+  Plus,
+  Folder,
+  GitBranch,
+  Server,
+  SquareTerminal,
+  Bot,
+  GitPullRequest,
+  Bug,
+  RotateCw,
+} from "@w-code/icons";
 import {
   canAddSpacer,
+  shownRowLines,
+  type RowItem,
   completeRowLayout,
   moveRowItem,
   rowItems,
@@ -85,6 +101,17 @@ export function RowLayoutEditor({
       <div className="pref-hidden" aria-live="polite">
         {announcement}
       </div>
+      <div className="layout-bar">
+        <span>{t("Layout · drag items to move them")}</span>
+        <button
+          className="pref-action"
+          disabled={!canAddSpacer(layout)}
+          onClick={() => save({ ...layout, bottom: [...layout.bottom, "spacer"] })}
+        >
+          <Plus />
+          {t("Spacer")}
+        </button>
+      </div>
       {rowLines.map((line) => {
         const refuses =
           line === "hidden" && !!dragged && layout[dragged.line][dragged.index] === "title";
@@ -114,28 +141,32 @@ export function RowLayoutEditor({
             <small>{t(rowLineNames[line])}</small>
             <div>
               {layout[line].map((item, index) => (
-                <button
-                  key={item + index}
-                  data-item={item}
-                  data-before={samePlace(target, line, index) || undefined}
-                  data-after={
-                    (index === layout[line].length - 1 && samePlace(target, line, index + 1)) ||
-                    undefined
-                  }
-                  data-dragged={samePlace(dragged, line, index) || undefined}
-                  aria-label={t("Move {item}", { item: t(rowItems[item]) })}
-                  draggable
-                  onDragStart={(e) => {
-                    e.dataTransfer.effectAllowed = "move";
-                    e.dataTransfer.setData("text/plain", t(rowItems[item]));
-                    drag({ line, index });
-                  }}
-                  onDragEnd={endDrag}
-                  onKeyDown={(e) => moveByKey(e, { line, index })}
-                >
-                  {item !== "spacer" && <GripVertical />}
-                  {t(rowItems[item])}
-                </button>
+                <Fragment key={item + index}>
+                  <button
+                    data-item={item}
+                    data-before={samePlace(target, line, index) || undefined}
+                    data-after={
+                      (index === layout[line].length - 1 && samePlace(target, line, index + 1)) ||
+                      undefined
+                    }
+                    data-dragged={samePlace(dragged, line, index) || undefined}
+                    aria-label={t("Move {item}", { item: t(rowItems[item]) })}
+                    draggable
+                    onDragStart={(e) => {
+                      e.dataTransfer.effectAllowed = "move";
+                      e.dataTransfer.setData("text/plain", t(rowItems[item]));
+                      drag({ line, index });
+                    }}
+                    onDragEnd={endDrag}
+                    onKeyDown={(e) => moveByKey(e, { line, index })}
+                  >
+                    {item !== "spacer" && <GripVertical />}
+                    {t(rowItems[item])}
+                  </button>
+                  {(item === "title" || item === "environment" || item === "branch") && (
+                    <ItemForm {...{ item, layout, save }} />
+                  )}
+                </Fragment>
               ))}
               {line === "hidden" && !layout.hidden.length && (
                 <small>{t("Drop an item here to hide it.")}</small>
@@ -144,14 +175,213 @@ export function RowLayoutEditor({
           </div>
         );
       })}
-      <button
-        className="pref-action"
-        disabled={!canAddSpacer(layout)}
-        onClick={() => save({ ...layout, bottom: [...layout.bottom, "spacer"] })}
-      >
-        <Plus />
-        {t("Add space")}
-      </button>
+      <small>
+        {t(
+          "A thread's status, such as Working or Done, shows in place of its time. With the time hidden, the status stays at the end of the top line.",
+        )}
+      </small>
+      <span>{t("Row height")}</span>
+      <div className="layout-height" role="radiogroup" aria-label={t("Row height")}>
+        {[false, true].map((fixed) => (
+          <label key={String(fixed)}>
+            <span className="layout-sketch" data-fixed={fixed}>
+              <i />
+              <i />
+              <i />
+            </span>
+            <Radio
+              name="row-height"
+              checked={!!layout.fixed === fixed}
+              onChange={() => save(option(layout, "fixed", fixed))}
+            />
+            {fixed ? t("Same height") : t("Fit each thread")}
+          </label>
+        ))}
+      </div>
     </div>
+  );
+}
+
+type EditorProps = { layout: RowLayout; save: (layout: RowLayout) => void };
+function option(
+  layout: RowLayout,
+  key: "wrapTitle" | "compactBranch" | "compactEnvironment" | "fixed",
+  on: boolean,
+) {
+  const next = { ...layout };
+  if (on) next[key] = true;
+  else delete next[key];
+  return next;
+}
+function ItemForm({ item, layout, save }: EditorProps & { item: "title" | "branch" | "environment" }) {
+  const key =
+    item === "title" ? "wrapTitle" : item === "branch" ? "compactBranch" : "compactEnvironment";
+  return (
+    <Select
+      label={t("Show {item} as", { item: t(rowItems[item]) })}
+      value={layout[key] ? "on" : "off"}
+      options={
+        item === "title"
+          ? [
+              ["off", t("One line")],
+              ["on", t("Wrap to two lines")],
+            ]
+          : [
+              ["off", t("Icon and name")],
+              ["on", t("Icon only")],
+            ]
+      }
+      onChange={(value) => save(option(layout, key, value === "on"))}
+    />
+  );
+}
+const examples = [
+  ["Orbit", "Align toolbar controls across narrow windows", "feature/toolbar"],
+  ["Website", "Fix flaky tests", "main"],
+  ["Studio", "Improve terminal colors", "theme"],
+  ["Docs", "Update installation guide", "docs"],
+  ["Mobile", "Add keyboard navigation for search results", "search"],
+];
+function RowPreview({ layout }: { layout: RowLayout }) {
+  const [several, setSeveral] = useState(false);
+  const [width, resize] = useState(300);
+  const [active, select] = useState(0);
+  const [rows, shuffle] = useState(examples);
+  return (
+    <>
+      <div className="layout-bar">
+        <span>{t("Preview")}</span>
+        {[false, true].map((value) => (
+          <button key={String(value)} aria-pressed={several === value} onClick={() => setSeveral(value)}>
+            {value ? t("Multiple environments") : t("One environment")}
+          </button>
+        ))}
+        <button
+          onClick={() =>
+            shuffle(
+              rows
+                .map((row) => ({ row, key: Math.random() }))
+                .sort((a, b) => a.key - b.key)
+                .map((item) => item.row),
+            )
+          }
+        >
+          <RotateCw />
+          {t("Randomize")}
+        </button>
+      </div>
+      <div className="layout-stage scroll">
+        <div style={{ width }}>
+          {rows.map(([project, title, branch], index) => {
+            const remote = several && index % 2;
+            const items: Partial<Record<RowItem, React.ReactNode>> = {
+              projectIcon: <Folder />,
+              projectName: project,
+              spacer: <span className="fill" />,
+              title: <strong className={layout.wrapTitle ? "tb-wrap" : "clip"}>{title}</strong>,
+              time: index === 0 ? t("Working") : index * 4 + "m",
+              environment: (
+                <>
+                  <Server />
+                  {!layout.compactEnvironment && (remote ? "Studio PC" : t("Local"))}
+                </>
+              ),
+              branch: (
+                <>
+                  <GitBranch />
+                  {!layout.compactBranch && branch}
+                </>
+              ),
+              terminals: index === 0 && (
+                <>
+                  <SquareTerminal />2
+                </>
+              ),
+              subagents: index === 0 && <Bot />,
+              pullRequest: index === 2 && (
+                <>
+                  <GitPullRequest />
+                  #21
+                </>
+              ),
+              issues: index === 3 && (
+                <>
+                  <Bug />
+                  #8
+                </>
+              ),
+              agent: <img alt="" src={index % 2 ? "/claude.svg" : "/codex.svg"} />,
+            };
+            return (
+              <button key={title} aria-pressed={active === index} onClick={() => select(index)}>
+                {shownRowLines(layout, (item) => !!items[item]).map(({ line, items: tokens }) => (
+                  <span key={line}>
+                    {tokens.map((item, at) => (
+                      <Fragment key={at}>{items[item]}</Fragment>
+                    ))}
+                    {index === 0 && line === "top" && layout.hidden.includes("time") && items.time}
+                  </span>
+                ))}
+              </button>
+            );
+          })}
+          <span
+            className="layout-resize"
+            role="slider"
+            aria-label={t("Preview width")}
+            aria-valuenow={width}
+            aria-valuemin={220}
+            aria-valuemax={560}
+            tabIndex={0}
+            onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
+            onPointerMove={(e) => {
+              if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                const box = e.currentTarget.parentElement!.getBoundingClientRect();
+                resize(
+                  Math.min(560, Math.max(220, Math.round((e.clientX - box.x - box.width / 2) * 2))),
+                );
+              }
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+                e.preventDefault();
+                resize(Math.min(560, Math.max(220, width + (e.key === "ArrowLeft" ? -10 : 10))));
+              }
+            }}
+          />
+        </div>
+      </div>
+    </>
+  );
+}
+export function RowLayoutDialog({ layout, save, reset }: EditorProps & { reset?: () => void }) {
+  const [open, show] = useState(false);
+  const close = () => show(false);
+  return (
+    <>
+      <button className="pref-action" aria-haspopup="dialog" onClick={() => show(true)}>
+        {t("Customize")}
+      </button>
+      {open && (
+        <Modal className="layout-dialog" label={t("Sidebar thread rows")} close={close}>
+          <header>
+            <h2>{t("Sidebar thread rows")}</h2>
+            <p>{t("Choose what each thread row shows, and where.")}</p>
+          </header>
+          <div className="scroll layout-content">
+            <RowPreview layout={completeRowLayout(layout)} />
+            <RowLayoutEditor {...{ layout, save }} />
+          </div>
+          <DialogActions>
+            <DialogButton disabled={!reset} onClick={reset}>
+              {t("Reset to default")}
+            </DialogButton>
+            <DialogButton data-initial-focus variant="primary" onClick={close}>
+              {t("Done")}
+            </DialogButton>
+          </DialogActions>
+        </Modal>
+      )}
+    </>
   );
 }

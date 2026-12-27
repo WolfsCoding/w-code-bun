@@ -7,11 +7,11 @@
 }
 .chat-table table {
   border-collapse: collapse;
-  min-width: 50%;
+  width: 100%;
   font-variant-numeric: tabular-nums;
 }
 .chat-table :is(th, td) {
-  padding: 6px 12px 6px 0;
+  padding: 0.45rem 0.75rem;
   border-bottom: 1px solid var(--chat-rule);
   text-align: start;
   vertical-align: top;
@@ -20,12 +20,9 @@
   max-width: 32em;
 }
 .chat-table th {
+  padding-block: 0.55rem;
   font-weight: 600;
   color: var(--fg);
-}
-.chat-table :is(th, td)[style*="right"],
-.chat-table :is(th, td)[style*="center"] {
-  padding-inline: 6px 16px;
 }
 .chat-table > button {
   position: absolute;
@@ -77,10 +74,11 @@
   }
 }
 /* Roots, braces and sums grow only in a font made for math. */
-.chat-markdown math {
+:is(.chat-markdown, .preview-markdown) math {
   font-family: "Cambria Math", "STIX Two Math", "Latin Modern Math", math;
   font-size: 1.15em;
 }
+.preview-markdown .chat-math,
 .chat-log .chat-markdown .chat-math {
   display: block;
   overflow: auto hidden;
@@ -200,6 +198,29 @@
 .chat-agent .chat-markdown .chat-details > :not(summary) {
   margin-inline-start: 22px;
 }
+[data-html-preview-width="wide"] .agent-chat {
+  --preview-width: min(1152px, 100cqw - 40px);
+}
+[data-html-preview-width="full"] .agent-chat {
+  --preview-width: calc(100cqw - 40px);
+}
+/* Leave room for the details card. Only the preview may shift left. */
+.agent-chat:has(.th-details) .chat-log {
+  --preview-reserve: 268px;
+}
+.chat-log :is(.chat-visual, .chat-app) {
+  --room: var(--preview-reserve, 0px);
+  --frame-width: max(100%, min(var(--preview-width, 100%), 100cqw - 40px - var(--room)));
+  width: var(--frame-width);
+  margin-inline-start: min(
+    (100% - var(--frame-width)) / 2,
+    (100% + 100cqw) / 2 - 12px - var(--room) - var(--frame-width)
+  );
+}
+[data-html-preview-width="chat"] .chat-log :is(.chat-visual, .chat-app) {
+  margin-inline-start: 0;
+}
+
 .chat-visual {
   position: relative;
   margin-block: 8px;
