@@ -67,7 +67,7 @@ try {
   const field = (name: string) => dialog.getByLabel(name, { exact: true });
   const add = dialog.getByRole("button", { name: "Add generator", exact: true });
   const row = settings.locator('[id^="pref-api:"]');
-  const provider = settings.getByLabel("Text generation provider", { exact: true });
+  const provider = settings.getByLabel("Text generation model", { exact: true });
   const modelIs = async (id: string) =>
     page.waitForFunction(([field, id]) => (field as HTMLInputElement).value === id, [
       await field("Model").elementHandle(),
@@ -103,7 +103,7 @@ try {
 
   // The known services have their address, so only the key is asked for. The request stays here.
   await open("Providers");
-  await button("Add generator…").click();
+  await button("Add generator").click();
   const asked = Promise.withResolvers<unknown>();
   await page.route("**/api/textApiModels", async (route) => {
     asked.resolve(route.request().postDataJSON());
@@ -137,6 +137,13 @@ try {
   await add.click();
   await dialog.waitFor({ state: "detached" });
   await row.getByText("maker/mini:free", { exact: true }).waitFor();
+  await row.getByRole("button", { name: "Show models" }).click();
+  const catalog = page.getByRole("dialog", { name: "Models for My models" });
+  await catalog.getByText("maker/mini:free", { exact: true }).waitFor();
+  await catalog.getByLabel("Search models").fill("large");
+  await catalog.getByText("maker/large", { exact: true }).waitFor();
+  assert.equal(await catalog.getByText("maker/mini:free", { exact: true }).count(), 0);
+  await catalog.getByRole("button", { name: "Done" }).click();
   await row.getByRole("button", { name: "Test", exact: true }).click();
   await row.getByText("maker/mini:free · Works", { exact: true }).waitFor();
   await row.scrollIntoViewIfNeeded();
@@ -154,10 +161,10 @@ try {
   await row.getByText("maker/large", { exact: true }).waitFor();
 
   // Once chosen, it writes the message of a commit without starting an agent.
-  const id = (await row.getAttribute("id"))!.slice("pref-".length);
   await button("Threads").click();
   const saved = page.waitForResponse((response) => response.url().endsWith("/api/preferences"));
-  await choose(provider, id);
+  await provider.click();
+  await page.getByRole("dialog",{name:"Choose model"}).getByRole("option",{name:"My models · maker/large"}).click();
   await saved;
   await provider.getByText("My models · maker/large").waitFor();
   assert.equal(await settings.getByLabel("Codex text model", { exact: true }).count(), 0);

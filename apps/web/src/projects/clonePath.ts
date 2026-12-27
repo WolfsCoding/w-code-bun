@@ -1,0 +1,76 @@
+// Adapted from T3 Code packages/shared/src/cloneUrl.ts. See licenses/t3code.txt.
+export type CloneProtocol = "ssh" | "https";
+
+const SCP_LIKE_URL = /^(?:[^@/\s]+@)?(\[[^\]@/\s]+\]|[^:/\s[\]]+):(?!\/\/)(.+)$/;
+// Userinfo may contain `@`; the last one before the first slash separates the host.
+const SSH_URL = /^ssh:\/\/(?:[^/\s]*@)?(\[[^\]@/\s]+\]|[^@:/\s]+)(:\d+)?\/(.+)$/;
+const HTTPS_URL = /^https?:\/\/(?:[^/\s]*@)?(\[[^\]@/\s]+\]|[^@:/\s]+)(:\d+)?\/(.+)$/;
+
+function parseCloneUrl(url: string): {
+  protocol: CloneProtocol;
+  host: string;
+  path: string;
+  customPort: boolean;
+  scp: boolean;
+} | null {
+  const trimmed = url.trim();
+  if (/^[a-z]:/i.test(trimmed)) return null;
+  const ssh = SSH_URL.exec(trimmed);
+  if (ssh) return { protocol: "ssh", host: ssh[1]!, path: ssh[3]!, customPort: !!ssh[2], scp: false };
+  const https = HTTPS_URL.exec(trimmed);
+  if (https)
+    return {
+      protocol: "https",
+      host: https[1]!,
+      path: https[3]!,
+      customPort: !!https[2],
+      scp: false,
+    };
+  const scp = SCP_LIKE_URL.exec(trimmed);
+  if (scp) return { protocol: "ssh", host: scp[1]!, path: scp[2]!, customPort: false, scp: true };
+  return null;
+}
+/**
+ * Git sends SCP paths verbatim. For folder suggestions, a `?key=` after a slash, after the
+ * first `.git` leaf, or as the first repository-page key (`ref`, `branch`, or `view`) starts
+ * a pasted query, whose value may itself end in `.git`.
+ */
+export function withoutScpQuery(path: string): string {
+  const withoutSeparatedQuery = path.replace(/(?<=\/)\?[^/?=]+=.*$/, "");
+  if (withoutSeparatedQuery !== path) return withoutSeparatedQuery;
+
+  const query = /^(.*?\.git\/*)\?[^/?=]+=/i.exec(path) ?? /^(.*?[^/?])\?(?:ref|branch|view)=/.exec(path);
+  return query ? query[1]! : path.replace(/\?[^/]*\/*$/, "");
+}
+
+const UNSAFE_SEGMENT = /^\.{1,2}$|[\\:*?"<>|\p{Cc}]|[ .]$/u;
+const WINDOWS_DEVICE_NAME = /^(?:con|prn|aux|nul|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³])(?: *\.| *$)/i;
+
+/**
+ * The `<host>/<owner>/<repo>` folders ghq clones a URL into, or null for local paths and
+ * anything with a folder that could leave the root.
+ */
+export function cloneUrlRepositoryPath(url: string): string | null {
+  const parsed = parseCloneUrl(url);
+  if (!parsed) return null;
+  let repositoryPath = parsed.scp
+    ? withoutScpQuery(parsed.path)
+    : parsed.protocol === "ssh"
+      ? // Git sends `#` in an ssh:// path and keeps a `%` that starts no escape as typed.
+        parsed.path.split("?", 1)[0]!.replace(/%(?![\da-f]{2})/gi, "%25")
+      : parsed.path.split(/[?#]/, 1)[0]!;
+  try {
+    if (!parsed.scp) repositoryPath = decodeURIComponent(repositoryPath);
+  } catch {
+    return null;
+  }
+  const segments = [parsed.host, ...repositoryPath.split("/").filter(Boolean)];
+  const last = segments.at(-1)!;
+  if (last.endsWith(".git")) segments[segments.length - 1] = last.slice(0, -".git".length);
+  if (
+    segments.length < 2 ||
+    segments.some((s) => s === "" || UNSAFE_SEGMENT.test(s) || WINDOWS_DEVICE_NAME.test(s))
+  )
+    return null;
+  return segments.join("/");
+}

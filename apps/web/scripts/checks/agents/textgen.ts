@@ -1,11 +1,11 @@
 // Run after build:web. Generated thread titles and commit messages, end to end with the fake CLI.
 // Screenshots go to the folder given, or artifacts/textgen.
 import { chromium } from "playwright";
-import { mkdir, realpath, rm } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
 import { fixture } from "@w-code/testing/fixture";
-import { choose, tip } from "@w-code/testing/ui";
+import { callOverRequests, choose, tip } from "@w-code/testing/ui";
 import { startHost } from "@w-code/server";
 import { generateTextWith, type TextRequest } from "@w-code/agents/textGeneration";
 import { repoPath } from "@w-code/testing/repo";
@@ -99,6 +99,7 @@ try {
         document.querySelector<HTMLTextAreaElement>('[aria-label="Commit Message"]')?.value === text,
       text,
     );
+  await callOverRequests(page);
   await page.goto(host.url);
   await row("Improve project search").waitFor();
 
@@ -210,29 +211,31 @@ try {
 
   // Settings are saved, reach the next call and can be overridden for one project.
   await settings("Threads");
-  await choose(field("Text generation provider"), "claude");
-  await field("Claude Code text model").fill("claude-test-title");
-  await field("Claude Code text model").press("Enter");
-  await field("Generate thread titles").scrollIntoViewIfNeeded();
+  await field("Text generation model").click();
+  const modelPicker = page.getByRole("dialog", { name: "Choose model" });
+  await modelPicker.getByRole("button", { name: "Claude Code", exact: true }).click();
+  await modelPicker.getByRole("option", { name: /haiku/i }).first().click();
   await dialog.getByRole("button", { name: "Advanced", exact: true }).click();
   await field("Thread title instructions").fill("Use German.\nStay short.");
   await field("Thread title instructions").blur();
   await field("Thread title instructions").scrollIntoViewIfNeeded();
   await shot("settings-threads");
   await dialog.getByRole("button", { name: "Source control & issues", exact: true }).click();
-  await choose(field("Commit message style"), "custom");
-  await field("Commit message instructions").fill("Start with the area.");
-  await field("Commit message instructions").blur();
+  await choose(field("Commit and pull request writing"), "custom");
+  await field("Custom commit and pull request instructions").fill("Start with the area.");
+  await field("Custom commit and pull request instructions").blur();
   await shot("settings-commits");
-  const saved = page.waitForResponse((response) => response.url().endsWith("/api/preferences"));
-  await choose(field("Project scope"), await realpath(root));
-  await choose(field("Commit message style"), "conventional");
-  await saved;
+  await field("Project scope").click();
+  await page.getByRole("option", { name: "orbit", exact: true }).click();
+  await Promise.all([
+    page.waitForResponse((response) => response.url().endsWith("/api/preferences")),
+    choose(field("Commit and pull request writing"), "conventional"),
+  ]);
   await close();
   await page.reload();
   await row("Search casing").waitFor();
   await settings("Threads");
-  assert.equal(await field("Claude Code text model").inputValue(), "claude-test-title");
+  assert.match(await field("Text generation model").innerText(), /haiku/i);
   await dialog.getByRole("button", { name: "Advanced", exact: true }).click();
   assert.equal(await field("Thread title instructions").inputValue(), "Use German.\nStay short.");
   await close();
@@ -240,7 +243,7 @@ try {
   await busy.waitFor({ state: "detached" });
   await row("Case-insensitive search").nth(1).waitFor();
   assert.equal(calls.at(-1)!.provider, "claude");
-  assert.equal(calls.at(-1)!.model, "claude-test-title");
+  assert.equal(calls.at(-1)!.model, "claude-haiku-5-5");
   assert(calls.at(-1)!.prompt.endsWith("Use German.\nStay short."));
   await tip(page, "Source Control").click();
   await write.click();
@@ -250,7 +253,7 @@ try {
   await tip(page, "Conversation").click();
 
   // Switched off, a new thread asks no model.
-  await settings("Threads");
+  await settings("Projects");
   await field("Generate thread titles").click();
   await close();
   const before = calls.length;

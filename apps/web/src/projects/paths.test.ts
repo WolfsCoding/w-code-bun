@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import {
+  cloneDestination,
   cloneFolder,
   cloneName,
   cloneUrl,
@@ -87,4 +88,18 @@ test("reads repositories from names, pages and clone addresses", () => {
   expect(cloneName("https://host")).toBe("");
   expect(cloneFolder("C:\\code\\", "y")).toBe("C:\\code\\y");
   expect(cloneFolder("~/code/y/", "y")).toBe("~/code/y/");
+});
+
+test("host-based clone paths keep owners and subgroups, and drop credentials and ports", () => {
+  const url = "https://name:pw@git.example:8443/org/group/repo.git?token=hidden";
+  expect(cloneDestination("~/code", url, true)).toBe("~/code/git.example/org/group/repo");
+  expect(cloneDestination("~/code", url, false)).toBe("~/code/repo");
+  expect(cloneDestination("C:\\work", "git@github.com:a/b.git", true)).toBe(
+    "C:\\work\\github.com\\a\\b",
+  );
+  expect(cloneDestination("~/", "ssh://git@git.example:22/org/a%20b.git", true)).toBe(
+    "~/git.example/org/a b",
+  );
+  for (const address of ["~/local/repo", "https://host/%2e%2e/repo.git", "https://host/aux/repo.git"])
+    expect(cloneDestination("~/code", address, true)).toBe("~/code/repo");
 });

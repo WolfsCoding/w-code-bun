@@ -56,6 +56,7 @@ type Deps = {
   senderOf: (turn?: string) => string | undefined;
   preferences: (project: Project) => Preferences;
   accounts: () => AccountEntry[];
+  limits?: () => Promise<import("@w-code/contracts").ProviderLimits[]>;
   models: (account: AccountRef) => Promise<Model[]>;
   createWorktree: (root: string, branch: string, base: string) => Promise<string>;
   change: (thread: Thread, patch: Partial<Thread>) => void;
@@ -190,9 +191,14 @@ export function threadCommands(deps: Deps, { name, most }: Sender) {
           draft: "",
         };
         const latest = (yield* read).sort((a, b) => b.updated - a.updated)[0];
+        const limits =
+          prefs.fallbackModel && !wanted.provider && !wanted.model && deps.limits
+            ? yield* io("read usage limits", () => deps.limits!().catch(() => []))
+            : [];
+        const availability = { limits, accounts: deps.accounts() };
         const thread = {
           ...blank,
-          ...freshThreadDefaults(latest ?? blank, prefs),
+          ...freshThreadDefaults(latest ?? blank, prefs, availability),
           tabs: [],
           active: "",
         };

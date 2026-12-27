@@ -10,22 +10,22 @@ export function useAutoSettle(
   state: State,
   set: Dispatch<SetStateAction<State>>,
   status: Status,
-  preferences: Preferences,
+  preferencesOf: (project: string) => Preferences,
+  settingsVersion: object,
   /** The root of a thread's workspace. Its pull requests are asked for there. */
   rootOf: (thread: Thread) => string | undefined,
 ) {
-  const {
-    autoSettleMerged: merged,
-    autoSettleInactive: inactive,
-    autoSettleDays: days,
-    autoSettleKeepPulls: keepPulls,
-  } = preferences;
-  const latest = useRef({ threads: state.threads, status, rootOf });
-  latest.current = { threads: state.threads, status, rootOf };
-  const open = useRef(new Set<string>());
+  const latest = useRef({ threads: state.threads, status, rootOf, preferencesOf });
+  latest.current = { threads: state.threads, status, rootOf, preferencesOf };
+  const open = useRef(new Map<string, PullRef[]>());
   useEffect(() => {
-    const done = finishedPulls(state.threads, status, open.current);
-    if (!merged || !done.length) return;
+    const done = finishedPulls(
+      state.threads,
+      status,
+      open.current,
+      (project) => preferencesOf(project).autoSettleMerged,
+    );
+    if (!done.length) return;
     set((s) => ({
       ...s,
       threads: s.threads.map((t) =>
@@ -34,22 +34,36 @@ export function useAutoSettle(
     }));
   }, [state.threads, status]);
   useEffect(() => {
-    if (!inactive) return;
     const settle = () =>
-      set((s) => settleInactive(s, latest.current.status, { days, keepPulls }, Date.now()));
+      set((s) => {
+        const current = latest.current;
+        const rules = new Map<string, Preferences>();
+        return settleInactive(
+          s,
+          current.status,
+          (project) => {
+            if (!rules.has(project)) rules.set(project, current.preferencesOf(project));
+            const prefs = rules.get(project)!;
+            return prefs.autoSettleInactive
+              ? { days: prefs.autoSettleDays, keepPulls: prefs.autoSettleKeepPulls }
+              : undefined;
+          },
+          Date.now(),
+        );
+      });
     settle();
     const timer = setInterval(settle, 60_000);
     return () => clearInterval(timer);
-  }, [inactive, days, keepPulls]);
-  const follows = merged || (inactive && keepPulls);
+  }, [settingsVersion]);
+  // Closing a PR always settles its thread, even when settling on merge is off.
   useEffect(() => {
-    if (!follows) return;
     let active = true;
     async function check() {
       // One question for each repository, whatever the number of its pull requests.
       const asked = new Map<string, { root: string; refs: PullRef[] }>();
       for (const t of latest.current.threads) {
-        const root = t.settled ? undefined : latest.current.rootOf(t);
+        if (t.archivedAt || t.neverAutoSettle || t.settled || !t.pullRequests?.length) continue;
+        const root = latest.current.rootOf(t);
         if (!root) continue;
         for (const link of t.pullRequests ?? []) {
           if (link.state !== "open") continue;
@@ -81,5 +95,5 @@ export function useAutoSettle(
       active = false;
       clearInterval(timer);
     };
-  }, [follows]);
+  }, []);
 }

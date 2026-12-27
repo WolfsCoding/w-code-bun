@@ -1,3 +1,13 @@
+import {
+  hostLabel,
+  offeredHosts,
+  hostOf,
+  repositoryAddress,
+  type ForgeAccount,
+  type CodeHost,
+} from "@w-code/forges/services";
+import { usePreferences } from "../settings/context";
+import { SourceMark } from "../settings/SourceControl";
 // Follows the add-project views of T3 Code's CommandPalette: pick a source, then browse to a
 // folder, clone a repository, or start a new one.
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -18,8 +28,11 @@ import { projectFolderName } from "@w-code/contracts/project";
 import { call } from "../app/api";
 import { CheckMark } from "../ui/Checkbox";
 import { Modal } from "../ui/dialogs";
+import { Keys } from "../ui/Keys";
 import {
   asFolder,
+  cloneDestination,
+  clonePath,
   cloneFolder,
   cloneName,
   cloneUrl,
@@ -35,7 +48,7 @@ import {
   startFolder,
 } from "./paths";
 
-type Source = "url" | "github";
+type Source = "url" | "github" | { kind: CodeHost; site: string };
 type View =
   | { name: "sources" | "new" | "browse" }
   | { name: "repository"; source: Source }
@@ -56,6 +69,7 @@ type Props = {
   info: Info;
   /** The folder browsing starts in, from Settings. */
   startIn: string;
+  ghqCloneLayout: boolean;
   /** `clone` is the address of a repository, for which only the folder is left to choose. */
   start: "sources" | "new" | { clone: string };
   close: () => void;
@@ -75,6 +89,8 @@ const placeholders = {
 
 export function AddProject(props: Props) {
   const { info } = props;
+  const offered = offeredHosts(usePreferences().offeredSourceControlProviders);
+  const [accounts, setAccounts] = useState<ForgeAccount[]>([]);
   const start = startFolder(props.startIn);
   const [stack, setStack] = useState<{ view: View; query: string }[]>(() => {
     if (typeof props.start === "string") return [{ view: { name: props.start }, query: "" }];
@@ -83,7 +99,7 @@ export function AddProject(props: Props) {
     return [
       {
         view: { name: "destination", source: "github", title, url: clone, clone },
-        query: cloneFolder(start, title),
+        query: cloneDestination(start, clone, props.ghqCloneLayout),
       },
     ];
   });
@@ -103,6 +119,7 @@ export function AddProject(props: Props) {
   useEffect(() => {
     latest.current.open = true;
     // GitHub is only offered as ready once this answers. Without an answer the lookup says why.
+    call("forgeAccounts").then(setAccounts, () => {});
     call("sourceControl").then(setStatus, () => {});
     return () => {
       latest.current.open = false;
@@ -115,7 +132,8 @@ export function AddProject(props: Props) {
   const listing = at && listings[at.folder];
   const folders = listing?.folders ?? [];
   // The clone's own folder name stays at the end of the path and does not filter the list.
-  const pinned = view.name === "destination" ? cloneName(view.clone) : "";
+  const pinned =
+    view.name === "destination" ? clonePath(view.clone, props.ghqCloneLayout).split("/").at(-1)! : "";
   const typed = at && at.name !== pinned ? at.name : "";
   const missing =
     listing !== undefined && !!at && !(at.name ? exactFolder(folders, at.name, query) : listing);
@@ -197,10 +215,19 @@ export function AddProject(props: Props) {
   function toDestination(source: Source, title: string, url: string, address: string) {
     push(
       { name: "destination", source, title, url, clone: address },
-      cloneFolder(start, cloneName(address)),
+      cloneDestination(start, address, props.ghqCloneLayout),
     );
   }
   function lookUp(source: Source) {
+    if (typeof source !== "string") {
+      try {
+        const { url, clone } = repositoryAddress(source.kind, source.site, query);
+        toDestination(source, query.trim(), url, clone);
+      } catch (error) {
+        setError(messageOf(error));
+      }
+      return;
+    }
     if (source === "github")
       return work("Working", async () => {
         const found = await call("findRepository", repositoryName(query));
@@ -262,7 +289,7 @@ export function AddProject(props: Props) {
   } else if (view.name === "sources" && !browsing) {
     const github = !status
       ? undefined
-      : !status.gh
+      : !status.gh && !status.account
         ? "GitHub CLI not found. Install gh, then run gh auth login."
         : !status.account
           ? "The GitHub CLI is not signed in. Run gh auth login in a terminal."
@@ -298,13 +325,32 @@ export function AddProject(props: Props) {
         run: github ? props.setup : () => push({ name: "repository", source: "github" }),
       },
     ];
+    if (!offered.includes("github")) sources.pop();
+    for (const kind of offered) {
+      if (kind === "github") continue;
+      const title = hostLabel(kind);
+      const sites =
+        kind === "origin" && status?.origin?.account
+          ? ["https://origin.cursor.com"]
+          : accounts.filter((a) => a.service === kind).map((a) => a.site);
+      for (const site of sites.length ? sites : [""]) {
+        sources.push({
+          id: kind + site,
+          icon: <SourceMark kind={kind} />,
+          title: title + " repository",
+          note: sites.length > 1 ? hostOf(site) : "Clone " + title + " owner/repo",
+          setup: site ? undefined : "Connect " + title + " in Source control & issues.",
+          run: site ? () => push({ name: "repository", source: { kind, site } }) : props.setup,
+        });
+      }
+    }
     const term = name.toLowerCase();
     rows = sources
       .filter((row) => (row.title + " " + row.note).toLowerCase().includes(term))
       .map((row) => ({ ...row, section: "Sources" }));
   } else if (view.name === "new") {
     const { account } = status ?? {};
-    if (account)
+    if (account && offered.includes("github"))
       rows.push({
         id: "publish",
         section: "Options",
@@ -343,7 +389,7 @@ export function AddProject(props: Props) {
     empty = "Cloning into " + name + ". You can close this window, the clone goes on without it.";
   else if (view.name === "repository")
     empty =
-      view.source === "github"
+      view.source !== "url"
         ? "Enter a repository path and press Enter to look it up."
         : "Enter a Git clone URL and press Enter to continue.";
   else if (browsing && !at) empty = "Enter a full path, such as ~/projects/my-app.";
@@ -354,7 +400,17 @@ export function AddProject(props: Props) {
 
   const summary =
     view.name === "destination"
-      ? { section: "Repository", icon: sourceIcons[view.source], title: view.title, note: view.url }
+      ? {
+          section: "Repository",
+          icon:
+            typeof view.source === "string" ? (
+              sourceIcons[view.source]
+            ) : (
+              <SourceMark kind={view.source.kind} />
+            ),
+          title: view.title,
+          note: view.url,
+        }
       : view.name === "new"
         ? {
             icon: <FolderGit2 />,
@@ -368,7 +424,9 @@ export function AddProject(props: Props) {
     view.name === "new"
       ? "Project name"
       : view.name === "repository"
-        ? placeholders[view.source]
+        ? typeof view.source === "string"
+          ? placeholders[view.source]
+          : "Enter " + hostLabel(view.source.kind) + " repository (owner/repo)"
         : view.name === "sources"
           ? "Search..."
           : "Enter path (e.g. ~/projects/my-app)";
@@ -393,7 +451,11 @@ export function AddProject(props: Props) {
           ) : view.name === "new" ? (
             <FolderGit2 />
           ) : view.name === "repository" ? (
-            sourceIcons[view.source]
+            typeof view.source === "string" ? (
+              sourceIcons[view.source]
+            ) : (
+              <SourceMark kind={view.source.kind} />
+            )
           ) : (
             <FolderPlus />
           )}
@@ -470,7 +532,7 @@ export function AddProject(props: Props) {
               onClick={() => !busy && submit.run?.()}
             >
               {busy && busy !== "Choosing" ? busy : submit.label}
-              {!busy && <kbd aria-hidden>{highlighted ? "Ctrl Enter" : "Enter"}</kbd>}
+              {!busy && <Keys keys={highlighted ? "Ctrl+Enter" : "Enter"} aria-hidden />}
             </button>
           )}
         </div>
