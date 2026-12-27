@@ -26,7 +26,6 @@ import {
   Minimize2,
   LoaderCircle,
   Paperclip,
-  Pencil,
   Play,
   Redo2,
   Square,
@@ -104,7 +103,7 @@ import { SuggestionMenu } from "./SuggestionMenu";
 import { useAgentCommands } from "./useAgentCommands";
 import { isCompact, useStaleContext } from "./compaction";
 import { contextOf } from "./context";
-import { isUserStop, waitingForCommand } from "./work";
+import { isUserStop } from "./work";
 import { addAttachments, detectSecret, hasContent } from "./attachments";
 import { recall, sentPrompts, type Recalled } from "./history";
 import { StashMenu, stashLimit } from "./Stash";
@@ -466,7 +465,9 @@ export function Chat(props: ChatProps) {
       ? "Waiting for input"
       : "Needs approval"
     : busy;
-  const draft = t.messages.length === 0 && !isClosed(t);
+  const queued = !!busy || !!t.queue?.length;
+  // Worktree setup can queue the first message before the thread has any history.
+  const draft = t.messages.length === 0 && !isClosed(t) && !queued && !t.editing;
   const details =
     room &&
     !draft &&
@@ -474,7 +475,6 @@ export function Chat(props: ChatProps) {
     props.details;
   const showContext =
     !t.side && t.project !== props.projects.scratch && (draft || preferences.composerContext);
-  const queued = !!busy || !!t.queue?.length;
   const accounts = useProjectAccounts();
   const allowed = allowsProvider(info.policy, t.provider);
   const trouble = allowed
@@ -589,10 +589,8 @@ export function Chat(props: ChatProps) {
     return true;
   }
   const steerBlocked = steerBlock(t, { attachments: t.attachments, text: t.draft });
-  // An agent that only waits for a command reads a message at once.
-  const preferred = busy === waitingForCommand ? "steer" : preferences.followUpBehavior;
   const followUp = (other: boolean) =>
-    busy ? followUpAction(preferred, other, steerBlocked) : undefined;
+    busy ? followUpAction(preferences.followUpBehavior, other, steerBlocked) : undefined;
   const [stopPhase, stop] = useStop(!!busy, cancel);
   const last = t.messages.at(-1);
   const stopped = !busy && !t.fresh && last?.role === "error" && isUserStop(last);
@@ -960,11 +958,25 @@ export function Chat(props: ChatProps) {
           openSubagent={openNative}
           openDiff={props.openDiff}
           end={
-            t.settled ? (
-              <SettledLine at={t.settledAt} reopen={() => patch(placement("Active", Date.now()))} />
-            ) : (
-              !t.movedTo && <BackgroundCommands thread={t.id} report={report} />
-            )
+            <>
+              {t.settled ? (
+                <SettledLine at={t.settledAt} reopen={() => patch(placement("Active", Date.now()))} />
+              ) : (
+                !t.movedTo && <BackgroundCommands thread={t.id} report={report} />
+              )}
+              {!t.movedTo && (!!t.queue?.length || t.editing) && (
+                <Queue
+                  t={t}
+                  patch={patch}
+                  busy={!!busy}
+                  disabled={!!trouble || pending}
+                  sendNow={startQueued}
+                  edit={reading ? undefined : editQueued}
+                  cancelEdit={() => finishEdit(false)}
+                  view={actions.view}
+                />
+              )}
+            </>
           }
         >
           {!nativeHost && nativeView}
@@ -1070,29 +1082,6 @@ export function Chat(props: ChatProps) {
             openNative={openNative}
           />
           <Watching t={t} stop={() => patch({ watching: undefined })} />
-          <Queue
-            t={t}
-            patch={patch}
-            busy={!!busy}
-            disabled={!!trouble}
-            sendNow={startQueued}
-            edit={reading ? undefined : editQueued}
-          />
-          {t.editing && (
-            <Banner
-              icon={<Pencil />}
-              title="Editing a queued message"
-              detail={
-                t.editing.draft || t.editing.attachments?.length
-                  ? "Your draft comes back afterwards."
-                  : undefined
-              }
-            >
-              <button disabled={reading} onClick={() => finishEdit(false)}>
-                Cancel
-              </button>
-            </Banner>
-          )}
           {held && (
             <Banner
               icon={<LoaderCircle className="spin" />}

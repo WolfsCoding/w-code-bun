@@ -190,7 +190,8 @@ try {
   // /clear would also reach the messages that still wait.
   await send("/clear");
   await chat.getByRole("alert").getByText("Finish queued turns", { exact: false }).waitFor();
-  await send("Use tabs");
+  await input.fill("Use tabs");
+  await input.press("Control+Enter");
   await answer("Steered: Use tabs").waitFor();
   await answer("Compacted the conversation.").nth(1).waitFor();
   await idle();

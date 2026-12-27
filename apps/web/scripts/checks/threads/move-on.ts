@@ -117,11 +117,11 @@ try {
   assert.equal(await current.count(), 0, "The new thread is not on the list yet");
   await shot("background");
 
-  // In the thread that works, Ctrl+Enter still queues or steers and stays.
+  // In the thread that works, Enter queues and stays.
   await rows.filter({ hasText: "Background work" }).click();
   await page.getByRole("button", { name: "Stop agent" }).waitFor();
   await composer.fill("And this too");
-  await composer.press("Control+Enter");
+  await composer.press("Enter");
   await page.locator(".chat-queue").getByText("And this too").waitFor();
   assert.equal(await page.locator(".chat-intro").count(), 0);
   release();

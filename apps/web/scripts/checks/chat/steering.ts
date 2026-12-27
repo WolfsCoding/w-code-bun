@@ -113,9 +113,9 @@ try {
   const bar = page.locator(".threadbar");
   const chat = page.locator(".agent-chat");
   const input = page.getByLabel("Message agent");
-  const queue = chat.locator(".chat-queue");
+  const queue = chat.locator(".chat-log .chat-queue");
   const note = queue.locator(".chat-queue-note");
-  const queued = () => queue.locator("span.clip").allInnerTexts();
+  const queued = () => queue.locator(".chat-bubble").allInnerTexts();
   const steers = chat.locator(".chat-steer .chat-bubble");
   const button = (name: string) => chat.getByRole("button", { name, exact: true });
   const idle = () => button("Stop agent").waitFor({ state: "detached" });
@@ -138,29 +138,31 @@ try {
   }
   const closeSettings = () => settings.getByRole("button", { name: "Close", exact: true }).click();
 
-  // The setting starts on Steer.
+  // The setting starts on Queue.
   await thread("Improve project search");
   await input.waitFor();
   await openSetting();
-  assert.equal(await behavior.getAttribute("value"), "steer");
+  assert.equal(await behavior.getAttribute("value"), "queue");
   await shot("setting");
   await closeSettings();
 
-  // Claude, Steer: the button names the steer and the key that queues instead.
+  // A plain click queues. Ctrl+Enter steers the same turn.
   await send(review);
   await reading.promise;
   await input.fill("Then run the tests");
-  const steer = button("Steer message");
-  assert.equal(await steer.getAttribute("data-tip"), "Steer message · queue it instead with");
-  assert.equal(await steer.getAttribute("aria-keyshortcuts"), "Control+Enter");
-  await shot("steer-button");
-  // Ctrl+Enter does the other thing for this one message.
-  await input.press("Control+Enter");
+  const queues = button("Queue message");
+  assert.equal(await queues.getAttribute("data-tip"), "Queue message · steer it instead with");
+  assert.equal(await queues.getAttribute("aria-keyshortcuts"), "Control+Enter");
+  await shot("queue-button");
+  await queues.click();
   await queue.getByText("1 queued", { exact: true }).waitFor();
-  assert.equal(await note.innerText(), "Starts when this turn completes");
+  assert.equal(await chat.locator(".chat-compose .chat-queue").count(), 0);
+  assert.equal(
+    await queue.locator(".chat-bubble").evaluate((el) => getComputedStyle(el).borderStyle),
+    "dashed",
+  );
   assert.equal(await steers.count(), 0);
-  // Enter sends into the turn. Claude reads it and the same turn goes on.
-  await send("Use tabs, not spaces");
+  await send("Use tabs, not spaces", "Control+Enter");
   await steers.getByText("Use tabs, not spaces", { exact: true }).waitFor();
   assert.equal(await chat.locator(".chat-steer > small").innerText(), "Steer");
   await chat.locator(".answer").getByText("Steered: Use tabs, not spaces", { exact: true }).waitFor();
@@ -189,7 +191,10 @@ try {
   await thread("Add keyboard shortcuts");
   await send(review);
   await reading.promise;
-  await send("Add one for search");
+  await input.fill("Add one for search");
+  await page.keyboard.down("Control");
+  await button("Steer message").click();
+  await page.keyboard.up("Control");
   await steers.getByText("Add one for search", { exact: true }).waitFor();
   await chat.locator(".answer").getByText("Steered: Add one for search", { exact: true }).waitFor();
   await idle();
@@ -198,29 +203,59 @@ try {
 
   // The setting flips what Enter does.
   await openSetting();
-  await choose(behavior, "queue");
-  assert.equal(await behavior.getAttribute("value"), "queue");
+  await choose(behavior, "steer");
+  assert.equal(await behavior.getAttribute("value"), "steer");
   await closeSettings();
   await thread("Improve project search");
   await send("Hold the release notes");
   await button("Stop agent").waitFor();
   await input.fill("Add tests");
-  const queues = button("Queue message");
-  assert.equal(await queues.getAttribute("data-tip"), "Queue message · steer it instead with");
-  assert.equal(await queues.getAttribute("aria-keyshortcuts"), "Control+Enter");
-  await input.press("Enter");
+  const steer = button("Steer message");
+  assert.equal(await steer.getAttribute("data-tip"), "Steer message · queue it instead with");
+  assert.equal(await steer.getAttribute("aria-keyshortcuts"), "Control+Enter");
+  await input.press("Control+Enter");
+  await openSetting();
+  await choose(behavior, "queue");
+  await closeSettings();
   await send("Update the docs");
   await send("Bump the version");
   await queue.getByText("3 queued", { exact: true }).waitFor();
   assert.deepEqual(await queued(), ["Add tests", "Update the docs", "Bump the version"]);
 
+  // A longer queue folds in the timeline without displacing the composer.
+  const composer = chat.locator(".chat-compose");
+  const beforeQueue = await composer.boundingBox();
+  await send("Extra\nfollow-up");
+  await button("Show all 4 queued").waitFor();
+  assert.deepEqual(await queued(), ["Add tests", "Update the docs"]);
+  await button("Show all 4 queued").click();
+  assert.deepEqual(await queued(), [
+    "Add tests",
+    "Update the docs",
+    "Bump the version",
+    "Extra\nfollow-up",
+  ]);
+  assert.deepEqual(await composer.boundingBox(), beforeQueue);
+  const expanded = (await queue.boundingBox())!;
+  assert.ok(expanded.y + expanded.height <= beforeQueue!.y, "The expanded queue clears the composer");
+  await page.setViewportSize({ width: 380, height: 640 });
+  await shot("queue-narrow");
+  const narrow = (await queue.boundingBox())!;
+  assert.ok(narrow.y + narrow.height <= (await composer.boundingBox())!.y);
+  assert.ok(await queue.evaluate((el) => el.scrollWidth <= el.clientWidth));
+  await page.setViewportSize({ width: 1450, height: 900 });
+  await tip(queue, "Remove follow-up").last().click();
+  await button("Pause queue").click();
+  assert.equal(await note.innerText(), "Paused");
+  await queue.getByRole("button", { name: "Resume" }).click();
+
   // Edit the first, move the last up, remove the one now last.
   await tip(queue, "Edit follow-up").first().click();
   // An edit pauses the queue so that the turn cannot end and send it half-written.
-  assert.equal(await note.innerText(), "Paused");
+  await queue.getByText("Editing in the composer").waitFor();
   await input.fill("Add tests for tags");
   await button("Save queued message").click();
-  assert.equal(await note.innerText(), "Starts when this turn completes");
+  assert.equal(await note.count(), 0);
   await tip(queue, "Move up").last().click();
   assert.deepEqual(await queued(), ["Add tests for tags", "Bump the version", "Update the docs"]);
   const persisted = (has: string, lacks = "\0") =>
@@ -239,7 +274,7 @@ try {
   await page.reload();
   await queue.getByText("2 queued", { exact: true }).waitFor();
   assert.deepEqual(await queued(), ["Add tests for tags", "Bump the version"]);
-  assert.equal(await note.innerText(), "Starts when this turn completes");
+  assert.equal(await note.count(), 0);
   await button("Stop agent").waitFor();
   // The thread in the other project has no queue and no turn.
   await thread("Plan the launch");

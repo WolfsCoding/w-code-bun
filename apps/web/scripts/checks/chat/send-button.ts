@@ -66,14 +66,14 @@ try {
   const stop = button("Stop agent");
   await stop.waitFor();
   await input.fill("Add tests");
-  await button("Steer message").waitFor();
-  await page.keyboard.down("Control");
   await button("Queue message").waitFor();
+  await page.keyboard.down("Control");
+  await button("Steer message").waitFor();
   await shot("ctrl");
   await page.keyboard.up("Control");
-  await button("Steer message").waitFor();
-  await input.press("Control+Enter");
-  await send("Update the docs", "Control+Enter");
+  await button("Queue message").waitFor();
+  await input.press("Enter");
+  await send("Update the docs");
   await queue.getByText("2 queued", { exact: true }).waitFor();
 
   // Alt+Up at the start of the message box takes the last one back.
@@ -122,7 +122,7 @@ try {
   // Ctrl+Shift+Enter sends the first queued message, also with a draft in the box.
   ended = Promise.withResolvers();
   await send("Hold the tag");
-  await send("Name the tag", "Control+Enter");
+  await send("Name the tag");
   await queue.getByText("1 queued", { exact: true }).waitFor();
   await stop.click();
   ended.resolve();

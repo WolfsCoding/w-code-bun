@@ -1,18 +1,22 @@
 import { useState, useRef, useEffect, useId } from "react";
-import { Check, X, ArrowUp, ArrowDown, Paperclip, Pencil, Play, SendHorizontal } from "@w-code/icons";
-import { attachedNames } from "@w-code/contracts/transcript";
-import { moveQueued, queueNotice, removeQueued, steerBlock } from "./queue";
+import { X, ArrowUp, ChevronDown, ChevronUp, CirclePause, Pencil, Play } from "@w-code/icons";
 import type { AgentRequest } from "@w-code/agents";
 import type { FollowUp, Thread, Provider } from "@w-code/contracts";
+import { plainMentions } from "@w-code/contracts/mentions";
+import { attachedNames } from "@w-code/contracts/transcript";
 import { allowsAccess } from "@w-code/policy";
+import { ariaKey } from "@w-code/preferences/keys";
 import { notAllowed, usePolicy } from "../policy/Managed";
+import { Keys } from "../ui/Keys";
+import type { View } from "./AttachmentChips";
+import { moveQueued, queueNotice, removeQueued, steerBlock } from "./queue";
+import { grown } from "./reply/grown";
 import { Approval } from "./Approval";
 import { Questions } from "./Questions";
 import type { ReplyActions } from "./reply/ReplyMarkdown";
 import { SecretRequest } from "./SecretRequest";
 import type { RequestAnswer } from "./useChatRuns";
 import { names } from "./models";
-import { plainMentions } from "@w-code/contracts/mentions";
 import { permissionOptions } from "./permissions";
 
 export function Logo({ id }: { id: Provider }) {
@@ -142,18 +146,44 @@ export function Request({
   );
 }
 
-const labelOf = ({ text, attachments }: FollowUp) => plainMentions(text) || attachedNames(attachments);
+function QueuedBubble({ item, view }: { item: FollowUp; view: View }) {
+  const { text, attachments = [] } = item;
+  const images = attachments.filter((item) => item.image);
+  const files = attachedNames(attachments.filter((item) => !item.image));
+  return (
+    <div className="chat-bubble">
+      {!!images.length && (
+        <div className="chat-queue-images">
+          {images.map((image, index) => (
+            <button key={index} aria-label={"Preview " + image.name} onClick={() => view(images, index)}>
+              <img src={image.image} alt={image.name} />
+            </button>
+          ))}
+        </div>
+      )}
+      {files && <small>{files}</small>}
+      {text && text !== attachedNames(attachments) && <span dir="auto">{plainMentions(text)}</span>}
+    </div>
+  );
+}
+
+// For longer queues the last visible row is the expand button.
+const visibleRows = 3;
 export function Queue({
   t,
   patch,
   busy,
   sendNow,
   edit,
+  cancelEdit,
+  view,
   disabled,
 }: Omit<Control, "close"> & {
   busy: boolean;
   /** Puts a follow-up into the message box. Absent while files are being attached to the draft. */
   edit?: (item: string) => void;
+  cancelEdit: () => void;
+  view: View;
   /**
    * Sends one follow-up, or the first, without waiting for a turn to complete: into the
    * running turn, or as a new one.
@@ -162,80 +192,136 @@ export function Queue({
   disabled: boolean;
 }) {
   const { queue = [], editing } = t;
-  if (!queue.length) return null;
+  const [all, showAll] = useState(false);
+  const list = useId();
+  const editingIndex = queue.findIndex((item) => item.id === editing?.id);
+  const collapsible = queue.length > visibleRows && editingIndex < visibleRows - 1;
+  const collapsed = collapsible && !all;
+  const visible = collapsed ? queue.slice(0, visibleRows - 1) : queue;
+  const shortcut = ariaKey("sendQueued");
+  const cancel = (
+    <div className="chat-queue-actions">
+      Editing in the composer
+      <button disabled={!edit} onClick={cancelEdit}>
+        Cancel
+      </button>
+    </div>
+  );
   return (
-    <div className="chat-banner chat-queue scroll">
-      <div className="row">
-        <strong>{queue.length} queued</strong>
-        <span className="fill chat-queue-note">
-          {!busy ? queueNotice(t.messages) : t.queueHeld ? "Paused" : "Starts when this turn completes"}
-        </span>
-        {busy && (
-          <button onClick={() => patch({ queueHeld: !t.queueHeld })} disabled={!!editing}>
-            {t.queueHeld ? "Resume" : "Pause"}
-          </button>
-        )}
-        {!busy && (
-          <button disabled={disabled || !!editing} onClick={() => sendNow()}>
+    <section
+      className="chat-queue"
+      aria-label={queue.length + (queue.length === 1 ? " queued message" : " queued messages")}
+    >
+      <span className="chat-queue-count" aria-live="polite">
+        {queue.length} queued
+      </span>
+      <ol id={list}>
+        {visible.map((item, i) => {
+          const { id } = item;
+          const editingThis = id === editing?.id;
+          return (
+            <li
+              key={id}
+              aria-label={`Queued message ${i + 1} of ${queue.length}, not sent`}
+              aria-current={editingThis || undefined}
+              aria-posinset={i + 1}
+              aria-setsize={queue.length}
+            >
+              <QueuedBubble item={item} view={view} />
+              {editingThis ? (
+                cancel
+              ) : (
+                <div className="chat-queue-actions">
+                  <div className="chat-queue-extra">
+                    {i === 0 && busy && !t.queueHeld && (
+                      <button
+                        data-tip
+                        aria-label="Pause queue"
+                        onClick={() => patch({ queueHeld: true })}
+                      >
+                        <CirclePause />
+                      </button>
+                    )}
+                    {i > 0 && (
+                      <button data-tip aria-label="Move up" onClick={() => patch(moveQueued(t, id, -1))}>
+                        <ChevronUp />
+                      </button>
+                    )}
+                    {i < queue.length - 1 && (
+                      <button
+                        data-tip
+                        aria-label="Move down"
+                        onClick={() => {
+                          if (collapsed && i === visible.length - 1) showAll(true);
+                          patch(moveQueued(t, id, 1));
+                        }}
+                      >
+                        <ChevronDown />
+                      </button>
+                    )}
+                  </div>
+                  {!(busy && steerBlock(t, item)) && (
+                    <button
+                      data-tip={busy ? "Send into the current turn" : "Send now"}
+                      aria-keyshortcuts={i === 0 ? shortcut : undefined}
+                      disabled={disabled || !!editing}
+                      onClick={() => sendNow(id)}
+                    >
+                      <ArrowUp />
+                      Send now
+                      {i === 0 && shortcut && (
+                        <Keys aria-hidden keys={shortcut.replace(/Enter$/, "↵")} />
+                      )}
+                    </button>
+                  )}
+                  <button
+                    data-tip
+                    aria-label="Edit follow-up"
+                    disabled={!edit || !!editing}
+                    onClick={() => edit!(id)}
+                  >
+                    <Pencil />
+                  </button>
+                  <button
+                    data-tip
+                    aria-label="Remove follow-up"
+                    onClick={() => patch(removeQueued(t, id))}
+                  >
+                    <X />
+                  </button>
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+      {editing && editingIndex < 0 && cancel}
+      {collapsible && (
+        <button
+          aria-controls={list}
+          aria-expanded={!collapsed}
+          onPointerDown={(event) => event.preventDefault()}
+          onClick={(event) => {
+            showAll(collapsed);
+            grown(event.currentTarget);
+          }}
+        >
+          {collapsed ? `Show all ${queue.length} queued` : "Show fewer"}
+          {collapsed ? <ChevronDown /> : <ChevronUp />}
+        </button>
+      )}
+      {!editing && (!busy || t.queueHeld) && (
+        <div className="chat-queue-actions">
+          <span className="chat-queue-note">{busy ? "Paused" : queueNotice(t.messages)}</span>
+          <button
+            disabled={!busy && disabled}
+            onClick={() => (busy ? patch({ queueHeld: false }) : sendNow())}
+          >
             <Play />
             Resume
           </button>
-        )}
-      </div>
-      {queue.map((item, i) => (
-        <div className="row" key={item.id}>
-          <span className="clip fill" data-tip={labelOf(item)}>
-            {labelOf(item)}
-          </span>
-          {!!item.attachments?.length && (
-            <small className="row chat-queue-files" data-tip={attachedNames(item.attachments)}>
-              <Paperclip />
-              {item.attachments.length}
-            </small>
-          )}
-          {editing?.id === item.id ? (
-            <small className="chat-queue-files">Editing</small>
-          ) : (
-            <>
-              {i > 0 && (
-                <button data-tip aria-label="Move up" onClick={() => patch(moveQueued(t, item.id, -1))}>
-                  <ArrowUp />
-                </button>
-              )}
-              {i < queue.length - 1 && (
-                <button data-tip aria-label="Move down" onClick={() => patch(moveQueued(t, item.id, 1))}>
-                  <ArrowDown />
-                </button>
-              )}
-              {!(busy && steerBlock(t, item)) && (
-                <button
-                  data-tip
-                  aria-label={busy ? "Send into the current turn" : "Send now"}
-                  disabled={disabled || !!editing}
-                  onClick={() => sendNow(item.id)}
-                >
-                  <SendHorizontal />
-                </button>
-              )}
-              <button
-                data-tip
-                aria-label="Edit follow-up"
-                disabled={!edit || !!editing}
-                onClick={() => edit!(item.id)}
-              >
-                <Pencil />
-              </button>
-              <button
-                data-tip
-                aria-label="Remove follow-up"
-                onClick={() => patch(removeQueued(t, item.id))}
-              >
-                <X />
-              </button>
-            </>
-          )}
         </div>
-      ))}
-    </div>
+      )}
+    </section>
   );
 }

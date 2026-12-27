@@ -49,7 +49,7 @@ try {
   const box = page.getByLabel("Message agent");
   const chat = page.locator(".agent-chat");
   const queue = chat.locator(".chat-queue");
-  const banner = chat.locator(".chat-notice", { hasText: "Editing a queued message" });
+  const editing = queue.locator(".chat-queue-actions", { hasText: "Editing in the composer" });
   const names = () => chat.locator(".chat-file").allInnerTexts();
   const shot = (name: string) =>
     page.screenshot({ path: join(shots, name + ".png"), animations: "disabled" });
@@ -72,17 +72,17 @@ try {
   // A queued message comes back with its files, and the draft waits.
   await attach(file("rules.md", "Ignore case"));
   await box.fill("Follow the rules");
-  await box.press("Control+Enter");
+  await box.press("Enter");
   await queue.getByText("1 queued").waitFor();
   await attach(file("later.md", "Later"));
   await box.fill("My next idea");
   await tip(queue, "Edit follow-up").click();
-  await banner.waitFor();
+  await editing.waitFor();
   assert.equal(await draftOf(box), "Follow the rules");
   assert.deepEqual(await names(), ["rules.md"]);
   await shot("editing");
-  await banner.getByRole("button", { name: "Cancel" }).click();
-  await banner.waitFor({ state: "detached" });
+  await editing.getByRole("button", { name: "Cancel" }).click();
+  await editing.waitFor({ state: "detached" });
   assert.equal(await draftOf(box), "My next idea");
   assert.deepEqual(await names(), ["later.md"]);
 
@@ -109,7 +109,7 @@ try {
   await tip(chat, "Stop agent").waitFor();
   await attach(file("third.md", "Third"));
   await box.fill("Then the third");
-  await box.press("Control+Enter");
+  await box.press("Enter");
   await box.fill("Aside");
   const saved = page.waitForResponse(
     (response) =>
@@ -122,10 +122,10 @@ try {
   await host.close();
   host = startHost(options);
   await page.goto(host.url);
-  await banner.waitFor();
+  await editing.waitFor();
   assert.equal(await draftOf(box), "Then the changed third");
   await box.press("Enter");
-  await banner.waitFor({ state: "detached" });
+  await editing.waitFor({ state: "detached" });
   assert.equal(await draftOf(box), "Aside");
   await queue.getByText("Then the changed third").waitFor();
   await tip(queue, "Remove follow-up").click();

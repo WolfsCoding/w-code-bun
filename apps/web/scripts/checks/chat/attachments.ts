@@ -252,7 +252,7 @@ try {
   await attach(pictures[0], pdf);
   await chat.getByText("Claude gets the path of report.pdf and opens it with its tools.").waitFor();
   await box.fill("Use this one");
-  await box.press("Enter");
+  await box.press("Control+Enter");
   await chat.getByText("Use this one", { exact: true }).waitFor();
   await chip("report.pdf").waitFor({ state: "detached" });
   await shot("steered");

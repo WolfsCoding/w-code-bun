@@ -32,6 +32,7 @@ export function Conversation(props: ScreenProps & { id: string; message?: number
   const { text, files, copying } = useDraft(id);
   const { busy: isSending, problem, run } = useWork();
   const [menu, setMenu] = useState(false);
+  const [showAll, setShowAll] = useState(false);
   const newest = (thread?.messages ?? []).map((message, i) => ({ message, i })).reverse();
   // A thread opened from a search starts at the message that matched.
   const at = newest.findIndex(({ i }) => i === target);
@@ -58,6 +59,7 @@ export function Conversation(props: ScreenProps & { id: string; message?: number
   const [request] = view.requests[id] ?? [];
   const isReady = view.phase === "ready";
   const queue = thread.queue ?? [];
+  const visible = queue.length > 3 && !showAll ? queue.slice(0, 2) : queue;
   const isEmpty = !text.trim() && !files.length;
   const send = () =>
     run(async () => {
@@ -91,6 +93,42 @@ export function Conversation(props: ScreenProps & { id: string; message?: number
         {...start}
         inverted
         data={newest}
+        ListHeaderComponent={
+          queue.length ? (
+            <Box style={styles.queue}>
+              {visible.map((item) => {
+                const text = ownText(item.text, item.attachments ?? []);
+                return (
+                  <Box key={item.id} style={styles.queued}>
+                    <Box style={styles.queuedText}>
+                      <Files files={item.attachments ?? []} />
+                      {!!text && <Label style={styles.muted}>{text}</Label>}
+                    </Box>
+                    <Button style={kit.quiet} onPress={() => session.unqueue(id, item.id)}>
+                      Remove
+                    </Button>
+                  </Box>
+                );
+              })}
+              {queue.length > 3 && (
+                <Button style={kit.quiet} onPress={() => setShowAll(!showAll)}>
+                  {showAll ? "Show fewer" : `Show all ${queue.length} queued`}
+                </Button>
+              )}
+              {!doing && (
+                <>
+                  <Label style={kit.small}>{queueNotice(thread.messages)}</Label>
+                  <Button
+                    disabled={!isReady || isSending}
+                    onPress={() => run(() => session.resumeQueue(id))}
+                  >
+                    Send now
+                  </Button>
+                </>
+              )}
+            </Box>
+          ) : undefined
+        }
         keyExtractor={({ message, i }) => (message.turnId ?? i) + message.role}
         renderItem={({ item: { message, i } }) => (
           <FileLinks value={fileLinks}>
@@ -116,29 +154,6 @@ export function Conversation(props: ScreenProps & { id: string; message?: number
             changeDraft(id, { text: [text.trimEnd(), answer].filter(Boolean).join("\n\n") })
           }
         />
-      )}
-      {queue.length > 0 && (
-        <Box style={styles.queue}>
-          <Label style={kit.small}>
-            {doing ? "Sent when this turn ends" : queueNotice(thread.messages)}
-          </Label>
-          {queue.map((item) => (
-            <Box key={item.id} style={styles.queued}>
-              <Box style={styles.queuedText}>
-                <Files files={item.attachments ?? []} />
-                <Label lines={2}>{ownText(item.text, item.attachments ?? [])}</Label>
-              </Box>
-              <Button style={kit.quiet} onPress={() => session.unqueue(id, item.id)}>
-                Remove
-              </Button>
-            </Box>
-          ))}
-          {!doing && (
-            <Button disabled={!isReady || isSending} onPress={() => run(() => session.resumeQueue(id))}>
-              Send now
-            </Button>
-          )}
-        </Box>
       )}
       <Box style={styles.composer}>
         <Problem>{problem || (isReady ? "" : view.problem)}</Problem>
@@ -220,9 +235,27 @@ export function Conversation(props: ScreenProps & { id: string; message?: number
 }
 const styles = StyleSheet.create({
   messages: { paddingVertical: 12 },
-  queue: { paddingHorizontal: 16, paddingVertical: 8, gap: 6, backgroundColor: color.bar },
-  queued: { flexDirection: "row", alignItems: "center", gap: 8 },
-  queuedText: { flex: 1, gap: 4 },
+  queue: {
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    gap: 12,
+    alignItems: "flex-end",
+    width: "100%",
+    maxWidth: 760,
+    alignSelf: "center",
+  },
+  queued: { width: "100%", alignItems: "flex-end", gap: 4 },
+  queuedText: {
+    maxWidth: "80%",
+    gap: 8,
+    borderWidth: 1,
+    borderStyle: "dashed",
+    borderColor: color.inputEdge,
+    borderRadius: 16,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  muted: { color: color.muted },
   composer: { padding: 12, gap: 8, backgroundColor: color.bar },
   line: { flexDirection: "row", alignItems: "flex-end", gap: 8 },
   input: { flex: 1, maxHeight: 160 },

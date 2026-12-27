@@ -91,7 +91,7 @@ try {
   await tip(chat, "Stop agent").waitFor();
   await choose("one.bin", "two.bin");
   await tip(chat, "Remove attachment · two.bin").waitFor();
-  await box.press("Control+Enter");
+  await box.press("Enter");
   await chat.locator(".chat-queue").getByText("one.bin, two.bin").waitFor();
   release();
   await done(3);

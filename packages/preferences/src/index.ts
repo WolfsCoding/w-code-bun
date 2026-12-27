@@ -343,7 +343,7 @@ export const defaults: Preferences = {
   terminalShell: "",
   terminalShells: [],
   sendShortcut: "enter",
-  followUpBehavior: "steer",
+  followUpBehavior: "queue",
   sideThreadOpenTarget: "panel",
   fileLinks: "dialog",
   resizeImages: true,

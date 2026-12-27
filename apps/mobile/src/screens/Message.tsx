@@ -111,7 +111,10 @@ export const Message = memo(function Message({
             isLive={!!activity && i === pieces.length - 1 && !message.text}
           />
         ) : piece.steer ? (
-          <Mine key={i}>{piece.text}</Mine>
+          <View key={i} style={styles.steer}>
+            <Label style={kit.small}>↪ Steer</Label>
+            <Mine>{piece.text}</Mine>
+          </View>
         ) : (
           <Markdown key={i}>{piece.text}</Markdown>
         ),
@@ -136,6 +139,7 @@ const styles = StyleSheet.create({
   },
   found: { backgroundColor: color.bar, borderRadius: 12 },
   files: { alignSelf: "flex-end", maxWidth: "100%" },
+  steer: { alignItems: "flex-end", gap: 4 },
   mine: {
     alignSelf: "flex-end",
     maxWidth: "88%",

@@ -409,9 +409,16 @@ function Work({
                 Steer
               </small>
               {batch.attachments && <SentAttachments items={batch.attachments} view={actions.view} />}
-              <div className="chat-bubble">
-                <ReplyMarkdown written text={batch.text} actions={actions} />
-              </div>
+              {batch.text && (
+                <>
+                  <div className="chat-bubble">
+                    <ReplyMarkdown written text={batch.text} actions={actions} />
+                  </div>
+                  <div className="chat-meta">
+                    <Copy text={batch.text} />
+                  </div>
+                </>
+              )}
             </div>
           ) : !Array.isArray(batch) ? (
             <div className="chat-work-message" data-commentary={batch.commentary} key={"message-" + i}>
@@ -825,7 +832,7 @@ export function Timeline({
   }
   useLayoutEffect(() => {
     if (pinned.current) bottom();
-  }, [thread.messages, busy]);
+  }, [thread.messages, thread.queue, thread.editing, busy]);
   useEffect(() => {
     const el = log.current!;
     const observer = new ResizeObserver(() => {

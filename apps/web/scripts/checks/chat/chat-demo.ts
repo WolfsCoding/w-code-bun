@@ -697,7 +697,9 @@ await withCleanup(async (defer) => {
         new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
       );
     }, text);
-  await input.fill("Use  now");
+  // Select the whole editor, including the skill chip, before replacing the draft.
+  await input.press("Control+a");
+  await page.keyboard.insertText("Use  now");
   await input.press("Home");
   for (let i = 0; i < 4; i++) await input.press("ArrowRight");
   await paste("API_KEY=not-a-known-key");
@@ -784,15 +786,15 @@ await withCleanup(async (defer) => {
   await input.press("Enter");
   await txt("Checking the search tests.").waitFor();
   await input.fill("Hold until resumed");
-  await input.press("Control+Enter");
+  await input.press("Enter");
   await title("Edit follow-up").click();
   await input.fill("Revised after the run");
   await title("Save queued message").click();
   await txt("Revised after the run").waitFor();
   await input.fill("Earlier follow-up");
-  await input.press("Control+Enter");
+  await input.press("Enter");
   await title("Move up").click();
-  assert.equal(await page.locator(".chat-queue .clip").first().innerText(), "Earlier follow-up");
+  assert.equal(await page.locator(".chat-queue .chat-bubble").first().innerText(), "Earlier follow-up");
   await title("Remove follow-up").first().click();
   await running.getByText("Running bun", { exact: true }).waitFor();
   await running.scrollIntoViewIfNeeded();

@@ -76,7 +76,6 @@ try {
   }
   const capture = (name: string) =>
     page.screenshot({ path: join(shots, name + ".png"), animations: "disabled" });
-  const steered = page.locator('[aria-label="Steer message"]');
   const idle = () => page.getByRole("button", { name: "Stop agent" }).waitFor({ state: "detached" });
 
   // The turn ends, and its commands go on.
@@ -155,7 +154,8 @@ try {
   await strip.getByRole("alert").filter({ hasText: "Waiting on you Sign in to the registry" }).waitFor();
   await row("Organize project tags").getByText("Waiting", { exact: true }).waitFor();
   await capture("waiting");
-  await send("Steer message · queue it instead with", "Is it slow?");
+  await input.fill("Is it slow?");
+  await input.press("Control+Enter");
   await said("Answer to Is it slow?");
   await end("login");
   await said('Read: Background command "Sign in to the registry" completed (exit code 0)');
@@ -168,8 +168,7 @@ try {
   await send("Send message", `BLOCK ${spec("stuck", "Run every test")}`, "Moved on.");
   await page.getByRole("button", { name: "Stop agent" }).waitFor();
   await input.fill("Never mind");
-  if (await steered.count()) await steered.click();
-  else await page.locator('[aria-label="Queue message"]').click({ modifiers: ["Control"] });
+  await page.locator('[aria-label="Queue message"]').click({ modifiers: ["Control"] });
   await said("Answer to Moved on.");
   // The answer to it folds away with the work before the last message.
   await chat.getByText("Answer to Never mind").first().waitFor({ state: "attached" });
