@@ -24,6 +24,18 @@ try {
   await open();
   await field("sidebarRowLayout").getByText("Customize").click();
   const modal = page.getByRole("dialog", { name: "Sidebar thread rows" });
+  const checkFooter = async () => {
+    const gaps = await modal.locator(".wc-confirm-actions").evaluate((footer) => {
+      const dialog = footer.closest("dialog")!;
+      return {
+        left: footer.offsetLeft,
+        right: dialog.clientWidth - footer.offsetLeft - footer.offsetWidth,
+        bottom: dialog.clientHeight - footer.offsetTop - footer.offsetHeight,
+      };
+    });
+    assert.deepEqual(gaps, { left: 0, right: 0, bottom: 0 });
+  };
+  await checkFooter();
   await modal.getByLabel("Move Branch", { exact: true }).press("ArrowUp");
   await modal.getByText("Same height").click();
   await modal.getByText("Done", { exact: true }).click();
@@ -55,6 +67,7 @@ try {
   assert(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth));
   await field("sidebarRowLayout").getByText("Customize").click();
   await modal.locator('[data-line="bottom"] [data-item="branch"]').waitFor();
+  await checkFooter();
   assert(await modal.evaluate((el) => el.scrollWidth <= el.clientWidth));
   assert.deepEqual(errors, []);
   console.log("Appearance settings and layouts survived reload and fit on a phone.");

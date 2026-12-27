@@ -633,13 +633,17 @@
 .workbench dialog.theme-remove[open] {
   inset: 0;
   margin: auto;
-  padding: 20px;
   max-width: min(90vw, 540px);
   border-radius: 14px;
   display: grid;
   gap: 12px;
 }
+.theme-remove > h2 {
+  padding: 20px 20px 0;
+  overflow-wrap: anywhere;
+}
 .theme-remove .scroll {
+  margin-inline: 20px;
   max-height: 45vh;
 }
 .theme-remove label {
