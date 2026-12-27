@@ -14,6 +14,7 @@
     "strict": true,
     "noEmit": true,
     "skipLibCheck": true,
+    "noUncheckedSideEffectImports": false,
     "allowImportingTsExtensions": true
   },
   "include": ["apps", "packages", "scripts"],

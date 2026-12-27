@@ -32,16 +32,17 @@
     "dev:web": "bun apps/web/scripts/dev.ts",
     "tsc": "bun scripts/tsc.ts",
     "check": "bun run --cwd apps/desktop devkit && bun --bun tsc --noEmit && bun run --cwd apps/mobile check",
-    "test": "bun test",
+    "test": "bun test --parallel=8",
     "web": "bun run build:web && bun apps/web/scripts/web.ts",
     "w-code": "bun apps/server/src/cli/main.ts",
-    "verify": "bun run check && bun test && WCB_VERIFY_BUILD=1 bun run build && bun apps/web/scripts/checks/app/integration.ts",
+    "verify": "bun run check && bun run test && WCB_VERIFY_BUILD=1 bun run build && bun apps/web/scripts/checks/app/integration.ts",
     "screenshots": "WCB_VERIFY_BUILD=1 bun run build && bun apps/desktop/scripts/screenshots.ts && WCB_VERIFY_BUILD=1 bun apps/desktop/scripts/screenshots.ts --native",
     "format": "bun --bun prettier --write apps packages examples scripts tsconfig.json package.json"
   },
   "devDependencies": {
     "@types/bun": "catalog:",
     "prettier": "^3.10.3",
-    "typescript": "catalog:"
+    "typescript": "catalog:",
+    "typescript-7": "npm:typescript@7.1.2"
   }
 }

@@ -34,7 +34,7 @@ afterEach(async () => {
   await relay.stop();
 });
 
-type Message = string | Uint8Array;
+type Message = string | Uint8Array<ArrayBuffer>;
 function socket(path: string, base = relay.url) {
   const ws = new WebSocket(base.replace("http", "ws") + path);
   ws.binaryType = "arraybuffer";

@@ -23,7 +23,7 @@ import type { Socket } from "node:net";
  */
 export type Identity = { publicKey: string; privateKey: string };
 type Wire = {
-  send: (bytes: Uint8Array) => void;
+  send: (bytes: Uint8Array<ArrayBuffer>) => void;
   close: () => void;
 };
 const VERSION = 1;

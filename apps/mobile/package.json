@@ -10,7 +10,7 @@
   "scripts": {
     "start": "bun --bun expo start",
     "web": "bun --bun expo export --platform web --output-dir dist",
-    "check": "bun --bun tsc --noEmit && bun --bun tsc --noEmit -p tsconfig.test.json",
+    "check": "bun ../../scripts/tsc.ts --noEmit && bun ../../scripts/tsc.ts --noEmit -p tsconfig.test.json",
     "test": "bun test"
   },
   "dependencies": {

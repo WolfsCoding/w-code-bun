@@ -37,7 +37,7 @@ const socketAt = (relay: string, path: string) => {
   return ws;
 };
 const wireOf = (ws: WebSocket) => ({
-  send: (bytes: Uint8Array) => {
+  send: (bytes: Uint8Array<ArrayBuffer>) => {
     if (ws.readyState === WebSocket.OPEN) ws.send(bytes);
   },
   close: () => ws.close(),

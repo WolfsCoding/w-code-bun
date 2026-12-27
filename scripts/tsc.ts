@@ -21,4 +21,6 @@ if (args.includes("--noemit") && !args.includes("--watch") && !args.includes("-w
   process.on("exit", () => lock.close());
 }
 
-require("typescript/lib/tsc.js");
+// The editor and a UI test load TypeScript 5.9 as a library, which 7 no longer is. 7 only checks,
+// and its exports leave out this file, hence the path.
+require("../node_modules/typescript-7/lib/tsc.js");

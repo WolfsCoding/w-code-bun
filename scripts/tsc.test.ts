@@ -9,7 +9,7 @@ test("a second check waits before loading TypeScript and keeps its arguments and
   try {
     await Bun.write(join(root, "scripts/tsc.ts"), Bun.file(join(import.meta.dir, "tsc.ts")));
     await Bun.write(
-      join(root, "node_modules/typescript/lib/tsc.js"),
+      join(root, "node_modules/typescript-7/lib/tsc.js"),
       "console.log(JSON.stringify(process.argv.slice(2))); process.exitCode = 2;",
     );
     const file = join(root, "node_modules/.cache/w-code-tsc.sqlite");
