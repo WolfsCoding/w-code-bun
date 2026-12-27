@@ -267,7 +267,8 @@ export function useChatRuns(
             const status = event.value;
             if (status === "running" || status === "done" || status === "reasoning")
               providerStatuses.push(status);
-            if (status !== "done")
+            if (status === "queued") working("Queued");
+            else if (status !== "done")
               working(
                 status === "reasoning"
                   ? "Thinking"

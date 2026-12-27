@@ -110,6 +110,8 @@ export type Background = {
 /** Resolves to false when the turn no longer reads messages. */
 export type Steer = (prompt: string, images?: string[]) => boolean | Promise<boolean>;
 export type RunInput = {
+  /** Shared only within one host, with separate launch settings per account. */
+  codexPool?: { pool: import("./codexPool").CodexPool; account: string };
   backgroundCompactionEnabled?: boolean;
   provider: Provider;
   cwd: string;

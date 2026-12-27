@@ -4,6 +4,7 @@ import type { RunAccess } from "./access";
 import { clip, codexStep, LONGEST, tasksOf } from "./activity";
 import { connect, type Json } from "./appServer";
 import { codexModels } from "./catalog";
+import type { CodexLease } from "./codexPool";
 import { givenName } from "./claudeSetup";
 import { codexCli } from "./clis";
 import { codexCommands, endOf, type CodexCommand, type CommandItem } from "./codexCommands";
@@ -235,19 +236,8 @@ async function run(input: RunInput, emitFirst: Emit, launch: Launch) {
       buildArgs(input),
       { ...input.mcp, called: input.mcp.called && ((call) => now?.input.called?.(call)) },
       envOf(launch),
+      !!input.codexPool,
     ));
-  let cli: ReturnType<typeof startCli>;
-  try {
-    input.signal.throwIfAborted();
-    cli = startCli(commandLine(launch, withOwn(launch, mcp?.args ?? buildArgs(input))), {
-      cwd: input.cwd,
-      env: { ...launch.env, ...mcp?.env },
-      signal: life.signal,
-    });
-  } catch (error) {
-    await mcp?.clean();
-    throw error;
-  }
 
   let thread = input.sessionId ?? "";
   let turn: string | undefined;
@@ -332,7 +322,7 @@ async function run(input: RunInput, emitFirst: Emit, launch: Launch) {
    * one whose shell is gone, see openai/codex#53488.
    */
   const track = <A, E>(work: Effect.Effect<A, E>) =>
-    void Effect.runSync(Effect.forkIn(work, cli.scope, { startImmediately: true }));
+    void Effect.runSync(Effect.forkIn(work, shared?.scope ?? cli!.scope, { startImmediately: true }));
   const check = Effect.fn("Codex.checkCommands")(function* (owner: string) {
     const ids = commands.ids(owner);
     if (!ids.length) return;
@@ -399,7 +389,7 @@ async function run(input: RunInput, emitFirst: Emit, launch: Launch) {
     if (files.length) emit({ type: "patches", value: { step: value.id, files } });
   }
 
-  const server = connect(cli, {
+  const handlers: Parameters<typeof connect>[1] = {
     notify(method, raw) {
       const params = raw as Params;
       const mine = params.threadId === thread;
@@ -620,18 +610,48 @@ async function run(input: RunInput, emitFirst: Emit, launch: Launch) {
         }
       }
     },
-  });
-  server.closed
-    .then(async () => {
-      const failure = await cli.failure("codex");
-      throw failure ?? Error("Agent exited without a completion event. Check CLI compatibility.");
-    })
-    .catch((failure) => {
-      commands.clear();
-      news = [];
-      if (now) Deferred.doneUnsafe(now.over, Exit.fail(failure));
-      else if (!gone) void Effect.runFork(close());
-    });
+  };
+  const failed = (failure: Error) => {
+    commands.clear();
+    news = [];
+    if (now) Deferred.doneUnsafe(now.over, Exit.fail(failure));
+    else if (!gone) void Effect.runFork(close());
+  };
+  let cli: ReturnType<typeof startCli> | undefined;
+  let shared: CodexLease | undefined;
+  try {
+    input.signal.throwIfAborted();
+    const args = withOwn(launch, mcp?.args ?? buildArgs(input));
+    const env = { ...launch.env, ...mcp?.env };
+    if (input.codexPool) {
+      if (!args.includes("--strict-config")) args.push("-c", "thread_unload_delay_secs=0");
+      shared = input.codexPool.pool.join(
+        {
+          command: commandLine(launch, args),
+          env,
+          cwd: input.cwd,
+          account: input.codexPool.account,
+          access,
+          skills: input.skills,
+          session: input.forkSession ? undefined : input.sessionId,
+        },
+        { ...handlers, failed },
+      );
+    } else {
+      cli = startCli(commandLine(launch, args), { cwd: input.cwd, env, signal: life.signal });
+    }
+  } catch (error) {
+    await mcp?.clean();
+    throw error;
+  }
+  const server = shared ?? connect(cli!, handlers);
+  if ("closed" in server)
+    server.closed
+      .then(async () => {
+        const failure = await cli!.failure("codex");
+        throw failure ?? Error("Agent exited without a completion event. Check CLI compatibility.");
+      })
+      .catch(failed);
 
   /** The process takes no further turn. */
   const leave = () => {
@@ -641,15 +661,29 @@ async function run(input: RunInput, emitFirst: Emit, launch: Launch) {
     background?.ended();
   };
   const close = Effect.fn("Codex.close")(function* () {
+    if (gone) return;
+    const left = commands.left();
     // Between two turns the next one starts a process of its own right away.
     if (!now) leave();
     // The app server saves the session, ends its commands and leaves when its input ends.
-    void cli.end();
-    yield* Effect.timeoutOption(
-      Effect.promise(() => cli.child.exited),
-      1500,
-    );
-    yield* Effect.promise(cli.close);
+    if (shared) {
+      yield* Effect.forEach(
+        left,
+        ([processId, command]) =>
+          server
+            .request("thread/backgroundTerminals/terminate", { threadId: command.thread, processId })
+            .pipe(Effect.ignore),
+        { concurrency: "unbounded", discard: true },
+      ).pipe(Effect.timeoutOption(1000));
+      yield* Effect.promise(shared.release);
+    } else if (cli) {
+      void cli.end();
+      yield* Effect.timeoutOption(
+        Effect.promise(() => cli!.child.exited),
+        1500,
+      );
+      yield* Effect.promise(cli.close);
+    }
     if (mcp) yield* Effect.promise(mcp.clean);
     leave();
   });
@@ -739,6 +773,7 @@ async function run(input: RunInput, emitFirst: Emit, launch: Launch) {
       approvalsReviewer: permissions.approvalsReviewer,
       config: {
         ...threadConfig(config ?? {}, input, process.platform, String(userAgent ?? "")),
+        ...mcp?.threadConfig,
         ...(hidden.length && {
           "skills.config": hidden.map(({ path }) => ({ path, enabled: false })),
         }),
@@ -984,7 +1019,11 @@ async function run(input: RunInput, emitFirst: Emit, launch: Launch) {
       );
     },
     output: async (id) => commands.get(id)?.output ?? "",
-    close: () => life.abort(),
+    close: () => {
+      life.abort();
+      if (shared && !now) void Effect.runFork(close());
+      else if (shared && now) Deferred.doneUnsafe(now.over, Exit.fail(Error("Codex thread closed.")));
+    },
   });
   const { signal, prompt, images, ask, steering } = input;
   await Effect.runPromise(

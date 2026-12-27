@@ -40,7 +40,7 @@ test("the last completed command stays live until the agent goes on", () => {
   expect(liveActivity([{ ...command, id: "workspace-preparation:1" }], working)).toEqual(idle);
   expect(liveActivity([command], "Thinking").liveIds).toEqual(new Set(["c"]));
   expect(liveActivity([command], "Streaming…")).toEqual(quiet);
-  for (const busy of ["Needs approval", "Waiting for input", undefined]) {
+  for (const busy of ["Queued", "Needs approval", "Waiting for input", undefined]) {
     expect(liveActivity([command], busy)).toEqual(quiet);
     expect(liveActivity([pending], busy)).toEqual(quiet);
   }

@@ -314,6 +314,7 @@ export async function prepareServers(
   args: string[],
   { servers, report, secrets, called }: ServersForTurn,
   inherited?: Env,
+  threadConfig = false,
 ) {
   const readCalls = callReader({ called });
   const redact = redactor({ servers, typed: secrets });
@@ -327,7 +328,22 @@ export async function prepareServers(
   const clashes =
     input.provider === "codex" ? await codexClashes(servers, inherited ?? process.env) : [];
   const usable = servers.filter((server) => !clashes.includes(server));
-  const mcp = { servers: usable, report: tell };
+  // The host gives each run its own bearer token. A shared Codex process must
+  // receive it on thread/start or thread/resume, never as a process override.
+  const overrides: Record<string, unknown> = {};
+  const mcp = {
+    servers: usable.filter(({ app, name, transport }) => {
+      if (!threadConfig || !app || transport.type !== "http") return true;
+      overrides[`mcp_servers.${name}`] = {
+        url: transport.url,
+        http_headers: Object.fromEntries(transport.headers.map(({ name, value }) => [name, value])),
+        default_tools_approval_mode: "approve",
+        tool_timeout_sec: 86400,
+      };
+      return false;
+    }),
+    report: tell,
+  };
   const dir = input.provider === "claude" ? await privateFolder() : undefined;
   // An app that is closing stops its turns and may not live to see an awaited delete through.
   const drop = () => {
@@ -358,6 +374,7 @@ export async function prepareServers(
       );
     return {
       ...handed,
+      threadConfig: overrides,
       clean,
       redact,
       /** Codex says when a server did not start. */

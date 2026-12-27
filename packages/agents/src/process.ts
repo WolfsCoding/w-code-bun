@@ -99,6 +99,8 @@ type Options = {
   env?: Env;
   signal: AbortSignal;
   heard?: (text: string) => void;
+  /** Shared processes must not retain diagnostics for unrelated callers. */
+  discardStderr?: boolean;
 };
 
 function parse(text: string): object | undefined {
@@ -113,7 +115,7 @@ function parse(text: string): object | undefined {
 /** A process scope can span multiple turns. Closing it also interrupts the stderr reader. */
 const open = Effect.fn("AgentCli.open")(function* (
   command: string[],
-  { cwd, env, signal, heard }: Options,
+  { cwd, env, signal, heard, discardStderr }: Options,
 ) {
   const child = yield* Effect.acquireRelease(
     Effect.try({
@@ -140,7 +142,7 @@ const open = Effect.fn("AgentCli.open")(function* (
       () => "",
       (all, text) => {
         heard?.(text);
-        return all + text;
+        return discardStderr ? "" : all + text;
       },
     ),
     Effect.forkScoped({ startImmediately: true }),

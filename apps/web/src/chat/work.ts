@@ -35,7 +35,7 @@ export const waitingForCommand = "Waiting for a command";
 // between two tools stays in their line, so nothing moves.
 export function liveActivity(items: WorkItem[] | undefined, busy?: string, trailingAnswer = false) {
   const liveIds = new Set<string>();
-  if (!busy || ["Needs approval", "Waiting for input", waitingForCommand].includes(busy))
+  if (!busy || ["Queued", "Needs approval", "Waiting for input", waitingForCommand].includes(busy))
     return { liveIds, thinking: false };
   for (const item of items ?? []) {
     if ("status" in item && item.status === "running") liveIds.add(item.id);

@@ -1,6 +1,5 @@
-// Run after build:web. Every thread works at once, which is more than the six requests a browser
-// keeps open to a host. Files, other threads, Stop and new messages still get through, also with
-// answers larger than what the socket holds back. The agent is scripted.
+// Run after build:web. Active and queued turns have more subscribers across two windows
+// than the six requests a browser keeps open to a host. The agent is scripted.
 import assert from "node:assert/strict";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -15,6 +14,7 @@ const large = "All of it. ".repeat(300_000);
 const stopped: string[] = [];
 const host = startHost({
   database: project.database,
+  parallelTurns: 4,
   assets: repoPath("dist"),
   run: async (input, emit) => {
     const asked = input.prompt.split("\n").at(-1)!;
@@ -51,12 +51,21 @@ try {
     "Refine dark mode",
     "Organize project tags",
   ];
-  for (const title of threads) {
+  for (const title of threads.slice(0, 4)) {
     await open(title);
     await send("Work on " + title);
     await answer("At work.").waitFor();
   }
-  // Two more turns than threads: another window follows all of them too.
+  await open(threads[4]);
+  const queued = chat.locator(".chat-status").filter({ hasText: /^Queued$/ });
+  await send("Cancel before starting");
+  await queued.waitFor();
+  await stop.click();
+  await stop.waitFor({ state: "detached" });
+  assert.deepEqual(stopped, []);
+  await send("Work on " + threads[4]);
+  await queued.waitFor();
+  // Another window follows all five turns too.
   const second = await context.newPage();
   second.setDefaultTimeout(6000);
   await second.goto(host.url);
@@ -64,6 +73,8 @@ try {
   await second.locator(".agent-chat .answer").filter({ hasText: "At work." }).waitFor();
 
   await page.reload();
+  await open(threads[4]);
+  await queued.waitFor();
   await open(threads[0]);
   await answer("At work.").waitFor();
   await page.keyboard.press("Control+Shift+E");
@@ -76,13 +87,19 @@ try {
   await stop.click();
   await stop.waitFor({ state: "detached" });
   assert.deepEqual(stopped, ["Work on " + threads[0]]);
+  await open(threads[4]);
+  await answer("At work.").waitFor();
+  await queued.waitFor({ state: "detached" });
+  await stop.click();
+  await stop.waitFor({ state: "detached" });
+  await open(threads[0]);
   await send("Quick");
   await answer("At work. Done.").waitFor();
   await send("Write a lot");
   await stop.waitFor({ state: "detached" });
   await answer("All of it.").waitFor();
   assert.deepEqual(errors, []);
-  console.log("Every thread at work: files, Stop and messages get through.");
+  console.log("Active and queued threads allow files, Stop and new messages.");
 } finally {
   await browser.close();
   await host.close();

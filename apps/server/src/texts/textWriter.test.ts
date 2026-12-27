@@ -2,6 +2,42 @@ import { expect, test } from "bun:test";
 import { defaults } from "@w-code/preferences";
 import { textWriter } from "./texts";
 
+test("three pending titles leave other text generation available and a queued title can stop", async () => {
+  const release = Promise.withResolvers<string>();
+  const full = Promise.withResolvers<void>();
+  const started: string[] = [];
+  const texts = textWriter(
+    async () => {
+      throw Error("finished");
+    },
+    () => {},
+  );
+  const submit = (thread: string, kind: "title" | "commit" = "title") =>
+    texts
+      .write({
+        kind,
+        thread,
+        provider: "codex",
+        settings: defaults,
+        keys: ["title"],
+        prompt: () => {
+          started.push(thread);
+          if (started.length === 4) full.resolve();
+          return release.promise;
+        },
+      })
+      .catch((error: Error) => error.name);
+  const titles = ["a", "b", "c", "d", "e"].map((id) => submit(id));
+  const commit = submit("commit", "commit");
+  await full.promise;
+  expect(started.sort()).toEqual(["a", "b", "c", "commit"]);
+  texts.cancel("title", "d");
+  expect(await titles[3]).toBe("AbortError");
+  release.resolve("prompt");
+  await Promise.all([...titles, commit]);
+  expect(started.at(-1)).toBe("e");
+});
+
 test("a call stopped while its prompt is being read never reaches the model", async () => {
   const reading = Promise.withResolvers<string>();
   let asked = 0;

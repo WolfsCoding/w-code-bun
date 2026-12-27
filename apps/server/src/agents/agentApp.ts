@@ -96,6 +96,7 @@ export function agentApp(db: Database, deps: Deps, tools: AgentTool[] = []) {
       await threads.start(same, prompt, "a background command", { wake: true });
     },
     changed: threads.changed,
+    isTask: threads.isTask,
     fetch: server.fetch,
     ended(thread: string, outcome: Outcome) {
       if (outcome === "stopped") threads.stopDelegates(thread);

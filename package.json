@@ -30,6 +30,7 @@
     "build": "bun apps/desktop/scripts/build.ts",
     "build:web": "bun scripts/build.ts",
     "dev:web": "bun apps/web/scripts/dev.ts",
+    "tsc": "bun scripts/tsc.ts",
     "check": "bun run --cwd apps/desktop devkit && bun --bun tsc --noEmit && bun run --cwd apps/mobile check",
     "test": "bun test",
     "web": "bun run build:web && bun apps/web/scripts/web.ts",

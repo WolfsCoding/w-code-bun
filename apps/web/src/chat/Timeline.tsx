@@ -445,6 +445,7 @@ function Work({
       </div>
     ) : null;
   }
+  if (busy === "Queued") return <div className="chat-status">Queued</div>;
   if (isPending(busy)) return workList(items);
   if (busy)
     return (

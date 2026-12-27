@@ -1,4 +1,4 @@
-import { Context, Effect, Layer } from "effect";
+import { Context, Effect, Layer, Semaphore } from "effect";
 import type { Launch, TokenUsage } from "@w-code/agents";
 import { accountId, type AccountRef } from "@w-code/agents/accounts";
 import { isProvider, providerNames } from "@w-code/agents/providers";
@@ -62,6 +62,7 @@ function makeWriter(
   apis?: Pick<ReturnType<typeof textApis>, "has" | "write">,
 ) {
   const running = new Map<string, AbortController>();
+  const titles = Semaphore.makeUnsafe(3);
   function cancel(kind: TextKind, about: string) {
     const key = kind + ":" + about;
     const call = running.get(key);
@@ -145,7 +146,7 @@ function makeWriter(
           ),
         );
       });
-      return yield* Effect.raceFirst(work, cancelled).pipe(
+      return yield* Effect.raceFirst(kind === "title" ? titles.withPermit(work) : work, cancelled).pipe(
         Effect.onInterrupt(() => Effect.sync(() => stop.abort())),
         Effect.ensuring(
           Effect.sync(() => {

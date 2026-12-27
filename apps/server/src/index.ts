@@ -1,5 +1,5 @@
-import { Cause, Context, Effect, Exit, Fiber, FiberSet, Layer, Scope } from "effect";
-import { attempt, stopDeadline, TurnFailure } from "./host/turn";
+import { Cause, Context, Deferred, Effect, Exit, Fiber, FiberSet, Layer, Scope } from "effect";
+import { attempt, turnSlots, TurnFailure } from "./host/turn";
 import { assetPath, HostConfig, hostLayer, HostProfile, HostStores } from "./host/profile";
 import type { Model } from "@w-code/agents/catalog";
 import { findModel, optionsFor } from "@w-code/agents/modelOptions";
@@ -81,6 +81,7 @@ import { publishState } from "@w-code/workspace/publish";
 import {
   agentCommands,
   agents as adapters,
+  createCodexPool,
   availableProviders,
   endKept,
   type runAgent,
@@ -303,6 +304,8 @@ export type HostOptions = {
   /** Hands over the prompt links that arrived since the last call. */
   promptLinks?: () => string[];
   run?: typeof runAgent;
+  /** Simultaneous ordinary turns. Delegated tasks have separate capacity. */
+  parallelTurns?: number;
   /** Lists an agent's own commands. A host with its own `run` lists none unless it passes this. */
   commands?: typeof agentCommands;
   /** Reads provider limits. A host with its own `run` reads none unless it passes this. */
@@ -891,6 +894,9 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
     steer?: (message: SteerMessage) => Promise<boolean>;
   };
   const jobs = new Map<string, Running>();
+  const runInSlot = turnSlots(options.parallelTurns);
+  const codexPool = createCodexPool();
+  yield* onClose(() => codexPool.close());
   const background = yield* Scope.fork(scope);
   const left = Context.get(
     yield* Layer.buildWithScope(
@@ -3313,8 +3319,11 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
             job.abort("unrecorded");
           }
         };
+        const launched = Deferred.makeUnsafe<void>();
         const record = (reported: WireEvent) => {
           let event = reported;
+          if (event.type === "text" || (event.type === "status" && event.value === "running"))
+            Deferred.doneUnsafe(launched, Exit.void);
           if (event.type === "output") return outputs.write(id, event);
           if (event.type === "tool") {
             let step = event.value;
@@ -3526,6 +3535,9 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
           } else {
             const input: RunInput = {
               ...message,
+              ...(provider === "codex" && !options.run && {
+                codexPool: { pool: codexPool, account: accountId(account) },
+              }),
               backgroundCompactionEnabled: labs().backgroundCompactionEnabled,
               ...(servers ? { mcp: { ...servers, called: others && called } } : {}),
               skills: skills
@@ -3566,7 +3578,15 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
         const execute = Effect.fn("Host.executeTurn")(function* () {
           const channel = yield* AgentReplies;
           replies.set(id, channel);
-          const exit = yield* Effect.exit(Effect.raceFirst(provide(channel), stopDeadline(job.signal)));
+          const exit = yield* Effect.exit(
+            runInSlot(
+              provide(channel),
+              job.signal,
+              agents.isTask(turn.id),
+              (value) => emit({ type: "status", value }),
+              Deferred.await(launched),
+            ),
+          );
           if (stopping) return;
           let thrown = Exit.isFailure(exit)
             ? Cause.squash(

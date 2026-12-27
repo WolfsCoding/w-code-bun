@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import {
   agentCommands,
+  createCodexPool,
   runAgentWith,
   type AgentEvent,
   type AgentRequest,
@@ -428,6 +429,72 @@ for (const [provider, path, call] of [
       },
     ]);
 if (codexPath) {
+  checks.push([
+    "codex shared threads keep their own tool credentials",
+    async () => {
+      const cwd = join(base, "shared");
+      await mkdir(cwd);
+      const pool = createCodexPool();
+      const labels = Array.from({ length: 19 }, (_, i) => "thread-" + i);
+      const received: string[] = [];
+      app.register(
+        agentTool({
+          name: "identify",
+          description: "Identify the calling thread",
+          effect: "read",
+          fields: { label: { type: "string" } },
+          async run({ label }, { thread }) {
+            received.push(thread + "=" + label);
+            return "confirmed";
+          },
+        }),
+      );
+      try {
+        const sessions = await Promise.all(
+          labels.map(async (thread) => {
+            const signal = AbortSignal.timeout(30000);
+            const caller = {
+              thread,
+              turn: thread,
+              root: cwd,
+              provider: "codex",
+              access: "full-access",
+              delegate: false,
+              signal,
+              ask: async () => ({ allow: true }),
+            } as const;
+            const local = app.admit(caller, "http://127.0.0.1:" + own.port);
+            let session: string | undefined;
+            try {
+              await runAgentWith(
+                {
+                  ...caller,
+                  cwd,
+                  skills: library,
+                  model: "gpt-test",
+                  prompt: "CALL mcp__w_code/identify " + JSON.stringify({ label: thread }) + "END",
+                  codexPool: { pool, account: "default" },
+                  mcp: { servers: [local.server], report: () => {} },
+                },
+                (event) => {
+                  if (event.type === "session") session = event.value;
+                },
+                [codexPath, ...codexModel],
+              );
+              assert.ok(session);
+              return session;
+            } finally {
+              local.end();
+            }
+          }),
+        );
+        assert.equal(new Set(sessions).size, labels.length);
+        assert.deepEqual(received.sort(), labels.map((label) => label + "=" + label).sort());
+      } finally {
+        await pool.close();
+      }
+    },
+  ]);
   for (const access of modes)
     for (const tool of ["echo", "look"])
       checks.push([

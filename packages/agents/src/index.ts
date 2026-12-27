@@ -4,6 +4,7 @@ import { acp, antigravity, fx, grok, kiro, opencode } from "./acpAgents";
 import { endKept, stopKept } from "./acp";
 import { claude } from "./claude";
 import { codex } from "./codex";
+export { createCodexPool } from "./codexPool";
 import { toLaunch, type Launch } from "./launch";
 import { redactAsk, redactEvents, redactor } from "./mcp";
 import type { AgentCommand, AgentProvider, Background, CommandScope, Emit, RunInput } from "./provider";

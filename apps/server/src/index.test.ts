@@ -194,6 +194,50 @@ test("runs separate threads, blocks duplicate turns and cancels one stream", asy
   expect(await (await api("cancel", ["a"])).json()).toBeTrue();
   expect(await a.text()).toContain("Stopped");
 });
+test("saturated turns queue before preparation and can be followed or stopped", async () => {
+  await host.close();
+  const started: string[] = [];
+  const release = Promise.withResolvers<void>();
+  host = startHost({
+    ...project,
+    assets,
+    parallelTurns: 1,
+    run: async ({ prompt }, emit) => {
+      started.push(prompt);
+      emit({ type: "text", value: prompt });
+      if (prompt === "first") await release.promise;
+    },
+  });
+  const job = (id: string) => ({
+    workspace: root,
+    id,
+    turnId: id + "-turn",
+    provider: "codex",
+    access: "read-only",
+    prompt: id,
+    prepareWorkspace: true,
+  });
+  const first = events(await api("run", job("first")));
+  await first.until((event) => event.type === "text");
+  const queued: WireEvent = { type: "status", value: "queued" };
+  const second = events(await api("run", job("second")));
+  expect(await second.until(() => true)).toEqual(queued);
+  const third = events(await api("run", job("third")));
+  expect(await third.until(() => true)).toEqual(queued);
+  const follow = events(await api("run", job("third")));
+  expect(await follow.until(() => true)).toEqual(queued);
+  expect(await (await api("cancel", ["second"])).json()).toBeTrue();
+  expect(await second.until(() => true)).toMatchObject({ stoppedByUser: true });
+  expect(started).toEqual(["first"]);
+  release.resolve();
+  await first.until((event) => event.type === "end");
+  await third.until((event) => event.type === "end");
+  await follow.until((event) => event.type === "end");
+  expect(third.seen[1]).toEqual({ type: "status", value: "starting" });
+  expect(follow.seen).toEqual(third.seen);
+  expect(started).toEqual(["first", "third"]);
+});
+
 test("Stop ends a turn whose agent never lets go, and the thread takes the next one", async () => {
   await host.close();
   let late: Parameters<typeof agents.runAgent>[1];
