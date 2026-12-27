@@ -568,9 +568,6 @@ main {
     inset 0 1px rgb(255 255 255 / 3%),
     0 14px 32px -18px rgb(0 0 0 / 75%);
 }
-.composer:focus-within {
-  border-color: color-mix(in srgb, currentColor 9%, transparent);
-}
 .compose-tools {
   margin-top: 8px;
   gap: 6px;

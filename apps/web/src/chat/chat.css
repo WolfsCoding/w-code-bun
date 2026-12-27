@@ -895,10 +895,6 @@
   width: 13px;
   height: 13px;
 }
-.agent-chat .composer:focus-within {
-  border-color: var(--blue);
-  outline: 2px solid color-mix(in srgb, var(--blue) 22%, transparent);
-}
 .agent-chat .composer.drop {
   outline: 2px solid var(--blue);
 }
