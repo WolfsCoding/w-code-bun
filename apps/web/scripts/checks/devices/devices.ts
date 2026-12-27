@@ -348,10 +348,12 @@ try {
     await page.getByLabel("Settings", { exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Settings" });
     await dialog.getByRole("button", { name: "Devices", exact: true }).click();
-    await dialog.getByRole("switch", { name: "Agents can use devices" }).waitFor();
+    await dialog.getByRole("switch", { name: "Agent device access" }).waitFor();
     await shot("settings");
-    await dialog.getByRole("switch", { name: "Use devices", exact: true }).click();
-    await dialog.getByRole("switch", { name: "Agents can use devices" }).waitFor({ state: "detached" });
+    await dialog.getByRole("switch", { name: "Device hub", exact: true }).click();
+    const agent = dialog.getByRole("switch", { name: "Agent device access" });
+    assert.equal(await agent.isDisabled(), true);
+    assert.equal(await agent.getAttribute("aria-checked"), "false");
     await until("Turned off, the emulator stops", () => !fake.get("running"));
     await until("Turned off, the adb server stops", () => sent().includes("kill-server"));
   } else {

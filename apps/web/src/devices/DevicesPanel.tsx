@@ -343,11 +343,11 @@ export function DevicesPanel({
                 </section>
               );
             })}
-          {state?.machines.map(({ id, name, listed, problem }) => (
+          {state?.machines.map(({ id, name, listed, problem,kind }) => (
             <section key={id} aria-label={"Devices on " + name}>
               <h3>
                 {name}
-                <span className="devices-address"> · SSH{name !== id && " · " + id}</span>
+                <span className="devices-address"> · {kind==="expo"?"Expo":kind==="simlock"?"Simlock":"SSH"}{!kind&&name !== id && " · " + id}</span>
               </h3>
               {!listed && <p role="status">Connecting…</p>}
               {problem && <p>{problem}</p>}

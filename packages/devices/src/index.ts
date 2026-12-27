@@ -1,3 +1,5 @@
+export * from "./sources";
+import type { DeviceVersions, DeviceToolKind } from "./sources";
 export type DevicePlatform = "android" | "ios";
 export type Device = {
   /** `avd:Name` for an emulator, `ios:UDID` for a simulator, `phone:serial` for a real phone. */
@@ -15,7 +17,7 @@ export type Device = {
   note?: string;
 };
 /** Another machine whose devices are listed too. The id is how ssh reaches it. */
-export type DeviceMachine = { id: string; name: string };
+export type DeviceMachine = { id: string; name: string; identityFile?: string };
 export type DeviceState = {
   version: number;
   enabled: boolean;
@@ -25,11 +27,23 @@ export type DeviceState = {
   /** Why a platform has no devices here, or what it lacks. A platform that works is left out. */
   missing: { platform: DevicePlatform; reason: string }[];
   /** The other machines, with why one has no devices or what it lacks. */
-  machines: (DeviceMachine & { listed: boolean; problem?: string })[];
+  machines: (DeviceMachine & {
+    listed: boolean;
+    problem?: string;
+    kind?: "expo" | "simlock";
+    error?: string;
+  })[];
+  platforms?: Record<string, DeviceState["missing"]>;
+  localError?: string;
+  tools?: DeviceVersions;
+  updating?: DeviceToolKind;
+  startingTool?: DeviceToolKind;
+  listingWarnings?: string[];
+  toolError?: string;
   open: Record<string, OpenDevices>;
 };
 /** The devices a thread has open. Without a `shown` one it shows the list, to open another. */
-export type OpenDevices = { tabs: { id: string; agent: boolean }[]; shown?: string };
+export type OpenDevices = { tabs: { id: string; agent: boolean; floating?: boolean }[]; shown?: string };
 
 export const deviceKeys = [
   "home",
@@ -97,7 +111,9 @@ export type DeviceDetail = {
 export type DeviceMethods = {
   /** Answers once something changed after version `seen`. */
   devices: (seen: number) => DeviceState;
-  refreshDevices: () => boolean;
+  refreshDevices: (host?: string) => boolean;
+  deviceVersions: (update?: DeviceToolKind) => DeviceVersions;
+  checkDeviceMachine: (id: string, identityFile?: string) => string;
   /** Shows the device in the thread, and starts it first when it is off. */
   openDevice: (thread: string, id: string) => boolean;
   /** Shows the list in the thread. What it has open stays open. */
@@ -122,7 +138,12 @@ export const validMachineName = (value: unknown): value is string =>
   typeof value === "string" && /^[^\0-\x1f\x7f]{1,40}$/.test(value) && value === value.trim();
 /** `user@host`, `host:port` or a name from the SSH config. It never reads as an option of ssh. */
 export const validMachineTarget = (value: unknown): value is string =>
-  typeof value === "string" && /^(?:\w[\w.-]*@)?\w[\w.-]{0,200}(?::\d{1,5})?$/.test(value);
+  typeof value === "string" &&
+  /^(?:\w[\w.-]*@)?\w[\w.-]{0,200}(?::\d{1,5})?$/.test(value) &&
+  (!value.includes(":") || (+value.split(":")[1] > 0 && +value.split(":")[1] <= 65535));
+export const validIdentity = (value: unknown) =>
+  value === undefined ||
+  (typeof value === "string" && /^[^\0-\x1f\x7f]{1,2048}$/.test(value) && value === value.trim());
 export const validMachines = (value: unknown): value is DeviceMachine[] =>
   Array.isArray(value) &&
   value.length <= maxDeviceMachines &&
@@ -130,7 +151,8 @@ export const validMachines = (value: unknown): value is DeviceMachine[] =>
     (item: Partial<Record<keyof DeviceMachine, unknown>> | null) =>
       !!item &&
       typeof item === "object" &&
-      Object.keys(item).sort().join() === "id,name" &&
+      Object.keys(item).every((key) => ["id", "name", "identityFile"].includes(key)) &&
+      validIdentity(item.identityFile) &&
       validMachineTarget(item.id) &&
       validMachineName(item.name),
   ) &&

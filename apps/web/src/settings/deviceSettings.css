@@ -1,0 +1,217 @@
+.pref-modal button.device-version {
+  display: inline;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--input-edge);
+}
+.pref-modal button.device-version:hover {
+  color: var(--fg);
+}
+.pref-modal .device-source,
+.device-update {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+}
+.pref-modal .device-note {
+  padding: 10px 16px;
+}
+.device-source > .fill {
+  min-width: 0;
+}
+.device-source .row,
+.device-info .row {
+  gap: 4px;
+}
+.device-source h3 {
+  margin-right: 2px;
+}
+.device-source small {
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 14px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  border: 1px solid var(--input-edge);
+  border-radius: 4px;
+  padding: 0 4px;
+}
+.device-source [data-missing="true"] svg {
+  opacity: 0.35;
+}
+.device-source [data-missing] svg {
+  width: 14px;
+  height: 14px;
+}
+.device-source [data-partial="true"] {
+  position: relative;
+}
+.device-source [data-partial="true"]::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 6px;
+  height: 6px;
+  background: var(--warning);
+  border-radius: 50%;
+}
+.device-source summary {
+  cursor: pointer;
+  color: var(--warning);
+  font-size: 12px;
+}
+.device-info p,
+.device-check p,
+.device-update span {
+  white-space: pre-line;
+}
+.pref-modal .device-editor fieldset > p {
+  margin-top: 10px;
+}
+.pref-modal .device-editor details > p {
+  margin-top: 8px;
+}
+.device-source [role="status"],
+.pref-control:has(.device-spin) [role="status"] {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.device-source p[role="alert"],
+.device-editor p[role="alert"] {
+  padding: 4px 0 0;
+}
+.device-spin {
+  animation: device-spin 1s linear infinite;
+}
+@keyframes device-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.pref-modal .device-info {
+  border-radius: 12px;
+  padding: 16px;
+  width: min(288px, calc(100vw - 16px));
+}
+.device-info dl {
+  margin: 16px 0 12px;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 24px;
+  font-size: 12px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 12px;
+}
+.device-info dt {
+  color: var(--muted);
+}
+.device-info dd {
+  text-align: right;
+  font-family: var(--font-mono, monospace);
+  overflow-wrap: anywhere;
+}
+.device-info .row {
+  margin-top: 12px;
+}
+.device-info h3 + p {
+  margin-top: 4px;
+}
+.device-editor form {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 36px);
+}
+.device-editor header {
+  padding: 18px 24px 12px;
+}
+.device-editor header p {
+  margin-top: 4px;
+  font-size: 14px;
+  line-height: 20px;
+}
+.device-editor fieldset {
+  min-width: 0;
+  min-height: 0;
+  border: 0;
+  padding: 8px 24px 20px;
+  overflow: auto;
+}
+.device-editor fieldset > * + * {
+  margin-top: 16px;
+}
+.device-editor label,
+.device-project,
+.device-token {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  font-size: 14px;
+}
+.device-editor input.wc-field,
+.device-editor .wc-select {
+  width: 100%;
+  min-width: 0;
+}
+.device-editor summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+.device-editor details p {
+  margin-top: 8px;
+}
+.device-grid {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.device-grid.ssh {
+  margin-top: 12px;
+  grid-template-columns: minmax(0, 1fr) 112px;
+}
+.device-check {
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  font-size: 12px;
+}
+.device-check > div {
+  padding: 10px 12px;
+}
+.device-check > div + div {
+  border-top: 1px solid var(--line);
+}
+.device-check details {
+  margin-top: 6px;
+}
+.device-editor .wc-confirm-actions {
+  padding: 14px 24px;
+  border-top: 1px solid var(--line);
+  background: var(--card);
+}
+@container (width < 490px) {
+  .pref-modal .device-source {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 12px;
+  }
+  .device-source > .fill {
+    min-width: 130px;
+  }
+}
+@media (max-width: 480px) {
+  .device-grid {
+    grid-auto-flow: row;
+  }
+  .device-editor fieldset,
+  .device-editor header {
+    padding-inline: 16px;
+  }
+}

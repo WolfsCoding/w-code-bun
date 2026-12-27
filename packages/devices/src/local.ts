@@ -2,9 +2,11 @@ import { spawn } from "node:child_process";
 import { closeSync, existsSync, openSync, readFileSync } from "node:fs";
 import { connect } from "node:net";
 import { join } from "node:path";
+import { bunPath, type Toolchain } from "./toolchain";
 import { run, start, type Machine } from "./run";
 
 type Options = {
+  tools?: Toolchain;
   env: Record<string, string | undefined>;
   platform: NodeJS.Platform;
   /** Where the program launched last writes what it says. */
@@ -40,7 +42,8 @@ const listening = (port: number) =>
 export function localMachine(options: Options): Machine {
   const { env, platform, log } = options;
   return {
-    run,
+    run: (command, opts) =>
+      run(command[0].endsWith("serve-sim.js") ? [bunPath(), ...command] : command, opts),
     start,
     forward: async (port) => ({ port, stop() {} }),
     place: async (file) => file,
@@ -49,7 +52,10 @@ export function localMachine(options: Options): Machine {
       tools: {
         adb: findTool(options, "platform-tools", "adb"),
         emulator: findTool(options, "emulator", "emulator"),
-        serveSim: platform === "darwin" ? onPath(env, "serve-sim") : undefined,
+        serveSim:
+          platform === "darwin"
+            ? (onPath(env, "serve-sim") ?? (await options.tools?.serveSim().catch(() => undefined)))
+            : undefined,
       },
     }),
     adbRuns: () => listening(Number(env.ANDROID_ADB_SERVER_PORT) || 5037),
