@@ -3,8 +3,7 @@ import { X } from "@w-code/icons";
 import { accelerator, keyPairs, taken } from "@w-code/snapshots";
 import { chord, type Bindings } from "@w-code/preferences/keymap";
 import { call } from "../app/api";
-import { shortcutText } from "../ui/shortcut";
-import { TextField } from "../ui/TextField";
+import { KeyField } from "../ui/Keys";
 import "./hotkeys.css";
 
 const pairOf: Record<string, string> = { Shift: "Shift+Shift", Control: "Ctrl+Ctrl", Alt: "Alt+Alt" };
@@ -36,14 +35,14 @@ export function SnapShotKey({
   return (
     <div className="pref-model">
       <div className="row">
-        <TextField
+        <KeyField
           size="sm"
-          readOnly
           className="key-capture"
           data-recording={recording || undefined}
           aria-label={"Shortcut for " + title}
           placeholder={recording ? "Press shortcut" : "Off"}
-          value={recording ? "" : (keyPairs[value]?.label ?? shortcutText(value))}
+          label={recording ? undefined : keyPairs[value]?.label}
+          keys={recording ? "" : value}
           onFocus={() => {
             held.current.clear();
             setProblem("");

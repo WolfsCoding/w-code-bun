@@ -21,6 +21,8 @@ const edit = (title: string, ...keys: (string | Rule)[]) =>
 const editor = (title: string, ...keys: (string | Rule)[]) => entry("Editor", title, inText, ...keys);
 const terminal = (title: string, ...keys: (string | Rule)[]) =>
   entry("Terminal", title, inTerminal, ...keys);
+const preview = (title: string, ...keys: string[]) =>
+  entry("Preview & diff", title, "previewFocus", ...keys);
 const jump = (n: number) =>
   thread("Go to thread " + n, { key: "Ctrl+" + n, when: "isDesktop && !terminalFocus" });
 const focusGroup = (n: number) =>
@@ -134,7 +136,7 @@ export const commands = {
     key: "Ctrl+Shift+Tab",
     when: "editorPaneFocus && !isDesktop",
   }),
-  find: entry("Editor", "Find", outsideTerminal, "Ctrl+F"),
+  find: entry("Editor", "Find", "!terminalFocus && !previewFocus", "Ctrl+F"),
   replace: editor("Replace", "Ctrl+H"),
   findNext: editor("Find next", { key: "F3", when: "editorFocus" }),
   findPrevious: editor("Find previous", { key: "Shift+F3", when: "editorFocus" }),
@@ -203,6 +205,23 @@ export const commands = {
   }),
   scrollTerminalTop: terminal("Scroll terminal to top", "Ctrl+Shift+Home"),
   scrollTerminalBottom: terminal("Scroll terminal to bottom", "Ctrl+Shift+End"),
+  previewRefresh: preview("Refresh preview", "Ctrl+R", "F5"),
+  previewHardRefresh: preview(
+    "Refresh preview without cache",
+    "Ctrl+Shift+R",
+    "Ctrl+F5",
+    "Shift+F5",
+    "Ctrl+Shift+F5",
+  ),
+  previewFocusUrl: preview("Focus address bar", "Ctrl+L"),
+  previewNew: preview("New browser tab", "Ctrl+T"),
+  previewClose: preview("Close browser tab", "Ctrl+W"),
+  previewBack: preview("Browser back", "Alt+ArrowLeft"),
+  previewForward: preview("Browser forward", "Alt+ArrowRight"),
+  previewFind: preview("Find in preview", "Ctrl+F"),
+  previewZoomIn: preview("Zoom in", "Ctrl+=", "Ctrl++"),
+  previewZoomOut: preview("Zoom out", "Ctrl+-"),
+  previewResetZoom: preview("Reset zoom", "Ctrl+0"),
 } satisfies Record<string, Entry>;
 export type Command = keyof typeof commands;
 export const commandIds = Object.keys(commands) as Command[];
@@ -219,11 +238,16 @@ export const conditions = {
   terminalFocus: "The terminal has focus",
   terminalSelection: "Text is selected in the focused terminal",
   terminalOpen: "The terminal is open",
+  previewOpen: "The browser preview is open",
+  previewFocus: "The browser preview has focus",
+  editableFocus: "A text field has focus",
+  turnRunning: "The current turn is running",
   threadOpen: "A thread is selected",
   threadRunning: "The agent of the thread is working",
   editorOpen: "A file is open",
   diffOpen: "A diff is open",
   isDesktop: "W Code runs as the desktop app",
+  isWeb: "W Code runs in the browser",
   isMac: "W Code runs on a Mac",
 };
 export type KeyContext = Partial<Record<keyof typeof conditions, boolean>>;
@@ -295,7 +319,7 @@ export function pressed(event: Press) {
   const place =
     code === "Backquote" || shiftKey || altKey || foreign
       ? (places[code] ??
-        (shiftKey ? /^Digit(\d)$/.exec(code)?.[1] : undefined) ??
+        (shiftKey || altKey ? /^Digit(\d)$/.exec(code)?.[1] : undefined) ??
         (altKey || foreign ? /^Key(\w)$/.exec(code)?.[1] : undefined))
       : undefined;
   // "/" needs Shift on many layouts and still means Ctrl+/.
@@ -308,7 +332,7 @@ export function pressed(event: Press) {
 }
 
 const parsed = new Map<string, ReturnType<typeof parseWhen>>();
-function applies(when: string | undefined, context: KeyContext) {
+export function applies(when: string | undefined, context: KeyContext) {
   if (!when) return true;
   if (!parsed.has(when)) parsed.set(when, parseWhen(when));
   const node = parsed.get(when);
@@ -343,7 +367,7 @@ export function match(
 }
 
 /** The other commands whose shortcut `rule` shares while both conditions can hold. */
-export function conflicts(bindings: Bindings, id: Command, rule: Rule) {
+export function conflicts(bindings: Bindings, id: Command | undefined, rule: Rule) {
   const key = normalKey(rule.key);
   if (!key) return [];
   return commandIds.filter(
@@ -361,6 +385,7 @@ export function conflicts(bindings: Bindings, id: Command, rule: Rule) {
 }
 /** Whether some state of the workbench satisfies both conditions. */
 function canMeet(a: string | undefined, b: string | undefined) {
+  if (a === "false" || b === "false") return false;
   const names = [...new Set(((a ?? "") + " " + (b ?? "")).match(/[A-Za-z_][\w.-]*/g) ?? [])].filter(
     (name) => name !== "true" && name !== "false",
   );
@@ -377,6 +402,11 @@ function possible(on: KeyContext) {
   const { inputFocus, terminalFocus, editorTextFocus, editorFocus, editorPaneFocus, composerFocus } = on;
   const editing = editorTextFocus || editorFocus || editorPaneFocus;
   return !(
+    (on.isWeb !== undefined && on.isWeb === on.isDesktop) ||
+    (on.previewFocus && (on.previewOpen === false || terminalFocus || editing || composerFocus)) ||
+    (on.turnRunning !== undefined &&
+      on.threadRunning !== undefined &&
+      on.turnRunning !== on.threadRunning) ||
     (terminalFocus && (editing || composerFocus)) ||
     (composerFocus && editing) ||
     (editorTextFocus && (editorFocus === false || editorPaneFocus === false)) ||
@@ -398,7 +428,7 @@ export function validBindings(value: unknown): value is Bindings {
       ([id, saved]) =>
         isCommand(id) &&
         (typeof saved === "string"
-          ? key(saved)
+          ? key(saved) && (!saved || !!normalKey(saved))
           : Array.isArray(saved) &&
             saved.length <= 20 &&
             saved.every((rule: unknown) => {
@@ -414,4 +444,11 @@ export function validBindings(value: unknown): value is Bindings {
             })),
     )
   );
+}
+
+export function parseBindings(text: string): Bindings {
+  const parsed: unknown = JSON.parse(text.replace(/^\uFEFF/, ""));
+  if (!validBindings(parsed))
+    throw Error("Expected command IDs mapped to shortcuts or lists of { key, when } rules.");
+  return parsed;
 }

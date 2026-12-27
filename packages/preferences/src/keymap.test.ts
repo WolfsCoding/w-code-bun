@@ -83,6 +83,18 @@ test("two-part shortcuts wait for their second key", () => {
   expect(run({}, press("k"))).toEqual({ command: "palette" });
 });
 
+test("the browser preview obeys remaps, including shifted plus and separate find shortcuts", () => {
+  const preview = { previewFocus: true, previewOpen: true };
+  expect(run({}, press("f"), preview)).toEqual({ command: "previewFind" });
+  expect(run({}, press("f"), text)).toEqual({ command: "find" });
+  expect(run({}, press("+", "Equal", "Ctrl+Shift"), preview)).toEqual({ command: "previewZoomIn" });
+  expect(run({ previewFocusUrl: "Alt+E" }, press("l"), preview)).toBeUndefined();
+  expect(run({ previewFocusUrl: "Alt+E" }, press("e", "", "Alt"), preview)).toEqual({
+    command: "previewFocusUrl",
+  });
+  expect(run({ previewFocusUrl: "Alt+E" }, press("e", "", "Alt"), text)).toBeUndefined();
+});
+
 test("layouts that move or shift punctuation reach the same shortcuts", () => {
   expect(run({}, press("{", "BracketLeft", "Ctrl+Shift"))).toEqual({ command: "previousThread" });
   expect(run({}, press("Ü", "BracketLeft", "Ctrl+Shift"))).toEqual({ command: "previousThread" });
