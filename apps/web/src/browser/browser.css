@@ -23,7 +23,7 @@
   user-select: text;
 }
 .workbench .wb-bar input:focus {
-  border-color: var(--blue);
+  border-color: var(--field-focus);
 }
 .wb-bar form {
   margin: 0 6px;

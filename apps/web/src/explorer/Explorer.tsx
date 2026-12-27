@@ -1,15 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
-import {
-  Files,
-  CopyMinus,
-  FilePlus2,
-  FolderPlus,
-  RotateCw,
-  Maximize,
-  Minimize,
-  Search,
-  X,
-} from "@w-code/icons";
+import { X } from "@w-code/icons";
 import { FileTree } from "@pierre/trees/react";
 import { ariaKey, commandOf } from "@w-code/preferences/keys";
 import type { FileGroups } from "@w-code/preferences/fileGroups";
@@ -24,6 +14,7 @@ import { pierreTreeStyle, titleClippedPierreTreeRow } from "./theme";
 import { useWorkspace } from "../app/workspace";
 import { mentionType } from "../chat/mentions";
 import { usePreferences } from "../settings/context";
+import { SearchField } from "../ui/TextField";
 import "./explorer.css";
 
 type Props = {
@@ -101,19 +92,33 @@ export function Explorer({
   useEffect(() => {
     if (visible && state.ready && !editing) focusTree();
   }, [visible, state.ready]);
-  function selected() {
-    return state.resolve(tree.getSelectedPaths().at(-1) || "").path;
+  function filter() {
+    edit(true);
+    search.current?.select();
   }
-  function openMenu(row: string, x: number, y: number) {
+  useEffect(() => {
+    if (editing) search.current?.focus();
+  }, [editing]);
+  const restoreFocus = useRef(false);
+  function closeFilter() {
+    restoreFocus.current = true;
+    edit(false);
+    setQuery("");
+  }
+  useEffect(() => {
+    if (restoreFocus.current) {
+      restoreFocus.current = false;
+      focusTree();
+    }
+  }, [editing, query]);
+  function openMenu(row: string, x: number, y: number, keyboard = false) {
     const { path, group } = state.resolve(row);
     const selection = tree.getSelectedPaths();
     const files = (selection.includes(row) ? selection : [row])
       .map((row) => state.resolve(row).path)
       .filter((path) => path && !path.endsWith("/"));
-    show({ kind: "menu", path, group, files, x, y });
+    show({ kind: "menu", path, group, files, x, y, keyboard });
   }
-  const Toggle = state.collapse ? CopyMinus : Files;
-  const toggleLabel = state.collapse ? "Collapse all folders" : "Expand all folders";
   const empty = searching ? state.noMatches : state.empty;
   function hideable(path: string) {
     const chosen = hiddenPaths.includes(path);
@@ -186,20 +191,25 @@ export function Explorer({
       aria-label="File explorer"
       onWheel={() => (state.follow.current = "")}
       onPointerDown={() => (state.follow.current = "")}
+      tabIndex={empty ? 0 : -1}
+      onContextMenuCapture={(e) => {
+        if (action || e.target === search.current) return;
+        e.preventDefault();
+        e.stopPropagation();
+        openMenu(row(e.nativeEvent)?.dataset.itemPath ?? "", e.clientX, e.clientY);
+      }}
       onKeyDownCapture={(e) => {
         if (action || e.nativeEvent.isComposing) return;
         state.follow.current = "";
         if (commandOf(e) === "find") {
           e.preventDefault();
-          search.current?.focus();
-          search.current?.select();
+          filter();
           return;
         }
         if (e.key === "Escape") {
           e.preventDefault();
           e.stopPropagation();
-          if (query) setQuery("");
-          else if (e.target === search.current) focusTree();
+          if (editing || query) closeFilter();
           else maximize(false);
           return;
         }
@@ -211,20 +221,20 @@ export function Explorer({
           return;
         }
         const node = row(e.nativeEvent);
-        if (!node) return;
-        const at = tree.getFocusedPath() || node.dataset.itemPath!;
-        const { path, group } = state.resolve(at);
-        if (
-          e.key === "F2" ||
-          e.key === "Delete" ||
-          e.key === "ContextMenu" ||
-          (e.shiftKey && e.key === "F10")
-        ) {
+        const at = node ? tree.getFocusedPath() || node.dataset.itemPath! : "";
+        if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
           e.preventDefault();
           e.stopPropagation();
-          const rect = node.getBoundingClientRect();
-          if (e.key !== "F2" && e.key !== "Delete") openMenu(at, rect.left + 24, rect.bottom);
-          else if (group === undefined) show({ kind: e.key === "F2" ? "Rename" : "Delete", path });
+          const rect = (node ?? e.currentTarget).getBoundingClientRect();
+          openMenu(at, rect.left + 24, node ? rect.bottom : rect.top + 32, true);
+          return;
+        }
+        if (!node) return;
+        const { path, group } = state.resolve(at);
+        if (e.key === "F2" || e.key === "Delete") {
+          e.preventDefault();
+          e.stopPropagation();
+          if (group === undefined) show({ kind: e.key === "F2" ? "Rename" : "Delete", path });
           else if (e.key === "F2") show({ kind: "Rename group", path, group });
         } else if (e.key === "Enter" && path && !path.endsWith("/")) {
           e.stopPropagation();
@@ -233,82 +243,36 @@ export function Explorer({
         }
       }}
     >
-      <div className="explorer-toolbar row">
-        <strong className="fill">Files</strong>
-        <button
-          data-tip
-          aria-label="New file"
-          onClick={() => show({ kind: "New file", path: selected() })}
-        >
-          <FilePlus2 /> File
-        </button>
-        <button
-          data-tip
-          aria-label="New folder"
-          onClick={() => show({ kind: "New folder", path: selected() })}
-        >
-          <FolderPlus /> Folder
-        </button>
-        <button data-tip="Refresh" aria-label="Refresh workspace files" onClick={refresh}>
-          <RotateCw className={state.pending ? "spin" : ""} />
-        </button>
-        {state.hasFolders && (
-          <button data-tip aria-label={toggleLabel} disabled={searching} onClick={state.toggleAll}>
-            <Toggle />
-          </button>
-        )}
-        <span className="explorer-separator" />
-        <button
-          data-tip
-          aria-label={maximized ? "Restore Files" : "Maximize Files"}
-          onClick={() => maximize(!maximized)}
-        >
-          {maximized ? <Minimize /> : <Maximize />}
-        </button>
+      <div className="explorer-toolbar">
+        <strong>Files</strong>
       </div>
-      <div className="explorer-filter row">
-        <Search />
-        <input
+      {(editing || query) && (
+        <SearchField
+          className="explorer-filter"
           ref={search}
           role="searchbox"
-          name="project-files-search"
-          placeholder="Search files"
-          data-tip="Search files"
+          placeholder="Filter files"
           aria-keyshortcuts={ariaKey("find")}
+          aria-label={"Filter " + ws.name + " files"}
           onFocus={() => edit(true)}
-          onBlur={() => edit(false)}
-          aria-label={"Search " + ws.name + " files"}
-          spellCheck={false}
+          onBlur={(e) => {
+            if (!e.currentTarget.parentElement?.contains(e.relatedTarget)) edit(false);
+          }}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-        />
-        {query && (
-          <button
-            data-tip
-            aria-label="Clear search"
-            onClick={() => {
-              setQuery("");
-              search.current?.focus();
-            }}
-          >
+        >
+          <button data-tip aria-label="Close file filter" onClick={closeFilter}>
             <X />
           </button>
-        )}
-      </div>
+        </SearchField>
+      )}
       {state.error && (
         <button className="explorer-error" onClick={refresh}>
           {state.error} Click to retry.
         </button>
       )}
       {state.truncated && <p className="muted">More matches available. Refine your search.</p>}
-      <div
-        className="panel-body explorer-body"
-        onContextMenuCapture={(e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          openMenu(row(e.nativeEvent)?.dataset.itemPath ?? "", e.clientX, e.clientY);
-        }}
-      >
+      <div className="panel-body explorer-body">
         {(!state.ready || finding) && !state.error ? (
           <p role="status" className="muted">
             Loading files…
@@ -342,6 +306,11 @@ export function Explorer({
             if (name) for (const file of files) state.expand(groupPath(parent(file), name));
             setGroups(groups);
           }}
+          filter={filter}
+          toggleAll={state.hasFolders && !searching ? state.toggleAll : undefined}
+          collapse={state.collapse}
+          maximized={maximized}
+          toggleMaximized={() => maximize(!maximized)}
           {...{ action, show, info, actions, toggleHidden, toggleIgnored, refresh, error }}
         />
       )}

@@ -1037,7 +1037,7 @@
 .pref-modal .pref-duration .wc-field { appearance: textfield; width: 68px; text-align: center; padding-inline: 0; background: transparent; border: 0; box-shadow: none; }
 .pref-duration input::-webkit-inner-spin-button { appearance: none; }
 .pref-modal .pref-duration button { width: 29px; justify-content: center; }
-.pref-modal .pref-duration:focus-within { outline: 1px solid var(--accent); }
+.pref-modal .pref-duration:focus-within { border-color: var(--field-focus); }
 .pref-modal .pref-snooze .pref-action { background: transparent; border-color: transparent; }
 .pref-modal .pref-snooze .pref-action:hover { background: var(--hover); }
 .pref-modal .pref-snooze .pref-action[aria-disabled] { opacity: .5; }

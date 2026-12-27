@@ -233,9 +233,8 @@ textarea.wc-field {
   padding-block: 7px;
   resize: vertical;
 }
-.workbench .wc-field:is(:focus, :focus-within) {
-  outline: none;
-  border-color: var(--blue);
+.workbench .wc-field:focus-within {
+  border-color: var(--field-focus);
 }
 .workbench .wc-field:is([aria-invalid="true"], :has([aria-invalid="true"])) {
   border-color: var(--negative);
@@ -300,29 +299,6 @@ textarea.wc-field {
 }
 .wc-switch[aria-checked="true"] > span {
   translate: 12px;
-}
-.wc-field {
-  width: 100%;
-  min-width: 0;
-  height: 32px;
-  padding: 4px 10px;
-  border: 1px solid var(--input-edge);
-  border-radius: 7px;
-  background: var(--control, var(--raised));
-  color: var(--fg);
-  font-size: 13px;
-  line-height: 20px;
-}
-.wc-field[data-code="true"] {
-  font-family: var(--font-mono, "Cascadia Mono"), Consolas, monospace;
-  font-size: 12px;
-}
-.workbench .wc-field:focus {
-  outline: none;
-  border-color: var(--blue);
-}
-.wc-field:disabled {
-  opacity: 0.6;
 }
 @media (prefers-reduced-motion: no-preference) {
   .wc-check {

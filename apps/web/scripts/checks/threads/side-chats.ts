@@ -65,6 +65,20 @@ try {
   assert.equal(await rows.getByText("What is a tag?").count(), 0);
   await page.screenshot({ path: join(shots, "1-beside.png") });
 
+  // Both searches stay local to their conversation, including their highlights.
+  await question.press("Control+f");
+  const sideFind = side.getByRole("textbox", { name: "Find in thread" });
+  await sideFind.fill("short label");
+  await side.getByText("1/1", { exact: true }).waitFor();
+  await main.press("Control+f");
+  const mainFind = page.locator(".right .chat-find input");
+  await mainFind.fill("Writing the tests");
+  await page.waitForFunction(() => CSS.highlights.get("chat-find-active")?.size === 2);
+  await mainFind.press("Escape");
+  await page.waitForFunction(() => CSS.highlights.get("chat-find-active")?.size === 1);
+  await sideFind.press("Escape");
+  assert.ok(await question.evaluate((node) => node === document.activeElement));
+
   await question.fill("And where is it used?");
   await question.press("Enter");
   await side.getByText("And where is it used?").waitFor();

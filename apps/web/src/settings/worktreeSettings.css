@@ -32,7 +32,7 @@
   height: 28px;
 }
 .pref-retention-days:focus-within {
-  border-color: var(--blue);
+  border-color: var(--field-focus);
 }
 .pref-retention-days > span {
   padding: 0 8px 0 4px;

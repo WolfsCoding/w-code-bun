@@ -88,6 +88,14 @@ await withCleanup(async (defer) => {
   const title = (name: string) => tip(page, name).filter({ visible: true });
   const menu = (name: string) => page.getByRole("menuitem", { name, exact: true });
   const search = tree.getByRole("searchbox");
+  async function fromHeader(name: string | RegExp) {
+    await tree.getByText("Files", { exact: true }).click({ button: "right" });
+    await page.getByRole("menuitem", { name, exact: true }).click();
+  }
+  async function filter(query: string) {
+    await fromHeader(/^Filter files/);
+    await search.fill(query);
+  }
   const groups = page.getByRole("region", { name: "Editor group" });
   const left = groups.first();
   const right = groups.nth(1);
@@ -120,16 +128,18 @@ await withCleanup(async (defer) => {
   await page.locator(".we-source").getByText("searchProjects", { exact: true }).first().waitFor();
   await page.keyboard.press("Control+Shift+E");
   await tree.locator('[data-item-path="src/search.ts"][aria-selected="true"]').first().waitFor();
-  await title("Collapse all folders").click();
+  assert.equal(await tree.locator(".explorer-toolbar button").count(), 0);
+  assert.equal(await search.count(), 0);
+  await fromHeader("Collapse all folders");
   await row("src/search.ts").waitFor({ state: "hidden" });
   await tree.locator('[data-folder-change="untracked"]').first().waitFor();
   await page.mouse.move(840, 500);
   await capture("matched");
-  await title("Maximize Files").click();
+  await fromHeader("Maximize Files");
   assert((await tree.boundingBox())!.width > 1000);
-  await title("Restore Files").click();
+  await fromHeader("Restore Files");
   await populate();
-  await title("Refresh").click();
+  await fromHeader("Refresh");
   await row("README.md").waitFor();
   await title("src/search.ts").click();
   await tree.locator('[data-item-path="src/"][aria-expanded="true"]').first().waitFor();
@@ -170,11 +180,15 @@ await withCleanup(async (defer) => {
     await tree.locator("button[data-item-path]:focus").getAttribute("data-item-path"),
     "src/components/",
   );
+  await page.keyboard.press("Shift+F10");
+  assert(await menu("New file").evaluate((el) => el === document.activeElement));
+  await page.keyboard.press("Escape");
   await page.keyboard.press("Control+f");
   assert(await search.evaluate((node) => document.activeElement === node));
   await search.fill("missing.item");
   await tree.getByText("No matching files.").waitFor();
   await page.keyboard.press("Escape");
+  await search.waitFor({ state: "detached" });
   await row("src/main.tsx").click();
   await page.locator(".tab[data-preview]").getByText("main.tsx").waitFor();
   await row("README.md").click();
@@ -183,43 +197,43 @@ await withCleanup(async (defer) => {
   assert.equal(await page.locator(".tab").count(), 3);
   await row("README.md").dblclick();
   await page.locator(".tab[data-preview]").waitFor({ state: "detached" });
-  await search.fill("My notes");
+  await filter("My notes");
   await row("docs/guides/My notes.md").waitFor();
   await capture("search");
   await row("docs/guides/My notes.md").click();
   assert.equal(await search.inputValue(), "My notes");
-  await title("Clear search").click();
+  await title("Close file filter").click();
   await tree
     .locator('[data-item-path="docs/guides/My notes.md"][aria-selected="true"]')
     .first()
     .waitFor();
-  await search.fill("My notes");
+  await filter("My notes");
   await row("docs/guides/My notes.md").waitFor();
   await title("src/search.ts").click();
   await row("src/search.ts").waitFor();
-  assert.equal(await search.inputValue(), "");
-  await title("Expand all folders").click();
+  await search.waitFor({ state: "detached" });
+  await fromHeader("Expand all folders");
   await row("public/index.html").waitFor();
   await row("docs/guides/My notes.md").waitFor();
   assert.equal(await row("node_modules/ignored.txt").count(), 0);
-  await title("Collapse all folders").click();
+  await fromHeader("Collapse all folders");
   await row("src/search.ts").waitFor({ state: "hidden" });
   await title("src/search.ts").click();
   await row("src/search.ts").waitFor();
   await write(".config/orbit.json", "{}");
-  await title("Refresh").click();
+  await fromHeader("Refresh");
   await row(".config/").waitFor();
   await page.keyboard.press("Control+Alt+h");
   await row(".gitignore").waitFor({ state: "hidden" });
   assert.equal(await row(".config/").count(), 0);
-  await search.fill("orbit");
+  await filter("orbit");
   await row("public/orbit.svg").waitFor();
   assert.equal(await row(".config/orbit.json").count(), 0);
   await page.keyboard.press("Control+Alt+h");
   await row(".config/orbit.json").waitFor();
   await page.keyboard.press("Control+Alt+h");
   await row(".config/orbit.json").waitFor({ state: "hidden" });
-  await title("Clear search").click();
+  await title("Close file filter").click();
   await page.reload();
   await page.locator(".we-source").getByText("searchProjects", { exact: true }).first().waitFor();
   await page.keyboard.press("Control+Shift+E");
@@ -239,7 +253,7 @@ await withCleanup(async (defer) => {
   // Ignored entries and those hidden by hand stay in their place, greyed out.
   const dim = (path: string) => row(path).and(tree.locator('[data-item-git-status="ignored"]'));
   await write("docs/cache/index.bin");
-  await title("Refresh").click();
+  await fromHeader("Refresh");
   await dim("node_modules/").click();
   await row("node_modules/ignored.txt").click();
   await page.locator(".tab[data-preview]").getByText("ignored.txt").waitFor();
@@ -264,11 +278,11 @@ await withCleanup(async (defer) => {
   await menu("Hide").click();
   await dim("LICENSE").waitFor();
   await capture("hidden-by-hand");
-  await search.fill("search.spec");
+  await filter("search.spec");
   await row("tests/search.spec.ts").waitFor();
   await page.keyboard.press("Control+Alt+h");
   await tree.getByText("No matching files.").waitFor();
-  await title("Clear search").click();
+  await title("Close file filter").click();
   await row("README.md").waitFor();
   await row("tests/").waitFor({ state: "detached" });
   await page.reload();
@@ -290,7 +304,7 @@ await withCleanup(async (defer) => {
   }
   await capture("unhidden");
   // Take the preview tab back from the ignored file.
-  await search.fill("My notes");
+  await filter("My notes");
   await row("docs/guides/My notes.md").click();
   await title("src/search.ts").click();
   await row("src/search.ts").and(tree.locator('[aria-selected="true"]')).waitFor();
@@ -392,10 +406,10 @@ await withCleanup(async (defer) => {
   await row("public/").waitFor({ state: "hidden" });
   assert.equal(await Bun.file(join(project.root, "public/index.html")).exists(), false);
   await write("src/new.ts");
-  await title("Refresh").click();
+  await fromHeader("Refresh");
   await row("src/new.ts").waitFor();
   await rename(join(project.root, "src/new.ts"), join(project.root, "src/moved.ts"));
-  await title("Refresh").click();
+  await fromHeader("Refresh");
   await row("src/moved.ts").waitFor();
   assert.equal(await row("src/new.ts").count(), 0);
   await row("src/moved.ts").click();

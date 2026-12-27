@@ -48,7 +48,7 @@
   gap: 1px;
 }
 .project-search .search-field:focus-within {
-  border-color: var(--blue);
+  border-color: var(--field-focus);
 }
 .project-search .search-field :is(input, textarea) {
   flex: 1;

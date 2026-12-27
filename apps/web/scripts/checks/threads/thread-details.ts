@@ -154,6 +154,15 @@ try {
   const box = (await card.boundingBox())!;
   const lane = (await page.locator(".agent-chat .composer").boundingBox())!;
   assert(box.x >= lane.x + lane.width);
+  await composer.press("Control+f");
+  const find = page.getByRole("search", { name: "Find in thread" });
+  await find.getByRole("textbox").fill("Hello");
+  await find.getByText("1/1", { exact: true }).waitFor();
+  const bar = (await find.boundingBox())!;
+  assert(bar.x + bar.width <= box.x, "Thread details cover the search bar");
+  await shot("wide-find");
+  await find.getByRole("button", { name: "Close find" }).click();
+  assert(await composer.evaluate((el) => el === document.activeElement));
   const changeLabel = "Changes vs " + base + " 12348 added, 23458 removed";
   const totals = card.getByRole("button", { name: changeLabel });
   const servers = card.getByRole("heading", { name: "Servers" });

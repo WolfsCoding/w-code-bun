@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { ChevronDown, ChevronUp, X } from "@w-code/icons";
 import type { Message } from "@w-code/contracts";
-import { commandOf } from "@w-code/preferences/keys";
+import { ariaKey, commandOf } from "@w-code/preferences/keys";
+import { SearchField } from "../../ui/TextField";
 import { countIn, matchesIn, onFindAt, pattern, rangeOf, reveal, type FindTarget } from "./find";
 
 const names = ["chat-find", "chat-find-active"] as const;
-const clear = () => names.forEach((name) => CSS.highlights.delete(name));
 
 /** Whether a press of the Find shortcut is for the conversation and not for a panel with its own. */
 function forConversation(e: KeyboardEvent, log: Element) {
@@ -13,6 +13,7 @@ function forConversation(e: KeyboardEvent, log: Element) {
     commandOf(e) === "find" &&
     !e.defaultPrevented &&
     log.checkVisibility() &&
+    log.closest(".side-chat") === (document.activeElement?.closest(".side-chat") ?? null) &&
     !document.querySelector("dialog[open], .pulls, :popover-open:not([role=tooltip])") &&
     !(e.target instanceof Element && e.target.closest(".editor-pane, .explorer, .issues-page"))
   );
@@ -48,11 +49,24 @@ export function Find(props: FindProps) {
       if (!props.log.current || !forConversation(e, props.log.current)) return;
       e.preventDefault();
       if (!document.activeElement?.closest(".chat-find")) back.current = document.activeElement;
+      const selected = window.getSelection();
+      if (
+        selected?.rangeCount &&
+        props.log.current.contains(selected.getRangeAt(0).commonAncestorContainer)
+      ) {
+        const node = selected.getRangeAt(0).startContainer;
+        const row = (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>(
+          "[data-message]",
+        );
+        const text = selected.toString().trim().replace(/\s+/g, " ");
+        if (row && text && text.length <= 200)
+          aim({ thread: props.thread, message: Number(row.dataset.message), text });
+      }
       open((times) => times + 1);
     };
     window.addEventListener("keydown", listener);
     return () => window.removeEventListener("keydown", listener);
-  }, []);
+  }, [props.thread]);
   if (!opened) return null;
   return (
     <FindBar
@@ -96,17 +110,16 @@ function FindBar({
   const hidden = earlier.reduce((sum, count) => sum + count, 0);
   const total = hidden + matches.length;
 
-  useEffect(() => {
-    input.current!.focus();
-    input.current!.select();
-  }, [opened]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (target) {
       pending.current = { to: "message", index: target.message };
       setQuery(target.text);
     }
-    return clear;
   }, []);
+  useEffect(() => {
+    input.current!.focus();
+    input.current!.select();
+  }, [opened]);
 
   function show(found: StaticRange[], index: number) {
     setActive(index);
@@ -170,10 +183,21 @@ function FindBar({
     [find],
   );
   useEffect(() => {
-    CSS.highlights.set(names[0], new Highlight(...matches.filter((_, index) => index !== active)));
-    const current = new Highlight(...matches.slice(active, active + 1));
-    current.priority = 1;
-    CSS.highlights.set(names[1], current);
+    // The main and side chats share the document's highlight registry.
+    const marks = names.map((name, priority) => {
+      const mark = CSS.highlights.get(name) ?? new Highlight();
+      mark.priority = priority;
+      CSS.highlights.set(name, mark);
+      return mark;
+    });
+    const markAt = (index: number) => marks[index === active ? 1 : 0];
+    matches.forEach((match, index) => markAt(index).add(match));
+    return () => {
+      matches.forEach((match, index) => markAt(index).delete(match));
+      names.forEach((name, index) => {
+        if (!marks[index].size) CSS.highlights.delete(name);
+      });
+    };
   }, [matches, active]);
 
   function goBefore(rendered: number) {
@@ -189,7 +213,7 @@ function FindBar({
     pending.current = { to: "first" };
     load(earlier.findIndex((count) => count > 0));
   }
-  const label = find ? (total ? hidden + active + 1 : 0) + "/" + total : "";
+  const label = !find ? "" : total ? `${hidden + active + 1}/${total}` : "No matches";
   return (
     <div
       className="chat-find row"
@@ -202,14 +226,12 @@ function FindBar({
         close();
       }}
     >
-      <input
+      <SearchField
         ref={input}
-        type="text"
+        aria-keyshortcuts={ariaKey("find")}
         aria-label="Find in thread"
         placeholder="Find in thread"
         maxLength={200}
-        spellCheck={false}
-        autoComplete="off"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={(e) => {
@@ -217,21 +239,32 @@ function FindBar({
           e.preventDefault();
           step(e.shiftKey ? -1 : 1);
         }}
-      />
-      <small
-        data-empty={!!find && !total}
-        // Counts that change while a reply streams in stay quiet.
-        aria-live={busy ? "off" : "polite"}
       >
-        {label}
-      </small>
-      <button data-tip aria-label="Previous match" disabled={!total} onClick={() => step(-1)}>
+        <small
+          data-empty={!!find && !total}
+          // Counts that change while a reply streams in stay quiet.
+          aria-live={busy ? "off" : "polite"}
+        >
+          {label}
+        </small>
+      </SearchField>
+      <button
+        data-tip="Previous match · Shift+Enter"
+        aria-label="Previous match"
+        disabled={!total}
+        onClick={() => step(-1)}
+      >
         <ChevronUp />
       </button>
-      <button data-tip aria-label="Next match" disabled={!total} onClick={() => step(1)}>
+      <button
+        data-tip="Next match · Enter"
+        aria-label="Next match"
+        disabled={!total}
+        onClick={() => step(1)}
+      >
         <ChevronDown />
       </button>
-      <button data-tip aria-label="Close find" onClick={close}>
+      <button data-tip="Close find · Esc" aria-label="Close find" onClick={close}>
         <X />
       </button>
     </div>

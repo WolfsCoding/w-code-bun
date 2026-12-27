@@ -113,8 +113,8 @@
 .pref-prompt .cm-focused {
   outline: none;
 }
-.pref-prompt:focus-within {
-  outline: 1px solid var(--blue);
+.font-samples .pref-prompt:focus-within {
+  border-color: var(--field-focus);
 }
 .pref-diff {
   padding-block: 6px;

@@ -905,6 +905,9 @@
   width: 13px;
   height: 13px;
 }
+.agent-chat .composer:has(.cm-focused) {
+  border-color: color-mix(in srgb, var(--fg) 18%, var(--composer-edge));
+}
 .agent-chat .composer.drop {
   outline: 2px solid var(--blue);
 }
@@ -2095,7 +2098,7 @@ a.chat-mention:hover {
   transition: border-color 0.12s;
 }
 .chat-model-search > div:focus-within {
-  border-color: var(--blue);
+  border-color: var(--field-focus);
 }
 .chat-models .chat-model-search svg.lunicon {
   position: absolute;

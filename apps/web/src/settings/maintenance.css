@@ -50,7 +50,7 @@
   border-color: var(--input-edge);
 }
 .pref-modal [data-page="Maintenance"] .pref-retention-days:focus-within {
-  border-color: var(--blue);
+  border-color: var(--field-focus);
 }
 
 .maintenance-advanced .pref-row {
@@ -88,7 +88,7 @@
   border-radius: 7px;
 }
 .maintenance-seconds:focus-within {
-  border-color: var(--blue);
+  border-color: var(--field-focus);
 }
 .maintenance-seconds span {
   font-size: 12px;

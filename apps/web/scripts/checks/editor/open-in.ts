@@ -122,6 +122,12 @@ try {
   await capture("open-with");
   assert.equal(String(await pick("VS Code")), "vscode," + resolve("/run.js").slice(2) + ",");
   await row("src/").click({ button: "right" });
+  const webstorm = item("Open in WebStorm");
+  assert.equal(await webstorm.evaluate((button) => button.matches(":focus")), false);
+  await item("New file").hover();
+  assert.equal(await webstorm.evaluate((button) => button.matches(":focus, :hover")), false);
+  await page.keyboard.press("Home");
+  assert.equal(await webstorm.evaluate((button) => button.matches(":focus")), true);
   assert.equal(String(await pick("Open in WebStorm")), "webstorm," + resolve("/src").slice(2) + ",");
   await row("src/project.ts").click({ button: "right" });
   assert.equal(await pick("Open in WebStorm"), 400);

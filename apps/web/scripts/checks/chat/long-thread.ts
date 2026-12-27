@@ -209,8 +209,9 @@ try {
     assert.ok(now.seen, label + " is out of view");
   };
 
+  assert.ok(await field.evaluate((input) => document.activeElement === input));
   await field.fill("nowhere to be found");
-  await at("0/0");
+  await at("No matches");
   assert.ok(await tip(bar, "Next match").isDisabled());
   // Six matches, three of them in messages that are not rendered.
   await field.fill("  COMET ");
@@ -241,6 +242,19 @@ try {
   await page.keyboard.press("Escape");
   await bar.waitFor({ state: "detached" });
   assert.equal(await page.evaluate(() => CSS.highlights.has("chat-find")), false);
+
+  // A selected word starts the search at its own message, even with earlier matches.
+  await log.getByText("Looking for the comet.", { exact: true }).evaluate((el) => {
+    const node = el.firstChild!;
+    const start = node.textContent!.indexOf("comet");
+    window.getSelection()!.setBaseAndExtent(node, start, node, start + 5);
+  });
+  await page.keyboard.press("Control+f");
+  await expect("6/7", "comet", /Looking for the comet/);
+  assert.equal(await field.inputValue(), "comet");
+  await field.press("Enter");
+  await expect("7/7", "comet", /The last comet/);
+  await field.press("Escape");
 
   assert.deepEqual(errors, []);
   console.log("Find in thread and streaming hold up. Screenshots in " + shots);

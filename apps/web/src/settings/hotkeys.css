@@ -76,10 +76,6 @@
   max-width: 100%;
   overflow: hidden;
 }
-.key-control .wc-key-field:focus-within {
-  outline: 1px solid var(--blue);
-  border-radius: 6px;
-}
 .wc-popover.key-picker {
   width: min(384px, 100vw - 16px);
   max-width: none;

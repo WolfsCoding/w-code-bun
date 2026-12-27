@@ -502,7 +502,7 @@
 }
 .we-field:focus-within,
 .we-goto input:focus {
-  border-color: var(--we-accent);
+  border-color: var(--field-focus, var(--we-control));
 }
 .we-field:has(input[aria-invalid="true"]) {
   border-color: var(--we-keyword);

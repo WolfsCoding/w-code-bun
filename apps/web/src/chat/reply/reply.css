@@ -204,8 +204,9 @@
 [data-html-preview-width="full"] .agent-chat {
   --preview-width: calc(100cqw - 40px);
 }
-/* Leave room for the details card. Only the preview may shift left. */
-.agent-chat:has(.th-details) .chat-log {
+/* Watch the details lane directly. Checking the chat's descendants on every
+   streamed token would invalidate styles across the entire conversation. */
+.th-details-lane:not(:empty) ~ .chat-stream .chat-log {
   --preview-reserve: 268px;
 }
 .chat-log :is(.chat-visual, .chat-app) {
@@ -346,7 +347,33 @@
   border-radius: 8px;
   box-shadow: 0 4px 16px var(--shadow);
 }
-.workbench .chat-find input {
+.agent-chat .chat-find {
+  width: min(390px, 100% - 24px);
+  padding: 5px;
+  background: var(--menu);
+  border-radius: 10px;
+}
+.th-details-lane:not(:empty) ~ .chat-stream > .chat-find {
+  right: calc((100% - var(--lane)) / 2);
+}
+.agent-chat .chat-find .wc-search-field {
+  flex: 1;
+  margin-right: 2px;
+  padding-inline: 8px;
+}
+.agent-chat .chat-find small {
+  min-width: 0;
+  white-space: nowrap;
+  padding: 0;
+}
+.agent-chat .chat-find button {
+  flex: none;
+  color: var(--muted);
+}
+.agent-chat .chat-find + .chat-log {
+  padding-top: 60px;
+}
+.workbench .term-find input {
   flex: 1;
   min-width: 0;
   height: 26px;

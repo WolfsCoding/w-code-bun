@@ -473,7 +473,6 @@ export function useExplorerTree(
     noMatches: searching && !matches.matchingPaths.length,
     ready: listings.has(""),
     empty: listings.get("")?.length === 0,
-    pending: loading.size > 0,
     error: searchError || errors.values().next().value,
     dragging,
     follow,

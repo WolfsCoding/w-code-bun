@@ -2,6 +2,11 @@ import { use, useLayoutEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import {
   FolderSearch,
+  CopyMinus,
+  Maximize,
+  Minimize,
+  RotateCw,
+  Search,
   Eye,
   EyeOff,
   Download,
@@ -60,6 +65,7 @@ export type Action =
       group?: string;
       x: number;
       y: number;
+      keyboard: boolean;
     }
   | { kind: "New group"; path: string; files: string[] }
   | { kind: "Rename group"; path: string; group: string }
@@ -75,6 +81,11 @@ type Props = {
   hide?: { hidden: boolean; toggle: () => void };
   /** Saves the groups of all projects. `name` is the one to show open. */
   setGroups: (groups: FileGroups, name?: string) => void;
+  filter: () => void;
+  collapse: boolean;
+  toggleAll?: () => void;
+  maximized: boolean;
+  toggleMaximized: () => void;
   refresh: () => void;
   error: (e: unknown) => void;
 };
@@ -96,6 +107,11 @@ export function Actions({
   toggleIgnored,
   hide,
   setGroups,
+  filter,
+  collapse,
+  toggleAll,
+  maximized,
+  toggleMaximized,
   refresh,
   error,
 }: Props) {
@@ -118,6 +134,8 @@ export function Actions({
     const dialog = box.current!;
     dialog.showModal();
     if ("x" in action) {
+      const menu = dialog.querySelector<HTMLElement>('[role="menu"]')!;
+      (action.keyboard ? menu.querySelector("button")! : menu).focus();
       dialog.style.left = Math.max(6, Math.min(action.x, innerWidth - dialog.offsetWidth - 6)) + "px";
       dialog.style.top = Math.max(6, Math.min(action.y, innerHeight - dialog.offsetHeight - 6)) + "px";
     }
@@ -202,7 +220,16 @@ export function Actions({
     hint,
     checked,
   ];
+  items.push([Search, "Filter files", filter, shownKey("find")], [RotateCw, "Refresh", refresh]);
+  if (toggleAll)
+    items.push(
+      collapse
+        ? [CopyMinus, "Collapse all folders", toggleAll]
+        : [Files, "Expand all folders", toggleAll],
+    );
   items.push(
+    [maximized ? Minimize : Maximize, maximized ? "Restore Files" : "Maximize Files", toggleMaximized],
+    null,
     checkbox(preferences.showHiddenFiles, "Show hidden files", toggleHidden, shownKey("hiddenFiles")),
     checkbox(preferences.showIgnoredFiles, "Show git-ignored files", toggleIgnored),
   );
@@ -279,14 +306,17 @@ export function Actions({
       {menu ? (
         <div
           role="menu"
+          tabIndex={-1}
           onKeyDown={(e) => {
             const buttons = Array.from(e.currentTarget.querySelectorAll("button"));
             const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
             const next = (
-              { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: buttons.length - 1 } as Record<
-                string,
-                number
-              >
+              {
+                ArrowDown: index + 1,
+                ArrowUp: index < 0 ? buttons.length - 1 : index - 1,
+                Home: 0,
+                End: buttons.length - 1,
+              } as Record<string, number>
             )[e.key];
             if (next !== undefined) {
               e.preventDefault();
@@ -303,6 +333,9 @@ export function Actions({
                 role={checked === undefined ? "menuitem" : "menuitemcheckbox"}
                 aria-checked={checked}
                 className="item"
+                onPointerMove={(e) => {
+                  if (e.pointerType !== "touch") e.currentTarget.focus({ preventScroll: true });
+                }}
                 onClick={() => {
                   show(null);
                   run();

@@ -868,6 +868,16 @@ export function Timeline({
   }, []);
   return (
     <div className="chat-stream fill">
+      {!children && (
+        <Find
+          thread={thread.id}
+          log={log}
+          messages={thread.messages}
+          busy={busy}
+          start={start}
+          load={load}
+        />
+      )}
       <div
         className="chat-log scroll"
         ref={log}
@@ -925,16 +935,6 @@ export function Timeline({
         {end}
       </div>
       {!children && !readOnly && <Minimap {...{ log, start, jump, messages }} />}
-      {!children && (
-        <Find
-          thread={thread.id}
-          log={log}
-          messages={thread.messages}
-          busy={busy}
-          start={start}
-          load={(from) => show(thread.messages.length - from)}
-        />
-      )}
       {!isClosed(thread) && <QuoteSelection log={log} quote={reuse} />}
       {away && !children && (
         <button className="chat-bottom" data-tip aria-label="Scroll to bottom" onClick={bottom}>
