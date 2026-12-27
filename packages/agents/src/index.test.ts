@@ -229,6 +229,16 @@ describe("buildArgs", () => {
     }
   });
 
+  test("Codex only uses an async compaction threshold on app servers that accept it", () => {
+    const feature = (version: string, enabled = true) =>
+      threadConfig({}, { access: "approval-required", backgroundCompactionEnabled: enabled },
+        "linux", "codex/" + version)["features.async_compaction"];
+    expect(feature("0.163.0", false)).toBeUndefined();
+    expect(feature("0.162.0")).toBe(true);
+    expect(feature("0.163.0-alpha.1")).toBe(true);
+    expect(feature("0.163.0")).toEqual({ enabled: true, model_async_compact_threshold_percent: 85 });
+  });
+
   test("codex takes back what the user's own servers may do unasked, except with full access", () => {
     const config = {
       mcp_servers: {

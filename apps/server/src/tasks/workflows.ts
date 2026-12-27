@@ -18,6 +18,7 @@ export type StepEnd = {
 };
 type Work = { thread: string; done: Effect.Effect<StepEnd> };
 type Deps = {
+  enabled: () => boolean;
   jobs: TaskScope;
   now: () => number;
   steps: ReturnType<typeof taskSteps>;
@@ -103,6 +104,7 @@ export function workflowRuns(db: Database, deps: Deps) {
         .find((group) => group.length);
       const halt = stopping.has(run) || flow.hold || refused.has(run);
       if (open && !halt) {
+        if (!deps.enabled()) return;
         const ready = open.filter((step) => {
           const { outcome, again = 0 } = done.get(step) ?? {};
           return !busy?.has(step) && (!outcome || (outcome === "retrying" && again <= deps.now()));
@@ -148,6 +150,7 @@ export function workflowRuns(db: Database, deps: Deps) {
         // The task can be removed, and the run stopped, while the step was being checked.
         if (!read(run, "running")) throw Error("The task was removed.");
         if (stopping.has(run)) throw Error("Stopped");
+        if (!deps.enabled()) throw Error("Workflows are off.");
         steps.start(run, step, deps.now(), thread);
         move.run(thread, run);
       }),
@@ -156,7 +159,7 @@ export function workflowRuns(db: Database, deps: Deps) {
     else {
       leave(run, step);
       // It would fail the same way at once, so it is not tried again.
-      if (!closed && one.get(run) && !refused.has(run))
+      if (!closed && deps.enabled() && one.get(run) && !refused.has(run))
         refused.set(run, `Step ${step}: ${work.failure.message}`);
     }
   });

@@ -1,0 +1,43 @@
+.pref-modal .labs-notice[role="alert"] {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  color: var(--fg);
+  background: color-mix(in srgb, #f59e0b 8%, var(--card));
+  border: 1px solid color-mix(in srgb, #f59e0b 38%, transparent);
+  border-radius: 12px;
+}
+.pref-modal .labs-notice > svg {
+  color: #e6a226;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  flex: none;
+}
+.pref-modal .labs-notice p {
+  margin-top: 4px;
+  font-size: 13px;
+}
+.pref-modal .labs-notice button {
+  margin-inline-start: auto;
+  padding: 4px;
+  color: var(--muted);
+}
+.pref-modal .labs-connect {
+  display: inline;
+  font: inherit;
+  color: inherit;
+  padding: 0;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+#pref-twoLineFolderRows {
+  border-top: 0;
+  border-inline-start: 2px solid var(--line);
+  padding: 8px 0 8px 12px;
+  margin: 0 16px 16px;
+}
+#pref-workflowSkippedRunsKept input {
+  width: 96px;
+}

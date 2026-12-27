@@ -27,6 +27,9 @@ export type SidebarPreferences = {
   timeFormat?: TimeFormat;
   autoSettleMerged?: boolean;
   autoSettleInactive?: boolean;
+  boringSidebarEnabled?: boolean;
+  threadGroupsEnabled?: boolean;
+  sidebarThreadGroupTint?: boolean;
   twoLineFolderRows?: boolean;
   sidebarRowLayout?: RowLayout;
 };

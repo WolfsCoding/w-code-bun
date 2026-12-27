@@ -21,6 +21,11 @@ await automation("workflows", passed, async (app) => {
       .filter({ hasText: "Step " + number });
 
   await row("Improve project search").waitFor();
+  await page.getByRole("complementary", {name: "Threads"}).waitFor();
+  await page.keyboard.press("Control+,");
+  await page.getByRole("button", {name:"Labs",exact:true}).click();
+  await page.getByRole("switch", {name:"Workflows",exact:true}).click();
+  await page.keyboard.press("Escape");
   await workflowsPage();
   await settings.getByText("No workflows", { exact: true }).waitFor();
   await shot("01-empty-dark");
@@ -68,7 +73,7 @@ await automation("workflows", passed, async (app) => {
   await status("Release check", "Runs when you start it");
   // It is not among the scheduled tasks.
   await app.tasksPage();
-  await settings.getByText("No scheduled tasks", { exact: true }).waitFor();
+  await settings.getByText("No scheduled tasks yet", { exact: true }).waitFor();
   await workflowsPage();
 
   // Each step starts when the one before it is done, with its own agent.
