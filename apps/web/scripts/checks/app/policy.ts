@@ -133,7 +133,7 @@ try {
 
   // A thread from before the policy keeps its agent and mode, and says why it cannot go on.
   const picker = page.getByRole("dialog", { name: "Choose model" });
-  await page.getByRole("button", { name: /GPT-6.3 Astra/ }).click();
+  await page.getByRole("button", { name: /6\.3 Astra/ }).click();
   await picker.getByRole("button", { name: "Codex: Orbit Labs does not allow this." }).waitFor();
   await picker.getByRole("button", { name: "Permissions: Full access" }).click();
   const modes = picker.getByRole("menu", { name: "Permissions" });

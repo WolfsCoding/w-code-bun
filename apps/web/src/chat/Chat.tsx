@@ -73,7 +73,7 @@ import {
   effortGlyph,
   effortLabel,
   effortsOf,
-  modelName,
+  composerModelName,
   stepEffort,
   threadEffort,
   threadModel,
@@ -1336,7 +1336,9 @@ export function Chat(props: ChatProps) {
                   <span className="clip chat-account">{accountLabel(accounts, t)}</span>
                 )}
                 <span className="clip" data-tip={context?.tip}>
-                  {several.length > 1 ? several.length + " models" : modelName(several[0] ?? t, live)}
+                  {several.length > 1
+                    ? several.length + " models"
+                    : composerModelName(several[0] ?? t, live)}
                 </span>
                 {effort &&
                   !several.length &&

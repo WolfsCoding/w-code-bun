@@ -48,6 +48,11 @@ export function modelName(thread: Runs, live: Live) {
   return model?.name ?? (id || names[thread.provider]);
 }
 
+export function composerModelName(thread: Runs, live: Live) {
+  const name = modelName(thread, live);
+  return /^gpt-/i.test(name) ? name.slice(4).replace(/^(\d+(?:\.\d+)?)-/, "$1 ") : name;
+}
+
 const effortNames: Record<string, string> = { xhigh: "Extra High" };
 export const effortLabel = (id: string) => effortNames[id] ?? id[0].toUpperCase() + id.slice(1);
 /** A model the CLI did not describe takes the three levels every model has. */

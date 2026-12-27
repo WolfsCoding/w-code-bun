@@ -94,7 +94,7 @@ try {
 
   // The trigger names the model and the level the CLI runs it at.
   await page.waitForFunction(
-    () => document.querySelector("button.model")?.textContent === "GPT-6.3-AstraMedium",
+    () => document.querySelector("button.model")?.textContent === "6.3 AstraMedium",
   );
   await capture("trigger");
 
@@ -130,7 +130,7 @@ try {
   // A level is one click, and the picker stays open.
   await effort.nth(2).click();
   assert.deepEqual(await checked(), ["High"]);
-  assert.equal(await trigger.textContent(), "GPT-6.3-AstraHigh");
+  assert.equal(await trigger.textContent(), "6.3 AstraHigh");
 
   // Claude folds its older models behind a toggle at the end of the list.
   await rail.getByRole("button", { name: "Claude Code" }).click();
@@ -174,7 +174,7 @@ try {
   await capture("search");
   await search.press("ArrowRight");
   await page.waitForFunction(() => document.activeElement?.getAttribute("role") === "radio");
-  assert.equal(await trigger.textContent(), "GPT-6-LunaMedium");
+  assert.equal(await trigger.textContent(), "6 LunaMedium");
   await search.fill("gemini");
   assert.equal(await picker.getByText("No models found", { exact: true }).count(), 1);
   await search.fill("");
@@ -223,7 +223,7 @@ try {
   await page.reload();
   await page.getByText("Add keyboard shortcuts", { exact: true }).click();
   await page.waitForFunction(
-    () => document.querySelector("button.model")?.textContent === "GPT-6.3-AstraMedium",
+    () => document.querySelector("button.model")?.textContent === "6.3 AstraMedium",
   );
   await trigger.click();
   assert.equal(

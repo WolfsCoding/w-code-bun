@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import {
+  composerModelName,
   effortGlyph,
   effortLabel,
   modelKey,
@@ -35,6 +36,14 @@ const all = (["codex", "claude"] as const).flatMap((provider) =>
 );
 const ids = (models: readonly Choice[]) => models.map((model) => model.id);
 const none = new Set<string>();
+
+test("the composer shortens GPT labels and keeps other model names intact", () => {
+  const thread = { provider: "codex" as const, model: "gpt-6.3-astra" };
+  const dashed = { codex: [{ id: thread.model, name: "GPT-6.3-Astra" }] };
+  expect(composerModelName(thread, dashed)).toBe("6.3 Astra");
+  expect(composerModelName(thread, live)).toBe("6.3 Astra");
+  expect(composerModelName({ ...thread, model: "custom-1" }, live)).toBe("custom-1");
+});
 
 test("a thread without a model runs the first one its CLI reports", () => {
   expect(threadModel({ provider: "claude", model: "" }, live).id).toBe("claude-opus-5-6");
