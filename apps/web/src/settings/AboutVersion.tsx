@@ -111,13 +111,13 @@ export function AboutVersion({ info, address }: { info: Info; address?: string }
   const ready = phase === "ready";
   const available = phase === "available";
   const action = ready
-    ? "Install"
+    ? "Restart now"
     : available
-      ? "Download"
+      ? "Install"
       : phase === "checking"
         ? "Checking…"
         : phase === "downloading"
-          ? "Downloading…"
+          ? "Installing…"
           : phase === "installing"
             ? "Restarting…"
             : update?.checkedAt && !offTrack && !error
@@ -147,7 +147,11 @@ export function AboutVersion({ info, address }: { info: Info; address?: string }
           </a>
         </>
       ) : ready || available ? (
-        "Update available."
+        ready ? (
+          "Update prepared. Restart to apply it."
+        ) : (
+          "Update available."
+        )
       ) : (
         "Current version of the application."
       ))
@@ -238,11 +242,11 @@ export function AboutVersion({ info, address }: { info: Info; address?: string }
         <ConfirmDialog
           close={() => confirm(undefined)}
           dialog={{
-            title: "Install update?",
-            description: `W Code will restart to install version ${install}. Open terminals will close.`,
-            confirmLabel: "Install",
+            title: "Restart to apply update?",
+            description: `W Code will restart to apply version ${install}. Open terminals will close.`,
+            confirmLabel: "Restart now",
             cancelLabel: "Cancel",
-            onConfirm: () => act("installUpdate"),
+            onConfirm: () => call("installUpdate", install),
           }}
         />
       )}

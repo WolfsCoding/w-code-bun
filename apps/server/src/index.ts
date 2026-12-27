@@ -2337,7 +2337,9 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
       await updates?.check();
       return updates?.state() ?? null;
     },
-    async installUpdate() {
+    async installUpdate(expectedVersion) {
+      if (expectedVersion && updates?.state().next !== expectedVersion)
+        throw Error("The update changed. Review the new version before restarting.");
       await updates?.install();
       return !!updates;
     },

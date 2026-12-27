@@ -53,6 +53,8 @@ type PopoverProps = Placement & {
   role?: "dialog" | "menu" | "listbox";
   initialFocus?: "surface" | "first" | "none";
   nested?: boolean;
+  onMouseEnter?: () => void;
+  onMouseLeave?: () => void;
 };
 
 export function Popover({
@@ -68,6 +70,8 @@ export function Popover({
   onKeyDown,
   initialFocus = "first",
   nested = false,
+  onMouseEnter,
+  onMouseLeave,
 }: PopoverProps) {
   const surface = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
@@ -122,6 +126,8 @@ export function Popover({
       ref={surface}
       id={id}
       popover="manual"
+      onMouseEnter={onMouseEnter}
+      onMouseLeave={onMouseLeave}
       role={role}
       aria-label={label}
       tabIndex={-1}

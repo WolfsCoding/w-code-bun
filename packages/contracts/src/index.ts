@@ -1209,7 +1209,7 @@ export type Methods = {
     reviewedVersion?: string,
   ) => { version: string; downloads?: string };
   /** Restarts the app into the downloaded release. Refused while an agent works. */
-  installUpdate: () => boolean;
+  installUpdate: (expectedVersion?: string) => boolean;
   /** Every turn's recorded usage, including turns of threads that are no longer listed. */
   usage: () => UsageRecord[];
   /** Usage of agents' sessions the app has no record of, as far as their logs were read. */

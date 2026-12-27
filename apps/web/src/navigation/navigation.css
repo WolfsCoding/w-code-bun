@@ -369,12 +369,12 @@ html.wc-maximized .workbench [data-window-action="maximize"] {
 .wc-pages:empty {
   display: none;
 }
-.threadbar .wc-pages button {
+.threadbar .wc-pages > button {
   width: 32px;
   height: 32px;
   padding: 0;
 }
-.threadbar .wc-pages button:not(:disabled):hover {
+.threadbar .wc-pages > button:not(:disabled):hover {
   background: var(--tb-hover);
 }
 .workbench .wc-pages svg.lunicon {

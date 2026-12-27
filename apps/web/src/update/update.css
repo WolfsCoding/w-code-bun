@@ -1,19 +1,153 @@
-.workbench .update-notice {
-  position: fixed;
-  bottom: 34px;
-  left: 52px;
-  width: 292px;
-  padding: 14px;
-}
-.update-notice p {
-  margin: 6px 0 12px;
+﻿.workbench .wc-pages .update-icon {
+  margin-left: auto;
+  border-radius: 50%;
+  flex: none;
   color: var(--muted);
+}
+.workbench .wc-pages .update-icon:not([data-status="idle"], [data-status="checking"]) {
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+  color: var(--fg);
+}
+.update-icon[aria-disabled="true"] {
+  cursor: default;
+}
+/* Scoped equivalents of the utility styles on T3 Code's status glyphs. */
+.update-icon span {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+.update-icon .size-4 {
+  width: 16px;
+  height: 16px;
+}
+.update-icon .size-8 {
+  width: 32px;
+  height: 32px;
+}
+.update-icon span span {
+  position: absolute;
+  border-radius: 100%;
+  background: currentColor;
+}
+.update-icon[data-status="available"] span span {
+  width: 6px;
+  height: 6px;
+  top: -2px;
+  right: -2px;
+  box-shadow: 0 0 0 2px var(--bg);
+}
+.update-icon[data-status="downloaded"] span span {
+  right: -4px;
+  bottom: -4px;
+  width: 10px;
+  height: 10px;
+  background: var(--fg);
+  color: var(--bg);
+}
+.update-icon .size-2 {
+  width: 8px;
+  height: 8px;
+}
+.update-icon .lucide-rotate-cw > path:first-child {
+  stroke-dasharray: 100;
+  stroke-dashoffset: -15;
+}
+.update-icon svg.absolute {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+.update-icon circle:first-child {
+  stroke: currentColor;
+  opacity: 0.22;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .update-icon circle + circle {
+    transition: stroke-dashoffset 300ms ease-out;
+  }
+  .update-icon .updating {
+    animation: update-spin 1s linear infinite;
+  }
+}
+@keyframes update-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.workbench .update-notice {
+  width: fit-content;
+  max-width: min(384px, calc(100vw - 32px));
+  max-height: calc(100vh - 16px);
+  overflow: auto;
+  padding: 10px 14px;
+}
+.update-notes {
+  text-align: left;
+  text-wrap: pretty;
   overflow-wrap: anywhere;
 }
-.update-notice .row {
-  justify-content: flex-end;
-  gap: 8px;
+.update-title {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
 }
-.update-notice button {
-  padding: 5px 12px;
+.update-version,
+.update-notice p {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+.update-history {
+  max-height: min(448px, calc(100vh - 104px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  font-size: 12px;
+  line-height: 20px;
+}
+.update-history:not(:empty) {
+  padding: 12px 0 4px;
+}
+.update-history section + section {
+  margin-top: 16px;
+}
+.update-history h3 {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.update-history ul {
+  margin: 0;
+  padding-left: 16px;
+}
+.update-history li {
+  list-style: disc;
+  color: color-mix(in srgb, var(--fg) 90%, transparent);
+}
+.update-history li + li {
+  margin-top: 6px;
+}
+.update-history a {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  margin-top: 4px;
+  color: var(--muted);
+  line-height: 16px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.update-history a:hover {
+  color: var(--fg);
+}
+.wc-confirm .update-notes {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--edge);
+}
+.wc-confirm .update-history {
+  max-height: 36vh;
 }

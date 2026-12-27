@@ -37,7 +37,7 @@ On desktop, **W Connect join requests** alerts you when a machine requests acces
 
 ## Updates
 
-A released copy looks for a new version every hour, downloads it and tells you. It installs when you choose **Restart now** or start the app the next time, and never while an agent works. **Settings → About** checks for updates, lets you review a release before downloading it, and installs it after confirmation. **Settings → Maintenance → Updates** controls automatic downloads. This repository names no update server, so a copy you build yourself does not look for updates.
+Windows installers come in **Stable** and **Nightly** channels. Extract the whole Setup ZIP and run the setup executable beside the `.installer` folder. Installed copies check GitHub Releases on startup and hourly. Hover over the update icon beside Usage at the bottom of the threadbar to read the changes in each new version. Click the download icon to prepare the update while you work. Click the restart icon to review the release notes again and choose **Restart now**. Restart waits for active agents. A ready update also installs at the next launch. **Settings > About** checks manually and switches tracks using the other installer. **Settings > Maintenance > Updates** controls background downloads, which are off by default. Development builds skip updates. See [building and publishing releases](docs/releases.md).
 
 ## Managed computers
 

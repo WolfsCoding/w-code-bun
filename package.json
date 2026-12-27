@@ -28,6 +28,7 @@
   "scripts": {
     "start": "bun apps/desktop/scripts/start.ts",
     "build": "bun apps/desktop/scripts/build.ts",
+    "release": "bun apps/desktop/scripts/packageRelease.ts",
     "build:web": "bun scripts/build.ts",
     "dev:web": "bun apps/web/scripts/dev.ts",
     "tsc": "bun scripts/tsc.ts",

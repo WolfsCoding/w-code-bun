@@ -3,14 +3,22 @@ import { macIconSet } from "./scripts/macIconSet";
 import { release } from "./src/release";
 
 const nightly = process.env.ELECTROBUN_BUILD_ENV === "canary";
+const preview = process.env.WCB_RELEASE_VERSION?.includes("-preview.");
 const icon = nightly ? "icons/nightly" : "icons/code";
 
 export default {
-  app: { name: "W Code Bun", identifier: "dev.wcode.bun", version: "0.1.0" },
-  release:
-    release.feed && release.publicKey
-      ? { updateAuthority: "direct", baseUrl: release.feed }
-      : { updateAuthority: "none" },
+  app: {
+    name: "W Code Bun",
+    identifier: preview ? "dev.wcode.bun.preview" : "dev.wcode.bun",
+    version: process.env.WCB_RELEASE_VERSION || "0.1.0",
+  },
+  release: preview
+    ? { updateAuthority: "none" }
+    : {
+        updateAuthority: "direct",
+        baseUrl: nightly ? release.nightlyFeed : release.feed,
+        generatePatch: false,
+      },
   runtime: { exitOnLastWindowClosed: true },
   scripts: { postBuild: "scripts/windowsProcessName.ts" },
   build: {

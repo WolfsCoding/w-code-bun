@@ -18,16 +18,24 @@ const feed = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
   async fetch(request) {
-    const name = new URL(request.url).pathname.slice(1);
+    // GitHub Releases redirects downloads to signed asset URLs.
+    const url = new URL(request.url);
+    if (!url.pathname.startsWith("/assets/"))
+      return Response.redirect(url.origin + "/assets" + url.pathname + "?download=1", 302);
+    const name = url.pathname.slice("/assets/".length);
     requests.push(name);
     const file = Bun.file(join(artifacts, name));
     return (await file.exists()) ? new Response(file) : new Response(null, { status: 404 });
   },
 });
 async function run(command: string[], options: { cwd?: string; env?: Record<string, string> } = {}) {
+  // A terminal inside W Code inherits its launcher and installation channel.
+  const env = { ...process.env, ...options.env };
+  delete env.ELECTROBUN_INSTALL_ROOT_NAME;
+  delete env.ELECTROBUN_LAUNCHER_PID;
   const child = Bun.spawn(command, {
     cwd: options.cwd,
-    env: { ...process.env, ...options.env },
+    env,
     stdout: "pipe",
     stderr: "pipe",
     timeout: 90_000,
@@ -105,7 +113,9 @@ try {
     });
     const result = Bun.file(join(profile, "result.json"));
     assert(await result.exists(), err);
-    return (await result.json()) as UpdateState;
+    const state = (await result.json()) as UpdateState;
+    assert(state, err);
+    return state;
   }
 
   // A feed that swaps the archive and its checksum passes Electrobun's own check, not W Code's.

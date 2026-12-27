@@ -2803,6 +2803,7 @@ export function Workbench({ info }: { info: Info }) {
                 back={() => view("Threads")}
                 hidden={preferences.hiddenNavigationEntries}
                 thread={!!s}
+                update={info.updates && <UpdateNotice />}
                 usage={tools.usage}
               />
             </Sidebar>
@@ -3389,7 +3390,6 @@ export function Workbench({ info }: { info: Info }) {
           threads={state.threads}
           current={page ? undefined : at}
         />
-        {info.updates && <UpdateNotice />}
         <ThemeCss controller={settings} />
         <Notices {...{ notices, shown }} asking={(id) => !!requests[id]?.length} open={openThread}>
           {info.desktop && info.connectAvailable && preferences.hostRequestNotificationsEnabled && (

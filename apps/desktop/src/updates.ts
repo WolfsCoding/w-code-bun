@@ -25,7 +25,7 @@ function failed() {
 export const openDesktopUpdates = Effect.fn("desktop.openUpdates")(function* (
   profile: string,
   running: () => number,
-  { feed, publicKey }: typeof release = release,
+  { feed, nightlyFeed, publicKey }: { feed: string; nightlyFeed?: string; publicKey: string } = release,
   allowNightly = true,
 ) {
   if (!feed || !publicKey) return;
@@ -44,8 +44,9 @@ export const openDesktopUpdates = Effect.fn("desktop.openUpdates")(function* (
       Effect.sync(() => console.error("This copy cannot install updates.", error)),
     ),
   );
-  if (!info || info.local.channel === "dev") return;
+  if (!info || info.local.channel === "dev" || info.local.updateAuthority === "none") return;
   const { local, folder } = info;
+  let percent: number | undefined;
   const native: NativeUpdater = {
     async check() {
       const { version, hash } = await Electrobun.checkForUpdate();
@@ -53,9 +54,19 @@ export const openDesktopUpdates = Effect.fn("desktop.openUpdates")(function* (
       return { version, hash };
     },
     async download() {
-      await Electrobun.downloadUpdate();
-      failed();
+      percent = undefined;
+      Electrobun.onStatusChange(({ status, details }) => {
+        if (status === "download-progress" && details?.totalBytes && details.bytesDownloaded != null)
+          percent = (100 * details.bytesDownloaded) / details.totalBytes;
+      });
+      try {
+        await Electrobun.downloadUpdate();
+        failed();
+      } finally {
+        Electrobun.onStatusChange(null);
+      }
     },
+    downloadPercent: () => percent,
     staged: () => readStaged(folder),
     discard: () => discardStaged(folder),
     async apply() {
@@ -79,6 +90,7 @@ export const openDesktopUpdates = Effect.fn("desktop.openUpdates")(function* (
       version: local.version,
     },
     feed,
+    nightlyFeed,
     publicKey,
     native,
     allowNightly,

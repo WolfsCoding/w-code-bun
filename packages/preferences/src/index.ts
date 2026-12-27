@@ -463,7 +463,7 @@ export const defaults: Preferences = {
   resumeAfterLimits: false,
   snoozeAfterLimits: false,
   compactIdleThreads: true,
-  autoUpdate: true,
+  autoUpdate: false,
   outsideUsage: true,
   modelPrices: {},
   usageHiddenModels: [],

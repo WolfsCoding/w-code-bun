@@ -15,7 +15,30 @@ import { repoPath } from "@w-code/testing/repo";
 const used = await fixture();
 const pair = generateKeyPairSync("ed25519");
 const app = { identifier: "test.app", channel: "stable", platform: "win", arch: "x64" };
-const release = { ...app, version: "0.2.0", hash: "abc", tarSha256: "f".repeat(64), tarSize: 12 };
+const changes = [
+  {
+    version: "0.2.0",
+    commits: [
+      { hash: "9f8e9422", subject: "Shorten GPT model labels in the composer" },
+      { hash: "b7d25282", subject: "Check types in seconds and run test files in parallel" },
+    ],
+  },
+  {
+    version: "0.1.1",
+    commits: [
+      { hash: "5e4e8a82", subject: "Center the new thread picker and fade scrollable menu edges" },
+    ],
+  },
+  { version: "0.1.0", commits: [{ hash: "6206dee7", subject: "Already installed" }] },
+];
+const release = {
+  ...app,
+  changes,
+  version: "0.2.0",
+  hash: "abc",
+  tarSha256: "f".repeat(64),
+  tarSize: 12,
+};
 let signed = signRelease(
   { ...release, version: "0.1.0" },
   pair.privateKey.export({ format: "pem", type: "pkcs8" }).toString(),
@@ -47,6 +70,7 @@ const updates = createUpdater({
   running: () => host.running,
   native: {
     check: async () => release,
+    downloadPercent: () => 37,
     async download() {
       await download.promise;
       staged = release;
@@ -93,7 +117,7 @@ try {
   };
   const settings = page.getByRole("dialog", { name: "Settings" });
   const row = settings.locator("#pref-update");
-  const notice = page.getByRole("region", { name: "Update" });
+  const notice = page.getByRole("dialog", { name: "Update release notes" });
   const about = async () => {
     await page.keyboard.press("Control+,");
     await settings.getByRole("button", { name: "About", exact: true }).click();
@@ -145,13 +169,38 @@ try {
   await row.getByRole("button", { name: "Check for Updates" }).click();
   await row.getByText("Update available.").waitFor();
   assert.equal(staged, undefined);
-  await row.getByRole("button", { name: "Download" }).click();
-  await row.getByRole("button", { name: "Downloading…" }).waitFor();
-  assert(await row.getByRole("button", { name: "Downloading…" }).isDisabled());
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => dispatchEvent(new Event("focus")));
+  const icon = page
+    .locator("#thread-sidebar")
+    .getByRole("button", { name: "Update 0.2.0 ready to download" });
+  await icon.hover();
+  await notice.waitFor();
+  assert.deepEqual(await notice.getByRole("heading").allTextContents(), [
+    "What's changed",
+    "Changes in 0.1.1",
+  ]);
+  assert.deepEqual(
+    await notice.locator("section").first().locator("li").allTextContents(),
+    changes[0].commits.map((c) => c.subject),
+  );
+  assert.equal(
+    await notice.getByRole("link").last().getAttribute("href"),
+    "https://github.com/WolfsCoding/w-code-bun/releases/tag/v0.1.1",
+  );
+  await notice.locator("section").last().getByText(changes[1].commits[0].subject).waitFor();
+  await shot("update-available");
+  await icon.click();
+  await notice.getByText("Downloading update (37%)").waitFor();
+  await shot("update-progress");
+  await page.keyboard.press("Escape");
+  await about();
+  await row.getByRole("button", { name: "Installing…" }).waitFor();
+  assert(await row.getByRole("button", { name: "Installing…" }).isDisabled());
   download.resolve();
-  await row.getByRole("button", { name: "Install" }).click();
+  await row.getByRole("button", { name: "Restart now" }).click();
   await page
-    .getByRole("alertdialog", { name: "Install update?" })
+    .getByRole("alertdialog", { name: "Restart to apply update?" })
     .getByRole("button", { name: "Cancel" })
     .click();
   assert.equal(installed, 0);
@@ -163,18 +212,25 @@ try {
   await page.getByLabel("Message agent").press("Enter");
   await agents(1);
   await page.evaluate(() => dispatchEvent(new Event("focus")));
+  const readyIcon = page.getByRole("button", { name: /Update 0.2.0 downloaded/ });
+  await page.mouse.move(650, 450);
+  await readyIcon.hover();
   await notice.getByText("1 agent is working. The update waits until it is done.").waitFor();
-  assert(await notice.getByRole("button", { name: "Restart now" }).isDisabled());
+  assert(await readyIcon.isDisabled());
   await assert.rejects(updates.install(), /An agent is working/);
   assert.equal(installed, 0);
   await shot("update-waits");
   agent.resolve();
   await agents(0);
   await page.evaluate(() => dispatchEvent(new Event("focus")));
-  await notice.getByText("It installs when you restart the app.").waitFor();
+  await page.locator(".update-icon[aria-disabled=false]").waitFor();
   await shot("update-ready");
-  await notice.getByRole("button", { name: "Restart now" }).click();
-  await notice.getByText("Restarting…").waitFor();
+  await readyIcon.click();
+  const confirm = page.getByRole("alertdialog", { name: "Install update 0.2.0 and restart W Code?" });
+  await confirm.getByText("Changes in 0.1.1").waitFor();
+  await shot("update-restart");
+  await confirm.getByRole("button", { name: "Restart now" }).click();
+  await page.getByRole("button", { name: "Restarting…" }).waitFor();
   assert.equal(installed, 1);
   restart.resolve();
   await page.goto("about:blank");

@@ -5,7 +5,9 @@
 import { createHash, generateKeyPairSync } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { releaseFile, signRelease } from "@w-code/update/release";
+import { readRelease, releaseFile, signRelease } from "@w-code/update/release";
+import { release as settings } from "../src/release";
+import { releaseHistory } from "./releaseHistory";
 
 const [command, ...paths] = process.argv.slice(2);
 if (command === "key" && paths.length === 1) {
@@ -26,7 +28,23 @@ if (command === "key" && paths.length === 1) {
     const tarSha256 = createHash("sha256").update(tar).digest("hex");
     if (checksum.hash !== hash || checksum.tarSha256 !== tarSha256 || checksum.tarSize !== tar.length)
       throw Error(artifact.file + " does not match its checksum file.");
+    const previous = process.env.WCB_PREVIOUS_RELEASE;
+    const history = process.env.WCB_RELEASE_VERSION
+      ? releaseHistory(
+          version,
+          previous
+            ? readRelease(JSON.parse(readFileSync(previous, "utf8")), settings.publicKey, {
+                identifier,
+                channel,
+                platform,
+                arch,
+                version,
+              })
+            : undefined,
+        )
+      : undefined;
     const release = {
+      ...history,
       identifier,
       channel,
       platform,

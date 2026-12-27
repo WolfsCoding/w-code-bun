@@ -1382,7 +1382,7 @@ export const autoUpdate: Field = {
   when: ({updates}) => !!updates,
   title: "Download updates automatically",
   description:
-    "Look for a new version every hour and download it in the background. It is installed when you restart W Code, never while an agent works.",
+    "W Code checks hourly. Download updates in the background and install on restart when agents are idle. Turn this off to download from the update icon.",
   terms: "upgrade release version",
 };
 

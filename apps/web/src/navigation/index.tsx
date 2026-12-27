@@ -276,6 +276,7 @@ export function PageLinks({
   hidden,
   back,
   thread,
+  update,
   usage,
 }: {
   page: Page | undefined;
@@ -284,6 +285,7 @@ export function PageLinks({
   hidden: readonly string[];
   /** Without a selected thread there is no project whose page could open. */
   thread: boolean;
+  update?: ReactNode;
   usage?: () => void;
 }) {
   return (
@@ -313,6 +315,7 @@ export function PageLinks({
           <Insights />
         </button>
       )}
+      {update}
     </nav>
   );
 }

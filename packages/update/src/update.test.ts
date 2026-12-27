@@ -224,16 +224,18 @@ test("the next start installs it once, and a failed try is not repeated", async 
   expect(applied).toHaveLength(2);
 });
 
-test("it looks by itself only while the setting allows it", async () => {
+test("hourly checks offer updates even when automatic downloads are off", async () => {
   const looks: boolean[] = [];
   const { promise, resolve } = Promise.withResolvers<void>();
-  const stop = start({ timing: { first: 1, every: 1 } }).start(() => {
+  const manual = start({ timing: { first: 1, every: 1 } });
+  const stop = manual.start(() => {
     looks.push(false);
     if (looks.length === 3) resolve();
     return false;
   });
   await promise;
   stop();
+  expect(manual.state().phase).toBe("available");
   expect(downloads).toBe(0);
 
   const downloaded = Promise.withResolvers<void>();
@@ -292,7 +294,14 @@ test("reviewing a track never applies a different native channel and policy can 
   const nightly = { ...next, channel: "canary", downloads: "https://example.test/nightly" };
   const request = async (url: string) =>
     Response.json(signRelease(url.endsWith(releaseFile(nightly)) ? nightly : next, publisher.private));
-  const updater = start({ request });
+  const nightlyFeed = "https://github.com/example/releases/download/update-feed";
+  const updater = start({
+    nightlyFeed,
+    request: async (url) => {
+      expect(url).toBe(nightlyFeed + "/" + releaseFile(nightly));
+      return request(url);
+    },
+  });
   expect(await updater.track("nightly", false)).toEqual({
     version: next.version,
     downloads: nightly.downloads,

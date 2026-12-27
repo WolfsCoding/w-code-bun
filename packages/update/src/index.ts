@@ -23,6 +23,7 @@ export type NativeUpdater = {
   /** Asks the feed for its newest build. */
   check: () => Promise<{ version: string; hash: string }>;
   download: () => Promise<void>;
+  downloadPercent?: () => number | undefined;
   /** The downloaded build that `apply` would install, with the digest of what was downloaded. */
   staged: () => StagedUpdate | undefined;
   discard: () => void;
@@ -34,6 +35,7 @@ export type UpdaterOptions = {
   allowNightly?: boolean;
   /** The folder on the web that holds the releases, without a slash at its end. */
   feed: string;
+  nightlyFeed?: string;
   publicKey: string;
   request?: (url: string, signal: AbortSignal) => Promise<Response>;
   native: NativeUpdater;
@@ -77,6 +79,12 @@ export function makeUpdater(options: UpdaterOptions) {
   const save = (saved: Saved) => attempt(() => writeFileSync(record, JSON.stringify(saved)));
   type Track = NonNullable<UpdateState["track"]>;
   const installedTrack: Track = installed.channel === "canary" ? "nightly" : "stable";
+  const changes = (release: Release) =>
+    release.changes?.filter(
+      ({ version }) =>
+        Bun.semver.order(version, installed.version) > 0 &&
+        Bun.semver.order(version, release.version) <= 0,
+    );
   const trackFile = record + ".track";
   let selected = installedTrack;
   try {
@@ -111,7 +119,7 @@ export function makeUpdater(options: UpdaterOptions) {
     Effect.tryPromise({
       try: async (signal) => {
         const response = await (options.request ?? request)(
-          `${feed}/${releaseFile(target(track))}`,
+          `${track === "nightly" ? (options.nightlyFeed ?? feed) : feed}/${releaseFile(target(track))}`,
           AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
         );
         if (!response.ok) throw Error(`The update server answered with ${response.status}.`);
@@ -133,7 +141,7 @@ export function makeUpdater(options: UpdaterOptions) {
       return yield* new UpdateError({
         message: "The update server offers a different release than the signed one.",
       });
-    state = { ...state, phase: "downloading", next: release.version };
+    state = { ...state, phase: "downloading", next: release.version, changes: changes(release) };
     yield* Effect.tryPromise({ try: () => native.download(), catch: failed });
     if (!same(yield* attempt(() => native.staged()), release)) {
       yield* attempt(() => native.discard());
@@ -163,7 +171,11 @@ export function makeUpdater(options: UpdaterOptions) {
         state = {
           version: installed.version,
           phase: "idle",
-          ...(channel !== installedTrack && { downloads: release.downloads, next: release.version }),
+          ...(channel !== installedTrack && {
+            downloads: release.downloads,
+            next: release.version,
+            changes: release.changes?.slice(0, 1),
+          }),
         };
       }
       return {
@@ -180,6 +192,7 @@ export function makeUpdater(options: UpdaterOptions) {
           version: installed.version,
           phase: "idle",
           downloads: release.downloads,
+          changes: release.changes?.slice(0, 1),
           next: release.version,
         };
         return;
@@ -198,6 +211,7 @@ export function makeUpdater(options: UpdaterOptions) {
           state = {
             version: installed.version,
             phase: "available",
+            changes: changes(release),
             next: release.version,
             checkedAt: yield* Clock.currentTimeMillis,
           };
@@ -208,6 +222,7 @@ export function makeUpdater(options: UpdaterOptions) {
       state = {
         ...state,
         phase: "ready",
+        changes: changes(release),
         next: release.version,
         checkedAt: yield* Clock.currentTimeMillis,
         error: undefined,
@@ -228,6 +243,7 @@ export function makeUpdater(options: UpdaterOptions) {
               ...state,
               phase: kept ? "ready" : previous.phase === "available" ? "available" : "idle",
               next: kept?.release.version ?? previous.next,
+              changes: kept ? changes(kept.release) : previous.changes,
               error: error.message,
             };
           }),
@@ -272,7 +288,7 @@ export function makeUpdater(options: UpdaterOptions) {
   const installAtStart = Effect.gen(function* () {
     const update = yield* ready;
     if (!update) return;
-    state = { ...state, phase: "ready", next: update.release.version };
+    state = { ...state, phase: "ready", next: update.release.version, changes: changes(update.release) };
     if (update.saved.attempted) {
       state.error = "The last try to install this update did not work.";
       return;
@@ -284,7 +300,7 @@ export function makeUpdater(options: UpdaterOptions) {
       Effect.gen(function* () {
         yield* delay(first);
         while (true) {
-          if (yield* attempt(automatic)) yield* check;
+          yield* runCheck(yield* attempt(automatic));
           yield* delay(every);
         }
       }),
@@ -296,6 +312,7 @@ export function makeUpdater(options: UpdaterOptions) {
       track: selected,
       installedTrack,
       running: running(),
+      ...(state.phase === "downloading" && { downloadPercent: native.downloadPercent?.() }),
     })),
     track,
     inspect: runCheck(false),

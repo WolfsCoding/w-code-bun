@@ -1,3 +1,4 @@
+import type { VersionChanges } from "@w-code/contracts/update";
 import { createPrivateKey, createPublicKey, sign, verify } from "node:crypto";
 
 /** What a release is, as its publisher signed it. */
@@ -13,6 +14,8 @@ export type Release = {
   tarSize: number;
   /** Publisher's installer page for changing native channels. */
   downloads?: string;
+  revision?: string;
+  changes?: VersionChanges[];
 };
 /** The published file. `release` is the exact text that was signed. */
 export type SignedRelease = { release: string; signature: string };

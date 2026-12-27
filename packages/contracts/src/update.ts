@@ -1,3 +1,9 @@
+export type VersionChanges = {
+  version: string;
+  releasedAt?: string;
+  commits: { hash: string; subject: string }[];
+};
+
 export type UpdateState = {
   /** The version that is running. */
   version: string;
@@ -7,6 +13,8 @@ export type UpdateState = {
   phase: "idle" | "available" | "checking" | "downloading" | "ready" | "installing";
   /** The version being downloaded, or ready to install. */
   next?: string;
+  changes?: VersionChanges[];
+  downloadPercent?: number;
   /** When the last look for a release worked. */
   checkedAt?: number;
   error?: string;

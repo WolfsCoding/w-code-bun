@@ -1,0 +1,194 @@
+﻿name: Release
+
+on:
+  push:
+    tags: ["v*.*.*", "!v*-nightly.*", "!v*-preview.*"]
+  schedule:
+    - cron: "8,38 * * * *"
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Release channel
+        default: preview
+        required: true
+        type: choice
+        options: [preview, stable, nightly]
+      version:
+        description: Stable version override (defaults to the latest nightly's base version)
+        type: string
+
+concurrency:
+  group: release-${{ (github.event_name == 'schedule' || inputs.channel == 'nightly') && 'nightly' || 'stable' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    if: github.repository == 'WolfsCoding/w-code-bun' && (github.event_name != 'schedule' || vars.PAUSE_NIGHTLY != 'true')
+    runs-on: ubuntu-latest
+    outputs:
+      channel: ${{ steps.plan.outputs.release_channel }}
+      ref: ${{ steps.plan.outputs.ref }}
+      tag: ${{ steps.plan.outputs.tag }}
+      name: ${{ steps.plan.outputs.name }}
+      version: ${{ steps.plan.outputs.version }}
+      previous: ${{ steps.plan.outputs.previous_tag }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - id: plan
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
+        env:
+          DISPATCH_CHANNEL: ${{ inputs.channel }}
+          DISPATCH_VERSION: ${{ inputs.version }}
+        with:
+          retries: 3
+          script: |
+            const { planRelease } = require('./.github/scripts/plan-release.cjs');
+            const plan = await planRelease({ github, context, core });
+            if (plan) for (const [key, value] of Object.entries(plan)) core.setOutput(key, value);
+
+  desktop:
+    name: Verify and build Windows x64
+    needs: preflight
+    if: needs.preflight.outputs.tag != ''
+    runs-on: windows-latest
+    timeout-minutes: 30
+    environment: ${{ needs.preflight.outputs.channel == 'preview' && 'preview' || 'releases' }}
+    env:
+      TRACK: ${{ needs.preflight.outputs.channel }}
+      VERSION: ${{ needs.preflight.outputs.version }}
+      PREVIOUS_TAG: ${{ needs.preflight.outputs.previous }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ needs.preflight.outputs.ref }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.3
+      - run: bun install --frozen-lockfile
+      - run: bun run --cwd apps/desktop devkit
+      - run: bun --bun tsc --noEmit
+      - run: bun test ./.github/scripts/ ./packages/update/ ./packages/preferences/ ./apps/desktop/scripts/releaseHistory.test.ts
+      - run: bun apps/desktop/scripts/checks/update-native.ts
+      - name: Fetch signed release history
+        if: env.PREVIOUS_TAG != '' && env.TRACK != 'preview'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $previous = Join-Path $env:RUNNER_TEMP "previous.json"
+          gh release download $env:PREVIOUS_TAG --pattern '*-win-x64-release.json' --output $previous
+          if ($LASTEXITCODE) { throw "Cannot retrieve prior manifest" }
+          "WCB_PREVIOUS_RELEASE=$previous" >> $env:GITHUB_ENV
+      - name: Build preview without the updater
+        if: env.TRACK == 'preview'
+        run: bun run release preview $env:VERSION
+      - name: Build installer and sign release
+        if: env.TRACK != 'preview'
+        env:
+          SIGNING_KEY: ${{ secrets.WCB_SIGNING_KEY_PEM }}
+        run: |
+          if (!$env:SIGNING_KEY) { throw "Missing WCB_SIGNING_KEY_PEM in releases environment" }
+          $env:WCB_SIGNING_KEY = Join-Path $env:RUNNER_TEMP "release.pem"
+          Set-Content -LiteralPath $env:WCB_SIGNING_KEY -Value $env:SIGNING_KEY -Encoding ascii
+          Remove-Item Env:SIGNING_KEY
+          try {
+            bun run release $env:TRACK $env:VERSION
+            if ($LASTEXITCODE) { throw "Release build failed" }
+          } finally {
+            Remove-Item -LiteralPath $env:WCB_SIGNING_KEY
+          }
+      - run: bun --bun playwright install chromium
+      - run: bun apps/web/scripts/checks/app/update.ts
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: windows
+          path: artifacts/releases/${{ env.TRACK }}/${{ env.VERSION }}/
+          if-no-files-found: error
+          compression-level: 0
+
+  release:
+    name: Publish complete release
+    needs: [preflight, desktop]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: windows
+          path: windows
+      - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_CHANNEL: ${{ needs.preflight.outputs.channel }}
+          RELEASE_TAG: ${{ needs.preflight.outputs.tag }}
+          RELEASE_NAME: ${{ needs.preflight.outputs.name }}
+          RELEASE_REF: ${{ needs.preflight.outputs.ref }}
+          PREVIOUS_TAG: ${{ needs.preflight.outputs.previous }}
+        with:
+          script: |
+            const { publishRelease } = require('./.github/scripts/publish-release.cjs');
+            const { assertNightlyOrder } = require('./.github/scripts/check-nightly-release.cjs');
+            const { releaseFiles } = require('./.github/scripts/plan-release.cjs');
+            const { RELEASE_CHANNEL: channel, RELEASE_TAG: tag, RELEASE_NAME: name, RELEASE_REF: target, PREVIOUS_TAG: previousTag } = process.env;
+            if (channel === 'nightly') await assertNightlyOrder({github, context, tag});
+            const files = releaseFiles({channel, tag, target});
+            await publishRelease({github, context, core, token: process.env.GH_TOKEN,
+              release: {channel, tag, target, name, previousTag, isPrerelease: channel !== 'stable',
+                files, notesFile: 'release-notes.md'}});
+
+  update_feed:
+    name: Check and repair Nightly updates
+    needs: [preflight, release]
+    if: "!cancelled() && github.repository == 'WolfsCoding/w-code-bun' && ((github.event_name == 'schedule' && vars.PAUSE_NIGHTLY != 'true') || needs.preflight.outputs.channel == 'nightly')"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - id: feed
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
+        with:
+          retries: 3
+          script: |
+            const { readNightlyUpdateFeed } = require('./.github/scripts/check-nightly-release.cjs');
+            const { tag, pointerTag } = await readNightlyUpdateFeed({ github, context });
+            if (tag && pointerTag !== tag) core.setOutput('tag', tag);
+      - name: Mirror the versioned Electrobun files and commit the pointer last
+        if: steps.feed.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.feed.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh release download "$RELEASE_TAG" --pattern 'canary-win-x64-*' --dir feed
+          cd feed
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" --jq '{tag_name, name, body}' > nightly.json
+          gh release view update-feed >/dev/null 2>&1 ||
+            gh release create update-feed --prerelease --latest=false --title "Update feed" --notes "Electrobun Nightly updates. Download installers from the versioned releases."
+          gh release upload update-feed *.tar.zst *-checksum.json *-update.json --clobber
+          gh release upload update-feed *-release.json --clobber
+          gh release upload update-feed nightly.json --clobber
+      - name: Verify the public pointer
+        if: steps.feed.outputs.tag != ''
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
+        env:
+          RELEASE_TAG: ${{ steps.feed.outputs.tag }}
+        with:
+          script: |
+            const { readNightlyPointer } = require('./.github/scripts/check-nightly-release.cjs');
+            await readNightlyPointer({ context, expectedTag: process.env.RELEASE_TAG });
