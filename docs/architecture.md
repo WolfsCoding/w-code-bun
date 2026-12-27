@@ -27,7 +27,7 @@ The repository is a Bun workspace with one lockfile. Each folder in `apps` and `
 | packages/devices | Android emulators and phones through adb, iOS simulators through simctl and serve-sim, and the device tools for agents |
 | packages/testing | Made-up projects, services and agents for the checks and tests |
 | apps/desktop/scripts | Build, start and release of the desktop app |
-| apps/web/scripts | Build, hot reload and translations. `web.ts` is the local browser entry point without the desktop shell |
+| apps/web/scripts | Build and hot reload. `web.ts` is the local browser entry point without the desktop shell |
 | scripts/checks in a workspace | Runs of the built app in a real browser or window. Most are in the workbench, one folder per area |
 
 ## Effect services and lifetimes
@@ -68,11 +68,9 @@ The workbench keeps what belongs to a thread keyed by thread: its panel, search 
 
 `savedSessions()` lists the conversations in the folders of Claude Code and Codex, without the sessions of W Code's own turns, and `readSession(provider, id)` turns one into messages. Both only read. A thread with `forkSession` names a session of another conversation in `sessionId`. Its next run copies that session, with `--fork-session` or `codex exec fork`, and the session event then replaces both fields. The copy takes the thread's permissions. A copied Codex session goes on counting from the original's total, so the original's total is what its first turn is measured against. `bun apps/server/scripts/checks/import-cli.ts` checks this with the installed CLIs and a fake model. A side chat is a thread with `side` and a `parent`, and its first run copies the parent's session the same way, which works while the parent is in the middle of a turn.
 
-## First start and languages
+## First start
 
 The `setup` table holds one mark. A database without a single table is a new profile and starts as not done. Any other one was used before and starts as done, so an update never shows the page. `init` reports it as `setup`, and `finishSetup()` or the first project ends it. `agentStatus()` asks `codex login status` and `claude auth status`. Only installed and signed in or not leaves the reader, never an account. The page's buttons run the same commands of `cliInfo` as Settings → Providers, through `useCliRun`.
-
-The English text of the interface is its own key. `t("Check again")` looks it up in `dist/i18n/<language>.json` and shows the English when there is no translation, so a new text needs no key file. `counted` picks a plural form and `rich` puts elements into a sentence. All three read the language of the moment and must be called while rendering. Tables such as the settings catalog and the command titles stay English and are translated where they are shown, and a settings search matches both. `bun apps/web/scripts/i18n.ts` reads the source and those tables and lists what each translation lacks. The setup page and Settings are translated. `bun apps/web/scripts/checks/settings/languages.ts` opens every page of Settings with each text in brackets, which shows a text that nobody passed to `t`.
 
 ## Updates
 

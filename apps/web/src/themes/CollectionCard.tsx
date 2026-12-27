@@ -4,7 +4,6 @@ import { type ThemeEntry, appearances, type Appearance, defaultTheme } from "@w-
 import { isLocked } from "@w-code/policy";
 import { Copy, PenLine, Trash2, Upload, Sun, Moon } from "@w-code/icons";
 import type { SettingsController } from "../settings/preferences";
-import { t } from "../i18n";
 import { Modal, DialogButton, DialogActions, Popover } from "../ui/dialogs";
 import { Circle } from "./Preview";
 
@@ -58,7 +57,7 @@ export function CollectionCard({
               <button
                 aria-pressed={active}
                 disabled={locked(mode)}
-                aria-label={mode === "light" ? t("Choose light variant") : t("Choose dark variant")}
+                aria-label={mode === "light" ? "Choose light variant" : "Choose dark variant"}
                 data-tip={item.name}
                 onClick={(e) =>
                   options.length === 1 ? apply(item, mode) : open({ anchor: e.currentTarget, mode })
@@ -108,34 +107,22 @@ export function CollectionCard({
         >
           <span className="clip">{name}</span>
         </button>
-        <button
-          data-tip
-          aria-label={t("Duplicate {name}", { name: current.name })}
-          onClick={() => duplicate(current)}
-        >
+        <button data-tip aria-label={`Duplicate ${current.name}`} onClick={() => duplicate(current)}>
           <Copy />
         </button>
-        <button
-          data-tip
-          aria-label={t("Edit {name}", { name: current.name })}
-          onClick={() => edit(current)}
-        >
+        <button data-tip aria-label={`Edit ${current.name}`} onClick={() => edit(current)}>
           <PenLine />
         </button>
-        <button
-          data-tip
-          aria-label={t("Export {name}", { name: current.name })}
-          onClick={() => exportTheme(current)}
-        >
+        <button data-tip aria-label={`Export ${current.name}`} onClick={() => exportTheme(current)}>
           <Upload />
         </button>
-        <button data-tip aria-label={t("Remove themes")} onClick={() => choose([])}>
+        <button data-tip aria-label="Remove themes" onClick={() => choose([])}>
           <Trash2 />
         </button>
       </div>
       {removing && (
-        <Modal label={t("Remove themes")} className="theme-remove" close={() => choose(undefined)}>
-          <h2>{t("Remove themes from {name}?", { name })}</h2>
+        <Modal label="Remove themes" className="theme-remove" close={() => choose(undefined)}>
+          <h2>{`Remove themes from ${name}?`}</h2>
           <div className="scroll">
             {variants.map((item) => (
               <label key={item.id}>
@@ -154,9 +141,9 @@ export function CollectionCard({
             ))}
           </div>
           <DialogActions>
-            <DialogButton onClick={() => choose(undefined)}>{t("Cancel")}</DialogButton>
+            <DialogButton onClick={() => choose(undefined)}>Cancel</DialogButton>
             <DialogButton disabled={!removing.length} onClick={() => remove(removing)}>
-              {t("Remove selected ({count})", { count: removing.length })}
+              {`Remove selected (${removing.length})`}
             </DialogButton>
           </DialogActions>
         </Modal>

@@ -594,7 +594,7 @@ const Row = memo(function Row({
     <time
       data-tip={
         usage &&
-        `${(usage.input + usage.output).toLocaleString()} tokens · ${usage.input.toLocaleString()} input · ${usage.output.toLocaleString()} output`
+        `${(usage.input + usage.output).toLocaleString("en-US")} tokens · ${usage.input.toLocaleString("en-US")} input · ${usage.output.toLocaleString("en-US")} output`
       }
     >
       {clock(at, preferences.timeFormat)}

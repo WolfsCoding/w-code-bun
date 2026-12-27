@@ -94,7 +94,7 @@ export function Grid({ head, rows, columns, label, summary, note }: Grid) {
       </div>
       <footer className="row preview-bar">
         {summary ??
-          `${total.toLocaleString()} ${total === 1 ? "row" : "rows"} · ${columns} ${columns === 1 ? "column" : "columns"}`}
+          `${total.toLocaleString("en-US")} ${total === 1 ? "row" : "rows"} · ${columns} ${columns === 1 ? "column" : "columns"}`}
         {note && " · " + note}
       </footer>
     </div>

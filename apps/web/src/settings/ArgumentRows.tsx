@@ -1,5 +1,4 @@
 import { X } from "@w-code/icons";
-import { t } from "../i18n";
 import { Button } from "../ui/Button";
 import { TextField } from "../ui/TextField";
 import "./providers.css";
@@ -25,7 +24,7 @@ export function ArgumentRows({
           <TextField
             size="sm"
             code
-            aria-label={t("Argument {number}", { number: i + 1 })}
+            aria-label={`Argument ${i + 1}`}
             placeholder={placeholder}
             autoComplete="off"
             spellCheck={false}
@@ -37,7 +36,7 @@ export function ArgumentRows({
             size="icon-sm"
             variant="danger"
             data-tip
-            aria-label={t("Remove argument {number}", { number: i + 1 })}
+            aria-label={`Remove argument ${i + 1}`}
             onClick={() => change(rows.toSpliced(i, 1), true)}
           >
             <X />

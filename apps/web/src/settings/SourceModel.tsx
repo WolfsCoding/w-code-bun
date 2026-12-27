@@ -12,7 +12,6 @@ import {
 } from "@w-code/preferences";
 import { useAccounts } from "../agents/accounts";
 import { call } from "../app/api";
-import { t } from "../i18n";
 import { Logo } from "../chat/Controls";
 import { modelName } from "../chat/models";
 import { useLiveModels } from "../chat/useModels";
@@ -69,7 +68,7 @@ export function SourceModel({
     : writer;
   const selection = selected && !isTextApi(selected) ? selected : undefined;
   const api = apis.find((item) => item.id === selected);
-  const label = t(guide ? "Review guide model" : "Source control writer model");
+  const label = guide ? "Review guide model" : "Source control writer model";
   const locked = guide
     ? (["guideProvider", "guideModel", "guideAccount", "guideEffort"] as const).some((key) =>
         isDecided(policy, key),
@@ -121,25 +120,25 @@ export function SourceModel({
             {selection && !mixed && <Logo id={selection.provider} />}
             <span className="clip">
               {mixed
-                ? t("Mixed")
+                ? "Mixed"
                 : selection
                   ? modelName(selection, live)
                   : api
                     ? api.label + " · " + api.model
-                    : t("Choose model")}
+                    : "Choose model"}
             </span>
             <ChevronDown />
           </button>
           {selection && !mixed && (
             <Select
-              label={label + " " + t("Reasoning effort")}
+              label={label + " " + "Reasoning effort"}
               disabled={locked}
               value={selection.effort}
               options={[
-                ["", t("Default effort")],
-                ["low", t("Low")],
-                ["medium", t("Medium")],
-                ["high", t("High")],
+                ["", "Default effort"],
+                ["low", "Low"],
+                ["medium", "Medium"],
+                ["high", "High"],
               ]}
               onChange={(effort) => save({ ...selection, effort: effort as ModelChoice["effort"] })}
             />
@@ -161,9 +160,9 @@ export function SourceModel({
         </div>
       )}
       <Switch
-        label={t(
-          guide ? "Use a separate review guide model" : "Use a separate source control writer model",
-        )}
+        label={
+          guide ? "Use a separate review guide model" : "Use a separate source control writer model"
+        }
         checked={!!selected && !mixed}
         disabled={locked || (!selected && !seed())}
         onChange={(enabled) => save(enabled ? seed() : null)}

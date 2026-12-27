@@ -2,7 +2,6 @@ import { useId, useState } from "react";
 import type { Project, ProjectAction } from "@w-code/contracts";
 import { configFile } from "@w-code/contracts/project";
 import { call } from "../app/api";
-import { rich, t } from "../i18n";
 import { DialogActions, DialogButton, Modal } from "../ui/dialogs";
 import { Group } from "../settings/Controls";
 import { useProjectConfig } from "./useProjectConfigs";
@@ -123,13 +122,12 @@ export function SharedActions({ project, own, showRoot }: Props) {
     setSaving(false);
   }
   return (
-    <Group title={t("Shared in {file}", { file: configFile })}>
+    <Group title={`Shared in ${configFile}`}>
       <div className="pref-row pj-line">
         <p>
-          {rich(
-            "This project’s {file} shares these commands. They run on this computer with your permissions, and only as approved here: a command whose text changes needs approval again.",
-            { file: <code>{configFile}</code> },
-          )}
+          This project’s <code>{configFile}</code> shares these commands. They run on this computer
+          with your permissions and only after you approve them here. If a command changes, you’ll
+          need to approve it again.
           {showRoot && <span className="pj-place clip">{root}</span>}
         </p>
       </div>
@@ -143,7 +141,7 @@ export function SharedActions({ project, own, showRoot }: Props) {
               <h3>
                 <span className="clip">{name}</span>
                 <small className="pj-tag" data-tone={allowed ? "positive" : "warning"}>
-                  {allowed ? t("Approved") : t("Needs approval")}
+                  {allowed ? "Approved" : "Needs approval"}
                 </small>
               </h3>
               {hints.length > 0 && <p>{hints.join(" · ")}</p>}
@@ -152,12 +150,10 @@ export function SharedActions({ project, own, showRoot }: Props) {
               <button
                 className={allowed ? "pj-quiet" : "pref-action"}
                 disabled={saving}
-                aria-label={
-                  allowed ? t("Revoke approval of {name}", { name }) : t("Approve {name}", { name })
-                }
+                aria-label={allowed ? `Revoke approval of ${name}` : `Approve ${name}`}
                 onClick={() => void save(action)}
               >
-                {allowed ? t("Revoke") : t("Approve")}
+                {allowed ? "Revoke" : "Approve"}
               </button>
             </div>
             <pre className="pj-command-text">{command}</pre>

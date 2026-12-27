@@ -4,16 +4,13 @@ import { Check, Copy, FolderPlus, RefreshCw, Smartphone } from "@w-code/icons";
 import type { CliAction, CliInfo, CliRun } from "@w-code/agents/clis";
 import { providerInfo } from "@w-code/agents/providers";
 import type { AgentStatus, Project } from "@w-code/contracts";
-import { languages, type Language } from "@w-code/preferences/languages";
 import { checkAccounts, useAccounts } from "../agents/accounts";
 import { CliOutput, useCliRun } from "../agents/CliOutput";
 import { call } from "../app/api";
 import { allowsProvider } from "@w-code/policy";
 import { forgetModels } from "../chat/useModels";
-import { counted, t } from "../i18n";
 import { usePolicy } from "../policy/Managed";
 import { ProjectIcon } from "../projects/ProjectIcon";
-import { Select } from "../ui/Select";
 import "./setup.css";
 
 const windows = navigator.platform.startsWith("Win");
@@ -34,7 +31,7 @@ function CommandLine({ command }: { command: string }) {
     <div className="setup-command">
       <code>{command}</code>
       <button
-        aria-label={t("Copy command: {command}", { command })}
+        aria-label={`Copy command: ${command}`}
         onClick={() =>
           navigator.clipboard.writeText(command).then(
             () => setCopied(true),
@@ -43,7 +40,7 @@ function CommandLine({ command }: { command: string }) {
         }
       >
         {copied ? <Check /> : <Copy />}
-        {copied ? t("Copied") : t("Copy")}
+        {copied ? "Copied" : "Copy"}
       </button>
     </div>
   );
@@ -68,16 +65,16 @@ function Agent({ id, state, info, run, busy, setUp, reply, stop }: AgentProps) {
   const next = ready(state) && state?.signedIn ? undefined : nextStep(info);
   const others = info?.actions.filter((action) => action.kind === "signIn" && action !== next) ?? [];
   const text = !state
-    ? t("Checking…")
+    ? "Checking…"
     : state.off
-      ? t("Turned off")
+      ? "Turned off"
       : !state.installed
-        ? t("Not installed")
+        ? "Not installed"
         : state.signedIn === undefined
-          ? t("Installed. Its sign-in could not be checked.")
+          ? "Installed. Its sign-in could not be checked."
           : state.signedIn
-            ? t("Installed and signed in")
-            : t("Installed, not signed in");
+            ? "Installed and signed in"
+            : "Installed, not signed in";
   return (
     <li className="setup-row" aria-label={name}>
       <img className="provider" alt="" src={`/${id}.svg`} />
@@ -93,18 +90,16 @@ function Agent({ id, state, info, run, busy, setUp, reply, stop }: AgentProps) {
             <p>
               {next.kind === "install"
                 ? windows
-                  ? t(
-                      "Set up runs this in PowerShell and then signs you in. You can also do it yourself.",
-                    )
-                  : t("Set up runs this in a shell and then signs you in. You can also do it yourself.")
-                : t("Sign in runs this and opens a page in your browser. You can also do it yourself.")}
+                  ? "Set up runs this in PowerShell and then signs you in. You can also do it yourself."
+                  : "Set up runs this in a shell and then signs you in. You can also do it yourself."
+                : "Sign in runs this and opens a page in your browser. You can also do it yourself."}
             </p>
             <CommandLine command={next.line ?? next.command} />
             {next.kind === "signIn" && others.length > 0 && (
               <p className="setup-others">
                 {others.map((action) => (
                   <button key={action.command} disabled={busy} onClick={() => setUp(action)}>
-                    {t(action.label)}
+                    {action.label}
                   </button>
                 ))}
               </p>
@@ -114,16 +109,16 @@ function Agent({ id, state, info, run, busy, setUp, reply, stop }: AgentProps) {
       </div>
       {running ? (
         <button className="setup-action" onClick={stop}>
-          {t("Stop")}
+          Stop
         </button>
       ) : state?.off ? (
         <button className="setup-action" onClick={() => setUp()}>
-          {t("Turn on")}
+          Turn on
         </button>
       ) : (
         next && (
           <button className="setup-action" disabled={busy} onClick={() => setUp(next)}>
-            {next.kind === "install" ? t("Set up") : t("Sign in")}
+            {next.kind === "install" ? "Set up" : "Sign in"}
           </button>
         )
       )}
@@ -132,8 +127,6 @@ function Agent({ id, state, info, run, busy, setUp, reply, stop }: AgentProps) {
 }
 
 type Props = {
-  language: "system" | Language;
-  setLanguage: (language: "system" | Language) => void;
   projects: Project[];
   addProject: () => void;
   openImport: () => void;
@@ -142,8 +135,6 @@ type Props = {
   report: (error: unknown) => void;
 };
 export function Setup({
-  language,
-  setLanguage,
   projects,
   addProject,
   openImport,
@@ -236,33 +227,24 @@ export function Setup({
     close();
   }
   return (
-    <section className="setup scroll" aria-label={t("Welcome")}>
+    <section className="setup scroll" aria-label="Welcome">
       <div className="setup-page">
         <header>
           <h1>
-            {count ? t("You’re set.") : t("Set up your agents.")}{" "}
+            {count ? "You’re set." : "Set up your agents."}{" "}
             <span>
               {count
-                ? counted(count, "{count} agent ready.", "{count} agents ready.")
-                : t("W Code runs the agents on this computer. One is enough to start.")}
+                ? `${count} agent${count === 1 ? "" : "s"} ready.`
+                : "W Code runs the agents on this computer. One is enough to start."}
             </span>
           </h1>
-          <Select
-            label={t("Language")}
-            value={language}
-            options={[
-              ["system", t("System language")] as const,
-              ...(Object.entries(languages) as [Language, string][]),
-            ]}
-            onChange={setLanguage}
-          />
         </header>
-        <section aria-label={t("Agents")}>
+        <section aria-label="Agents">
           <div className="setup-title">
-            <h2>{t("Agents")}</h2>
+            <h2>Agents</h2>
             <button disabled={busy || running} onClick={() => void check()}>
               <RefreshCw className={busy ? "spin" : ""} />
-              {t("Check again")}
+              Check again
             </button>
           </div>
           <ul>
@@ -280,13 +262,13 @@ export function Setup({
               />
             ))}
           </ul>
-          {cli.failure && <p role="alert">{t(cli.failure)}</p>}
+          {cli.failure && <p role="alert">{cli.failure}</p>}
         </section>
-        <section aria-label={t("Projects")}>
+        <section aria-label="Projects">
           <div className="setup-title">
-            <h2>{t("Projects")}</h2>
+            <h2>Projects</h2>
             <button disabled={running} onClick={openImport}>
-              {t("Import projects")}
+              Import projects
             </button>
           </div>
           <ul>
@@ -302,33 +284,33 @@ export function Setup({
             <li className="setup-row">
               <FolderPlus />
               <div>
-                <h3>{projects.length ? t("Add another project") : t("Add your first project")}</h3>
-                <p>{t("Open a folder, clone a repository or start a new project.")}</p>
+                <h3>{projects.length ? "Add another project" : "Add your first project"}</h3>
+                <p>Open a folder, clone a repository or start a new project.</p>
               </div>
               <button className="setup-action" onClick={addProject}>
-                {t("Add project…")}
+                Add project…
               </button>
             </li>
           </ul>
         </section>
         {connect && (
-          <section aria-label={t("Mobile app")}>
+          <section aria-label="Mobile app">
             <div className="setup-row">
               <Smartphone />
               <div>
-                <h3>{t("Mobile app")}</h3>
-                <p>{t("Connect to your server from your phone or tablet.")}</p>
+                <h3>Mobile app</h3>
+                <p>Connect to your server from your phone or tablet.</p>
               </div>
               <button className="setup-action" disabled={running} onClick={connect}>
-                {t("Set up your phone")}
+                Set up your phone
               </button>
             </div>
           </section>
         )}
         <footer>
-          <p>{t("You can open this page again under Settings → About.")}</p>
+          <p>You can open this page again under Settings → About.</p>
           <button className={count ? "setup-action setup-primary" : "setup-action"} onClick={start}>
-            {count ? t("Start") : t("Start without an agent")}
+            {count ? "Start" : "Start without an agent"}
           </button>
         </footer>
       </div>

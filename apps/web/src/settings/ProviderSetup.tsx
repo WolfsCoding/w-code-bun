@@ -3,7 +3,6 @@ import { providerInfo } from "@w-code/agents/providers";
 import type { CliAction, CliInfo, CliRun } from "@w-code/agents/clis";
 import type { ShownAccount } from "../agents/accounts";
 import { CliOutput } from "../agents/CliOutput";
-import { rich, t } from "../i18n";
 import { CommandLine } from "../ui/CommandLine";
 import { Button } from "../ui/Button";
 import { MenuButton } from "../ui/MenuButton";
@@ -48,7 +47,7 @@ export function ProviderSetup(props: SetupProps & { usingKey?: boolean }) {
   const signIns = actionsOf(info, "signIn");
   const signOut = actionOf(info, "signOut");
   const methods = signIns.map(({ label, command }) => ({
-    label: t(label),
+    label,
     action: () => start(command),
   }));
   const button = (
@@ -62,12 +61,12 @@ export function ProviderSetup(props: SetupProps & { usingKey?: boolean }) {
   );
   function control() {
     if (info?.signedIn) {
-      if (!signOut && signIns.length === 1) return button(signIns[0], t("Switch account"));
+      if (!signOut && signIns.length === 1) return button(signIns[0], "Switch account");
       const several = methods.length > 1;
       const leave: MenuItem[] = signOut
         ? [
             {
-              label: t("Sign out"),
+              label: "Sign out",
               action: () => start(signOut.command),
               destructive: true,
               separatorBefore: true,
@@ -78,11 +77,11 @@ export function ProviderSetup(props: SetupProps & { usingKey?: boolean }) {
         <MenuButton
           variant="outline"
           disabled={busy}
-          label={t("Manage account")}
-          header={several && <h4>{t("Switch account")}</h4>}
-          items={[...(several ? methods : [{ ...methods[0], label: t("Switch account") }]), ...leave]}
+          label="Manage account"
+          header={several && <h4>Switch account</h4>}
+          items={[...(several ? methods : [{ ...methods[0], label: "Switch account" }]), ...leave]}
         >
-          {t("Manage")}
+          Manage
           <ChevronDown />
         </MenuButton>
       );
@@ -91,14 +90,14 @@ export function ProviderSetup(props: SetupProps & { usingKey?: boolean }) {
     return (
       <>
         {/* The CLI may be signed in without saying so. */}
-        {signOut && info?.signedIn === undefined && button(signOut, t("Sign out"), "ghost")}
+        {signOut && info?.signedIn === undefined && button(signOut, "Sign out", "ghost")}
         {methods.length > 1 ? (
-          <MenuButton variant={variant} disabled={busy} label={t("Sign-in method")} items={methods}>
-            {t("Sign in")}
+          <MenuButton variant={variant} disabled={busy} label="Sign-in method" items={methods}>
+            Sign in
             <ChevronDown />
           </MenuButton>
         ) : (
-          button(signIns[0], t("Sign in"), variant)
+          button(signIns[0], "Sign in", variant)
         )}
       </>
     );
@@ -108,33 +107,35 @@ export function ProviderSetup(props: SetupProps & { usingKey?: boolean }) {
       {install && (
         <Row
           id="provider-install"
-          title={t("Installation")}
+          title="Installation"
           description={
             <>
-              {t("Not installed. Installing runs this command from {source}:", {
-                source: install.source,
-              })}{" "}
+              {`Not installed. Installing runs this command from ${install.source}:`}{" "}
               <CommandLine command={install.command} />
             </>
           }
         >
-          {button(install, t("Install {name}", { name }), "primary")}
+          {button(install, `Install ${name}`, "primary")}
         </Row>
       )}
       {!props.usingKey && signIns.length > 0 && (
         <Row
           id="provider-account"
-          title={account.managedCodex ? t("ChatGPT account") : t("Account")}
+          title={account.managedCodex ? "ChatGPT account" : "Account"}
           description={
-            info?.signedIn
-              ? info.user
-                ? rich("Signed in as {user}", {
-                    user: <Redacted label={t("Toggle account email visibility")} text={info.user} />,
-                  })
-                : t("Signed in.")
-              : info?.signedIn === false
-                ? t("Sign in to use it here.")
-                : t("{name} doesn't say whether you're signed in.", { name })
+            info?.signedIn ? (
+              info.user ? (
+                <>
+                  Signed in as <Redacted label="Toggle account email visibility" text={info.user} />
+                </>
+              ) : (
+                "Signed in."
+              )
+            ) : info?.signedIn === false ? (
+              "Sign in to use it here."
+            ) : (
+              `${name} doesn't say whether you're signed in.`
+            )
           }
         >
           {control()}
@@ -146,7 +147,7 @@ export function ProviderSetup(props: SetupProps & { usingKey?: boolean }) {
           {run && <CliOutput run={run} reply={reply} />}
           {run?.status === "running" && (
             <Button variant="outline" onClick={stop}>
-              {t("Cancel")}
+              Cancel
             </Button>
           )}
         </div>

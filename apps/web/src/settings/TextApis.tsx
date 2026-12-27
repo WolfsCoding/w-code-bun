@@ -2,7 +2,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { FlaskConical, LoaderCircle, Pencil, Plus, Trash2 } from "@w-code/icons";
 import type { TextApi, TextApiInput } from "@w-code/contracts";
-import { t } from "../i18n";
 import { call } from "../app/api";
 import { usePolicy } from "../policy/Managed";
 import { ConfirmDialog, DialogActions, DialogButton, Modal } from "../ui/dialogs";
@@ -44,9 +43,7 @@ function TextApiDialog({
     url: custom ? draft.url : url,
     key: draft.key.trim(),
   };
-  const title = saved
-    ? t("Change the model of {name}", { name: saved.label })
-    : t("Add a text generator");
+  const title = saved ? `Change the model of ${saved.label}` : "Add a text generator";
   async function work(state: "models" | "saving", task: () => Promise<void>) {
     if (busy) return;
     setBusy(state);
@@ -62,7 +59,7 @@ function TextApiDialog({
     work("models", async () => {
       const found = await call("textApiModels", saved?.id ?? input);
       setModels(found);
-      if (!found.length) throw Error(t("It lists no models. Enter the ID of one."));
+      if (!found.length) throw Error("It lists no models. Enter the ID of one.");
       // A small model is enough for these texts.
       if (!model) setModel(found.find((id) => /\b(haiku|mini|flash|nano)\b/i.test(id)) ?? found[0]);
     });
@@ -100,25 +97,23 @@ function TextApiDialog({
           <h2>{title}</h2>
           <p>
             {saved
-              ? t("The model answers a short message before it is saved.")
-              : t(
-                  "Writes thread titles, commit messages and other short texts without starting an agent. The model answers a short message before it is saved. The key is kept in this computer's credential store.",
-                )}
+              ? "The model answers a short message before it is saved."
+              : "Writes thread titles, commit messages and other short texts without starting an agent. The model answers a short message before it is saved. The key is kept in this computer's credential store."}
           </p>
         </div>
         <div className="pj-picker-body">
           {!saved && (
             <>
               <div className="st-field">
-                <span className="pj-picker-label">{t("Service")}</span>
+                <span className="pj-picker-label">Service</span>
                 <Select
-                  label={t("Service")}
+                  label="Service"
                   value={service}
                   options={[
                     ["openai", "OpenAI"],
                     ["anthropic", "Anthropic"],
                     ["openrouter", "OpenRouter"],
-                    ["custom", t("Custom (OpenAI-compatible)")],
+                    ["custom", "Custom (OpenAI-compatible)"],
                   ]}
                   onChange={(next) => {
                     choose(next);
@@ -130,20 +125,20 @@ function TextApiDialog({
                   }}
                 />
               </div>
-              {custom && field("url", t("Base URL"), "http://localhost:11434/v1")}
-              {field("key", custom ? t("API key (optional)") : t("API key"), "", "password")}
+              {custom && field("url", "Base URL", "http://localhost:11434/v1")}
+              {field("key", custom ? "API key (optional)" : "API key", "", "password")}
             </>
           )}
           <div className="st-field">
-            <span className="pj-picker-label">{t("Model")}</span>
+            <span className="pj-picker-label">Model</span>
             <div className="text-api-model">
               <SuggestInput
                 type="text"
-                label={t("Model")}
+                label="Model"
                 value={model}
                 suggestions={models}
                 maxLength={200}
-                placeholder={t("Model ID")}
+                placeholder="Model ID"
                 onValue={(next) => {
                   setProblem("");
                   setModel(next);
@@ -151,17 +146,17 @@ function TextApiDialog({
               />
               <button type="button" className="pref-action" aria-disabled={!!busy} onClick={showModels}>
                 {busy === "models" && <LoaderCircle className="spin" />}
-                {t("Show models")}
+                Show models
               </button>
             </div>
           </div>
-          {custom && !saved && field("label", t("Label (optional)"), t("The address's host name"))}
+          {custom && !saved && field("label", "Label (optional)", "The address's host name")}
           {problem && <p role="alert">{problem}</p>}
         </div>
         <DialogActions>
-          <DialogButton onClick={close}>{t("Cancel")}</DialogButton>
+          <DialogButton onClick={close}>Cancel</DialogButton>
           <DialogButton type="submit" variant="primary" aria-disabled={!!busy}>
-            {busy === "saving" ? t("Checking…") : saved ? t("Save") : t("Add generator")}
+            {busy === "saving" ? "Checking…" : saved ? "Save" : "Add generator"}
           </DialogButton>
         </DialogActions>
       </form>
@@ -186,7 +181,7 @@ function GeneratorModels({ api, close }: { api: TextApi; close: () => void }) {
       active = false;
     };
   }, [api.id, attempt]);
-  const title = t("Models for {name}", { name: api.label });
+  const title = `Models for ${api.label}`;
   const shown = models?.filter((model) => model.toLowerCase().includes(query.trim().toLowerCase()));
   return (
     <Modal label={title} className="wc-confirm pj-action st-dialog" close={close}>
@@ -196,15 +191,15 @@ function GeneratorModels({ api, close }: { api: TextApi; close: () => void }) {
       <div className="pj-picker-body">
         <TextField
           type="search"
-          aria-label={t("Search models")}
-          placeholder={t("Search models")}
+          aria-label="Search models"
+          placeholder="Search models"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
         />
         {failure ? (
           <p role="alert">{failure}</p>
         ) : !shown ? (
-          <p role="status">{t("Loading models…")}</p>
+          <p role="status">Loading models…</p>
         ) : shown.length ? (
           <ul className="provider-generator-models">
             {shown.map((model) => (
@@ -214,15 +209,15 @@ function GeneratorModels({ api, close }: { api: TextApi; close: () => void }) {
             ))}
           </ul>
         ) : (
-          <p role="status">{t("No models found")}</p>
+          <p role="status">No models found</p>
         )}
       </div>
       <DialogActions>
         <DialogButton disabled={!models && !failure} onClick={() => retry(attempt + 1)}>
-          {t("Refresh")}
+          Refresh
         </DialogButton>
         <DialogButton variant="primary" onClick={close}>
-          {t("Done")}
+          Done
         </DialogButton>
       </DialogActions>
     </Modal>
@@ -252,9 +247,9 @@ export function TextApis() {
   }, [off]);
   async function test({ id }: TextApi) {
     const say = (text: string) => setTests((now) => ({ ...now, [id]: text }));
-    say(t("Checking…"));
+    say("Checking…");
     await call("testTextApi", id).then(
-      () => say(t("Works")),
+      () => say("Works"),
       (error) => say(message(error)),
     );
   }
@@ -262,18 +257,16 @@ export function TextApis() {
   return (
     <>
       <Group
-        title={t("Text generators")}
-        description={t(
-          "Model APIs that write thread titles, commit messages, and other short text without starting a coding agent.",
-        )}
+        title="Text generators"
+        description="Model APIs that write thread titles, commit messages, and other short text without starting a coding agent."
         action={
           <Button id="pref-text-api-add" size="xs" variant="outline" onClick={() => edit("new")}>
             <Plus />
-            {t("Add generator")}
+            Add generator
           </Button>
         }
       >
-        {apis?.length === 0 && <Row id="text-api-empty" title={t("No text generators yet")} />}
+        {apis?.length === 0 && <Row id="text-api-empty" title="No text generators yet" />}
         {apis?.map((api) => (
           <Row
             key={api.id}
@@ -282,24 +275,16 @@ export function TextApis() {
             description={api.model + (tests[api.id] ? " · " + tests[api.id] : "")}
           >
             <button className="pref-action" onClick={() => browse(api)}>
-              {t("Show models")}
+              Show models
             </button>
             <button className="pref-action" onClick={() => void test(api)}>
               <FlaskConical />
-              {t("Test")}
+              Test
             </button>
-            <button
-              data-tip
-              aria-label={t("Change the model of {name}", { name: api.label })}
-              onClick={() => edit(api)}
-            >
+            <button data-tip aria-label={`Change the model of ${api.label}`} onClick={() => edit(api)}>
               <Pencil />
             </button>
-            <button
-              data-tip
-              aria-label={t("Remove {name}", { name: api.label })}
-              onClick={() => remove(api)}
-            >
+            <button data-tip aria-label={`Remove ${api.label}`} onClick={() => remove(api)}>
               <Trash2 />
             </button>
           </Row>
@@ -320,11 +305,10 @@ export function TextApis() {
       {removing && (
         <ConfirmDialog
           dialog={{
-            title: t("Remove {name}?", { name: removing.label }),
-            description: t(
+            title: `Remove ${removing.label}?`,
+            description:
               "Its saved key is deleted. Where it was chosen, the thread's provider writes the texts again.",
-            ),
-            confirmLabel: t("Remove generator"),
+            confirmLabel: "Remove generator",
             destructive: true,
             onConfirm: async () => setApis(await call("removeTextApi", removing.id)),
           }}

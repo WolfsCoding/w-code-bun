@@ -1,6 +1,5 @@
 import { Copy as CopyIcon } from "@w-code/icons";
 import { useCopy } from "../chat/reply/Copy";
-import { t } from "../i18n";
 import { Button } from "./Button";
 import "./controls.css";
 
@@ -14,7 +13,7 @@ export function CommandLine({ command }: { command: string }) {
         size="icon-xs"
         variant="muted"
         data-tip
-        aria-label={state ? t(state) : t("Copy command")}
+        aria-label={state ? state : "Copy command"}
         onClick={() => void copy(() => navigator.clipboard.writeText(command))}
       >
         {icon}

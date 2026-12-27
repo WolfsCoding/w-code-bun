@@ -3,7 +3,6 @@ import type { LabsSnapshot } from "@w-code/contracts";
 import { serverLabs, type ServerLab, type LabsPatch } from "@w-code/preferences";
 import { call } from "../app/api";
 import { Select } from "../ui/Select";
-import { t } from "../i18n";
 
 type Machine = { id: string; label: string; data?: LabsSnapshot; error?: string };
 export function serverSetting(id: string): id is ServerLab {
@@ -90,13 +89,13 @@ export function useLabsScope(linked: boolean, localFast: boolean) {
       <>
         {!!machines.length && (
           <div className="pref-scope">
-            {t("Apply server settings to")}
+            Apply server settings to
             <Select
-              label={t("Environment scope")}
+              label="Environment scope"
               value={selected}
               options={[
-                ["*", t("All environments")],
-                ["", t("Local")],
+                ["*", "All environments"],
+                ["", "Local"],
                 ...machines.map((m) => [m.id, m.label] as const),
               ]}
               onChange={(id) => {
@@ -115,7 +114,7 @@ export function useLabsScope(linked: boolean, localFast: boolean) {
             </p>
           ) : !m.data ? (
             <p key={m.id} role="status">
-              {m.label} · {t("Loading…")}
+              {m.label} · Loading…
             </p>
           ) : null,
         )}

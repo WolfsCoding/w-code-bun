@@ -15,7 +15,6 @@ import { hostChanges, runtime } from "../app/api";
 import { onChanges } from "../app/subscriptions";
 import { callEffect } from "../app/transport";
 import { reloadModels } from "../chat/useModels";
-import { t } from "../i18n";
 import type { Page } from "./catalog";
 
 export function withLegacyDefaults(
@@ -165,7 +164,7 @@ export function useSettings(
     // A theme, for example, is saved even when the policy decides which one is used.
     const open = Object.entries(patch).filter(([key]) => !isLocked(policy, key as keyof Preferences));
     if (policy && !open.length && Object.keys(patch).length)
-      return report(Error(t("Managed by {organization}", { organization: policy.organization })));
+      return report(Error(`Managed by ${policy.organization}`));
     patch = Object.fromEntries(open);
     const items: Write[] =
       scope === "device" ? [{ scope, patch }] : ids.map((project) => ({ scope, patch, project }));

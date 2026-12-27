@@ -5,7 +5,6 @@ import { request, type Environment, type Snapshot } from "./deviceRequests";
 import { resolvePreferences } from "@w-code/preferences";
 import { isDecided } from "@w-code/policy";
 import { call } from "../app/api";
-import { t } from "../i18n";
 import { Select } from "../ui/Select";
 import type { ControlProps } from "./Controls";
 import { ScopeBar, type ScopeBarProps } from "./ScopeBar";
@@ -90,7 +89,7 @@ export function DeviceEnvironments({
   if (!selected || selected === "*")
     members.push({
       id: "",
-      label: t("Local"),
+      label: "Local",
       readOnly,
       settings: localSettings,
       state,
@@ -140,11 +139,11 @@ export function DeviceEnvironments({
   }
   const machine = remotes.length ? (
     <Select
-      label={t("Environment scope")}
+      label="Environment scope"
       value={selected}
       options={[
-        ["*", t("All environments"), <Layers />],
-        ["", t("Local"), <Monitor />],
+        ["*", "All environments", <Layers />],
+        ["", "Local", <Monitor />],
         ...remotes.map((m) => [m.id, m.label, <Server />] as const),
       ]}
       onChange={(value) => {
@@ -159,17 +158,17 @@ export function DeviceEnvironments({
     <>
       {selected && selected !== "*" ? (
         <div className="pref-scope">
-          {t("Applying settings for")}
+          Applying settings for
           <Select
-            label={t("Project scope")}
+            label="Project scope"
             value={project}
             options={[
-              ["", t("All projects")],
+              ["", "All projects"],
               ...(remote?.projects ?? []).map((p) => [p.id, p.name] as const),
             ]}
             onChange={pick}
           />
-          {t("on")} {machine}
+          on {machine}
         </div>
       ) : bar.groups.length ? (
         <ScopeBar {...bar} machine={machine} />
@@ -184,7 +183,7 @@ export function DeviceEnvironments({
           </p>
         ) : !m.data ? (
           <p key={m.id} role="status">
-            {m.label} · {t("Loading…")}
+            {m.label} · Loading…
           </p>
         ) : null,
       )}

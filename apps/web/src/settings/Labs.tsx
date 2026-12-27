@@ -3,7 +3,6 @@ import { useState } from "react";
 import { TriangleAlert, X } from "@w-code/icons";
 import { isDecided } from "@w-code/policy";
 import { defaults, ranges } from "@w-code/preferences";
-import { t } from "../i18n";
 import { Switch } from "../ui/Switch";
 import { ManagedBy } from "../policy/Managed";
 import { Group, NumberInput, Row } from "./Controls";
@@ -39,7 +38,7 @@ export function Labs({ controller, context, connect, linked, readOnly }: Props) 
       await enableAlerts(notificationMode);
       controller.write("device", { notificationMode });
     } catch (e) {
-      warn(e instanceof Error ? t(e.message) : String(e));
+      warn(e instanceof Error ? e.message : String(e));
     } finally {
       request(false);
     }
@@ -50,11 +49,11 @@ export function Labs({ controller, context, connect, linked, readOnly }: Props) 
         <div role="alert" className="labs-notice">
           <TriangleAlert />
           <div>
-            <h3>{t("These are EXPERIMENTAL features.")}</h3>
-            <p>{t("Things here can break, change and disappear at any point")}</p>
+            <h3>These are EXPERIMENTAL features.</h3>
+            <p>Things here can break, change and disappear at any point</p>
           </div>
           <button
-            aria-label={t("Dismiss")}
+            aria-label="Dismiss"
             onClick={() => controller.write("device", { labsWarningAccepted: true })}
           >
             <X />
@@ -62,7 +61,7 @@ export function Labs({ controller, context, connect, linked, readOnly }: Props) 
         </div>
       )}
       {scope.bar}
-      <Group title={t("Beta")}>
+      <Group title="Beta">
         {labs.map((field) => {
           const { id } = field;
           if (field.when && !field.when({ ...context, fastCheckout: scope.fastCheckout })) return null;
@@ -86,7 +85,7 @@ export function Labs({ controller, context, connect, linked, readOnly }: Props) 
             (isDecided(policy, id) ||
               (guest && !prefs.guestSharingEnabled && policy?.limits.connect === false));
           const disabled = readOnly || managed || (server && scope.disabled(id));
-          const title = t(field.title);
+          const title = field.title;
           const reset =
             id === "workflowSkippedRunsKept" &&
             !disabled &&
@@ -100,22 +99,21 @@ export function Labs({ controller, context, connect, linked, readOnly }: Props) 
                 <>
                   {guest ? (
                     <>
-                      {t(
-                        "Share a thread with a guest who watches it live in a browser and sends messages you approve. Manage access in",
-                      )}{" "}
+                      Share a thread with a guest who watches it live in a browser and sends messages you
+                      approve. Manage access in{" "}
                       <button className="labs-connect" onClick={connect}>
-                        {t("Sharing & access")}
+                        {"Sharing & access"}
                       </button>
-                      . {t("Turning it off stops every guest link.")}
+                      . Turning it off stops every guest link.
                     </>
                   ) : (
-                    t(field.description)
+                    field.description
                   )}
                   {managed && policy && <ManagedBy policy={policy} />}
                   {id === "closeToTray" && error && <span role="alert">{error}</span>}
                 </>
               }
-              resetLabel={t("Reset skipped runs kept to default")}
+              resetLabel="Reset skipped runs kept to default"
               reset={reset ? () => save(null) : undefined}
             >
               {id === "closeToTray" &&
@@ -126,7 +124,7 @@ export function Labs({ controller, context, connect, linked, readOnly }: Props) 
                     disabled={requesting || isDecided(policy, "notificationMode")}
                     onClick={notify}
                   >
-                    {t("Turn on notifications")}
+                    Turn on notifications
                   </button>
                 )}
               {field.kind === "switch" && (
@@ -140,7 +138,7 @@ export function Labs({ controller, context, connect, linked, readOnly }: Props) 
               )}
               {id === "workflowSkippedRunsKept" &&
                 (disabled ? (
-                  <span>{mixed ? t("Mixed") : prefs[id]}</span>
+                  <span>{mixed ? "Mixed" : prefs[id]}</span>
                 ) : (
                   <NumberInput
                     label={title}

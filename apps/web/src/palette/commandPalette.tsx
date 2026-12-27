@@ -5,7 +5,6 @@ import { isLocked } from "@w-code/policy";
 import { library, modesOf } from "@w-code/themes";
 import { callIn } from "../app/api";
 import { age, isListed, titleOf } from "../app/state";
-import { numbered, t } from "../i18n";
 import { ProjectIcon } from "../projects/ProjectIcon";
 import { searchItems, sections, type Context } from "../settings/catalog";
 import type { SettingsController } from "../settings/preferences";
@@ -87,19 +86,18 @@ function settingEntries({ settings, info }: Options): Entry[] {
     .filter(({ when }) => when?.(context) ?? true)
     .map(({ page, id, title, texts = [], terms = "" }) => {
       const Icon = sections[page];
-      const shown = numbered(title);
       // A hotkey is named like the command it runs, which is listed on its own.
       const weight = page === "Keybindings" ? 0.6 : 1;
       return {
         fields: [
-          { text: shown, weight },
-          { text: t(page), weight: 0.5 },
-          { text: [title, ...texts, ...texts.map(numbered)].join(" "), weight: 0.3, hidden: true },
+          { text: title, weight },
+          { text: page, weight: 0.5 },
+          { text: texts.join(" "), weight: 0.3, hidden: true },
           { text: terms, weight: 0.4, hidden: true },
         ],
         pick: {
-          label: shown,
-          description: t(page),
+          label: title,
+          description: page,
           icon: <Icon />,
           open: () => settings.openPage(page, undefined, id),
         },

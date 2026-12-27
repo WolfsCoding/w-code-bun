@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { X } from "@w-code/icons";
 import { setKeymap } from "@w-code/preferences/keys";
 import { call } from "../app/api";
-import { useLanguage } from "../i18n";
 import { PreferencesContext } from "../settings/context";
 import { appearance } from "../settings/look";
 import { paletteVars } from "../themes/palette";
@@ -57,7 +56,6 @@ export function PageWindow({ thread }: { thread: string }) {
     document.title = title;
     void call("windowTitle", title, windowName(thread));
   }, [title, thread]);
-  useLanguage(view?.preferences.language ?? "system", console.error);
   if (!view) return null;
   const { preferences, look, desktop } = view;
   setKeymap(preferences.bindings, () => ({ isDesktop: desktop, threadOpen: true }));

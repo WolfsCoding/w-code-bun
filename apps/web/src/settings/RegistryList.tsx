@@ -3,7 +3,6 @@ import { Blocks, ChevronDown, ExternalLink, LoaderCircle } from "@w-code/icons";
 import { searchRegistry, type RegistryAgent } from "@w-code/agents/registry";
 import { checkAccounts } from "../agents/accounts";
 import { call } from "../app/api";
-import { t } from "../i18n";
 import { Alert } from "../ui/Alert";
 import { Button } from "../ui/Button";
 import { MenuButton } from "../ui/MenuButton";
@@ -60,28 +59,28 @@ export function RegistryList({ choose, manual, onAgents }: Props) {
   }, [agents, onAgents]);
   const shown = agents && searchRegistry(agents, query);
   return (
-    <section className="registry" aria-label={t("ACP Registry")}>
+    <section className="registry" aria-label="ACP Registry">
       <div className="registry-heading">
         <div>
-          <h3>{t("More agents")}</h3>
-          <p>{t("Agents from the ACP Registry, an open list of coding agents.")}</p>
+          <h3>More agents</h3>
+          <p>Agents from the ACP Registry, an open list of coding agents.</p>
         </div>
         <MenuButton
           variant="outline"
-          label={t("Set up manually")}
+          label="Set up manually"
           items={[
-            { label: t("Run a local command"), action: () => manual("command") },
-            { label: t("Enter a registry ID"), action: () => manual("agentId") },
+            { label: "Run a local command", action: () => manual("command") },
+            { label: "Enter a registry ID", action: () => manual("agentId") },
           ]}
         >
-          {t("Set up manually")}
+          Set up manually
           <ChevronDown />
         </MenuButton>
       </div>
       <SearchField
         role="searchbox"
-        aria-label={t("Search ACP Registry")}
-        placeholder={t("Search agents…")}
+        aria-label="Search ACP Registry"
+        placeholder="Search agents…"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={(e) => {
@@ -99,28 +98,28 @@ export function RegistryList({ choose, manual, onAgents }: Props) {
           action={
             !agents && (
               <Button size="xs" variant="outline" onClick={() => void load()}>
-                {t("Try again")}
+                Try again
               </Button>
             )
           }
         >
-          {t(failure)}
+          {failure}
         </Alert>
       )}
       {!shown && !failure && (
         <p className="registry-loading" role="status">
           <LoaderCircle className="spin" />
-          {t("Loading agents…")}
+          Loading agents…
         </p>
       )}
       {shown && !shown.length && (
         <div className="registry-empty" role="status">
-          <strong>{t("No compatible agents found")}</strong>
-          <span>{t("Try a broader search.")}</span>
+          <strong>No compatible agents found</strong>
+          <span>Try a broader search.</span>
         </div>
       )}
       {!!shown?.length && (
-        <ul aria-label={t("Agents")}>
+        <ul aria-label="Agents">
           {shown.map((agent) => (
             <li key={agent.id}>
               {agent.icon ? <img alt="" src={agent.icon} /> : <Blocks />}
@@ -134,7 +133,7 @@ export function RegistryList({ choose, manual, onAgents }: Props) {
                 {agent.about && (
                   <a
                     data-tip
-                    aria-label={t("About {name}", { name: agent.name })}
+                    aria-label={`About ${agent.name}`}
                     href={agent.about}
                     target="_blank"
                     rel="noopener noreferrer"
@@ -143,20 +142,16 @@ export function RegistryList({ choose, manual, onAgents }: Props) {
                   </a>
                 )}
                 {agent.added ? (
-                  <small>{t("Added")}</small>
+                  <small>Added</small>
                 ) : (
                   <Button
                     variant="outline"
-                    aria-label={
-                      agent.adding
-                        ? t("Downloading {name}", { name: agent.name })
-                        : t("Choose {name}", { name: agent.name })
-                    }
+                    aria-label={agent.adding ? `Downloading ${agent.name}` : `Choose ${agent.name}`}
                     disabled={agent.adding}
                     onClick={() => choose(agent)}
                   >
                     {agent.adding && <LoaderCircle className="spin" />}
-                    {agent.adding ? t("Downloading…") : t("Choose")}
+                    {agent.adding ? "Downloading…" : "Choose"}
                   </Button>
                 )}
               </span>

@@ -6,7 +6,6 @@ import { codeHosts, services, type ForgeAccount } from "@w-code/forges/services"
 import { resolvePreferences } from "@w-code/preferences";
 import { isDecided } from "@w-code/policy";
 import { call } from "../app/api";
-import { t } from "../i18n";
 import { Switch } from "../ui/Switch";
 import { Group, Row } from "./Controls";
 import { GitIcon, JujutsuIcon } from "./VcsIcons";
@@ -73,7 +72,7 @@ function DiscoveryRow({
       mark={
         <>
           {version && <code className="sc-version">{version}</code>}
-          {badge && <span className={"sc-badge" + (kind === "jj" ? " sc-soon" : "")}>{t(badge)}</span>}
+          {badge && <span className={"sc-badge" + (kind === "jj" ? " sc-soon" : "")}>{badge}</span>}
         </>
       }
       below={expanded && children ? <div className="sc-details">{children}</div> : undefined}
@@ -82,7 +81,7 @@ function DiscoveryRow({
         <button
           className="sc-toggle"
           aria-expanded={expanded}
-          aria-label={t("Toggle {label} details", { label: title })}
+          aria-label={`Toggle ${title} details`}
           onClick={() => toggle(!expanded)}
         >
           <ChevronDown />
@@ -137,30 +136,25 @@ export function SourceControl({
     document.getElementById("pref-" + target)?.scrollIntoView({ block: "center" });
   }, [!!scan, target]);
   const action = (
-    <button
-      data-tip
-      disabled={busy}
-      aria-label={t("Rescan Git and hosting integrations")}
-      onClick={refresh}
-    >
+    <button data-tip disabled={busy} aria-label="Rescan Git and hosting integrations" onClick={refresh}>
       <RefreshCw className={busy ? "spin" : ""} />
     </button>
   );
   if (!scan)
     return error ? (
-      <Group title={t("Server environment")} action={action}>
+      <Group title="Server environment" action={action}>
         <div className="pref-empty">
-          <h3>{t("Could not scan the server environment")}</h3>
+          <h3>Could not scan the server environment</h3>
           <p role="alert">{error}</p>
           <button className="pref-action" onClick={refresh}>
-            {t("Scan")}
+            Scan
           </button>
         </div>
       </Group>
     ) : (
       <>
         {["Version Control", "Source control providers", "Issue trackers"].map((title, i) => (
-          <Group key={title} title={t(title)} action={i === 0 ? action : null}>
+          <Group key={title} title={title} action={i === 0 ? action : null}>
             <div className="sc-loading" />
             <div className="sc-loading" />
           </Group>
@@ -176,20 +170,20 @@ export function SourceControl({
     (hub?.disabled ? undefined : status.account) ?? enabled?.saved ?? enabled?.chosen ?? enabled?.active;
   return (
     <>
-      <Group title={t("Version Control")} action={action}>
+      <Group title="Version Control" action={action}>
         <DiscoveryRow
           id="git"
           kind="git"
           title="Git"
           version={status.git}
           active={!!status.git}
-          summary={t(
+          summary={
             status.git
               ? "Available"
-              : "Not available on this server: Install Git to use source control and worktrees.",
-          )}
+              : "Not available on this server: Install Git to use source control and worktrees."
+          }
           control={
-            <Switch disabled checked={!!status.git} onChange={() => {}} label={t("Git availability")} />
+            <Switch disabled checked={!!status.git} onChange={() => {}} label="Git availability" />
           }
         />
         <DiscoveryRow
@@ -199,11 +193,11 @@ export function SourceControl({
           version={status.jj}
           active={false}
           badge="Coming Soon"
-          summary={t("Support for Jujutsu is coming soon.")}
+          summary="Support for Jujutsu is coming soon."
         />
         {error && <p role="alert">{error}</p>}
       </Group>
-      <Group title={t("Source control providers")}>
+      <Group title="Source control providers">
         {codeHosts.map((kind) => {
           const id =
             kind === "github" ? "github" : kind === "origin" ? "cursor-origin" : "forge-" + kind;
@@ -235,17 +229,17 @@ export function SourceControl({
               summary={
                 login ? (
                   <>
-                    {t("Authenticated as")} <Masked value={login} />
+                    Authenticated as <Masked value={login} />
                     {mine.length > 1 && " · +" + (mine.length - 1)}
                   </>
                 ) : (
-                  t(hint)
+                  hint
                 )
               }
               control={
-                <span data-tip={t("Offer when adding or publishing a project")}>
+                <span data-tip="Offer when adding or publishing a project">
                   <Switch
-                    label={t("Offer {label} when adding or publishing a project", { label: title })}
+                    label={`Offer ${title} when adding or publishing a project`}
                     checked={offered[kind] ?? kind === "github"}
                     disabled={isDecided(controller.stored.policy, "offeredSourceControlProviders")}
                     onChange={(enabled) =>
@@ -266,7 +260,7 @@ export function SourceControl({
           );
         })}
       </Group>
-      <Group title={t("Issue trackers")}>
+      <Group title="Issue trackers">
         {(["linear", "jira"] as const).map((kind) => {
           const mine = accounts.filter((item) => item.service === kind);
           const id = "forge-" + kind;
@@ -294,12 +288,10 @@ export function SourceControl({
                         noun +
                         " to list its issues."}
                   </>
+                ) : kind === "linear" ? (
+                  "Not connected. Add your personal API key to list its issues."
                 ) : (
-                  t(
-                    kind === "linear"
-                      ? "Not connected. Add your personal API key to list its issues."
-                      : "Not connected. Add your API token to list its issues.",
-                  )
+                  "Not connected. Add your API token to list its issues."
                 )
               }
             >

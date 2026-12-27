@@ -14,7 +14,6 @@ import {
   type ThemeEntry,
 } from "@w-code/themes";
 import { isLocked } from "@w-code/policy";
-import { t } from "../i18n";
 import { ManagedBy } from "../policy/Managed";
 import { serializeTheme, type ImportedTheme } from "@w-code/themes/files";
 import { ConfirmDialog } from "../ui/dialogs";
@@ -71,15 +70,13 @@ export function ThemeSection({
     controller.tryCss(theme.css && theme[appearance] ? theme.id : undefined);
     const modes = modesOf(theme);
     const { name } = theme;
-    const saved = Object.hasOwn(customThemes, theme.id)
-      ? t("{name} updated.", { name })
-      : t("{name} added.", { name });
+    const saved = Object.hasOwn(customThemes, theme.id) ? `${name} updated.` : `${name} added.`;
     const use =
       modes.length > 1
-        ? t("It is now your light and dark theme.")
+        ? "It is now your light and dark theme."
         : modes[0] === "light"
-          ? t("It is now your light theme.")
-          : t("It is now your dark theme.");
+          ? "It is now your light theme."
+          : "It is now your dark theme.";
     setStatus(saved + " " + use);
   }
   function save(imported: ImportedTheme, id = freeId(imported.name, customThemes)) {
@@ -96,12 +93,12 @@ export function ThemeSection({
     }
     if (Object.keys(customThemes).length + themes.length > maxCustomThemes) {
       close();
-      setStatus(t("The library can hold up to {count} custom themes.", { count: maxCustomThemes }));
+      setStatus(`The library can hold up to ${maxCustomThemes} custom themes.`);
       return;
     }
     write("device", { customThemes: additions, ...activate });
     close();
-    setStatus(t("{count} themes added.", { count: themes.length }));
+    setStatus(`${themes.length} themes added.`);
   }
   function remove(theme: ThemeEntry) {
     const reset = appearances.filter((half) => preferences[`${half}Theme`] === theme.id);
@@ -109,7 +106,7 @@ export function ThemeSection({
       customThemes: { [theme.id]: null },
       ...Object.fromEntries(reset.map((half) => [`${half}Theme`, defaultTheme[half]])),
     });
-    setStatus(t("{name} removed.", { name: theme.name }));
+    setStatus(`${theme.name} removed.`);
   }
   async function exportTheme(theme: ThemeEntry) {
     const text = serializeTheme(theme);
@@ -117,9 +114,9 @@ export function ThemeSection({
     if (!desktop) return download(theme.id + ".json", text);
     try {
       await navigator.clipboard.writeText(text);
-      setStatus(t("{name} copied as JSON.", { name: theme.name }));
+      setStatus(`${theme.name} copied as JSON.`);
     } catch (error) {
-      setStatus(t("Could not copy the theme.") + " " + String(error));
+      setStatus("Could not copy the theme." + " " + String(error));
     }
   }
   const other = appearance === "light" ? "dark" : "light";
@@ -136,8 +133,8 @@ export function ThemeSection({
       },
     });
   const half = (value: Appearance) => chosen[value][value]!;
-  const labels = { system: t("System"), light: t("Light"), dark: t("Dark") };
-  const only = { light: t("Use for light mode only"), dark: t("Use for dark mode only") };
+  const labels = { system: "System", light: "Light", dark: "Dark" };
+  const only = { light: "Use for light mode only", dark: "Use for dark mode only" };
   const { policy } = controller.stored;
   const managed = policy &&
     (["mode", "lightTheme", "darkTheme"] as const).some((key) => isLocked(policy, key)) && (
@@ -149,10 +146,10 @@ export function ThemeSection({
     <>
       <section id="pref-mode" tabIndex={-1}>
         <div className="pref-heading">
-          <h2>{t("Color scheme")}</h2>
+          <h2>Color scheme</h2>
           {managed}
         </div>
-        <div className="theme-modes" aria-label={t("Appearance mode")} role="group">
+        <div className="theme-modes" aria-label="Appearance mode" role="group">
           {(["system", "light", "dark"] as const).map((value) => (
             <button
               key={value}
@@ -168,15 +165,15 @@ export function ThemeSection({
       </section>
       <section id="pref-darkTheme" tabIndex={-1}>
         <div className="pref-heading theme-heading">
-          <h2>{t("Themes")}</h2>
+          <h2>Themes</h2>
           <p role="status">{status}</p>
           <button className="pref-action" onClick={create}>
             <Paintbrush />
-            {t("Create theme")}
+            Create theme
           </button>
           <button className="pref-action" onClick={() => show({ kind: "import" })}>
             <Plus />
-            {t("Add theme")}
+            Add theme
           </button>
         </div>
         <div className="theme-library">
@@ -192,7 +189,7 @@ export function ThemeSection({
                   <CollectionCard
                     key={id}
                     {...{ variants, chosen, controller }}
-                    duplicate={(item) => edit(item, t("{name} copy", { name: item.name }))}
+                    duplicate={(item) => edit(item, `${item.name} copy`)}
                     edit={(item) => edit(item, item.name, item.id)}
                     exportTheme={exportTheme}
                   />
@@ -209,9 +206,7 @@ export function ThemeSection({
                       <button
                         key={value}
                         aria-label={
-                          value === "light"
-                            ? t("Use {name} light mode", { name })
-                            : t("Use {name} dark mode", { name })
+                          value === "light" ? `Use ${name} light mode` : `Use ${name} dark mode`
                         }
                         data-tip={only[value]}
                         aria-pressed={active}
@@ -227,38 +222,38 @@ export function ThemeSection({
                 <div className="theme-foot">
                   <button
                     className="theme-use"
-                    data-tip={modes.length > 1 ? t("Use for both light and dark") : only[modes[0]]}
+                    data-tip={modes.length > 1 ? "Use for both light and dark" : only[modes[0]]}
                     disabled={modes.every((value) => isLocked(policy, `${value}Theme`))}
                     onClick={() => write("device", assign(theme))}
                   >
                     <span className="clip">{name}</span>
                   </button>
                   <button
-                    data-tip={t("Duplicate theme")}
-                    aria-label={t("Duplicate {name}", { name })}
-                    onClick={() => edit(theme, t("{name} copy", { name }))}
+                    data-tip="Duplicate theme"
+                    aria-label={`Duplicate ${name}`}
+                    onClick={() => edit(theme, `${name} copy`)}
                   >
                     <Copy />
                   </button>
                   {custom && (
                     <>
                       <button
-                        data-tip={t("Edit theme")}
-                        aria-label={t("Edit {name}", { name })}
+                        data-tip="Edit theme"
+                        aria-label={`Edit ${name}`}
                         onClick={() => edit(theme, name, id)}
                       >
                         <PenLine />
                       </button>
                       <button
-                        data-tip={desktop ? t("Copy theme as JSON") : t("Export theme file")}
-                        aria-label={t("Export {name}", { name })}
+                        data-tip={desktop ? "Copy theme as JSON" : "Export theme file"}
+                        aria-label={`Export ${name}`}
                         onClick={() => void exportTheme(theme)}
                       >
                         <Upload />
                       </button>
                       <button
-                        data-tip={t("Remove theme")}
-                        aria-label={t("Remove {name}", { name })}
+                        data-tip="Remove theme"
+                        aria-label={`Remove ${name}`}
                         onClick={() => show({ kind: "remove", theme })}
                       >
                         <Trash2 />
@@ -310,9 +305,9 @@ export function ThemeSection({
           <ConfirmDialog
             close={close}
             dialog={{
-              title: t("Remove “{name}”?", { name: layer.theme.name }),
-              description: t("Export it first if you want to bring it back later."),
-              confirmLabel: t("Remove theme"),
+              title: `Remove “${layer.theme.name}”?`,
+              description: "Export it first if you want to bring it back later.",
+              confirmLabel: "Remove theme",
               destructive: true,
               initialFocus: "cancel",
               onConfirm: () => remove(layer.theme),

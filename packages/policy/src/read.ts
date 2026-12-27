@@ -41,6 +41,8 @@ function onlyKnown(value: Fields, names: string[], where: string) {
 
 function parseSettings(value: unknown): Policy["settings"] {
   if (!isObject(value)) throw Error('"settings" is not an object');
+  // Older policies can still name the retired interface language setting.
+  delete value.language;
   for (const [key, item] of Object.entries(value)) {
     if (!Object.hasOwn(defaults, key) || key === "customThemes" || key === "bindings")
       throw Error(`"${key}" is not a setting a policy can manage`);

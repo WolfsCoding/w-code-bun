@@ -1,23 +1,22 @@
 import { memo, useMemo } from "react";
 import type { Thread } from "@w-code/contracts";
-import { textLocale } from "../i18n";
 import { activity, sameActivity } from "./activity";
 
 const messages = (count: number) => (count || "No") + (count === 1 ? " message" : " messages");
 
-type Props = { threads: Thread[]; today: number; locale: string };
+type Props = { threads: Thread[]; today: number };
+const day = new Intl.DateTimeFormat("en-US", { dateStyle: "medium" });
+const month = new Intl.DateTimeFormat("en-US", { month: "short" });
 
 export function ActivityGraph({ threads, now }: { threads: Thread[]; now: number }) {
   const today = new Date(now).setHours(0, 0, 0, 0);
-  return <Graph {...{ threads, today }} locale={textLocale()} />;
+  return <Graph {...{ threads, today }} />;
 }
 
 const Graph = memo(
-  function Graph({ threads, today, locale }: Props) {
+  function Graph({ threads, today }: Props) {
     const { total, used, span, weeks } = useMemo(() => activity(threads, today), [threads, today]);
     if (!total) return null;
-    const day = new Intl.DateTimeFormat(locale, { dateStyle: "medium" });
-    const month = new Intl.DateTimeFormat(locale, { month: "short" });
     return (
       <section className="tb-activity" aria-label="Activity">
         <header>
@@ -47,5 +46,5 @@ const Graph = memo(
       </section>
     );
   },
-  (a, b) => a.today === b.today && a.locale === b.locale && sameActivity(a.threads, b.threads),
+  (a, b) => a.today === b.today && sameActivity(a.threads, b.threads),
 );

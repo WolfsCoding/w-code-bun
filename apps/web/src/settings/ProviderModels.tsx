@@ -7,7 +7,6 @@ import { customModelsOf, inOrder, modelKey, type CustomModel } from "@w-code/age
 import { modelPattern, type Preferences } from "@w-code/preferences";
 import type { ShownAccount } from "../agents/accounts";
 import { loadModels, useLiveModels } from "../chat/useModels";
-import { counted, t } from "../i18n";
 import { lower } from "../palette/match";
 import { Button } from "../ui/Button";
 import { ConfirmDialog } from "../ui/dialogs";
@@ -32,7 +31,7 @@ function ModelEditor({ entry, reported, save, cancel }: EditorProps) {
     <div
       className="model-editor"
       role="group"
-      aria-label={t("Edit {name}", { name: entry.name })}
+      aria-label={`Edit ${entry.name}`}
       onKeyDown={(e) => {
         if (e.nativeEvent.isComposing || e.defaultPrevented) return;
         if (e.key === "Escape") {
@@ -44,7 +43,7 @@ function ModelEditor({ entry, reported, save, cancel }: EditorProps) {
       }}
     >
       <label>
-        {t("Display name")}
+        Display name
         <TextField
           size="sm"
           autoFocus
@@ -58,12 +57,12 @@ function ModelEditor({ entry, reported, save, cancel }: EditorProps) {
       </label>
       {reported.length > 0 && (
         <div>
-          <span>{t("Options shown in the composer")}</span>
+          <span>Options shown in the composer</span>
           <Choice
-            title={t("Copy options from a built-in model")}
+            title="Copy options from a built-in model"
             value={reported.some((model) => model.id === like) ? like : ""}
             options={{
-              "": t("Copy from…"),
+              "": "Copy from…",
               ...Object.fromEntries(reported.map((model) => [model.id, model.name])),
             }}
             select={setLike}
@@ -71,9 +70,9 @@ function ModelEditor({ entry, reported, save, cancel }: EditorProps) {
         </div>
       )}
       <div className="model-editor-actions">
-        <Button onClick={submit}>{t("Save")}</Button>
+        <Button onClick={submit}>Save</Button>
         <Button variant="ghost" onClick={cancel}>
-          {t("Cancel")}
+          Cancel
         </Button>
       </div>
     </div>
@@ -107,7 +106,7 @@ function ModelRow(props: RowProps) {
     <div className="model-row" data-model={id} data-hidden={hidden}>
       <span className="model-name" data-tip={id}>
         <span className="clip">{name}</span>
-        {custom && <small>{t("custom")}</small>}
+        {custom && <small>custom</small>}
         {!repeats(model) && <code className="clip">{id}</code>}
         {labels.length > 0 && <small>{labels.join(" · ")}</small>}
       </span>
@@ -116,8 +115,8 @@ function ModelRow(props: RowProps) {
           <Button
             size="icon-xs"
             variant="muted"
-            data-tip={t("Move up")}
-            aria-label={t("Move {name} up", { name })}
+            data-tip="Move up"
+            aria-label={`Move ${name} up`}
             disabled={!move.up}
             onClick={move.up}
           >
@@ -126,8 +125,8 @@ function ModelRow(props: RowProps) {
           <Button
             size="icon-xs"
             variant="muted"
-            data-tip={t("Move down")}
-            aria-label={t("Move {name} down", { name })}
+            data-tip="Move down"
+            aria-label={`Move ${name} down`}
             disabled={!move.down}
             onClick={move.down}
           >
@@ -139,12 +138,12 @@ function ModelRow(props: RowProps) {
         <MenuButton
           size="icon-sm"
           variant="muted"
-          data-tip={t("More actions")}
-          aria-label={t("More actions for {name}", { name })}
-          label={t("More actions for {name}", { name })}
+          data-tip="More actions"
+          aria-label={`More actions for ${name}`}
+          label={`More actions for ${name}`}
           items={[
-            { label: t("Edit name and options"), action: edit },
-            { label: t("Remove"), action: remove, destructive: true },
+            { label: "Edit name and options", action: edit },
+            { label: "Remove", action: remove, destructive: true },
           ]}
         >
           <EllipsisVertical />
@@ -156,10 +155,8 @@ function ModelRow(props: RowProps) {
         size="icon-xs"
         variant="muted"
         className="model-star"
-        data-tip={favorite ? t("Remove from favorites") : t("Add to favorites")}
-        aria-label={
-          favorite ? t("Remove {name} from favorites", { name }) : t("Add {name} to favorites", { name })
-        }
+        data-tip={favorite ? "Remove from favorites" : "Add to favorites"}
+        aria-label={favorite ? `Remove ${name} from favorites` : `Add ${name} to favorites`}
         aria-pressed={favorite}
         onClick={star}
       >
@@ -169,15 +166,15 @@ function ModelRow(props: RowProps) {
         className="pref-control"
         data-tip={
           custom
-            ? t("Custom models are always shown in the picker")
+            ? "Custom models are always shown in the picker"
             : hidden
-              ? t("Hidden from picker")
-              : t("Shown in picker")
+              ? "Hidden from picker"
+              : "Shown in picker"
         }
       >
         <Switch
           size="sm"
-          label={t("Show {name} in the model picker", { name })}
+          label={`Show ${name} in the model picker`}
           checked={!hidden}
           disabled={custom}
           onChange={show}
@@ -303,12 +300,12 @@ export function ProviderModels({ account, prefs, extendable, write }: Props) {
   function submit() {
     const model = id.trim();
     const wrong = !model
-      ? t("Enter a model ID.")
+      ? "Enter a model ID."
       : !modelPattern.test(model)
-        ? t("Use only letters, digits and . _ : @ / [ ] - in a model ID.")
+        ? "Use only letters, digits and . _ : @ / [ ] - in a model ID."
         : findModel(reported, model)
-          ? t("That model is already built in.")
-          : custom.some((entry) => entry.id === model) && t("That custom model is already saved.");
+          ? "That model is already built in."
+          : custom.some((entry) => entry.id === model) && "That custom model is already saved.";
     if (wrong) return setProblem(wrong);
     write({ customModels: [...customModels, { key: keyOf({ id: model }), name: model }] });
     setQuery("");
@@ -331,21 +328,21 @@ export function ProviderModels({ account, prefs, extendable, write }: Props) {
     <Button size="xs" variant="outline" onClick={toggleAll}>
       {words
         ? showing.length
-          ? counted(count, "Hide {count} match", "Hide {count} matches")
-          : counted(count, "Show {count} match", "Show {count} matches")
+          ? `Hide ${count} match${count === 1 ? "" : "es"}`
+          : `Show ${count} match${count === 1 ? "" : "es"}`
         : showing.length
-          ? t("Hide all")
-          : t("Show all")}
+          ? "Hide all"
+          : "Show all"}
     </Button>
   );
   return (
     <Group
-      title={t("Models")}
+      title="Models"
       description={
         !shown.length
-          ? t("No models yet. They appear here once this provider is set up.")
+          ? "No models yet. They appear here once this provider is set up."
           : reported.length
-            ? t("Turn a model off to hide it from the model picker.")
+            ? "Turn a model off to hide it from the model picker."
             : undefined
       }
       action={
@@ -354,7 +351,7 @@ export function ProviderModels({ account, prefs, extendable, write }: Props) {
           {extendable && (
             <Button size="xs" variant="outline" aria-expanded={adding} onClick={() => add(true)}>
               <Plus />
-              {t("Add custom model")}
+              Add custom model
             </Button>
           )}
         </div>
@@ -364,7 +361,7 @@ export function ProviderModels({ account, prefs, extendable, write }: Props) {
         {adding && (
           <div className="model-new">
             <label>
-              {t("Model ID")}
+              Model ID
               <TextField
                 size="sm"
                 autoFocus
@@ -390,9 +387,9 @@ export function ProviderModels({ account, prefs, extendable, write }: Props) {
             </label>
             {problem && <p role="alert">{problem}</p>}
             <div className="model-editor-actions">
-              <Button onClick={submit}>{t("Add")}</Button>
+              <Button onClick={submit}>Add</Button>
               <Button variant="ghost" onClick={cancel}>
-                {t("Cancel")}
+                Cancel
               </Button>
             </div>
           </div>
@@ -401,8 +398,8 @@ export function ProviderModels({ account, prefs, extendable, write }: Props) {
           <div className="model-bar">
             <TextField
               size="sm"
-              aria-label={t("Filter models")}
-              placeholder={t("Filter models")}
+              aria-label="Filter models"
+              placeholder="Filter models"
               autoComplete="off"
               spellCheck={false}
               value={query}
@@ -416,9 +413,9 @@ export function ProviderModels({ account, prefs, extendable, write }: Props) {
             />
             <span>
               {[
-                counted(known.length, "{count} model", "{count} models"),
-                favorites > 0 && counted(favorites, "{count} favorite", "{count} favorites"),
-                hidden > 0 && t("{count} hidden", { count: hidden }),
+                `${known.length} model${known.length === 1 ? "" : "s"}`,
+                favorites > 0 && `${favorites} favorite${favorites === 1 ? "" : "s"}`,
+                hidden > 0 && `${hidden} hidden`,
               ]
                 .filter(Boolean)
                 .join(" · ")}
@@ -430,16 +427,8 @@ export function ProviderModels({ account, prefs, extendable, write }: Props) {
           <div role="status" className="model-undo">
             <span>
               {undo.hidden
-                ? counted(
-                    undo.keys.length,
-                    "{count} model hidden from the model picker",
-                    "{count} models hidden from the model picker",
-                  )
-                : counted(
-                    undo.keys.length,
-                    "{count} model shown in the model picker",
-                    "{count} models shown in the model picker",
-                  )}
+                ? `${undo.keys.length} model${undo.keys.length === 1 ? "" : "s"} hidden from the model picker`
+                : `${undo.keys.length} model${undo.keys.length === 1 ? "" : "s"} shown in the model picker`}
             </span>
             <Button
               size="xs"
@@ -451,19 +440,19 @@ export function ProviderModels({ account, prefs, extendable, write }: Props) {
                 hold({});
               }}
             >
-              {t("Undo")}
+              Undo
             </Button>
           </div>
         )}
         {words && !matches.length && (
           <div className="model-none">
-            <span>{t("No models match.")}</span>
+            <span>No models match.</span>
             <Button variant="outline" onClick={() => setQuery("")}>
-              {t("Clear filter")}
+              Clear filter
             </Button>
           </div>
         )}
-        <div className="model-rows" role="group" aria-label={t("Models")}>
+        <div className="model-rows" role="group" aria-label="Models">
           {visible.map((model, i) => {
             const key = keyOf(model);
             const group = groupOf(model);
@@ -472,14 +461,14 @@ export function ProviderModels({ account, prefs, extendable, write }: Props) {
             const entry = editing === model.id && custom.find(({ id }) => id === model.id);
             return (
               <div key={model.id}>
-                {starts && (favorites > 0 || group === "hidden") && <h4>{t(groups[group])}</h4>}
+                {starts && (favorites > 0 || group === "hidden") && <h4>{groups[group]}</h4>}
                 <ModelRow
                   model={model}
                   favorite={isFavorite(model)}
                   hidden={isHidden(model)}
                   labels={[
-                    ...(model.speeds?.length ? [t("Fast mode")] : []),
-                    ...(reasons && model.efforts && !model.efforts.length ? [t("No reasoning")] : []),
+                    ...(model.speeds?.length ? ["Fast mode"] : []),
+                    ...(reasons && model.efforts && !model.efforts.length ? ["No reasoning"] : []),
                   ]}
                   star={() => {
                     keep([...kept, model.id]);
@@ -510,19 +499,19 @@ export function ProviderModels({ account, prefs, extendable, write }: Props) {
         {short.length < matches.length && (
           <Button variant="outline" aria-expanded={unfolded} onClick={() => unfold(!unfolded)}>
             {unfolded
-              ? t("Show less")
+              ? "Show less"
               : words
-                ? t("Show all {count} matches", { count: matches.length })
-                : t("Show all {count} models", { count: matches.length })}
+                ? `Show all ${matches.length} matches`
+                : `Show all ${matches.length} models`}
           </Button>
         )}
       </div>
       {removing && (
         <ConfirmDialog
           dialog={{
-            title: t("Remove {name}?", { name: removing.name }),
-            description: t("This also removes its options, favorite and place in the list."),
-            confirmLabel: t("Remove"),
+            title: `Remove ${removing.name}?`,
+            description: "This also removes its options, favorite and place in the list.",
+            confirmLabel: "Remove",
             destructive: true,
             onConfirm: () => removeModel(removing),
           }}

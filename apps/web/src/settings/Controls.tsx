@@ -24,7 +24,6 @@ import { ThreadNumber } from "./ThreadNumber";
 import { validSearchUrl } from "@w-code/browser/types";
 import { ViewportControl } from "../browser/ViewportControl";
 import { allowsAccess, isDecided } from "@w-code/policy";
-import { t } from "../i18n";
 import { Held, ManagedBy, usePolicy } from "../policy/Managed";
 import { Checkbox } from "../ui/Checkbox";
 import { Select, SuggestInput } from "../ui/Select";
@@ -74,7 +73,7 @@ export function Row({
   title,
   description,
   reset,
-  resetTip = t("Reset to default"),
+  resetTip = "Reset to default",
   resetLabel,
   unavailable,
   mark,
@@ -100,7 +99,7 @@ export function Row({
       {icon}
       {title}
       {reset && (
-        <button data-tip={resetTip} aria-label={resetLabel ?? t("Reset {title}", { title })} onClick={reset}>
+        <button data-tip={resetTip} aria-label={resetLabel ?? `Reset ${title}`} onClick={reset}>
           <Undo2 />
         </button>
       )}
@@ -132,7 +131,7 @@ export function Advanced({ open: start, children }: { open: boolean; children: R
     <>
       <button className="pref-advanced" aria-expanded={open} onClick={() => setOpen(!open)}>
         <ChevronRight />
-        {t("Advanced")}
+        Advanced
       </button>
       {open && children}
     </>
@@ -167,14 +166,14 @@ export function textProblem(id: TextKey, text: string) {
   if (!text) return;
   if (id === "addProjectFolder") return;
   if (id === "onePasswordAccount")
-    return accountPattern.test(text) ? undefined : t("Enter an account that op account list shows.");
+    return accountPattern.test(text) ? undefined : "Enter an account that op account list shows.";
   if (id === "browserSearchUrl") return;
   if (id === "branchPrefix")
     return /^-|[\s~^:?*[\\]|\.\.|\/\//.test(text)
-      ? t("Use characters that Git allows in a branch name.")
+      ? "Use characters that Git allows in a branch name."
       : undefined;
   if (!/^(~($|[\\/])|[a-z]:[\\/]|[\\/])/i.test(text))
-    return t("Enter a full path, or one that starts with ~/.");
+    return "Enter a full path, or one that starts with ~/.";
 }
 
 /** A text box that saves on Enter or blur and puts the saved value back on Escape. */
@@ -321,12 +320,12 @@ export function NumberInput({
     <TextInput
       label={label}
       value={mixed ? "" : String(value)}
-      placeholder={mixed ? t("Mixed") : undefined}
+      placeholder={mixed ? "Mixed" : undefined}
       width={72}
       check={(text) =>
         /^\d{1,9}$/.test(text) && +text >= min && +text <= max
           ? undefined
-          : t("Enter a whole number from {min} to {max}.", { min, max })
+          : `Enter a whole number from ${min} to ${max}.`
       }
       save={(text) => save(+text)}
     />
@@ -337,9 +336,9 @@ export type ControlProps = { controller: SettingsController; scope: Scope };
 function Entries({ hidden, update }: { hidden: string[]; update: (hidden: string[]) => void }) {
   const [open, setOpen] = useState(false);
   const links = [
-    ["pullRequests", t("Pull requests"), GitPullRequest],
-    ["issues", t("Issues"), CircleDot],
-    ["usage", t("Usage"), ChartNoAxesColumn],
+    ["pullRequests", "Pull requests", GitPullRequest],
+    ["issues", "Issues", CircleDot],
+    ["usage", "Usage", ChartNoAxesColumn],
   ] as const;
   return (
     <div
@@ -358,11 +357,11 @@ function Entries({ hidden, update }: { hidden: string[]; update: (hidden: string
     >
       <button
         className="pref-action"
-        aria-label={t("Navigation entries")}
+        aria-label="Navigation entries"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
-        {t("{shown} of {all} on", { shown: 3 - hidden.length, all: 3 })}
+        {`${3 - hidden.length} of ${3} on`}
         <ChevronDown />
       </button>
       {open && (
@@ -391,7 +390,7 @@ export const models = {
   claude: ["claude-opus-5-5", "claude-fable-5-2", "claude-sonnet-5-5"],
 };
 const checkModel = (text: string) =>
-  text && !modelPattern.test(text) ? t("Enter a valid model ID without spaces.") : undefined;
+  text && !modelPattern.test(text) ? "Enter a valid model ID without spaces." : undefined;
 export function ModelInput({
   title,
   value,
@@ -405,9 +404,9 @@ export function ModelInput({
 }) {
   return (
     <TextInput
-      label={t("{agent} default model", { agent: title })}
+      label={`${title} default model`}
       value={value}
-      placeholder={t("CLI default")}
+      placeholder="CLI default"
       options={models[provider]}
       check={checkModel}
       save={save}
@@ -434,11 +433,11 @@ export function FieldControl({
   unavailable,
 }: ControlProps & { field: Field; unavailable?: string }) {
   const { id } = field;
-  const title = t(field.title);
+  const title = field.title;
   const modifier = navigator.platform.startsWith("Mac") ? "⌘" : "Ctrl";
   const [warning, warn] = useState("");
   const generalChoice =
-    ["notificationMode", "projectOrder", "language", "timeFormat", "confirmQuit"].includes(id);
+    ["notificationMode", "projectOrder", "timeFormat", "confirmQuit"].includes(id);
   const [requesting, setRequesting] = useState(false);
   const { stored } = controller;
   const prefs = resolvePreferences(stored, scope);
@@ -528,7 +527,7 @@ export function FieldControl({
       try {
         await enableAlerts(value);
       } catch (error) {
-        warn(error instanceof Error ? t(error.message) : String(error));
+        warn(error instanceof Error ? error.message : String(error));
         return;
       } finally {
         setRequesting(false);
@@ -543,15 +542,15 @@ export function FieldControl({
           <Switch
             label={
               id === "composerContext"
-                ? t("Keep composer context visible in active threads")
+                ? "Keep composer context visible in active threads"
                 : id === "providerUpdateChecks"
-                ? t("Check provider versions")
+                ? "Check provider versions"
                 : id === "defaultAutoPull"
-                  ? t("Default automatic pull")
+                  ? "Default automatic pull"
                   : id === "reviewGuidesEnabled"
-                    ? t("Review guides")
+                    ? "Review guides"
                     : id === "hideWhitespace"
-                      ? t("Hide whitespace changes by default")
+                      ? "Hide whitespace changes by default"
                       : title
             }
             checked={mixed ? false : prefs[field.id]}
@@ -590,18 +589,18 @@ export function FieldControl({
           return (
             <Select
               align="end"
-              label={t("Default permissions")}
+              label="Default permissions"
               value={mixed ? "" : prefs.defaultAccess}
-              shown={mixed ? t("Mixed") : undefined}
+              shown={mixed ? "Mixed" : undefined}
               options={(Object.keys(permissionModes) as Access[])
                 .filter((mode) => allowsAccess(policy, mode))
                 .map((mode) => {
                   const { icon: Icon, label, description } = permissionModes[mode];
                   return [
                     mode,
-                    t(label),
+                    label,
                     <Icon aria-hidden="true" />,
-                    { detail: t(description) },
+                    { detail: description },
                   ] as const;
                 })}
               onChange={select}
@@ -614,12 +613,10 @@ export function FieldControl({
               title={title}
               value={prefs.environmentIdentificationMode}
               options={{
-                artwork: t(channel === "Dev" ? "Dev artwork" : "Nightly artwork"),
-                [other.toLowerCase() + "-artwork"]: t(
-                  channel === "Dev" ? "Nightly artwork" : "Dev artwork",
-                ),
-                pill: t("Version pill"),
-                none: t("None"),
+                artwork: `${channel} artwork`,
+                [other.toLowerCase() + "-artwork"]: `${other} artwork`,
+                pill: "Version pill",
+                none: "None",
               }}
               select={select}
             />
@@ -629,9 +626,9 @@ export function FieldControl({
           <Choice
             title={
               id === "pullRequestMergeMethod"
-                ? t("Default pull request merge method")
+                ? "Default pull request merge method"
                 : id === "threadStart"
-                  ? t("Default workspace")
+                  ? "Default workspace"
                   : title
             }
             disabled={requesting || !!unavailable}
@@ -662,22 +659,25 @@ export function FieldControl({
                 : "start"
             }
             options={Object.fromEntries(
-              Object.entries(field.options).map(([value, label]) => [value, t(label, { modifier })]),
+              Object.entries(field.options).map(([value, label]) => [
+                value,
+                label.replaceAll("{modifier}", modifier),
+              ]),
             )}
             value={mixed ? "" : prefs[field.id]}
             shown={
               mixed
-                ? t("Mixed")
+                ? "Mixed"
                 : id === "chatWidth" && prefs.chatWidth === "comfortable"
-                  ? t("Comfortable")
+                  ? "Comfortable"
                   : id === "htmlPreviewWidth" && prefs.htmlPreviewWidth === "chat"
-                    ? t("Match chat")
+                    ? "Match chat"
                     : id === "effortDisplay" && prefs.effortDisplay === "word"
-                      ? t("Word")
+                      ? "Word"
                       : id === "diffColors" && prefs.diffColors === "red-green"
-                        ? t("Red & green")
+                        ? "Red & green"
                         : id === "diffLayout" && prefs.diffLayout === "auto"
-                          ? t("Automatic")
+                          ? "Automatic"
                           : undefined
             }
             select={select}
@@ -689,12 +689,12 @@ export function FieldControl({
         return (
           <>
             {id === "panelAnimations" && <PanelPreview />}
-            <output>{value || !field.zero ? value + field.unit : t(field.zero)}</output>
+            <output>{value || !field.zero ? value + field.unit : field.zero}</output>
             <Slider
               {...{ min, max, value }}
               step={field.step}
               style={{ "--progress": (value - min) / (max - min) } as React.CSSProperties}
-              aria-label={id === "panelAnimations" ? t("Panel animation duration") : title}
+              aria-label={id === "panelAnimations" ? "Panel animation duration" : title}
               onChange={(e) => set(+e.target.value)}
             />
           </>
@@ -710,7 +710,7 @@ export function FieldControl({
               <Button
                 size="icon-xs"
                 variant="outline"
-                aria-label={t("Decrease provider health check interval")}
+                aria-label="Decrease provider health check interval"
                 disabled={prefs[field.id] <= min}
                 onClick={() => set(Math.max(min, prefs[field.id] - field.step!))}
               >
@@ -722,7 +722,7 @@ export function FieldControl({
               <Button
                 size="icon-xs"
                 variant="outline"
-                aria-label={t("Increase provider health check interval")}
+                aria-label="Increase provider health check interval"
                 disabled={prefs[field.id] >= max}
                 onClick={() => set(Math.min(max, prefs[field.id] + field.step!))}
               >
@@ -730,7 +730,7 @@ export function FieldControl({
               </Button>
             )}
             <span className="pref-unit">
-              {t(field.unit === "seconds" && prefs[field.id] === 1 ? "second" : field.unit)}
+              {field.unit === "seconds" && prefs[field.id] === 1 ? "second" : field.unit}
             </span>
           </>
         );
@@ -740,7 +740,7 @@ export function FieldControl({
           <TextInput
             label={title}
             value={prefs[field.id]}
-            placeholder={t(field.placeholder)}
+            placeholder={field.placeholder}
             check={(text) => textProblem(field.id, text)}
             normalize={id === "addProjectFolder" ? pastedPath : undefined}
             maxLength={field.id === "browserSearchUrl" ? 2048 : undefined}
@@ -761,14 +761,14 @@ export function FieldControl({
               <FontInput
                 label={title}
                 value={prefs[field.id]}
-                placeholder={id === "promptFont" ? prefs.interfaceFont || "Inter" : t(field.placeholder)}
+                placeholder={id === "promptFont" ? prefs.interfaceFont || "Inter" : field.placeholder}
                 mono={id === "codeFont" || id === "terminalFont"}
                 save={set}
               />
             </Held>
             <Held when={isDecided(policy, field.size)}>
               <Choice
-                title={t("{font} size", { font: title })}
+                title={`${title} size`}
                 options={Object.fromEntries(sizes.map((size) => [size, size + " px"]))}
                 value={String(prefs[field.size])}
                 select={(value) => update({ [field.size]: +value })}
@@ -814,17 +814,17 @@ export function FieldControl({
   return (
     <Row
       {...{ id, title, unavailable }}
-      resetLabel={field.resetLabel && t(field.resetLabel)}
+      resetLabel={field.resetLabel}
       description={
         <>
-          {warning || t(description, { modifier })}
+          {warning || description.replaceAll("{modifier}", modifier)}
           {id === "browserSearchUrl" && !validSearchUrl(prefs.browserSearchUrl) && (
             <span className="policy-note" role="status">
-              {t("Enter an http or https URL containing %s. Searches use DuckDuckGo until then.")}
+              Enter an http or https URL containing %s. Searches use DuckDuckGo until then.
             </span>
           )}
-          {suggested && " " + t("The project’s w.json sets this.")}
-          {mixed && " " + t("The checkouts of this project differ here.")}
+          {suggested && " " + "The project’s w.json sets this."}
+          {mixed && " " + "The checkouts of this project differ here."}
           {policy && decided.length > 0 && <ManagedBy policy={policy} />}
         </>
       }
@@ -851,13 +851,11 @@ export function FieldControl({
         id === "commitStyle" && prefs.commitStyle === "custom" ? (
           <Held when={!keys.includes("commitInstructions")}>
             <ProseInput
-              label={t("Custom commit and pull request instructions")}
+              label="Custom commit and pull request instructions"
               value={mixed ? "" : prefs.commitInstructions || prefs.pullInstructions}
-              placeholder={t(
-                mixed
+              placeholder={(mixed
                   ? "Mixed. Enter instructions to apply to all selected targets."
-                  : "Keep commit subjects under 60 characters. Keep pull request descriptions short and plain.",
-              )}
+                  : "Keep commit subjects under 60 characters. Keep pull request descriptions short and plain.")}
               save={(commitInstructions) => update({ commitInstructions, pullInstructions: "" })}
             />
           </Held>
@@ -882,8 +880,8 @@ export function FieldControl({
               value={mixed ? "" : prefs[field.id]}
               placeholder={
                 mixed
-                  ? t("Mixed. Enter instructions to apply to all selected targets.")
-                  : t(field.placeholder)
+                  ? "Mixed. Enter instructions to apply to all selected targets."
+                  : field.placeholder
               }
               save={set}
             />

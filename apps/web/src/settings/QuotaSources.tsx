@@ -5,27 +5,26 @@ import { call } from "../app/api";
 import { ConfirmDialog, DialogActions, DialogButton, Modal } from "../ui/dialogs";
 import { MenuButton } from "../ui/MenuButton";
 import { TextField } from "../ui/TextField";
-import { counted, t } from "../i18n";
 import { Group, Row } from "./Controls";
 
 const wordsOf = {
   hub: () => ({
-    title: t("Add a CLIProxyAPI hub"),
-    about: t("Shows the limits of every Codex and Claude account the hub pools, on the Usage page."),
-    url: t("Hub URL"),
+    title: "Add a CLIProxyAPI hub",
+    about: "Shows the limits of every Codex and Claude account the hub pools, on the Usage page.",
+    url: "Hub URL",
     placeholder: "https://hub.example.com:8318",
-    token: t("Management key"),
-    add: t("Add hub"),
-    edit: t("Edit CLIProxyAPI hub"),
+    token: "Management key",
+    add: "Add hub",
+    edit: "Edit CLIProxyAPI hub",
   }),
   http: () => ({
-    title: t("Add an HTTP quota source"),
-    about: t("Shows the quotas a GET endpoint reports, on the Usage page."),
-    url: t("Endpoint URL"),
+    title: "Add an HTTP quota source",
+    about: "Shows the quotas a GET endpoint reports, on the Usage page.",
+    url: "Endpoint URL",
     placeholder: "https://example.com/quota.json",
-    token: t("Bearer token (optional)"),
-    add: t("Add source"),
-    edit: t("Edit HTTP quota source"),
+    token: "Bearer token (optional)",
+    add: "Add source",
+    edit: "Edit HTTP quota source",
   }),
 };
 type Editing = { kind: LimitSource["kind"]; source?: LimitSource };
@@ -83,25 +82,23 @@ function SourceDialog({
       <form onSubmit={submit}>
         <div className="wc-confirm-copy">
           <h2>{title}</h2>
-          <p>
-            {words.about} {t("Your key or token is kept in this computer's credential store.")}
-          </p>
+          <p>{words.about} Your key or token is kept in this computer's credential store.</p>
         </div>
         <div className="pj-picker-body">
           {field("url", words.url, words.placeholder)}
           {field(
             "token",
             words.token,
-            source?.token ? t("Leave empty to keep the saved one") : "",
+            source?.token ? "Leave empty to keep the saved one" : "",
             "password",
           )}
-          {field("label", t("Label (optional)"), t("The address's host name"))}
+          {field("label", "Label (optional)", "The address's host name")}
           {problem && <p role="alert">{problem}</p>}
         </div>
         <DialogActions>
-          <DialogButton onClick={close}>{t("Cancel")}</DialogButton>
+          <DialogButton onClick={close}>Cancel</DialogButton>
           <DialogButton type="submit" variant="primary" aria-disabled={busy}>
-            {source ? t("Save source") : words.add}
+            {source ? "Save source" : words.add}
           </DialogButton>
         </DialogActions>
       </form>
@@ -110,12 +107,12 @@ function SourceDialog({
 }
 
 function state(limits?: SourceLimits) {
-  if (!limits) return t("Checking…");
+  if (!limits) return "Checking…";
   if ("error" in limits) return limits.error;
   const failed = limits.accounts.filter((account) => "error" in account).length;
   return (
-    counted(limits.accounts.length, "{count} account", "{count} accounts") +
-    (failed ? ", " + t("{count} could not be read", { count: failed }) : "")
+    `${limits.accounts.length} account${limits.accounts.length === 1 ? "" : "s"}` +
+    (failed ? ", " + `${failed} could not be read` : "")
   );
 }
 
@@ -153,12 +150,12 @@ export function QuotaSources() {
   return (
     <>
       <Group
-        title={t("Usage sources")}
-        description={t("Other places to read subscription limits from. They show in Usage → Limits.")}
+        title="Usage sources"
+        description="Other places to read subscription limits from. They show in Usage → Limits."
         action={
           <div className="provider-tools">
             {!!sources?.length && (
-              <button data-tip aria-label={t("Check quota sources")} disabled={busy} onClick={check}>
+              <button data-tip aria-label="Check quota sources" disabled={busy} onClick={check}>
                 <RefreshCw className={busy ? "spin" : ""} />
               </button>
             )}
@@ -166,42 +163,38 @@ export function QuotaSources() {
               size="xs"
               variant="outline"
               id="pref-quota-add"
-              label={t("Add source")}
+              label="Add source"
               items={[
-                { label: t("CLIProxyAPI hub"), action: () => edit({ kind: "hub" }) },
-                { label: t("HTTP source"), action: () => edit({ kind: "http" }) },
+                { label: "CLIProxyAPI hub", action: () => edit({ kind: "hub" }) },
+                { label: "HTTP source", action: () => edit({ kind: "http" }) },
               ]}
             >
               <Plus />
-              {t("Add source")}
+              Add source
             </MenuButton>
           </div>
         }
       >
-        {sources?.length === 0 && <Row id="quota-empty" title={t("No usage sources yet")} />}
+        {sources?.length === 0 && <Row id="quota-empty" title="No usage sources yet" />}
         {sources?.map((source) => (
           <Row
             key={source.id}
             id={"quota-" + source.id}
             title={source.label}
             description={
-              (source.kind === "hub" ? t("CLIProxyAPI hub") : t("HTTP source")) +
+              (source.kind === "hub" ? "CLIProxyAPI hub" : "HTTP source") +
               " · " +
               state(limits?.find((item) => item.id === source.id))
             }
           >
             <button
               data-tip
-              aria-label={t("Edit {name}", { name: source.label })}
+              aria-label={`Edit ${source.label}`}
               onClick={() => edit({ kind: source.kind, source })}
             >
               <Pencil />
             </button>
-            <button
-              data-tip
-              aria-label={t("Remove {name}", { name: source.label })}
-              onClick={() => remove(source)}
-            >
+            <button data-tip aria-label={`Remove ${source.label}`} onClick={() => remove(source)}>
               <Trash2 />
             </button>
           </Row>
@@ -221,11 +214,11 @@ export function QuotaSources() {
       {removing && (
         <ConfirmDialog
           dialog={{
-            title: t("Remove {name}?", { name: removing.label }),
+            title: `Remove ${removing.label}?`,
             description: removing.token
-              ? t("The Usage page stops asking it, and its saved token is deleted.")
-              : t("The Usage page stops asking it."),
-            confirmLabel: t("Remove source"),
+              ? "The Usage page stops asking it, and its saved token is deleted."
+              : "The Usage page stops asking it.",
+            confirmLabel: "Remove source",
             destructive: true,
             onConfirm: async () => {
               setSources(await call("removeLimitSource", removing.id));

@@ -2,7 +2,6 @@ import { Fragment, useState } from "react";
 import { ChevronRight } from "@w-code/icons";
 import type { ScheduledTask, StepRun, TaskList, TaskRun } from "@w-code/tasks";
 import { call } from "../app/api";
-import { t } from "../i18n";
 import { runLabel } from "./model";
 
 type Shared = {
@@ -13,10 +12,10 @@ type Shared = {
 function OpenThread({ open }: { open?: () => void }) {
   return open ? (
     <button className="pref-action" onClick={open}>
-      {t("Open thread")}
+      Open thread
     </button>
   ) : (
-    <span className="st-gone">{t("Thread removed")}</span>
+    <span className="st-gone">Thread removed</span>
   );
 }
 function StepRow({ run, step, when, opener }: Shared & { run: number; step: StepRun }) {
@@ -26,28 +25,28 @@ function StepRow({ run, step, when, opener }: Shared & { run: number; step: Step
   async function toggle() {
     if (shown) return setResult(undefined);
     try {
-      setResult((await call("stepResult", run, n)) || t("This step ended without a message."));
+      setResult((await call("stepResult", run, n)) || "This step ended without a message.");
     } catch (error) {
-      setResult(error instanceof Error ? t(error.message) : String(error));
+      setResult(error instanceof Error ? error.message : String(error));
     }
   }
   return (
     <>
       <li data-outcome={step.outcome}>
-        <span>{t("Step {n}", { n })}</span>
+        <span>{`Step ${n}`}</span>
         <span className="st-outcome">
           {runLabel(step)}
-          {step.again !== undefined && " · " + t("Next try {when}", { when: when(step.again) })}
-          {step.attempt > 1 && " · " + t("Attempt {n}", { n: step.attempt })}
+          {step.again !== undefined && " · " + `Next try ${when(step.again)}`}
+          {step.attempt > 1 && " · " + `Attempt ${step.attempt}`}
         </span>
         {step.outcome === "completed" && (
           <button
             className="pref-action"
-            aria-label={t("Result of step {n}", { n })}
+            aria-label={`Result of step ${n}`}
             aria-expanded={shown}
             onClick={toggle}
           >
-            {shown ? t("Hide result") : t("Show result")}
+            {shown ? "Hide result" : "Show result"}
           </button>
         )}
         {step.thread !== undefined && <OpenThread open={opener(step.thread)} />}
@@ -73,7 +72,7 @@ function RunRow({ run, when, opener, apply }: Omit<Props, "task"> & { run: TaskR
         <span>{when(run.started)}</span>
         <span className="st-outcome">
           {run.slot === undefined &&
-            (run.about ? run.about + " · " : (run.webhook ? t("On webhook.") : t("Run by hand.")) + " ")}
+            (run.about ? run.about + " · " : (run.webhook ? "On webhook." : "Run by hand.") + " ")}
           {runLabel(run)}
         </span>
         {flow && run.outcome === "running" && (
@@ -81,17 +80,17 @@ function RunRow({ run, when, opener, apply }: Omit<Props, "task"> & { run: TaskR
             className="pref-action"
             onClick={() => apply(call(run.pausing ? "resumeRun" : "pauseRun", run.id))}
           >
-            {run.pausing ? t("Do not pause") : t("Pause")}
+            {run.pausing ? "Do not pause" : "Pause"}
           </button>
         )}
         {run.outcome === "paused" && (
           <>
             <button className="pref-action" onClick={() => apply(call("stopRun", run.id))}>
-              {t("End run")}
+              End run
             </button>
             {!run.steps.some((step) => step.question) && (
               <button className="pref-action" onClick={() => apply(call("resumeRun", run.id))}>
-                {t("Resume")}
+                Resume
               </button>
             )}
           </>
@@ -100,7 +99,7 @@ function RunRow({ run, when, opener, apply }: Omit<Props, "task"> & { run: TaskR
       </li>
       {flow && run.steps.length > 0 && (
         <li className="st-steps">
-          <ol aria-label={t("Steps of the run on {when}", { when: when(run.started) })}>
+          <ol aria-label={`Steps of the run on ${when(run.started)}`}>
             {run.steps.map((step) => (
               <StepRow key={step.step} run={run.id} {...{ step, when, opener }} />
             ))}
@@ -116,9 +115,9 @@ export function Runs({ task, ...shared }: Props) {
     <details className="pref-licenses st-runs" open={!!task.steps}>
       <summary>
         <ChevronRight />
-        {t("Recent runs")}
+        Recent runs
       </summary>
-      <ul aria-label={t("Recent runs of {name}", { name: task.name })}>
+      <ul aria-label={`Recent runs of ${task.name}`}>
         {task.runs.map((run) => (
           <Fragment key={run.id}>
             <RunRow run={run} {...shared} />

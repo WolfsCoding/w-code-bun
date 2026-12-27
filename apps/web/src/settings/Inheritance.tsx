@@ -3,7 +3,6 @@
 import { useState } from "react";
 import { flushSync } from "react-dom";
 import { Check, Layers as LayersIcon, Monitor } from "@w-code/icons";
-import { counted, t } from "../i18n";
 import { Popover } from "../ui/popover";
 
 /** The places a value can be set in, the one that goes first at the top. */
@@ -36,20 +35,20 @@ type Props = {
 
 function chainOf({ project, environment, file, builtIn }: Layers) {
   const chain = [
-    ...(project ? [{ id: "project", label: t("Project"), value: project.value }] : []),
-    { id: "environment", label: t("Environment"), value: environment },
+    ...(project ? [{ id: "project", label: "Project", value: project.value }] : []),
+    { id: "environment", label: "Environment", value: environment },
     ...(file ? [{ id: "file", label: "w.json", value: file.value }] : []),
-    { id: "default", label: t("Default"), value: builtIn as string | undefined },
+    { id: "default", label: "Default", value: builtIn as string | undefined },
   ];
   return { chain, winner: chain.find(({ value }) => value !== undefined)!.id };
 }
 
 function summaryOf(layers: Layers) {
   const { winner } = chainOf(layers);
-  if (winner === "project") return t("Overridden for this project");
-  if (winner === "file") return t("Inherited from the repository’s w.json");
-  if (layers.project) return t("Inherited from {machine}", { machine: t("Local") });
-  return winner === "environment" ? t("Set on the environment") : t("Built-in default");
+  if (winner === "project") return "Overridden for this project";
+  if (winner === "file") return "Inherited from the repository’s w.json";
+  if (layers.project) return `Inherited from ${"Local"}`;
+  return winner === "environment" ? "Set on the environment" : "Built-in default";
 }
 
 export function Inheritance({ title, sources, mixed, applyToAll, overrides = [], open, clear }: Props) {
@@ -62,9 +61,9 @@ export function Inheritance({ title, sources, mixed, applyToAll, overrides = [],
     change();
   }
   const summary = [
-    mixed ? t("Mixed across selected checkouts") : summaryOf(first.layers),
+    mixed ? "Mixed across selected checkouts" : summaryOf(first.layers),
     ...(overrides.length
-      ? [counted(overrides.length, "{count} project override", "{count} project overrides")]
+      ? [`${overrides.length} project override${overrides.length === 1 ? "" : "s"}`]
       : []),
   ].join(" · ");
   const state = mixed
@@ -82,7 +81,7 @@ export function Inheritance({ title, sources, mixed, applyToAll, overrides = [],
         className="pref-source"
         data-state={state}
         data-tip={summary}
-        aria-label={t("{summary}. Show where this value comes from", { summary })}
+        aria-label={`${summary}. Show where this value comes from`}
         aria-haspopup="dialog"
         aria-expanded={!!anchor}
         onClick={(e) => show(anchor ? null : e.currentTarget)}
@@ -93,7 +92,7 @@ export function Inheritance({ title, sources, mixed, applyToAll, overrides = [],
         <Popover
           anchor={anchor}
           align="start"
-          label={t("Where {title} comes from", { title })}
+          label={`Where ${title} comes from`}
           className="pref-sources"
           initialFocus="surface"
           onClose={() => show(null)}
@@ -104,7 +103,7 @@ export function Inheritance({ title, sources, mixed, applyToAll, overrides = [],
               <section key={id}>
                 <h4>
                   <Monitor />
-                  <span className="clip">{[t("Local"), place].filter(Boolean).join(" · ")}</span>
+                  <span className="clip">{["Local", place].filter(Boolean).join(" · ")}</span>
                 </h4>
                 <ol>
                   {chain.map((layer) => (
@@ -114,14 +113,14 @@ export function Inheritance({ title, sources, mixed, applyToAll, overrides = [],
                       data-set={layer.value !== undefined}
                     >
                       <span className="clip">{layer.label}</span>
-                      <span className="clip">{layer.value ?? t("Inherits")}</span>
+                      <span className="clip">{layer.value ?? "Inherits"}</span>
                       {layer.id === winner ? <Check /> : <i />}
                     </li>
                   ))}
                 </ol>
                 {mixed && applyToAll && winner === "project" && (
                   <button className="pref-action" onClick={() => run(() => applyToAll(id))}>
-                    {t("Apply to all")}
+                    Apply to all
                   </button>
                 )}
               </section>
@@ -130,9 +129,9 @@ export function Inheritance({ title, sources, mixed, applyToAll, overrides = [],
           {overrides.length > 0 && (
             <section>
               <h4>
-                <span className="fill">{t("Overridden by")}</span>
+                <span className="fill">Overridden by</span>
                 <button onClick={() => run(() => clear?.(overrides.map(({ id }) => id)))}>
-                  {overrides.length === 1 ? t("Reset it") : t("Reset all")}
+                  {overrides.length === 1 ? "Reset it" : "Reset all"}
                 </button>
               </h4>
               <ul>

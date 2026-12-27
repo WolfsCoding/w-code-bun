@@ -4,7 +4,6 @@ import { takesArgs, type AccountInput } from "@w-code/agents/accounts";
 import { providerInfo, type Provider } from "@w-code/agents/providers";
 import { sameValue } from "@w-code/preferences";
 import { joinArgs, splitArgs } from "@w-code/preferences/shells";
-import { t } from "../i18n";
 import { Button } from "../ui/Button";
 import { useSaveMark } from "../ui/SaveMark";
 import { ArgumentRows } from "./ArgumentRows";
@@ -29,13 +28,11 @@ const folders: Partial<Record<Provider, string>> = {
 function commandNote({ provider, binary, registry }: AccountInput) {
   const { name, custom } = providerInfo[provider];
   if (registry && !binary)
-    return t("The ACP Registry installed it. Enter another program to run that one instead.");
-  const program = t("Program to run, as a name or a full path.");
+    return "The ACP Registry installed it. Enter another program to run that one instead.";
+  const program = "Program to run, as a name or a full path.";
   if (custom)
-    return program + " " + t("It decides itself what it asks you about, so only add one you trust.");
-  return binary
-    ? program + " " + t("Permission modes only hold for the real {name}.", { name })
-    : program;
+    return program + " " + "It decides itself what it asks you about, so only add one you trust.";
+  return binary ? program + " " + `Permission modes only hold for the real ${name}.` : program;
 }
 
 type Saved = void | Promise<unknown>;
@@ -70,9 +67,9 @@ function Arguments({ args, save }: ArgsProps) {
   return (
     <Row
       id="provider-args"
-      title={t("Arguments")}
+      title="Arguments"
       mark={mark}
-      description={t("One per row, in order. Each is passed exactly as written, so leave out quotes.")}
+      description="One per row, in order. Each is passed exactly as written, so leave out quotes."
       below={
         rows.length > 0 && (
           <ArgumentRows
@@ -89,7 +86,7 @@ function Arguments({ args, save }: ArgsProps) {
     >
       <Button variant="outline" onClick={() => setRows([...rows, ""])}>
         <Plus />
-        {t("Add argument")}
+        Add argument
       </Button>
     </Row>
   );
@@ -111,25 +108,21 @@ export function ProviderFields({ account, change, check }: Props) {
     <>
       {account.managedCodex ? (
         <>
-          <Row id="provider-binary" title={t("Command")} description={t("Codex managed by W Code")} />
+          <Row id="provider-binary" title="Command" description="Codex managed by W Code" />
           <Row
             id="provider-home"
-            title={t("Account folder")}
-            description={t("Private to this ChatGPT account.")}
+            title="Account folder"
+            description="Private to this ChatGPT account."
           />
         </>
       ) : (
         <Field
           id="provider-binary"
-          title={t("Command")}
+          title="Command"
           description={commandNote(account)}
           value={binary}
           placeholder={
-            registry
-              ? t("Registry default")
-              : custom
-                ? t("e.g. {example}", { example: commands[provider] })
-                : commands[provider]
+            registry ? "Registry default" : custom ? `e.g. ${commands[provider]}` : commands[provider]
           }
           check={(binary) => check?.({ binary })}
           save={(binary) => change({ binary })}
@@ -138,13 +131,10 @@ export function ProviderFields({ account, change, check }: Props) {
       {!account.managedCodex && homeVariable && (
         <Field
           id="provider-home"
-          title={t("Config folder")}
-          description={t("Where {name} keeps its settings, sign-in and sessions. Sets {variable}.", {
-            name,
-            variable: homeVariable,
-          })}
+          title="Config folder"
+          description={`Where ${name} keeps its settings, sign-in and sessions. Sets ${homeVariable}.`}
           value={home}
-          placeholder={first ? folders[provider] : t("Own folder")}
+          placeholder={first ? folders[provider] : "Own folder"}
           check={(home) => check?.({ home })}
           save={(home) => change({ home })}
         />
@@ -155,14 +145,12 @@ export function ProviderFields({ account, change, check }: Props) {
         takesArgs(provider) && (
           <Field
             id="provider-args"
-            title={t("Launch arguments")}
-            description={t("Extra arguments for {command}.", {
-              command: provider === "codex" ? "codex app-server" : commands[provider],
-            })}
+            title="Launch arguments"
+            description={`Extra arguments for ${provider === "codex" ? "codex app-server" : commands[provider]}.`}
             value={joinArgs(args)}
             check={(text) => {
               const args = splitArgs(text);
-              return args ? check?.({ args }) : t("Close the quote.");
+              return args ? check?.({ args }) : "Close the quote.";
             }}
             save={(text) => change({ args: splitArgs(text) ?? [] })}
           />

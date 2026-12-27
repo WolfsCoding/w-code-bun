@@ -1,14 +1,12 @@
 import { createContext, use, type ReactNode } from "react";
 import { Lock } from "@w-code/icons";
 import type { Policy } from "@w-code/policy";
-import { t } from "../i18n";
 import "./policy.css";
 
 /** What the administrator of this computer decided. It is read once, when the app starts. */
 export const PolicyContext = createContext<Policy | undefined>(undefined);
 export const usePolicy = () => use(PolicyContext);
-export const notAllowed = ({ organization }: Policy) =>
-  t("{organization} does not allow this.", { organization });
+export const notAllowed = ({ organization }: Policy) => `${organization} does not allow this.`;
 
 /** Controls the policy decides. They stay visible with their value. */
 export function Held({ when, children }: { when: boolean; children: ReactNode }) {
@@ -26,7 +24,7 @@ export function ManagedBy({ policy }: { policy: Policy }) {
   return (
     <span className="policy-note">
       <Lock aria-hidden="true" />
-      {t("Managed by {organization}", { organization: policy.organization })}
+      {`Managed by ${policy.organization}`}
     </span>
   );
 }
@@ -38,10 +36,10 @@ export function PolicyBanner() {
   return (
     <p className="policy-note policy-banner" role="note">
       <Lock aria-hidden="true" />
-      {t("This computer is managed by {organization}.", { organization })}
+      {`This computer is managed by ${organization}.`}
       {supportUrl && (
         <a href={supportUrl} target="_blank" rel="noopener noreferrer">
-          {t("Get help")}
+          Get help
         </a>
       )}
     </p>

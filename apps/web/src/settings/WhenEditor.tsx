@@ -1,7 +1,6 @@
 // Follows W Code's keybindingConditions, which adapts T3 Code's when expression builder.
 import { useState, type ReactNode } from "react";
 import { CircleX, Minus, Plus, TriangleAlert } from "@w-code/icons";
-import { t } from "../i18n";
 import { conditions } from "@w-code/preferences/keymap";
 import { parseWhen, whenText, type When } from "@w-code/preferences/when";
 import { Popover } from "../ui/popover";
@@ -51,10 +50,10 @@ function AddButtons({
   return (
     <>
       <button type="button" disabled={disabled} onClick={() => add(condition())}>
-        <Plus /> {t("Condition")}
+        <Plus /> Condition
       </button>
       <button type="button" disabled={disabled} onClick={() => add(group(type))}>
-        <Plus /> {t("Group")}
+        <Plus /> Group
       </button>
     </>
   );
@@ -77,7 +76,7 @@ function Node({
     const list = known.includes(name) ? known : [name, ...known];
     line = (
       <Select
-        label={t("Condition")}
+        label="Condition"
         value={name}
         options={list.map((item) => [item, item] as const)}
         onChange={(next) => {
@@ -95,11 +94,11 @@ function Node({
     line = (
       <>
         <Select
-          label={t("Operator")}
+          label="Operator"
           value={type}
           options={[
-            ["and", t("and")],
-            ["or", t("or")],
+            ["and", "and"],
+            ["or", "or"],
           ]}
           onChange={(next) => update(combine(next, nodes))}
         />
@@ -125,15 +124,11 @@ function Node({
           <button
             type="button"
             aria-pressed={node.type === "not"}
-            aria-label={
-              inner.type === "identifier"
-                ? t("Negate {condition}", { condition: inner.name })
-                : t("Negate group")
-            }
-            data-tip={t("Apply when this does not hold")}
+            aria-label={inner.type === "identifier" ? `Negate ${inner.name}` : "Negate group"}
+            data-tip="Apply when this does not hold"
             onClick={() => update(node.type === "not" ? node.node : { type: "not", node })}
           >
-            {t("Not")}
+            Not
           </button>
         )}
         {line}
@@ -144,7 +139,7 @@ function Node({
             className="key-remove"
             data-tip
             aria-label={
-              inner.type === "identifier" ? t("Remove condition") : t("Remove group and its conditions")
+              inner.type === "identifier" ? "Remove condition" : "Remove group and its conditions"
             }
             onClick={remove}
           >
@@ -159,9 +154,7 @@ function Node({
 
 function Unknown({ names }: { names: string[] }) {
   const label =
-    names.length === 1
-      ? t("Unknown condition: {condition}", { condition: names[0] })
-      : t("Unknown conditions: {conditions}", { conditions: names.join(", ") });
+    names.length === 1 ? `Unknown condition: ${names[0]}` : `Unknown conditions: ${names.join(", ")}`;
   return (
     <span
       tabIndex={0}
@@ -171,9 +164,7 @@ function Unknown({ names }: { names: string[] }) {
       data-tip={
         label +
         ". " +
-        t(
-          "W Code does not recognize this condition yet. It can still be saved, but it may not match unless the runtime provides it.",
-        )
+        "W Code does not recognize this condition yet. It can still be saved, but it may not match unless the runtime provides it."
       }
     >
       <TriangleAlert />
@@ -209,18 +200,18 @@ export function WhenEditor({
   }
   const add = (next: When) => edit(whenText(node ? { type: "and", left: node, right: next } : next));
   return (
-    <Popover anchor={anchor} align="start" label={t("When")} className="key-when-editor" onClose={close}>
+    <Popover anchor={anchor} align="start" label="When" className="key-when-editor" onClose={close}>
       <div className="key-line">
-        <strong>{t("When")}</strong>
+        <strong>When</strong>
         <AddButtons add={add} disabled={!valid} />
       </div>
       <div className="key-expression">
         <TextField
           code
           size="sm"
-          aria-label={t("When expression")}
+          aria-label="When expression"
           aria-invalid={!valid}
-          placeholder={t("Always")}
+          placeholder="Always"
           spellCheck={false}
           autoComplete="off"
           value={draft}
@@ -237,8 +228,8 @@ export function WhenEditor({
         <p role="alert">
           <CircleX />{" "}
           {draft.length > 256
-            ? t("Limit the expression to 256 characters.")
-            : t("Use variables with !, &&, ||, and parentheses.")}
+            ? "Limit the expression to 256 characters."
+            : "Use variables with !, &&, ||, and parentheses."}
         </p>
       )}
       <div className="key-builder">
@@ -252,9 +243,7 @@ export function WhenEditor({
           )}
         </div>
         {!valid && (
-          <div className="key-invalid">
-            {t("Fix the expression above to continue editing visually.")}
-          </div>
+          <div className="key-invalid">Fix the expression above to continue editing visually.</div>
         )}
       </div>
     </Popover>

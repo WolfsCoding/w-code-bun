@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { ChevronRight, ExternalLink, Search } from "@w-code/icons";
-import { t } from "../i18n";
 import { SearchField } from "../ui/TextField";
 import { Group } from "./Controls";
 import codeOss from "../../../../licenses/code-oss.txt" with { type: "text" };
@@ -91,23 +90,23 @@ export function Licenses() {
   const found = notices.filter(({ name, license, source }) =>
     [name, license, source].join(" ").toLowerCase().includes(term),
   );
-  const label = t("Search open-source licenses");
+  const label = "Search open-source licenses";
   return (
     <Group
-      title={t("Open source licenses")}
+      title="Open source licenses"
       action={
         <>
           <p>
             {found.length === notices.length
-              ? t("{count} notices", { count: notices.length })
-              : t("{count} of {total}", { count: found.length, total: notices.length })}
+              ? `${notices.length} notices`
+              : `${found.length} of ${notices.length}`}
           </p>
           {open ? (
             <SearchField
               size="sm"
               autoFocus
               aria-label={label}
-              placeholder={t("Search licenses")}
+              placeholder="Search licenses"
               value={query}
               onChange={(e) => search(e.target.value)}
               onBlur={() => !query && show(false)}
@@ -120,7 +119,7 @@ export function Licenses() {
               }}
             />
           ) : (
-            <button data-tip={t("Search licenses")} aria-label={label} onClick={() => show(true)}>
+            <button data-tip="Search licenses" aria-label={label} onClick={() => show(true)}>
               <Search />
             </button>
           )}
@@ -138,8 +137,8 @@ export function Licenses() {
             <pre>{text}</pre>
           </details>
           <a
-            aria-label={t("View project source for {name}", { name })}
-            data-tip={t("Project source")}
+            aria-label={`View project source for ${name}`}
+            data-tip="Project source"
             href={source}
             target="_blank"
             rel="noopener noreferrer"
@@ -148,7 +147,7 @@ export function Licenses() {
           </a>
         </article>
       ))}
-      {!found.length && <p className="pref-empty">{t("No matching licenses.")}</p>}
+      {!found.length && <p className="pref-empty">No matching licenses.</p>}
     </Group>
   );
 }

@@ -13,7 +13,6 @@ import type { McpValue } from "@w-code/mcp";
 import { allowsProvider, type Policy } from "@w-code/policy";
 import { addAccount, changeAccount, checkAccounts, type ShownAccount } from "../agents/accounts";
 import { call } from "../app/api";
-import { t } from "../i18n";
 import { usePolicy } from "../policy/Managed";
 import { Alert } from "../ui/Alert";
 import { Button } from "../ui/Button";
@@ -70,7 +69,7 @@ type GridProps = {
   choose: (provider: Provider | RegistryAgent) => void;
 };
 const ProviderGrid = ({ options, agents, free, added, value, choose }: GridProps) => (
-  <div className="provider-options" role="radiogroup" aria-label={t("Provider")}>
+  <div className="provider-options" role="radiogroup" aria-label="Provider">
     {options.map((id) => (
       <label key={id}>
         <Radio
@@ -82,7 +81,7 @@ const ProviderGrid = ({ options, agents, free, added, value, choose }: GridProps
         />
         <ProviderLogo account={{ provider: id, name: "" }} />
         <span className="clip">{providerInfo[id].name}</span>
-        {added.includes(id) && <small>{t("Added")}</small>}
+        {added.includes(id) && <small>Added</small>}
         {id === value && (
           <span className="provider-chosen" aria-hidden="true">
             <Check />
@@ -102,7 +101,7 @@ const ProviderGrid = ({ options, agents, free, added, value, choose }: GridProps
           {agent.icon ? <img width={16} height={16} alt="" src={agent.icon} /> : <Blocks />}
         </span>
         <span className="clip">{agent.name}</span>
-        {agent.added && <small>{t("Added")}</small>}
+        {agent.added && <small>Added</small>}
         {typeof value === "object" && value.id === agent.id && (
           <span className="provider-chosen" aria-hidden="true">
             <Check />
@@ -215,7 +214,7 @@ export function AddProvider({ accounts, added, report, close }: Props) {
     problem.field !== "name" &&
     (choice.kind === "provider" || problem.field === "requestedId" || problem.field === "value");
   const complaint = attempted && problem && problem.field !== "name" && (
-    <p role="alert">{t(problem.message)}</p>
+    <p role="alert">{problem.message}</p>
   );
 
   function details(next: Choice) {
@@ -270,16 +269,16 @@ export function AddProvider({ accounts, added, report, close }: Props) {
       : choice.kind === "agent"
         ? choice.agent.name
         : choice.kind === "command"
-          ? t("Local command")
-          : t("Registry ID");
+          ? "Local command"
+          : "Registry ID";
   return (
-    <Wizard title={t("Add provider")} close={close}>
+    <Wizard title="Add provider" close={close}>
       <WizardHeader
-        title={t("Add provider")}
-        description={t("Add an account or configure a provider on {machine}.", { machine: t("Local") })}
+        title="Add provider"
+        description={`Add an account or configure a provider on ${"Local"}.`}
       >
         <WizardSteps
-          steps={[t("Provider"), t("Details")]}
+          steps={["Provider", "Details"]}
           summaries={[title]}
           current={step}
           go={(to) => {
@@ -316,7 +315,7 @@ export function AddProvider({ accounts, added, report, close }: Props) {
               <div className="provider-agent">
                 <div>
                   <strong className="clip">{choice.agent.name}</strong>
-                  <p>{t("Version {version}", { version: choice.agent.version })}</p>
+                  <p>{`Version ${choice.agent.version}`}</p>
                 </div>
                 {choice.agent.about && (
                   <a
@@ -327,7 +326,7 @@ export function AddProvider({ accounts, added, report, close }: Props) {
                     target="_blank"
                     rel="noopener noreferrer"
                   >
-                    {t("Docs")}
+                    Docs
                     <ExternalLink />
                   </a>
                 )}
@@ -336,18 +335,17 @@ export function AddProvider({ accounts, added, report, close }: Props) {
             <div className="pref-group">
               <Row
                 id="provider-label"
-                title={t("Name")}
+                title="Name"
                 description={
-                  attempted &&
-                  problem?.field === "name" && <span role="alert">{t(problem.message)}</span>
+                  attempted && problem?.field === "name" && <span role="alert">{problem.message}</span>
                 }
               >
                 <TextField
                   ref={nameInput}
                   size="sm"
-                  aria-label={t("Name")}
+                  aria-label="Name"
                   aria-invalid={attempted && problem?.field === "name"}
-                  placeholder={t("e.g. {example}", { example: t("Work") })}
+                  placeholder={`e.g. ${"Work"}`}
                   autoComplete="off"
                   spellCheck={false}
                   maxLength={60}
@@ -356,7 +354,7 @@ export function AddProvider({ accounts, added, report, close }: Props) {
                 />
               </Row>
               {provider === "codex" && (
-                <div className="provider-runtime" role="radiogroup" aria-label={t("How to run Codex")}>
+                <div className="provider-runtime" role="radiogroup" aria-label="How to run Codex">
                   {[false, true].map((managed) => (
                     <label key={String(managed)}>
                       <Radio
@@ -365,13 +363,11 @@ export function AddProvider({ accounts, added, report, close }: Props) {
                         onChange={() => edit({ managedCodex: managed })}
                       />
                       <span>
-                        <strong>{managed ? t("ChatGPT account") : t("Codex CLI")}</strong>
+                        <strong>{managed ? "ChatGPT account" : "Codex CLI"}</strong>
                         <p>
                           {managed
-                            ? t(
-                                "W Code installs its own copy of Codex and signs it in with your browser.",
-                              )
-                            : t("Uses the Codex CLI on Local and its sign-in.")}
+                            ? "W Code installs its own copy of Codex and signs it in with your browser."
+                            : "Uses the Codex CLI on Local and its sign-in."}
                         </p>
                       </span>
                     </label>
@@ -382,12 +378,12 @@ export function AddProvider({ accounts, added, report, close }: Props) {
               {choice.kind === "agentId" && (
                 <Row
                   id="provider-agent"
-                  title={t("Agent ID")}
-                  description={t("From the ACP Registry, such as devin.")}
+                  title="Agent ID"
+                  description="From the ACP Registry, such as devin."
                 >
                   <TextField
                     size="sm"
-                    aria-label={t("Agent ID")}
+                    aria-label="Agent ID"
                     autoComplete="off"
                     spellCheck={false}
                     maxLength={100}
@@ -399,11 +395,11 @@ export function AddProvider({ accounts, added, report, close }: Props) {
               {!folded && complaint}
               <Row
                 id="provider-accent"
-                title={t("Accent color")}
-                description={t("Optional marker shown in the picker.")}
+                title="Accent color"
+                description="Optional marker shown in the picker."
               >
                 <ColorPicker
-                  label={t("Accent")}
+                  label="Accent"
                   value={input.color}
                   onChange={(color) => edit({ color })}
                   onClear={() => edit({ color: undefined })}
@@ -412,28 +408,25 @@ export function AddProvider({ accounts, added, report, close }: Props) {
             </div>
             {(choice.kind === "agent" || choice.kind === "agentId") && (
               <p>
-                {t(
-                  "Others make this agent. Adding it downloads it and runs it with your permissions. It decides itself what it asks you about.",
-                )}
+                Others make this agent. Adding it downloads it and runs it with your permissions. It
+                decides itself what it asks you about.
               </p>
             )}
             {(!first || choice.kind === "provider") && (
-              <Fold label={t("Advanced")} open={open} toggle={setOpen}>
+              <Fold label="Advanced" open={open} toggle={setOpen}>
                 <div className="pref-group">
                   {!first && (
                     <Row
                       id="provider-instance"
-                      title={t("Instance ID")}
-                      description={t(
-                        "How settings files refer to this provider. It can't be changed later.",
-                      )}
+                      title="Instance ID"
+                      description="How settings files refer to this provider. It can't be changed later."
                     >
                       <TextField
                         size="sm"
-                        aria-label={t("Instance ID")}
+                        aria-label="Instance ID"
                         spellCheck={false}
                         autoComplete="off"
-                        placeholder={t("Automatic")}
+                        placeholder="Automatic"
                         value={input.requestedId ?? ""}
                         maxLength={40}
                         onChange={(event) =>
@@ -470,12 +463,12 @@ export function AddProvider({ accounts, added, report, close }: Props) {
         )}
         <WizardFooter>
           <Button variant="ghost" disabled={saving} onClick={step ? back : close}>
-            {step ? t("Back") : t("Cancel")}
+            {step ? "Back" : "Cancel"}
           </Button>
           {(step > 0 || options.length > 0) && (
             <Button type="submit" disabled={saving || (!step && !selection)}>
               {saving && <LoaderCircle className="spin" />}
-              {!step ? t("Next") : saving ? t("Adding…") : t("Add provider")}
+              {!step ? "Next" : saving ? "Adding…" : "Add provider"}
             </Button>
           )}
         </WizardFooter>

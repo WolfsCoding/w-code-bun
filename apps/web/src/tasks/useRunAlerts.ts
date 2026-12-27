@@ -1,6 +1,5 @@
 import { useEffect, useRef } from "react";
 import { call } from "../app/api";
-import { t } from "../i18n";
 import { needsYou } from "./model";
 
 /**
@@ -20,8 +19,8 @@ export function useRunAlerts(version: number, alert: (message: string, run: numb
           key: [run.id, ...asking.map(({ step }) => step)].join(),
           run: run.id,
           text: asking.length
-            ? t("“{name}” asks you something. Answer in Settings, under Workflows.", { name: task.name })
-            : t("“{name}” is paused. See Settings, under Workflows.", { name: task.name }),
+            ? `“${task.name}” asks you something. Answer in Settings, under Workflows.`
+            : `“${task.name}” is paused. See Settings, under Workflows.`,
         }));
         for (const { key, text, run } of waiting) if (!known.current.has(key)) latest.current(text, run);
         known.current = new Set(waiting.map(({ key }) => key));

@@ -94,6 +94,7 @@ export function preferenceStore(
   const consent = "telemetry:" + device;
   const read = (root?: string): StoredPreferences => {
     const raw = stored(device);
+    delete raw.language;
     const local = upgradeCleanup(raw, false, {});
     if (origin && local.telemetryTier && stored(consent).origin !== origin) local.telemetryTier = "off";
     return {

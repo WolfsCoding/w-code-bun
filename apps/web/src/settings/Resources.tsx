@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { formatBytes, type ResourceSample } from "@w-code/diagnostics";
 import { call } from "../app/api";
 import { clock, type TimeFormat } from "../app/time";
-import { t } from "../i18n";
 import { scale } from "../usage/model";
 import { Row } from "./Controls";
 import { Select } from "../ui/Select";
@@ -21,9 +20,9 @@ function bytesScale(peak: number) {
   return { max: max * unit, ticks: ticks.map((tick) => tick * unit) };
 }
 const charts = {
-  memory: { title: () => t("Memory"), format: formatBytes, scale: bytesScale },
+  memory: { title: () => "Memory", format: formatBytes, scale: bytesScale },
   cpu: {
-    title: () => t("CPU"),
+    title: () => "CPU",
     format: (value: number) => value.toFixed(1) + "%",
     scale: (peak: number) => scale(peak, 1, 2),
   },
@@ -68,7 +67,7 @@ function Chart({
       : samples.reduce((best, sample) =>
           Math.abs(sample.time - hover) < Math.abs(best.time - hover) ? sample : best,
         );
-  const summary = t("{now} now, {peak} at most", { now: format(now[part]), peak: format(peak) });
+  const summary = `${format(now[part])} now, ${format(peak)} at most`;
   return (
     <figure className="diag-chart" role="img" aria-label={title() + ": " + summary}>
       <figcaption>
@@ -151,14 +150,14 @@ export function ResourceHistory({ read, format, machine }: { read: unknown; form
   return (
     <Row
       id="resources"
-      title={t("Memory and CPU")}
+      title="Memory and CPU"
       description={
         failure ||
         (!history
-          ? t("Checking…")
+          ? "Checking…"
           : samples.length > 1
-            ? t("What W Code and everything it started used, measured every 15 seconds since it opened.")
-            : t("The first measurements come within a minute."))
+            ? "What W Code and everything it started used, measured every 15 seconds since it opened."
+            : "The first measurements come within a minute.")
       }
       below={
         samples.length > 1 && (
@@ -170,13 +169,13 @@ export function ResourceHistory({ read, format, machine }: { read: unknown; form
       }
     >
       <Select
-        label={t("Period")}
+        label="Period"
         value={period}
         options={[
-          ["5", t("Last 5 minutes")],
-          ["15", t("Last 15 minutes")],
-          ["30", t("Last 30 minutes")],
-          ["60", t("Last hour")],
+          ["5", "Last 5 minutes"],
+          ["15", "Last 15 minutes"],
+          ["30", "Last 30 minutes"],
+          ["60", "Last hour"],
         ]}
         onChange={setPeriod}
       />

@@ -23,7 +23,7 @@ const levels: Record<Access, { label: string; description: string }> = {
   },
   ...permissionModes,
 };
-const day = (time: number) => new Date(time).toLocaleDateString(undefined, { dateStyle: "medium" });
+const day = (time: number) => new Date(time).toLocaleDateString("en-US", { dateStyle: "medium" });
 
 /** A sign-in can arrive at any time, and the host says when something changed. */
 function useOutsideAgents() {

@@ -10,7 +10,7 @@ An administrator can set defaults, lock settings and limit what agents may do fo
   "organization": "Example Corp",
   "supportUrl": "https://it.example.com/w-code",
   "settings": {
-    "language": { "value": "en", "locked": false },
+    "fontSize": { "value": 14, "locked": false },
     "claudeModel": { "value": "opus", "locked": true }
   },
   "limits": {

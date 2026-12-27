@@ -7,7 +7,6 @@ import type { Machine } from "@w-code/remote/types";
 import { call } from "../app/api";
 import { Modal, DialogActions, DialogButton } from "../ui/dialogs";
 import { TextField } from "../ui/TextField";
-import { t } from "../i18n";
 import type { useMachines } from "../connect/Machines";
 
 export type Directory = ReturnType<typeof useMachines>;
@@ -94,9 +93,7 @@ export function AddEnvironmentDialog({
             await call("peerLinks", id, { id: data.localId, access: permission });
           } catch (reason) {
             fail(
-              t("The outgoing link was saved. The return link failed.") +
-                " " +
-                (reason as Error).message,
+              "The outgoing link was saved. The return link failed." + " " + (reason as Error).message,
             );
             return;
           }
@@ -109,10 +106,10 @@ export function AddEnvironmentDialog({
     } else {
       const address = host.trim().replace(/\/+$/, "");
       const base = address.includes("://") ? address : "https://" + address;
-      if (!URL.canParse(base)) return fail(t("Enter a valid host."));
+      if (!URL.canParse(base)) return fail("Enter a valid host.");
       const url = new URL(base);
       if (!/^https?:$/.test(url.protocol) || url.username || url.password || url.search || url.hash)
-        return fail(t("Use an HTTP or HTTPS address without credentials."));
+        return fail("Use an HTTP or HTTPS address without credentials.");
       if (
         !(await act({
           type: "add",
@@ -125,14 +122,14 @@ export function AddEnvironmentDialog({
     }
     close();
   }
-  const action = linking ? t("Link") : route ? t("Add route") : t("Add environment");
+  const action = linking ? "Link" : route ? "Add route" : "Add environment";
   const title = linking
-    ? t("Link an environment")
+    ? "Link an environment"
     : route
-      ? t("Add a route to {name}", { name: route.label })
+      ? `Add a route to ${route.label}`
       : adding.label
-        ? t("Connect to {name}", { name: adding.label })
-        : t("Add Environment");
+        ? `Connect to ${adding.label}`
+        : "Add Environment";
   return (
     <Modal
       label={title}
@@ -149,18 +146,16 @@ export function AddEnvironmentDialog({
       >
         <div className="env-head">
           <h2>{title}</h2>
-          <button disabled={busy} type="button" aria-label={t("Close")} onClick={close}>
+          <button disabled={busy} type="button" aria-label="Close" onClick={close}>
             <X />
           </button>
         </div>
         <p>
           {linking
-            ? t("Let agents here work on another machine. A link reaches one machine and stops there.")
+            ? "Let agents here work on another machine. A link reaches one machine and stops there."
             : route
-              ? t(
-                  "Pair this machine again over another address, such as its Tailscale name. It joins the existing routes instead of adding a second machine.",
-                )
-              : t("Pair another environment to this client.")}
+              ? "Pair this machine again over another address, such as its Tailscale name. It joins the existing routes instead of adding a second machine."
+              : "Pair another environment to this client."}
         </p>
         <fieldset disabled={busy}>
           {linking && saved.length > 0 && (
@@ -182,36 +177,36 @@ export function AddEnvironmentDialog({
             <div className="env-modes">
               <button type="button" aria-pressed={!ssh} onClick={() => mode(false)}>
                 <Server />
-                {t("Remote link")}
-                <p>{t("Enter a backend host and pairing code.")}</p>
+                Remote link
+                <p>Enter a backend host and pairing code.</p>
               </button>
               <button type="button" aria-pressed={ssh} onClick={() => mode(true)}>
                 <Terminal />
-                SSH<p>{t("Use local SSH config, agent, and tunnels for the backend.")}</p>
+                SSH<p>Use local SSH config, agent, and tunnels for the backend.</p>
               </button>
             </div>
           )}
           {ssh ? (
             <>
               <label>
-                {t("SSH host or alias")}
+                SSH host or alias
                 <SuggestInput
                   autoFocus
                   required
-                  label={t("SSH host or alias")}
+                  label="SSH host or alias"
                   suggestions={hosts}
-                  placeholder={t("Search hosts or type devbox")}
+                  placeholder="Search hosts or type devbox"
                   value={alias}
                   onValue={setAlias}
                 />
               </label>
               <div className="env-modes">
                 <label>
-                  {t("Username")}
+                  Username
                   <TextField placeholder="root" value={user} onChange={(e) => setUser(e.target.value)} />
                 </label>
                 <label>
-                  {t("Port")}
+                  Port
                   <TextField
                     placeholder="22"
                     type="number"
@@ -223,16 +218,15 @@ export function AddEnvironmentDialog({
                 </label>
               </div>
               <p>
-                {t(
-                  "W Code uses your SSH agent and installs itself in ~/.w-code-bun on the host. Linux or macOS with Bun is required.",
-                )}
+                W Code uses your SSH agent and installs itself in ~/.w-code-bun on the host. Linux or
+                macOS with Bun is required.
               </p>
             </>
           ) : (
             !picked.length && (
               <>
                 <label>
-                  {linking ? t("Address") : t("Host")}
+                  {linking ? "Address" : "Host"}
                   <TextField
                     data-initial-focus
                     required
@@ -244,22 +238,21 @@ export function AddEnvironmentDialog({
                   />
                 </label>
                 <label>
-                  {t("Pairing code")}
+                  Pairing code
                   <TextField
                     required
                     autoComplete="off"
                     spellCheck={false}
-                    placeholder={t("PAIRCODE")}
+                    placeholder="PAIRCODE"
                     value={code}
                     onChange={(e) => paste(e.target.value, setCode)}
                   />
                 </label>
-                <p>{t("Paste a full pairing URL here to fill both fields automatically.")}</p>
+                <p>Paste a full pairing URL here to fill both fields automatically.</p>
                 {linking && (
                   <p>
-                    {t(
-                      "Pairing also saves this machine as an environment on this device. The access level below applies to agents using the link.",
-                    )}
+                    Pairing also saves this machine as an environment on this device. The access level
+                    below applies to agents using the link.
                   </p>
                 )}
               </>
@@ -268,20 +261,20 @@ export function AddEnvironmentDialog({
           {linking && (
             <>
               <label>
-                {t("Agent access")}
+                Agent access
                 <Select
-                  label={t("Agent access")}
+                  label="Agent access"
                   value={permission}
                   onChange={(value) => permit(value as keyof typeof accessLabels)}
-                  options={Object.entries(accessLabels).map(([v, label]) => [v, t(label)] as const)}
+                  options={Object.entries(accessLabels).map(([v, label]) => [v, label] as const)}
                 />
               </label>
               <p>
                 {permission === "read"
-                  ? t("Read projects and threads. Cannot start, message or change anything.")
+                  ? "Read projects and threads. Cannot start, message or change anything."
                   : permission === "write"
-                    ? t("Start and message supervised threads.")
-                    : t("Agents can run commands and change files with full access.")}
+                    ? "Start and message supervised threads."
+                    : "Agents can run commands and change files with full access."}
               </p>
             </>
           )}
@@ -289,7 +282,7 @@ export function AddEnvironmentDialog({
             <div className="env-checks">
               <label>
                 <Checkbox checked={reverse} onChange={(e) => back(e.target.checked)} />
-                {t("Also link {name} back to this device", { name: selected.label })}
+                {`Also link ${selected.label} back to this device`}
               </label>
             </div>
           )}
@@ -312,14 +305,14 @@ export function AddEnvironmentDialog({
         {(failure || error) && <p role="alert">{failure || error}</p>}
         <DialogActions>
           <DialogButton type="button" disabled={busy} onClick={close}>
-            {t("Cancel")}
+            Cancel
           </DialogButton>
           <DialogButton
             variant="primary"
             type="submit"
             disabled={busy || (ssh ? !alias.trim() : !picked.length && (!host.trim() || !code.trim()))}
           >
-            {busy ? t("Connecting…") : action}
+            {busy ? "Connecting…" : action}
           </DialogButton>
         </DialogActions>
       </form>

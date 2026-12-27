@@ -1,6 +1,5 @@
 import { useRef, useState } from "react";
 import { Palette, X } from "@w-code/icons";
-import { t } from "../i18n";
 import { Button } from "./Button";
 import { fromHsv, readHex, toHsv, type Hsv } from "./color";
 import { ColorPlane, HueSlider } from "./ColorControls";
@@ -40,14 +39,14 @@ function Panel({ label, value, swatches, onChange, add }: PanelProps) {
   return (
     <>
       <ColorPlane
-        label={t("{label} saturation and brightness", { label })}
+        label={`${label} saturation and brightness`}
         value={color}
         onChange={pick}
         onEnd={settle}
       />
       <div className="wc-color-panel">
         <HueSlider
-          label={t("{label} hue", { label })}
+          label={`${label} hue`}
           value={color.h}
           onChange={(h, dragging) => pick({ ...color, h }, dragging)}
           onEnd={settle}
@@ -55,7 +54,7 @@ function Panel({ label, value, swatches, onChange, add }: PanelProps) {
         <TextField
           size="sm"
           code
-          aria-label={t("{label} hex", { label })}
+          aria-label={`${label} hex`}
           aria-invalid={text !== undefined && !readHex(text)}
           autoComplete="off"
           spellCheck={false}
@@ -72,7 +71,7 @@ function Panel({ label, value, swatches, onChange, add }: PanelProps) {
           }}
         />
         {offered.length > 0 && (
-          <div className="wc-color-swatches" role="group" aria-label={t("Swatches")}>
+          <div className="wc-color-swatches" role="group" aria-label="Swatches">
             {offered.map((hex) => (
               <button
                 key={hex}
@@ -86,7 +85,7 @@ function Panel({ label, value, swatches, onChange, add }: PanelProps) {
             ))}
           </div>
         )}
-        {add && <Button onClick={() => add(shown)}>{t("Add color")}</Button>}
+        {add && <Button onClick={() => add(shown)}>Add color</Button>}
       </div>
     </>
   );
@@ -112,7 +111,7 @@ export function ColorPicker({ label, value, swatches = [], onChange, onClear, on
   const [draft, setDraft] = useState<{ color?: string; base?: string; settled: boolean }>();
   if (draft && draft.base !== value) setDraft(undefined);
   const shown = draft && draft.base === value ? draft.color : value;
-  const name = t("{label} color", { label });
+  const name = `${label} color`;
   function change(color: string, settled: boolean) {
     setDraft({ color, base: value, settled });
     onChange(color, settled);
@@ -183,7 +182,7 @@ export function ColorPicker({ label, value, swatches = [], onChange, onClear, on
                 }}
               >
                 <X />
-                {t("Clear color")}
+                Clear color
               </Button>
             </div>
           )}

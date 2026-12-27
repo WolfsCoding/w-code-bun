@@ -8,21 +8,17 @@ import {
   type DetailLayout,
   type DetailId,
 } from "@w-code/preferences";
-import { t } from "../i18n";
 import { Popover } from "../ui/popover";
 
 export type DetailOptions = { layout: DetailLayout; save: (value: DetailLayout) => void };
 export function DetailPicker({ layout, save }: DetailOptions) {
   const [anchor, open] = useState<HTMLElement>();
-  const count = t("{enabled} of {total} on", {
-    enabled: detailIds.length - layout.hidden.length,
-    total: detailIds.length,
-  });
+  const count = `${detailIds.length - layout.hidden.length} of ${detailIds.length} on`;
   return (
     <>
       <button
         className="pref-action"
-        aria-label={t("Thread details") + ": " + count}
+        aria-label={"Thread details" + ": " + count}
         aria-expanded={!!anchor}
         aria-haspopup="menu"
         onClick={(e) => open(anchor ? undefined : e.currentTarget)}
@@ -43,7 +39,7 @@ export function DetailMenu({
   return (
     <Popover
       role="menu"
-      label={t("Thread details")}
+      label="Thread details"
       align="end"
       className="detail-options scroll"
       anchor={anchor}
@@ -75,7 +71,7 @@ export function DetailMenu({
             }
           >
             <span>{checked && <Check />}</span>
-            {t(detailLabels[id])}
+            {detailLabels[id]}
           </button>
         );
       })}
@@ -86,7 +82,7 @@ export function DetailMenu({
           close();
         }}
       >
-        {t("Reset to default")}
+        Reset to default
       </button>
     </Popover>
   );

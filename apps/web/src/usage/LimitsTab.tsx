@@ -74,7 +74,7 @@ export const Mark = ({ provider }: { provider: UsageAgent }) => (
 export function upcoming(time: number, now: number, format?: TimeFormat) {
   const at = clock(time, format);
   if (new Date(time).toDateString() === new Date(now).toDateString()) return at;
-  return new Date(time).toLocaleDateString([], { month: "short", day: "numeric" }) + ", " + at;
+  return new Date(time).toLocaleDateString("en-US", { month: "short", day: "numeric" }) + ", " + at;
 }
 
 export function Credits({

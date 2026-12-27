@@ -21,7 +21,6 @@
   "scripts": {
     "dev": "cd ../.. && bun apps/web/scripts/dev.ts",
     "build": "bun scripts/build.ts",
-    "i18n": "bun scripts/i18n.ts",
     "check": "bun --bun tsc --noEmit",
     "test": "bun test"
   },

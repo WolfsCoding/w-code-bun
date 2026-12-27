@@ -5,7 +5,6 @@ import { Archive, LoaderCircle, Search, Trash2, X } from "@w-code/icons";
 import type { Preferences } from "@w-code/preferences";
 import { ScopeBar, type ScopeBarProps } from "./ScopeBar";
 import { useArchive } from "./useArchive";
-import { rich, t } from "../i18n";
 import { ProjectIcon } from "../projects/ProjectIcon";
 import { Button } from "../ui/Button";
 import { ConfirmDialog } from "../ui/dialogs";
@@ -37,11 +36,11 @@ function Empty({ search = false }: { search?: boolean }) {
         </span>
       </div>
       <div>
-        <h2>{search ? t("No matching archived threads") : t("No archived threads")}</h2>
+        <h2>{search ? "No matching archived threads" : "No archived threads"}</h2>
         <p>
           {search
-            ? t("Try another title, project, or environment.")
-            : t("Threads you archive stay here and can be restored at any time.")}
+            ? "Try another title, project, or environment."
+            : "Threads you archive stay here and can be restored at any time."}
         </p>
       </div>
       {!search && (
@@ -49,9 +48,9 @@ function Empty({ search = false }: { search?: boolean }) {
           <div>
             <span>
               <Archive />
-              {t("Archive a thread")}
+              Archive a thread
             </span>
-            <p>{t("From its menu in the sidebar.")}</p>
+            <p>From its menu in the sidebar.</p>
           </div>
           <div>
             <span>
@@ -66,9 +65,9 @@ function Empty({ search = false }: { search?: boolean }) {
               >
                 <path d="m2 12 5 5L17 7m-6 9 2 2L23 8" />
               </svg>
-              {t("Settled threads")}
+              Settled threads
             </span>
-            <p>{t("Cleared from Settled.")}</p>
+            <p>Cleared from Settled.</p>
           </div>
         </div>
       )}
@@ -110,10 +109,10 @@ function RelativeTime({ time }: { time: number }) {
     const timer = setTimeout(() => setNow(Date.now()), Math.min(next - Date.now(), 86_400_000));
     return () => clearTimeout(timer);
   }, [next, now]);
-  if (!count) return t("just now");
-  if (unit === 60_000) return t("{count}m ago", { count });
-  if (unit === 3_600_000) return t("{count}h ago", { count });
-  return t("{count}d ago", { count });
+  if (!count) return "just now";
+  if (unit === 60_000) return `${count}m ago`;
+  if (unit === 3_600_000) return `${count}h ago`;
+  return `${count}d ago`;
 }
 
 function ArchiveRow({
@@ -143,18 +142,16 @@ function ArchiveRow({
         </h3>
         <p>
           {multiple && thread.label + " · "}
-          {rich("Archived {archived} · Created {created}", {
-            archived: <RelativeTime time={thread.archivedAt ?? thread.updated} />,
-            created: <RelativeTime time={thread.createdAt ?? thread.updated} />,
-          })}
+          Archived <RelativeTime time={thread.archivedAt ?? thread.updated} /> · Created{" "}
+          <RelativeTime time={thread.createdAt ?? thread.updated} />
         </p>
       </div>
       <div className="pref-control">
         <Button
           size="icon-sm"
           variant="outline"
-          data-tip={t("Unarchive")}
-          aria-label={t("Unarchive {name}", { name: title })}
+          data-tip="Unarchive"
+          aria-label={`Unarchive ${title}`}
           disabled={busy}
           onClick={() => act("unarchive")}
         >
@@ -175,8 +172,8 @@ function ArchiveRow({
           size="icon-sm"
           variant="outline"
           className="archive-delete"
-          data-tip={t("Delete")}
-          aria-label={t("Delete {name}", { name: title })}
+          data-tip="Delete"
+          aria-label={`Delete ${title}`}
           disabled={busy}
           onClick={() => act("delete")}
         >
@@ -190,8 +187,8 @@ function ArchiveRow({
           align="start"
           onClose={() => open(undefined)}
           items={[
-            { label: t("Unarchive"), action: () => act("unarchive"), disabled: busy },
-            { label: t("Delete"), action: () => act("delete"), destructive: true, disabled: busy },
+            { label: "Unarchive", action: () => act("unarchive"), disabled: busy },
+            { label: "Delete", action: () => act("delete"), destructive: true, disabled: busy },
           ]}
         />
       )}
@@ -229,7 +226,7 @@ export function ArchivedThreads({ scopeBar, info, preferences, threads, restore,
       else if (action === "delete") await remove(id);
       else restore(id);
     } catch (error) {
-      const label = action === "delete" ? t("Failed to delete thread") : t("Failed to unarchive thread");
+      const label = action === "delete" ? "Failed to delete thread" : "Failed to unarchive thread";
       notices.report(label + " · " + reason(error));
     } finally {
       pending.current.delete(key);
@@ -266,19 +263,19 @@ export function ArchivedThreads({ scopeBar, info, preferences, threads, restore,
         tabIndex={-1}
         className={!hasRows && !loading && !error ? "archive-blank" : undefined}
       >
-        {(hasRows || (!loading && !error)) && <h2 className="pref-hidden">{t("Archived threads")}</h2>}
+        {(hasRows || (!loading && !error)) && <h2 className="pref-hidden">Archived threads</h2>}
         {hasRows ? (
           <SearchField
             ref={input}
             role="searchbox"
             enterKeyHint="search"
-            placeholder={t("Search archived threads")}
-            aria-label={t("Search archived threads")}
+            placeholder="Search archived threads"
+            aria-label="Search archived threads"
             value={query}
             onChange={(event) => search(event.currentTarget.value)}
           >
             {query && (
-              <Button variant="muted" size="icon-micro" aria-label={t("Clear search")} onClick={clear}>
+              <Button variant="muted" size="icon-micro" aria-label="Clear search" onClick={clear}>
                 <X />
               </Button>
             )}
@@ -286,16 +283,16 @@ export function ArchivedThreads({ scopeBar, info, preferences, threads, restore,
         ) : loading || error ? (
           <div role={loading ? "status" : "alert"}>
             <div className="pref-heading">
-              <h2>{t("Archived threads")}</h2>
+              <h2>Archived threads</h2>
             </div>
             <div className="pref-group">
               <div className="pref-row">
                 <div>
                   <h3>
                     {loading ? <LoaderCircle className="spin" /> : <Archive />}
-                    {loading ? t("Loading archived threads") : t("Could not load archived threads")}
+                    {loading ? "Loading archived threads" : "Could not load archived threads"}
                   </h3>
-                  <p>{loading ? t("Checking connected environments.") : error}</p>
+                  <p>{loading ? "Checking connected environments." : error}</p>
                 </div>
               </div>
             </div>
@@ -305,11 +302,7 @@ export function ArchivedThreads({ scopeBar, info, preferences, threads, restore,
         )}
       </div>
       <Notices notices={notices} shown={[]} asking={() => false} open={() => {}} />
-      {error && hasRows && (
-        <p role="alert">
-          {t("Could not load archived threads")} · {error}
-        </p>
-      )}
+      {error && hasRows && <p role="alert">Could not load archived threads · {error}</p>}
       {hasRows && !groups.length && <Empty search />}
       {groups.map(({ project, threads, first }) => (
         <section key={project.id}>
@@ -353,11 +346,9 @@ export function ArchivedThreads({ scopeBar, info, preferences, threads, restore,
         <ConfirmDialog
           close={() => confirm(undefined)}
           dialog={{
-            title: t("Delete thread?"),
-            description: t("“{title}” and its turn history will be removed. This cannot be undone.", {
-              title: deleting.title,
-            }),
-            confirmLabel: t("Delete"),
+            title: "Delete thread?",
+            description: `“${deleting.title}” and its turn history will be removed. This cannot be undone.`,
+            confirmLabel: "Delete",
             destructive: true,
             onConfirm: () => run(deleting, "delete"),
           }}

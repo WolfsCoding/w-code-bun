@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { Minus, Plus } from "@w-code/icons";
-import { t } from "../i18n";
 import { TextField } from "../ui/TextField";
 
 /** Keep partial edits local. Days reject invalid values, snooze durations round and clamp. */
@@ -64,7 +63,7 @@ export function ThreadNumber({
   return (
     <div className="pref-duration">
       <button
-        aria-label={t("Decrease")}
+        aria-label="Decrease"
         disabled={value <= 1}
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => commit(-1)}
@@ -73,7 +72,7 @@ export function ThreadNumber({
       </button>
       {input}
       <button
-        aria-label={t("Increase")}
+        aria-label="Increase"
         disabled={value >= max}
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => commit(1)}

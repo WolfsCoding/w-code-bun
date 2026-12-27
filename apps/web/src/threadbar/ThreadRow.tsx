@@ -137,7 +137,7 @@ function wake(time: number, now: number, timeFormat?: TimeFormat) {
   const at = new Date(time);
   // A weekday alone is ambiguous from a week on.
   if (time - now >= 6 * 86400000)
-    return at.toLocaleDateString([], {
+    return at.toLocaleDateString("en-US", {
       month: "short",
       day: "numeric",
       year: at.getFullYear() === new Date(now).getFullYear() ? undefined : "numeric",

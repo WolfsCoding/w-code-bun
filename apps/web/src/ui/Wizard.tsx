@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import { Check, X } from "@w-code/icons";
-import { t } from "../i18n";
 import { Button } from "./Button";
 import { Modal } from "./dialogs";
 import "./controls.css";
@@ -13,7 +12,7 @@ export const Wizard = ({ title, close, children }: Omit<Props, "description">) =
       size="icon-sm"
       variant="muted"
       className="wc-wizard-close"
-      aria-label={t("Close")}
+      aria-label="Close"
       onClick={close}
     >
       <X />
@@ -37,22 +36,20 @@ type StepsProps = {
   disabled?: boolean;
 };
 export const WizardSteps = ({ steps, summaries, current, go, disabled }: StepsProps) => (
-  <ol aria-label={t("Setup progress")}>
+  <ol aria-label="Setup progress">
     {steps.map((step, i) => (
       <li key={step}>
         <button
           type="button"
           aria-current={i === current ? "step" : undefined}
-          aria-label={t("{step}, step {number}", { step, number: i + 1 })}
+          aria-label={`${step}, step ${i + 1}`}
           disabled={disabled}
           onClick={() => go(i)}
         >
           <span aria-hidden="true" data-done={i < current}>
             {i < current ? <Check /> : i + 1}
           </span>
-          <span className="clip">
-            {i < current ? t("{step}: {summary}", { step, summary: summaries[i] }) : step}
-          </span>
+          <span className="clip">{i < current ? `${step}: ${summaries[i]}` : step}</span>
         </button>
       </li>
     ))}

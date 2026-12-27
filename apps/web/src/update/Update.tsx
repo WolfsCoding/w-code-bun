@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { UpdateState } from "@w-code/contracts/update";
 import { call } from "../app/api";
-import { counted, t } from "../i18n";
 import "./update.css";
 
 /** Follows the app's updater. The host has no way to push, so the page asks. */
@@ -37,11 +36,9 @@ export function useUpdate(every: number) {
 }
 
 export const waiting = (running: number) =>
-  counted(
-    running,
-    "{count} agent is working. The update waits until it is done.",
-    "{count} agents are working. The update waits until they are done.",
-  );
+  running === 1
+    ? `${running} agent is working. The update waits until it is done.`
+    : `${running} agents are working. The update waits until they are done.`;
 
 /** Tells the user that a new version is there. It never covers a dialog and asks once per version. */
 export function UpdateNotice() {
@@ -50,22 +47,22 @@ export function UpdateNotice() {
   if (!update?.next || later === update.next || !["ready", "installing"].includes(update.phase))
     return null;
   return (
-    <section className="popup update-notice" aria-label={t("Update")}>
-      <strong>{t("W Code Bun {version} is ready", { version: update.next })}</strong>
+    <section className="popup update-notice" aria-label="Update">
+      <strong>{`W Code Bun ${update.next} is ready`}</strong>
       <p role="status">
         {error ||
           (update.running
             ? waiting(update.running)
-            : t("It installs when you restart the app. Open terminals end then."))}
+            : "It installs when you restart the app. Open terminals end then.")}
       </p>
       <div className="row">
-        <button onClick={() => setLater(update.next)}>{t("Later")}</button>
+        <button onClick={() => setLater(update.next)}>Later</button>
         <button
           className="primary"
           disabled={!!update.running || update.phase === "installing"}
           onClick={() => act("installUpdate")}
         >
-          {update.phase === "installing" ? t("Restarting…") : t("Restart now")}
+          {update.phase === "installing" ? "Restarting…" : "Restart now"}
         </button>
       </div>
     </section>

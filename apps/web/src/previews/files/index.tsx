@@ -82,12 +82,12 @@ function ArchivePreview({ file, path }: { file: PreviewFile; path: string }) {
   const { value, error } = useFile(file, async (source) =>
     (await listArchive(source, nameOf(path)))
       .filter((entry) => !entry.folder)
-      .map(({ path, size, modified }) => [path, sizeOf(size), modified?.toLocaleString() ?? ""]),
+      .map(({ path, size, modified }) => [path, sizeOf(size), modified?.toLocaleString("en-US") ?? ""]),
   );
   if (error) return <Message>{error}</Message>;
   if (!value) return <Message>Opening preview…</Message>;
   if (!value.length) return <Message>This archive is empty.</Message>;
-  const summary = value.length.toLocaleString() + (value.length === 1 ? " file" : " files");
+  const summary = value.length.toLocaleString("en-US") + (value.length === 1 ? " file" : " files");
   return <Grid head={head} rows={value} columns={3} label="Archive contents" summary={summary} />;
 }
 

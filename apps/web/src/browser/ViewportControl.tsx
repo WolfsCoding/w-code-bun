@@ -1,6 +1,5 @@
 import { RotateCw } from "@w-code/icons";
 import { presetSize, sizeKey, validViewport, viewportPresets } from "@w-code/browser/types";
-import { t } from "../i18n";
 import { Select } from "../ui/Select";
 import { TextField } from "../ui/TextField";
 
@@ -27,7 +26,7 @@ export function ViewportControl({
       <TextField
         key={axis + previous}
         size="sm"
-        aria-label={axis === "width" ? t("Default viewport width") : t("Default viewport height")}
+        aria-label={axis === "width" ? "Default viewport width" : "Default viewport height"}
         defaultValue={previous}
         inputMode="numeric"
         disabled={disabled}
@@ -53,21 +52,21 @@ export function ViewportControl({
     <div className="pref-viewport">
       <div className="pref-choice">
         <Select<string>
-          label={t("Default browser viewport")}
+          label="Default browser viewport"
           align="end"
           disabled={disabled}
           value={preset?.id ?? (size ? "responsive" : "fill")}
           shown={preset?.label}
           options={[
-            ["fill", t("Fill panel")],
-            ["responsive", t("Responsive")],
+            ["fill", "Fill panel"],
+            ["responsive", "Responsive"],
             ...viewportPresets.map(
               ({ id, label, width, height }, index) =>
                 [
                   id,
                   label,
                   undefined,
-                  { heading: index === 0 ? t("Standard") : undefined, detail: width + " × " + height },
+                  { heading: index === 0 ? "Standard" : undefined, detail: width + " × " + height },
                 ] as const,
             ),
           ]}
@@ -81,8 +80,8 @@ export function ViewportControl({
           {dimension("width")} × {dimension("height")}
           <button
             disabled={disabled}
-            data-tip={t("Rotate")}
-            aria-label={size.height >= size.width ? t("Rotate to landscape") : t("Rotate to portrait")}
+            data-tip="Rotate"
+            aria-label={size.height >= size.width ? "Rotate to landscape" : "Rotate to portrait"}
             onClick={rotate}
           >
             <RotateCw />

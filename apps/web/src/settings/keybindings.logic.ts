@@ -8,7 +8,6 @@ import {
   type Command,
   type Rule,
 } from "@w-code/preferences/keymap";
-import { numbered, t } from "../i18n";
 import { chordKeys, shortcutText } from "../ui/shortcut";
 import type { ProjectAction, Project } from "@w-code/contracts";
 
@@ -52,7 +51,7 @@ export type BindingRow = {
   unassigned: boolean;
 };
 
-export const titleOf = (id: Command) => numbered(commands[id].title);
+export const titleOf = (id: Command) => commands[id].title;
 const sameRule = (a: Rule, b: Rule) => a.key === b.key && a.when === b.when;
 
 // Match intact defaults first. Editing, removing, or unassigning one of several shortcuts
@@ -119,7 +118,7 @@ export function editBinding(
 
 const fold = (text: string) => text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
 export function matchesCommand(id: Command, query: string) {
-  return fold([id, titleOf(id), commands[id].title].join(" ")).includes(fold(query.trim()));
+  return fold([id, titleOf(id)].join(" ")).includes(fold(query.trim()));
 }
 const aliases = new Map([
   ["cmd", "ctrl"],
@@ -155,17 +154,9 @@ export function filterBindings<R extends BindingRow | ScriptRow>(rows: R[], quer
     const group = groupOf(row);
     return (
       (row.id ? matchesCommand(row.id, q) : fold(row.title + " script." + row.action.id).includes(q)) ||
-      [
-        state,
-        t(state),
-        source,
-        t(source),
-        group,
-        t(group),
-        rule?.when ?? "",
-        key,
-        shortcutText(key),
-      ].some((text) => fold(text).includes(q)) ||
+      [state, source, group, rule?.when ?? "", key, shortcutText(key)].some((text) =>
+        fold(text).includes(q),
+      ) ||
       (tokens.length > 0 && tokens.every((part) => keys.includes(part)))
     );
   });

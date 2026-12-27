@@ -70,7 +70,7 @@ await withCleanup(async (defer) => {
   defer(async () => peer.close());
   const browser = await chromium.launch();
   defer(() => browser.close());
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: "en-US" });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: "fr-FR" });
   page.setDefaultTimeout(6000);
   const errors: string[] = [];
   page.on("pageerror", (error) => {
@@ -100,13 +100,14 @@ await withCleanup(async (defer) => {
     "Display",
     "Privacy & telemetry",
   ]);
-  assert.equal(await settings.locator(".pref-row").count(), 17);
+  assert.equal(await settings.locator(".pref-row").count(), 16);
+  assert.equal(await label("Language").count(), 0);
   if (process.env.WCB_SETTINGS_SHOTS)
     await page.screenshot({ path: process.env.WCB_SETTINGS_SHOTS + "/general.png" });
   const quiet = label("Only when a thread needs you");
   assert(await quiet.isDisabled());
   await choose(label("Thread notifications"), "sound");
-  assert.equal(await settings.locator(".pref-row").count(), 17);
+  assert.equal(await settings.locator(".pref-row").count(), 16);
   await quiet.click();
   await label("W Connect join requests").click();
   await label("Show usage consumed").click();

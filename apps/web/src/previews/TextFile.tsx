@@ -140,7 +140,7 @@ function Rows({
       <footer className="row preview-bar">
         {[
           "Read-only",
-          count.toLocaleString() + (count === 1 ? " line" : " lines"),
+          count.toLocaleString("en-US") + (count === 1 ? " line" : " lines"),
           sizeOf(size),
           encoding,
         ].join(" · ")}

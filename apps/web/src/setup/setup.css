@@ -25,15 +25,9 @@
   padding: 0;
 }
 .setup header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
   margin-bottom: 40px;
 }
 .setup h1 {
-  flex: 1 1 320px;
   font-size: 24px;
   line-height: 32px;
   font-weight: 600;
@@ -43,10 +37,6 @@
 .setup h1 span,
 .setup p {
   color: var(--muted);
-}
-.setup header .wc-select {
-  width: 190px;
-  border: 1px solid var(--input-edge);
 }
 .setup-page > section {
   border-top: 1px solid var(--edge);

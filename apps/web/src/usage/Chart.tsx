@@ -44,7 +44,7 @@ function curve(points: Point[]) {
 }
 
 export function periodLabel(start: number, resolution: Summary["resolution"], format?: TimeFormat) {
-  const day = new Date(start).toLocaleDateString([], { month: "short", day: "numeric" });
+  const day = new Date(start).toLocaleDateString("en-US", { month: "short", day: "numeric" });
   return resolution === "hour" ? day + ", " + clock(start, format, { hour: "numeric" }) : day;
 }
 
@@ -168,7 +168,7 @@ export function UsageChart({
                 <td key={provider}>
                   {metric === "cost"
                     ? formatUsd(bucket.byProvider[provider].cost)
-                    : bucket.byProvider[provider].total.toLocaleString()}
+                    : bucket.byProvider[provider].total.toLocaleString("en-US")}
                 </td>
               ))}
             </tr>

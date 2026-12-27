@@ -4,7 +4,6 @@ import type { Project } from "@w-code/contracts";
 import { hostOf, services, trackers, type ForgeAccount, type ServiceId } from "@w-code/forges/services";
 import { sameScope, type IssueSource } from "@w-code/issues/types";
 import { resolvePreferences } from "@w-code/preferences";
-import { t } from "../i18n";
 import { call } from "../app/api";
 import { ConfirmDialog } from "../ui/dialogs";
 import { TextField } from "../ui/TextField";
@@ -51,14 +50,14 @@ function Bindings({
             retry(attempt + 1);
           }}
         >
-          {t("Retry")}
+          Retry
         </button>
       </div>
     );
-  if (!sources) return <p>{t("Loading…")}</p>;
+  if (!sources) return <p>Loading…</p>;
   return (
     <>
-      <strong>{t("Projects")}</strong>
+      <strong>Projects</strong>
       <p>
         Pick one or more {name} {noun}s for each project. Their issues list beside the repository's own,
         and agents file new issues in the first one unless asked for another.
@@ -71,7 +70,7 @@ function Bindings({
             <span>{project}</span>
             <details className="sc-bind">
               <summary aria-label={name + " " + noun + " for " + project}>
-                {selected.map((src) => src.name).join(", ") || t("Not bound")}
+                {selected.map((src) => src.name).join(", ") || "Not bound"}
               </summary>
               {!sources.length && <p>No {noun}s available.</p>}
               {sources.map((src) => (
@@ -167,7 +166,7 @@ export function ForgeDetails({ service, accounts, update, projects, controller }
                 aria-label={(tracker ? "Disconnect " : "Remove ") + name}
                 onClick={() => leave(account)}
               >
-                {t(tracker ? "Disconnect" : "Remove")}
+                {tracker ? "Disconnect" : "Remove"}
               </button>
             )}
           </div>
@@ -177,11 +176,11 @@ export function ForgeDetails({ service, accounts, update, projects, controller }
       {!!accounts.length && tracker && !adding ? (
         <div className="sc-line">
           <span>
-            {t("Another account")}
+            Another account
             <p>Connect a second {name} workspace or user.</p>
           </span>
           <button type="button" className="pref-action" onClick={() => add(true)}>
-            + {t("Add account")}
+            + Add account
           </button>
         </div>
       ) : (
@@ -217,7 +216,7 @@ export function ForgeDetails({ service, accounts, update, projects, controller }
           )}
           {field && (
             <label>
-              {t(field.label)}
+              {field.label}
               <TextField
                 {...common}
                 inputMode="url"
@@ -240,7 +239,7 @@ export function ForgeDetails({ service, accounts, update, projects, controller }
           )}
           {needsEmail && (
             <label>
-              {service === "bitbucket" ? "Atlassian email" : t("Email")}
+              {service === "bitbucket" ? "Atlassian email" : "Email"}
               <TextField
                 {...common}
                 inputMode="email"
@@ -250,7 +249,7 @@ export function ForgeDetails({ service, accounts, update, projects, controller }
             </label>
           )}
           <label>
-            {t(secret.label)}
+            {secret.label}
             <TextField
               aria-label={secret.label}
               type="password"
@@ -261,10 +260,10 @@ export function ForgeDetails({ service, accounts, update, projects, controller }
           </label>
           <div className="sc-line">
             <p>
-              {tracker ? t("Stored on the server.") : t(secret.hint)}{" "}
+              {tracker ? "Stored on the server." : secret.hint}{" "}
               {secret.page && (
                 <a href={secret.page} target="_blank" rel="noopener noreferrer">
-                  {t(service === "bitbucket" ? "Create an API token" : "Create one")} ↗
+                  {service === "bitbucket" ? "Create an API token" : "Create one"} ↗
                 </a>
               )}
             </p>
@@ -277,11 +276,11 @@ export function ForgeDetails({ service, accounts, update, projects, controller }
                   setToken("");
                 }}
               >
-                {t("Cancel")}
+                Cancel
               </button>
             )}
             <button type="submit" className="pref-action" disabled={!valid}>
-              {t(tracker ? "Connect" : "Save")}
+              {tracker ? "Connect" : "Save"}
             </button>
           </div>
         </form>
@@ -290,11 +289,10 @@ export function ForgeDetails({ service, accounts, update, projects, controller }
       {leaving && (
         <ConfirmDialog
           dialog={{
-            title: t("Sign out of {name}?", { name: hostOf(leaving.site) }),
-            description: t(
+            title: `Sign out of ${hostOf(leaving.site)}?`,
+            description:
               "The saved token is deleted from this computer. It keeps working elsewhere until you revoke it there.",
-            ),
-            confirmLabel: t("Sign out"),
+            confirmLabel: "Sign out",
             destructive: true,
             onConfirm: () => save(call("signOutForge", leaving.id)),
           }}

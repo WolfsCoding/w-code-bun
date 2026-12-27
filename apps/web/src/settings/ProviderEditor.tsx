@@ -12,7 +12,6 @@ import { allowsProvider, isLocked } from "@w-code/policy";
 import { baseline, resolvePreferences } from "@w-code/preferences";
 import { changeAccount, checkAccounts, type ShownAccount } from "../agents/accounts";
 import { call } from "../app/api";
-import { t } from "../i18n";
 import { Held, ManagedBy } from "../policy/Managed";
 import { Alert } from "../ui/Alert";
 import { Button } from "../ui/Button";
@@ -86,27 +85,24 @@ export function ProviderEditor({ controller, setup, others, change }: Props) {
   const menu: MenuItem[] = [];
   if (again)
     menu.push({
-      label: t("Reinstall {name}", { name }),
+      label: `Reinstall ${name}`,
       disabled: busy,
       action: () =>
         ask({
-          title: t("Reinstall {name}?", { name }),
-          description: t("This runs {command} from {source}.", {
-            command: again.command,
-            source: again.source,
-          }),
-          confirmLabel: t("Reinstall"),
+          title: `Reinstall ${name}?`,
+          description: `This runs ${again.command} from ${again.source}.`,
+          confirmLabel: "Reinstall",
           onConfirm: () => start(again.command),
         }),
     });
   if (!first)
     menu.push({
-      label: t("Remove provider"),
+      label: "Remove provider",
       destructive: true,
       separatorBefore: !!again,
       action: () =>
         ask({
-          title: t("Remove the {name} provider?", { name }),
+          title: `Remove the ${name} provider?`,
           description: removal(account),
           confirmLabel: providerInfo[provider].custom ? "Remove agent" : "Remove account",
           destructive: true,
@@ -118,16 +114,15 @@ export function ProviderEditor({ controller, setup, others, change }: Props) {
     });
   else if (removable)
     menu.push({
-      label: t("Reset to defaults"),
+      label: "Reset to defaults",
       destructive: true,
       separatorBefore: !!again,
       action: () =>
         ask({
-          title: t("Reset the {name} provider to its defaults?", { name }),
-          description: t(
+          title: `Reset the ${name} provider to its defaults?`,
+          description:
             "Its name, color, program, folder, arguments and variables go back to the default, and its saved secrets are deleted. No folder or sign-in is deleted.",
-          ),
-          confirmLabel: t("Reset"),
+          confirmLabel: "Reset",
           destructive: true,
           onConfirm: () => {
             const { name, binary, args, env, home } = firstAccount(provider);
@@ -145,7 +140,7 @@ export function ProviderEditor({ controller, setup, others, change }: Props) {
     });
   function check(patch: Partial<AccountInput>) {
     const problem = accountProblem({ ...account, ...patch }, others);
-    return problem && problem.field in patch ? t(problem.message) : undefined;
+    return problem && problem.field in patch ? problem.message : undefined;
   }
   return (
     <section className="provider-editor" aria-label={name}>
@@ -154,15 +149,15 @@ export function ProviderEditor({ controller, setup, others, change }: Props) {
         <div>
           <h2 dir="auto" className="clip">
             {name}
-            {provider === "kiro" && <small className="provider-badge">{t("Early Access")}</small>}
+            {provider === "kiro" && <small className="provider-badge">Early Access</small>}
           </h2>
           <p aria-live="polite">
-            {updating ? t("Updating") : headline}
+            {updating ? "Updating" : headline}
             {on && info?.plan && " · " + info.plan}
             {on && info?.user && (
               <>
                 {" "}
-                · <Redacted label={t("Toggle account email visibility")} text={info.user} />
+                · <Redacted label="Toggle account email visibility" text={info.user} />
               </>
             )}
             {on && info?.version && " · " + versionLabel(info.version)}
@@ -172,9 +167,9 @@ export function ProviderEditor({ controller, setup, others, change }: Props) {
           <MenuButton
             size="icon-sm"
             variant="muted"
-            data-tip={t("More actions")}
-            aria-label={t("More actions for {name}", { name })}
-            label={t("More actions for {name}", { name })}
+            data-tip="More actions"
+            aria-label={`More actions for ${name}`}
+            label={`More actions for ${name}`}
             items={menu}
           >
             <EllipsisVertical />
@@ -193,9 +188,9 @@ export function ProviderEditor({ controller, setup, others, change }: Props) {
                       id,
                       place: controller.members.length > 1 ? id : undefined,
                       layers: {
-                        project: { value: value === undefined ? undefined : value ? t("On") : t("Off") },
-                        environment: account.enabled ? t("On") : t("Off"),
-                        builtIn: firstAccount(provider).enabled ? t("On") : t("Off"),
+                        project: { value: value === undefined ? undefined : value ? "On" : "Off" },
+                        environment: account.enabled ? "On" : "Off",
+                        builtIn: firstAccount(provider).enabled ? "On" : "Off",
                       },
                     };
                   })}
@@ -203,17 +198,17 @@ export function ProviderEditor({ controller, setup, others, change }: Props) {
                 <Button
                   size="icon-xs"
                   variant="muted"
-                  aria-label={t("Reset {name} enablement to default", { name })}
-                  data-tip={t("Reset to the device setting")}
+                  aria-label={`Reset ${name} enablement to default`}
+                  data-tip="Reset to the device setting"
                   onClick={() => project.set()}
                 >
                   <Undo2 />
                 </Button>
               </>
             )}
-            {project?.mixed && <small>{t("Mixed")}</small>}
+            {project?.mixed && <small>Mixed</small>}
             <Switch
-              label={t("Enable {name}", { name })}
+              label={`Enable ${name}`}
               checked={enabled && !project?.mixed}
               mixed={project?.mixed}
               disabled={!!project && isLocked(policy, "providerOverrides")}
@@ -227,10 +222,8 @@ export function ProviderEditor({ controller, setup, others, change }: Props) {
       {project && (
         <p className="provider-scope">
           {key
-            ? t(
-                "The switch and default model apply to this project. Other settings apply to the whole environment.",
-              )
-            : t("The switch applies to this project. Other settings apply to the whole environment.")}
+            ? "The switch and default model apply to this project. Other settings apply to the whole environment."
+            : "The switch applies to this project. Other settings apply to the whole environment."}
         </p>
       )}
       {project && allowed && !account.enabled && (
@@ -241,56 +234,54 @@ export function ProviderEditor({ controller, setup, others, change }: Props) {
               size="xs"
               onClick={() => void change({ enabled: true }).catch(() => {})}
             >
-              {t("Turn on")}
+              Turn on
             </Button>
           }
         >
-          {t("{name} is off for this environment. Turn it on there to install it or sign in.", { name })}
+          {`${name} is off for this environment. Turn it on there to install it or sign in.`}
         </Alert>
       )}
       {on && !account.installed && info && !install && account.managedCodex && (
         <Alert tone="warning">
-          {t(
-            "Could not find a Codex release. Check your connection and refresh provider status to try again.",
-          )}
+          Could not find a Codex release. Check your connection and refresh provider status to try again.
         </Alert>
       )}
       {on && !account.installed && info && !install && !account.managedCodex && (
         <Alert
           tone="warning"
-          title={t("Can't start {command}", { command: account.binary || commands[provider] })}
+          title={`Can't start ${account.binary || commands[provider]}`}
           action={
             <Button
               size="xs"
               variant="outline"
               onClick={() => document.querySelector<HTMLElement>("#pref-provider-binary input")?.focus()}
             >
-              {t("Edit command")}
+              Edit command
             </Button>
           }
         >
           <p>
             {account.binary && !providerInfo[provider].custom
-              ? t("Change the command, or clear it to use {command}.", { command: commands[provider] })
-              : t("Install {name}, or enter the full path to it.", { name })}
+              ? `Change the command, or clear it to use ${commands[provider]}.`
+              : `Install ${name}, or enter the full path to it.`}
           </p>
         </Alert>
       )}
       {on && info?.version && info.latest && (
         <Alert
           icon={<CircleArrowUp />}
-          title={t("Update available")}
+          title="Update available"
           action={
             update && (
               <Button
                 size="xs"
                 variant="outline"
-                data-tip={t("Runs {command}", { command: update.command })}
+                data-tip={`Runs ${update.command}`}
                 disabled={busy}
                 onClick={() => start(update.command)}
               >
                 {updating ? <LoaderCircle className="spin" /> : <Download />}
-                {updating ? t("Updating") : t("Update now")}
+                {updating ? "Updating" : "Update now"}
               </Button>
             )
           }
@@ -300,18 +291,18 @@ export function ProviderEditor({ controller, setup, others, change }: Props) {
         </Alert>
       )}
       {allowed && (hasSetup(setup) || readsUsage || variable) && (
-        <Group title={t("Account")} hideTitle>
+        <Group title="Account" hideTitle>
           {hasSetup(setup) && <ProviderSetup {...setup} usingKey={!!keyValues.length} />}
           {variable && <ProviderKey {...{ account, change, variable }} />}
           {readsUsage && (
             <Row
               id="provider-usage"
-              title={t("Show in Usage")}
+              title="Show in Usage"
               mark={usage.mark}
-              description={t("Read this account’s subscription limits and reset times for Usage.")}
+              description="Read this account’s subscription limits and reset times for Usage."
             >
               <Switch
-                label={t("Show {name} in Usage", { name })}
+                label={`Show ${name} in Usage`}
                 checked={account.usageAccess !== false}
                 onChange={(usageAccess) => usage.save(() => change({ usageAccess }))}
               />
@@ -320,15 +311,15 @@ export function ProviderEditor({ controller, setup, others, change }: Props) {
         </Group>
       )}
       {(allowed || key) && (
-        <Group title={t("Launch settings")}>
+        <Group title="Launch settings">
           {allowed && <ProviderFields {...{ account, change, check }} />}
           {key && (
             <Row
               id={key}
-              title={t("Default model")}
+              title="Default model"
               description={
                 <>
-                  {t("For new threads. Leave it empty to use the current model or CLI default.")}
+                  For new threads. Leave it empty to use the current model or CLI default.
                   {policy && locked && <ManagedBy policy={policy} />}
                 </>
               }
@@ -365,21 +356,21 @@ export function ProviderEditor({ controller, setup, others, change }: Props) {
       )}
       {allowed && (
         <>
-          <Group title={t("Appearance")}>
+          <Group title="Appearance">
             <Row
               id="provider-name"
-              title={t("Display name")}
-              description={t("Shown in the model picker and in threads.")}
+              title="Display name"
+              description="Shown in the model picker and in threads."
               mark={look.mark}
             >
               <ColorPicker
-                label={t("Accent")}
+                label="Accent"
                 value={account.color}
                 onChange={(color, settled) => settled && look.save(() => change({ color }))}
                 onClear={() => look.save(() => change({ color: undefined }))}
               />
               <TextInput
-                label={t("Display name")}
+                label="Display name"
                 value={account.name}
                 placeholder={providerName}
                 check={(name) => check({ name })}

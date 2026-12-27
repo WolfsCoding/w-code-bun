@@ -25,10 +25,6 @@ For browser development, `bun run web` starts the same workbench with a loopback
 
 A new profile opens on a setup page. It shows whether Codex, Claude Code and Antigravity are installed and signed in, and adds your first project. **Set up** runs the agent's own installer and goes on to its sign-in, with the output, links and a field for a code on the page. The command it runs is shown first, so you can also run it in a terminal yourself. The page checks again when you come back. One agent is enough, and you can start without any. A profile you already used never opens on it. Find it again under **Settings → About → Welcome page**.
 
-## Languages
-
-The setup page and Settings are shown in the language of your system: English, German, Spanish, French, Japanese, Korean, Polish, Portuguese, Russian, Swedish or Chinese. **Settings → General → Language** picks another one. The rest of the workbench is still in English.
-
 ## Alerts
 
 **Settings → General → Notifications** turns on system alerts and sounds for threads that finish, fail or need you while W Code is in the background. One sound means done, the other means a thread needs you. On Windows the taskbar button counts the threads with news until you are back. To hear both sounds while you use W Code, turn on **Sounds while you use W Code** in **Maintenance → Diagnostics**. **In-app notifications** shows a notice with **Open thread** then.

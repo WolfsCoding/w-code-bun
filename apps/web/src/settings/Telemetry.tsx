@@ -3,7 +3,6 @@ import type { Info, Methods, TelemetryStatus } from "@w-code/contracts";
 import type { Preferences } from "@w-code/preferences";
 import { isDecided } from "@w-code/policy";
 import { call } from "../app/api";
-import { t } from "../i18n";
 import { ConfirmDialog, DialogActions, DialogButton, Modal } from "../ui/dialogs";
 import { Checkbox } from "../ui/Checkbox";
 import { Select } from "../ui/Select";
@@ -61,23 +60,21 @@ export function Telemetry({
   const { destination, locked } = info.telemetry ?? {};
   const tier = locked ? "off" : controller.preferences.telemetryTier;
   const reason = locked
-    ? t("Locked by {source}.", { source: "DO_NOT_TRACK" })
+    ? `Locked by ${"DO_NOT_TRACK"}.`
     : isDecided(info.policy, "telemetryTier")
-      ? t("Managed by {organization}", { organization: info.policy!.organization })
+      ? `Managed by ${info.policy!.organization}`
       : info.remote?.device
-        ? t("Read-only")
+        ? "Read-only"
         : undefined;
-  const labels = { off: t("Off"), minimal: t("Minimal"), full: t("Full") };
+  const labels = { off: "Off", minimal: "Minimal", full: "Full" };
   const descriptions = {
-    off: t("Sends no usage data, error reports or diagnostics."),
-    minimal: t("Counts turns by provider."),
-    full: t("Also records error counts and turn durations."),
+    off: "Sends no usage data, error reports or diagnostics.",
+    minimal: "Counts turns by provider.",
+    full: "Also records error counts and turn durations.",
   };
   const where = destination
-    ? t("Reports go to {destination}. Full reports include model names and error types.", {
-        destination,
-      })
-    : t("Counts stay in memory on this host. No external collector is configured.");
+    ? `Reports go to ${destination}. Full reports include model names and error types.`
+    : "Counts stay in memory on this host. No external collector is configured.";
   const [error, fail] = useState("");
   const differing = hosts.filter((host) => host.status?.tier !== tier);
   function choose(level: Tier) {
@@ -108,7 +105,7 @@ export function Telemetry({
       }),
     );
     const names = failures.filter(Boolean).join(", ");
-    if (names) fail(t("Not changed: {names}.", { names }));
+    if (names) fail(`Not changed: ${names}.`);
     if (peers.length) refresh();
   }
   function learn() {
@@ -118,12 +115,12 @@ export function Telemetry({
   return (
     <Row
       id="telemetryTier"
-      title={t("Telemetry")}
+      title="Telemetry"
       description={
         <>
           {reason ?? descriptions[tier]} {!reason && tier !== "off" && where}{" "}
           <button className="telemetry-link" onClick={learn}>
-            {t("Learn more")}
+            Learn more
           </button>
         </>
       }
@@ -133,18 +130,18 @@ export function Telemetry({
             {error && <p role="alert">{error}</p>}
             {differing.map(({ id, label, status }) => (
               <p key={id}>
-                {label} &middot; {status ? labels[status.tier] : t("Unavailable")}{" "}
-                {status?.locked && t("Read-only")}
+                {label} &middot; {status ? labels[status.tier] : "Unavailable"}{" "}
+                {status?.locked && "Read-only"}
               </p>
             ))}
             {!reason && differing.some(({ status }) => status && !status.locked) && (
               <button className="pref-action" onClick={() => choose(tier)}>
-                {t("Apply everywhere")}
+                Apply everywhere
               </button>
             )}
             {differing.some(({ status }) => !status) && (
               <button className="pref-action" onClick={refresh}>
-                {t("Refresh")}
+                Refresh
               </button>
             )}
           </div>
@@ -154,7 +151,7 @@ export function Telemetry({
       <div className="pref-choice">
         <Select<Tier>
           align="end"
-          label={t("Telemetry level")}
+          label="Telemetry level"
           value={tier}
           disabled={!!reason}
           options={Object.entries(labels) as [Tier, string][]}
@@ -164,16 +161,13 @@ export function Telemetry({
       {review && next && (
         <ConfirmDialog
           dialog={{
-            title:
-              next === "off"
-                ? t("Turn telemetry off?")
-                : t("Use {level} telemetry?", { level: labels[next] }),
+            title: next === "off" ? "Turn telemetry off?" : `Use ${labels[next]} telemetry?`,
             description:
               next === "off"
-                ? t("This clears the session counts and stops reporting on this host.")
+                ? "This clears the session counts and stops reporting on this host."
                 : descriptions.minimal + " " + (next === "full" ? descriptions.full + " " : "") + where,
-            confirmLabel: next === "off" ? t("Turn off") : t("Use {level}", { level: labels[next] }),
-            cancelLabel: t("Cancel"),
+            confirmLabel: next === "off" ? "Turn off" : `Use ${labels[next]}`,
+            cancelLabel: "Cancel",
             onConfirm: apply,
           }}
           close={() => setReview(undefined)}
@@ -200,7 +194,7 @@ export function Telemetry({
                   }
                 />
                 <span>
-                  {t("Also send more from")} {label} &middot; {status.destination ?? t("Local only")}
+                  Also send more from {label} &middot; {status.destination ?? "Local only"}
                 </span>
               </label>
             );
@@ -208,33 +202,25 @@ export function Telemetry({
         </ConfirmDialog>
       )}
       {details && (
-        <Modal label={t("Privacy & telemetry")} close={() => show(undefined)} className="wc-confirm">
+        <Modal label={"Privacy & telemetry"} close={() => show(undefined)} className="wc-confirm">
           <div className="wc-confirm-copy">
-            <h2>{t("Privacy & telemetry")}</h2>
+            <h2>{"Privacy & telemetry"}</h2>
             <p>{where}</p>
             <p>
-              {t(
-                "Changing the level clears the session counts. Local diagnostic logs are separate. Telemetry excludes prompts, replies, files and error messages.",
-              )}
+              Changing the level clears the session counts. Local diagnostic logs are separate. Telemetry
+              excludes prompts, replies, files and error messages.
             </p>
             {Object.entries(details.providers).map(([provider, count]) => (
               <p key={provider}>
                 {provider} · {count}
               </p>
             ))}
-            {tier === "full" && (
-              <p>
-                {t("{errors} errors · {seconds} seconds", {
-                  errors: details.errors,
-                  seconds: details.seconds,
-                })}
-              </p>
-            )}
-            {details.failed > 0 && <p role="alert">{t("Some reports could not be delivered.")}</p>}
+            {tier === "full" && <p>{`${details.errors} errors · ${details.seconds} seconds`}</p>}
+            {details.failed > 0 && <p role="alert">Some reports could not be delivered.</p>}
           </div>
           <DialogActions>
-            <DialogButton onClick={privacy}>{t("Privacy policy")}</DialogButton>
-            <DialogButton onClick={() => show(undefined)}>{t("Close")}</DialogButton>
+            <DialogButton onClick={privacy}>Privacy policy</DialogButton>
+            <DialogButton onClick={() => show(undefined)}>Close</DialogButton>
           </DialogActions>
         </Modal>
       )}

@@ -256,7 +256,7 @@ test("schedules, times and runs read in plain words", () => {
   expect(label({ kind: "interval", minutes: 1 })).toBe("Every minute");
   expect(label({ kind: "interval", minutes: 90 })).toBe("Every 90 minutes");
   expect(label({ kind: "interval", minutes: 120 })).toBe("Every 2 hours");
-  expect(label({ kind: "once", at: at("2026-07-04T15:30:00Z") })).toMatch(/^Once, .*15:30$/);
+  expect(label({ kind: "once", at: at("2026-07-04T15:30:00Z") })).toBe("Once, Sat, Jul 4, 15:30");
 
   expect(relativeLabel(now + 30000, now)).toBe("in under a minute");
   expect(relativeLabel(now + 25 * 60000, now)).toBe("in 25 min");

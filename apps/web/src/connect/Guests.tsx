@@ -13,7 +13,7 @@ import { Row } from "./Connections";
 import "./guests.css";
 
 const until = (time: number) =>
-  new Date(time).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  new Date(time).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
 
 /** The guest links of this host. A guest can open one or ask for something at any time. */
 function useGuests() {

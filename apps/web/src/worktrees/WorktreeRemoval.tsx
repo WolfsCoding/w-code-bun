@@ -119,7 +119,7 @@ export function RemoveWorktree({
                 title={`Ignored files (${loss.ignored.length})`}
                 lines={loss.ignored.map(({ path, files, bytes }) =>
                   path.endsWith("/")
-                    ? `${path}  ${files.toLocaleString()} files, ${size(bytes)}`
+                    ? `${path}  ${files.toLocaleString("en-US")} files, ${size(bytes)}`
                     : `${path}  ${size(bytes)}`,
                 )}
               />

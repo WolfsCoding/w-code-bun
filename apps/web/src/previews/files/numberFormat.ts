@@ -6,7 +6,7 @@ function formatDate(serial: number, code: string, from1904: boolean) {
   const date = new Date(Math.round(((days - 25569) * day) / 10) * 10);
   if (isNaN(date.getTime())) return String(serial);
   const name = (options: Intl.DateTimeFormatOptions) =>
-    date.toLocaleDateString(undefined, { ...options, timeZone: "UTC" });
+    date.toLocaleDateString("en-US", { ...options, timeZone: "UTC" });
   const two = (number: number) => String(number).padStart(2, "0");
   const half = /am\/pm|a\/p/i.test(code);
   const hours = half ? date.getUTCHours() % 12 || 12 : date.getUTCHours();
@@ -78,7 +78,7 @@ export function formatNumber(value: number, code = "General", from1904 = false):
           .toExponential(Math.min(20, decimals.replace(/E.*/i, "").length))
           .replace(/e([+-])(\d)$/, "E$10$2")
           .replace("e", "E")
-      : amount.toLocaleString(undefined, {
+      : amount.toLocaleString("en-US", {
           useGrouping: whole.includes(","),
           minimumIntegerDigits: Math.min(20, Math.max(1, (whole.match(/0/g) ?? []).length)),
           minimumFractionDigits: Math.min(20, (decimals.match(/0/g) ?? []).length),

@@ -9,7 +9,6 @@ import { call } from "../app/api";
 import { Announcer } from "../chat/Announcer";
 import { Chat } from "../chat/Chat";
 import { useHeldSends } from "../chat/heldSends";
-import { useLanguage } from "../i18n";
 import { PolicyContext } from "../policy/Managed";
 import { PreferencesContext } from "../settings/context";
 import { appearance } from "../settings/look";
@@ -98,7 +97,6 @@ export function Popout({ id }: { id: string }) {
     [id],
   );
   useHeldSends(view ? [view.thread] : [], (_, how) => ask("send", how));
-  useLanguage(view?.preferences.language ?? "system", console.error);
   const workspace = view && workspaceOf(view.thread, [view.project]);
   if (!view || !workspace) return null;
   const { thread, preferences, look, scratch, requests = [], status } = view;

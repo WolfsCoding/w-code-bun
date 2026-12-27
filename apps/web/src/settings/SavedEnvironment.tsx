@@ -19,7 +19,6 @@ import type { Machine, Route } from "@w-code/remote/types";
 import { ActionMenu, ConfirmDialog, type Confirmation } from "../ui/dialogs";
 import { MachinePorts } from "../connect/Ports";
 import { Switch } from "../ui/Switch";
-import { t } from "../i18n";
 import type { Adding, Directory } from "./AddEnvironment";
 
 const kinds = { direct: "Remote link", ssh: "SSH", wsl: "WSL", relay: "Relay" };
@@ -45,8 +44,8 @@ export function SavedEnvironment({
   const { id, label, pinned, connected, disabled, routes = [machine] } = machine;
   const { data, servers, act, busy } = directory;
   const forwarded = data?.forwards.some((item) => item.machine === id);
-  const more = t("More actions for {name}", { name: label });
-  const options = t("Routes to {name}, preferred first", { name: label });
+  const more = `More actions for ${label}`;
+  const options = `Routes to ${label}, preferred first`;
   const Icon = machine.icon
     ? { desktop: Monitor, laptop: Laptop, server: Server, cloud: Cloud }[machine.icon]
     : machine.kind === "ssh"
@@ -73,20 +72,20 @@ export function SavedEnvironment({
             <div className="env-status">
               <i className={"wc-dot " + (connected ? "online" : "")} />
               {disabled
-                ? t("Switched off")
+                ? "Switched off"
                 : connected
-                  ? t("Connected")
+                  ? "Connected"
                   : machine.checking
-                    ? t("Connecting…")
-                    : t("Not connected")}{" "}
+                    ? "Connecting…"
+                    : "Not connected"}{" "}
               ·
               <button aria-expanded={open} onClick={() => toggle(!open)}>
-                {routes.length === 1 ? t("Routes") : t("{count} routes", { count: routes.length })}
+                {routes.length === 1 ? "Routes" : `${routes.length} routes`}
                 <ChevronRight className={open ? "env-rotated" : ""} />
               </button>{" "}
               ·
               <button aria-expanded={permissions} onClick={() => expand(!permissions)}>
-                {t("Permissions")}
+                Permissions
                 <ChevronRight className={permissions ? "env-rotated" : ""} />
               </button>
             </div>
@@ -96,13 +95,11 @@ export function SavedEnvironment({
         <div className="wc-actions">
           {!disabled && (
             <button className="wc-action" disabled={busy} onClick={() => act({ type: "open", id })}>
-              {t("Open")}
+              Open
             </button>
           )}
           <Switch
-            label={
-              disabled ? t("Switch on {name}", { name: label }) : t("Switch off {name}", { name: label })
-            }
+            label={disabled ? `Switch on ${label}` : `Switch off ${label}`}
             checked={!disabled}
             disabled={busy}
             onChange={enable}
@@ -120,33 +117,32 @@ export function SavedEnvironment({
           onClose={() => menu(undefined)}
           items={[
             {
-              label: pinned ? t("Unpin") : t("Pin"),
+              label: pinned ? "Unpin" : "Pin",
               icon: <Pin />,
               action: () => void act({ type: "settings", id, patch: { pinned: !pinned } }),
             },
-            { label: open ? t("Hide routes") : t("Routes"), action: () => toggle(!open) },
-            { label: t("Reconnect"), disabled: disabled, action: () => void act({ type: "check", id }) },
+            { label: open ? "Hide routes" : "Routes", action: () => toggle(!open) },
+            { label: "Reconnect", disabled, action: () => void act({ type: "check", id }) },
             {
-              label: t("Dev servers and ports"),
+              label: "Dev servers and ports",
               disabled,
               icon: <EthernetPort />,
               action: async () => {
                 if (await act({ type: "servers", id })) show(true);
               },
             },
-            { label: t("Add route"), icon: <Plus />, action: () => add({ route: machine }) },
+            { label: "Add route", icon: <Plus />, action: () => add({ route: machine }) },
             {
-              label: t("Remove from this device…"),
+              label: "Remove from this device…",
               icon: <Trash2 />,
               destructive: true,
               separatorBefore: true,
               action: () =>
                 ask({
-                  title: t("Remove {name}?", { name: label }),
-                  description: t(
+                  title: `Remove ${label}?`,
+                  description:
                     "Its projects and threads stay there. This computer needs a new code to come back.",
-                  ),
-                  confirmLabel: t("Remove"),
+                  confirmLabel: "Remove",
                   destructive: true,
                   onConfirm: () => act({ type: "forget", id }),
                 }),
@@ -175,33 +171,33 @@ export function SavedEnvironment({
                   <span>
                     {name}
                     {connectedRoute?.kind === route.kind && connectedRoute.target === route.target && (
-                      <b>{t("In use")}</b>
+                      <b>In use</b>
                     )}
                   </span>
                   {routes.length > 1 && (
                     <>
                       <button
-                        aria-label={t("Move {name} up", { name })}
+                        aria-label={`Move ${name} up`}
                         disabled={!i || busy}
                         onClick={() => reorder(i - 1)}
                       >
                         <ArrowUp />
                       </button>
                       <button
-                        aria-label={t("Move {name} down", { name })}
+                        aria-label={`Move ${name} down`}
                         disabled={i === routes.length - 1 || busy}
                         onClick={() => reorder(i + 1)}
                       >
                         <ArrowDown />
                       </button>
                       <button
-                        aria-label={t("Remove {name} route", { name })}
+                        aria-label={`Remove ${name} route`}
                         disabled={busy}
                         onClick={() =>
                           ask({
-                            title: t("Remove {name} route?", { name }),
-                            description: t("W Code will use the remaining routes to connect."),
-                            confirmLabel: t("Remove route"),
+                            title: `Remove ${name} route?`,
+                            description: "W Code will use the remaining routes to connect.",
+                            confirmLabel: "Remove route",
                             destructive: true,
                             onConfirm: () => reorder(null),
                           })
@@ -217,7 +213,7 @@ export function SavedEnvironment({
           </ol>
           <button disabled={busy} onClick={() => add({ route: machine })}>
             <Plus />
-            {t("Add route")}
+            Add route
           </button>
         </div>
       )}
@@ -226,12 +222,12 @@ export function SavedEnvironment({
           {connected ? (
             scopes.map((scope) => (
               <p key={scope}>
-                <strong>{t(clientPermissions[scope]?.[0] ?? scope)}</strong> ·{" "}
-                {t(clientPermissions[scope]?.[1] ?? "")}
+                <strong>{clientPermissions[scope]?.[0] ?? scope}</strong> ·{" "}
+                {clientPermissions[scope]?.[1] ?? ""}
               </p>
             ))
           ) : (
-            <p>{t("Connect to see this session’s permissions.")}</p>
+            <p>Connect to see this session’s permissions.</p>
           )}
         </div>
       )}

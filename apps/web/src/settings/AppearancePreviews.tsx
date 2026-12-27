@@ -8,7 +8,6 @@ import { Code } from "@w-code/editor/language/widgets";
 import { PromptEditor } from "../chat/PromptEditor";
 import { terminalTheme } from "../themes/palette";
 import { SuggestInput } from "../ui/Select";
-import { t } from "../i18n";
 import { terminalFont } from "./look";
 import type { FontKey } from "./catalog";
 import "./appearance.css";
@@ -18,7 +17,7 @@ export function PanelPreview() {
   return (
     <button
       className="pref-panel-preview"
-      aria-label={t("Replay panel animation preview")}
+      aria-label="Replay panel animation preview"
       data-open={open}
       onClick={() => toggle(!open)}
     >
@@ -97,8 +96,8 @@ export function FontInput({
     const name = next.trim();
     if (name) {
       if (!fontPattern.test(name) || !measure(name).available)
-        return warn(t("This font is not installed."));
-      if (mono && !measure(name).mono) return warn(t("Choose a monospace font."));
+        return warn("This font is not installed.");
+      if (mono && !measure(name).mono) return warn("Choose a monospace font.");
     }
     warn("");
     edit(name);
@@ -168,10 +167,10 @@ function PromptPreview() {
   return (
     <div className="pref-prompt">
       <PromptEditor
-        label={t("Prompt font preview")}
+        label="Prompt font preview"
         value={value}
         onChange={setValue}
-        placeholder={t("Ask anything")}
+        placeholder="Ask anything"
         rich
         readOnly={false}
         onKeyDown={() => false}
@@ -190,7 +189,7 @@ const sample = [
 ];
 function CodePreview() {
   return (
-    <div className="pref-diff patch-code scroll" aria-label={t("Code font preview")}>
+    <div className="pref-diff patch-code scroll" aria-label="Code font preview">
       {sample.map((text, i) => (
         <div key={i}>
           <span>{["1  1  ", "2    −", "   2 +", "3  3  "][i]}</span>
@@ -230,7 +229,7 @@ function TerminalPreview({ prefs, look }: { prefs: Preferences; look: Look }) {
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.open(node);
-    term.textarea?.setAttribute("aria-label", t("Terminal font preview"));
+    term.textarea?.setAttribute("aria-label", "Terminal font preview");
     const size = () => {
       const cols = fit.proposeDimensions()?.cols;
       if (cols) term.resize(cols, transcript.length);

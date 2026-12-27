@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { renderSVG } from "uqr";
 import type { CliCommandState, Info, Methods } from "@w-code/contracts";
 import { call } from "../app/api";
-import { t } from "../i18n";
 import { usePolicy } from "../policy/Managed";
 import { Modal, DialogActions, DialogButton } from "../ui/dialogs";
 import { Popover } from "../ui/popover";
@@ -57,30 +56,25 @@ function CliCommand() {
   }, []);
   const path = state?.installedPath;
   const description = !state
-    ? t("Checking…")
+    ? "Checking…"
     : state.shadowedBy
-      ? t("Another w-code at {path} runs first in a new terminal. Remove it to use W Code’s.", {
-          path: state.shadowedBy,
-        })
+      ? `Another w-code at ${state.shadowedBy} runs first in a new terminal. Remove it to use W Code’s.`
       : !path
-        ? t("Run W Code’s CLI as `w-code` from any terminal.")
+        ? "Run W Code’s CLI as `w-code` from any terminal."
         : state.onPath
-          ? t("Installed at {path}. Open a new terminal to use it.", { path })
+          ? `Installed at ${path}. Open a new terminal to use it.`
           : state.added
-            ? t("Installed at {path} and added to PATH in {file}. Open a new terminal to use it.", {
-                path,
-                file: state.pathSetup!,
-              })
-            : t("Installed at {path}, which is not on your PATH yet.", { path });
+            ? `Installed at ${path} and added to PATH in ${state.pathSetup!}. Open a new terminal to use it.`
+            : `Installed at ${path}, which is not on your PATH yet.`;
   return (
     <Row
       id="cli-command"
-      title={t("w-code command")}
+      title="w-code command"
       description={error ? <span role="alert">{error}</span> : description}
     >
       {state?.pathSetup && !state.added && (
         <button className="pref-action" disabled={busy} onClick={() => run("addToPath")}>
-          {t("Add to PATH")}
+          Add to PATH
         </button>
       )}
       <button
@@ -88,7 +82,7 @@ function CliCommand() {
         disabled={busy || (!path && !!state?.shadowedBy)}
         onClick={() => run(!state ? "status" : path ? "remove" : "install")}
       >
-        {!state && error ? t("Retry") : path ? t("Remove") : t("Install")}
+        {!state && error ? "Retry" : path ? "Remove" : "Install"}
       </button>
     </Row>
   );
@@ -130,15 +124,14 @@ function MobileApp({ connect }: { connect?: () => void }) {
       active = false;
     };
   }, [open, !!connect]);
-  const steps = t(
-    "In W Code on your computer, open Settings → Sharing & access. Enable a network you trust and choose Create link. Scan the pairing code with W Code on your phone.",
-  );
+  const steps =
+    "In W Code on your computer, open Settings → Sharing & access. Enable a network you trust and choose Create link. Scan the pairing code with W Code on your phone.";
   const link = store?.url || address || steps;
   return (
     <Row
       id="mobile-app"
-      title={t("Mobile app")}
-      description={t("Connect to your server from your phone or tablet.")}
+      title="Mobile app"
+      description="Connect to your server from your phone or tablet."
     >
       {stores.map((item) => (
         <button
@@ -152,7 +145,7 @@ function MobileApp({ connect }: { connect?: () => void }) {
           }}
         >
           <item.Icon />
-          {t(item.label)}
+          {item.label}
         </button>
       ))}
       {open && store && (
@@ -167,20 +160,20 @@ function MobileApp({ connect }: { connect?: () => void }) {
           {!store.url && (
             <p>
               {address
-                ? t("Scan to open W Code in your browser. Create a pairing link to get a code.")
-                : t("W Code isn’t published here yet. Scan for mobile setup instructions.")}
+                ? "Scan to open W Code in your browser. Create a pairing link to get a code."
+                : "W Code isn’t published here yet. Scan for mobile setup instructions."}
             </p>
           )}
-          {store.url && <p>{t("Scan with your phone camera.")}</p>}
+          {store.url && <p>Scan with your phone camera.</p>}
           <img
             width="140"
             height="140"
-            alt={store.url ? t("{store} link", { store: store.name }) : t("Mobile setup guide")}
+            alt={store.url ? `${store.name} link` : "Mobile setup guide"}
             src={"data:image/svg+xml," + encodeURIComponent(renderSVG(link, { border: 1, ecc: "M" }))}
           />
           {store.url ? (
             <a className="pref-action" href={store.url} target="_blank" rel="noopener noreferrer">
-              {t("Open {store}", { store: store.name })}
+              {`Open ${store.name}`}
             </a>
           ) : (
             <button
@@ -190,41 +183,36 @@ function MobileApp({ connect }: { connect?: () => void }) {
                 show(undefined);
               }}
             >
-              {t("Open setup guide")}
+              Open setup guide
             </button>
           )}
           {!store.url && connect && (
             <button className="pref-action" onClick={connect}>
-              {t("Sharing & access")}
+              {"Sharing & access"}
             </button>
           )}
         </Popover>
       )}
       {guide && (
-        <Modal className="wc-confirm" label={t("Mobile setup guide")} close={() => showGuide(undefined)}>
+        <Modal className="wc-confirm" label="Mobile setup guide" close={() => showGuide(undefined)}>
           <div className="wc-confirm-copy">
-            <h2>{t(guide.label)}</h2>
+            <h2>{guide.label}</h2>
             <p>
-              {t(
-                "Use a browser on your phone to open the pairing link, or build W Code’s mobile app from source.",
-              )}
+              Use a browser on your phone to open the pairing link, or build W Code’s mobile app from
+              source.
             </p>
             <p>
               {guide.name === "App Store"
-                ? t(
-                    "For iPhone or iPad, use a Mac with Xcode. From apps/mobile, run bunx expo prebuild and then bunx expo run:ios.",
-                  )
-                : t(
-                    "For Android, install Android Studio. From apps/mobile, run bunx expo prebuild and then bunx expo run:android.",
-                  )}
+                ? "For iPhone or iPad, use a Mac with Xcode. From apps/mobile, run bunx expo prebuild and then bunx expo run:ios."
+                : "For Android, install Android Studio. From apps/mobile, run bunx expo prebuild and then bunx expo run:android."}
             </p>
             <p>{steps}</p>
           </div>
           <DialogActions>
-            <DialogButton onClick={() => showGuide(undefined)}>{t("Close")}</DialogButton>
+            <DialogButton onClick={() => showGuide(undefined)}>Close</DialogButton>
             {connect && (
               <DialogButton variant="primary" onClick={connect}>
-                {t("Sharing & access")}
+                {"Sharing & access"}
               </DialogButton>
             )}
           </DialogActions>
@@ -250,50 +238,43 @@ export function About({ info, legal, showLegal, openSetup, connect }: Props) {
   if (legal === "Open source licenses") return <Licenses />;
   if (legal === "Privacy policy")
     return (
-      <Group title={t("Privacy policy")}>
+      <Group title="Privacy policy">
         <Row
           id="privacy-local"
-          title={t("Your workspace")}
-          description={t(
-            "W Code stores project settings, conversations and diagnostic records on the computer running your server. Paired devices can access files and run commands if you grant those permissions. You can revoke access under Sharing & access.",
-          )}
+          title="Your workspace"
+          description={
+            "W Code stores project settings, conversations and diagnostic records on the computer running your server. Paired devices can access files and run commands if you grant those permissions. You can revoke access under Sharing & access."
+          }
         />
         <Row
           id="privacy-services"
-          title={t("External services")}
-          description={t(
-            "Your agents and integrations send requests to the providers you choose. These requests may include prompts, attachments, source code and tool output. Each provider handles that data under its own policy.",
-          )}
+          title="External services"
+          description="Your agents and integrations send requests to the providers you choose. These requests may include prompts, attachments, source code and tool output. Each provider handles that data under its own policy."
         />
         <Row
           id="privacy-usage"
-          title={t("Usage data")}
-          description={t(
-            "Telemetry is off by default. Minimal records the provider for each turn. Full adds the model, duration, outcome and error details. W Code keeps session counts in memory and sends events only to a configured HTTPS destination. You can change telemetry in General.",
-          )}
+          title="Usage data"
+          description="Telemetry is off by default. Minimal records the provider for each turn. Full adds the model, duration, outcome and error details. W Code keeps session counts in memory and sends events only to a configured HTTPS destination. You can change telemetry in General."
         />
         <Row
           id="privacy-destination"
-          title={t("Telemetry destination")}
+          title="Telemetry destination"
           description={
             off
-              ? t("Telemetry is disabled on this computer.")
-              : (info.telemetry?.destination ?? t("No destination configured."))
+              ? "Telemetry is disabled on this computer."
+              : (info.telemetry?.destination ?? "No destination configured.")
           }
         />
       </Group>
     );
   return (
     <>
-      <Group title={t("App")}>
+      <Group title="App">
         {policy && (
           <Row
             id="organization"
-            title={t("Organization")}
-            description={t(
-              "This environment is managed by {organization}. Some settings and features follow its policy.",
-              { organization: policy.organization },
-            )}
+            title="Organization"
+            description={`This environment is managed by ${policy.organization}. Some settings and features follow its policy.`}
           >
             {policy.supportUrl && (
               <a
@@ -302,7 +283,7 @@ export function About({ info, legal, showLegal, openSetup, connect }: Props) {
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                {t("Get help")}
+                Get help
               </a>
             )}
           </Row>
@@ -313,36 +294,36 @@ export function About({ info, legal, showLegal, openSetup, connect }: Props) {
         {!info.remote?.device && (
           <Row
             id="setup"
-            title={t("Welcome page")}
-            description={t("See your agents, import projects, and set up your phone.")}
+            title="Welcome page"
+            description="See your agents, import projects, and set up your phone."
           >
             <button className="pref-action" onClick={openSetup}>
-              {t("Open")}
+              Open
             </button>
           </Row>
         )}
       </Group>
-      <Group title={t("Legal")}>
+      <Group title="Legal">
         <Row
           id="privacy-policy"
-          title={t("Privacy policy")}
+          title="Privacy policy"
           description={
             off
-              ? t("How we handle your data. Telemetry is disabled on this computer.")
-              : t("How we handle your data, including optional product usage data.")
+              ? "How we handle your data. Telemetry is disabled on this computer."
+              : "How we handle your data, including optional product usage data."
           }
         >
           <button className="pref-action" onClick={() => showLegal("Privacy policy")}>
-            {t("View policy")}
+            View policy
           </button>
         </Row>
         <Row
           id="licenses"
-          title={t("Open source licenses")}
-          description={t("Notices for dependencies, assets, and optional tools used by W Code.")}
+          title="Open source licenses"
+          description="Notices for dependencies, assets, and optional tools used by W Code."
         >
           <button className="pref-action" onClick={() => showLegal("Open source licenses")}>
-            {t("View licenses")}
+            View licenses
           </button>
         </Row>
       </Group>

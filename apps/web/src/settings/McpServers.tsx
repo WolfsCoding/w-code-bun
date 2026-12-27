@@ -10,7 +10,6 @@ import {
   type McpServerInput,
   type McpStatus,
 } from "@w-code/mcp";
-import { counted, t } from "../i18n";
 import { call } from "../app/api";
 import { Logo } from "../chat/Controls";
 import { ConfirmDialog } from "../ui/dialogs";
@@ -27,24 +26,16 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 function Status({ status }: { status: McpStatus }) {
   const agent = providerNames[status.provider];
   if (status.state === "failed")
-    return (
-      <p className="mcp-failed">{t("Failed in {agent}: {error}", { agent, error: status.error })}</p>
-    );
+    return <p className="mcp-failed">{`Failed in ${agent}: ${status.error}`}</p>;
   if (status.state === "unreported")
-    return (
-      <p>
-        {t("{agent} got it and reported no problem. It doesn't say which tools it found.", { agent })}
-      </p>
-    );
+    return <p>{`${agent} got it and reported no problem. It doesn't say which tools it found.`}</p>;
   const { tools } = status;
   const more = tools.length - SHOWN_TOOLS;
   const list = tools.slice(0, SHOWN_TOOLS).join(", ");
   return (
     <p>
-      {counted(tools.length, "Started in {agent} · {count} tool", "Started in {agent} · {count} tools", {
-        agent,
-      })}
-      {list && ": " + (more > 0 ? t("{list} and {count} more", { list, count: more }) : list)}
+      {`Started in ${agent} · ${tools.length} tool${tools.length === 1 ? "" : "s"}`}
+      {list && ": " + (more > 0 ? `${list} and ${more} more` : list)}
     </p>
   );
 }
@@ -54,8 +45,8 @@ function ServerTable({ place, children }: { place?: string; children: ReactNode 
   return (
     <div className="mcp-table">
       <div className="mcp-heads" aria-hidden>
-        <span>{t("Server")}</span>
-        <span>{t("Address or command")}</span>
+        <span>Server</span>
+        <span>Address or command</span>
         <span>{place}</span>
       </div>
       {children}
@@ -119,8 +110,8 @@ function ServerRow({
         {address}
       </code>
       {transport.type === "stdio" && (
-        <p className="mcp-local" data-tip={t("Runs on this machine.")}>
-          {t("Local")}
+        <p className="mcp-local" data-tip="Runs on this machine.">
+          Local
         </p>
       )}
       <div className="mcp-state">
@@ -128,21 +119,21 @@ function ServerRow({
           <p role="status">
             {signingIn.page ? (
               <>
-                {t("Approve the sign-in in your browser.")}{" "}
+                Approve the sign-in in your browser.{" "}
                 <a href={signingIn.page} target="_blank" rel="noopener noreferrer">
-                  {t("Open the page again")}
+                  Open the page again
                 </a>
               </>
             ) : (
-              t("Asking the server how to sign in…")
+              "Asking the server how to sign in…"
             )}
           </p>
         ) : !enabled ? (
-          <p>{t("Off. Agents don't get it.")}</p>
+          <p>Off. Agents don't get it.</p>
         ) : statuses.length ? (
           statuses.map((status) => <Status key={status.provider} status={status} />)
         ) : (
-          signedIn && <p>{t("Signed in.")}</p>
+          signedIn && <p>Signed in.</p>
         )}
       </div>
       <div className="pref-control pj-controls">
@@ -155,18 +146,16 @@ function ServerRow({
               call("cancelMcpSignIn", id).catch((error) => fail(message(error)));
             }}
           >
-            {t("Cancel")}
+            Cancel
           </button>
         ) : (
           canSignIn(server) && (
             <button
               className="pref-action"
-              aria-label={
-                signedIn ? t("Sign out of {name}", { name }) : t("Sign in to {name}", { name })
-              }
+              aria-label={signedIn ? `Sign out of ${name}` : `Sign in to ${name}`}
               onClick={() => (signedIn ? run(call("signOutMcpServer", id)) : void signIn())}
             >
-              {signedIn ? t("Sign out") : t("Sign in")}
+              {signedIn ? "Sign out" : "Sign in"}
             </button>
           )
         )}
@@ -174,16 +163,16 @@ function ServerRow({
         {!enabled && (
           <button
             className="pref-action"
-            aria-label={t("Turn on {name}", { name })}
+            aria-label={`Turn on ${name}`}
             onClick={() => run(call("enableMcpServer", id, true))}
           >
-            {t("Turn on")}
+            Turn on
           </button>
         )}
-        <button data-tip aria-label={t("Edit {name}", { name })} onClick={edit}>
+        <button data-tip aria-label={`Edit ${name}`} onClick={edit}>
           <Pencil />
         </button>
-        <button data-tip aria-label={t("Remove {name}", { name })} onClick={remove}>
+        <button data-tip aria-label={`Remove ${name}`} onClick={remove}>
           <Trash2 />
         </button>
       </div>
@@ -209,17 +198,15 @@ function AgentServers({
   const shown = from ? found.filter((item) => item.agents.includes(from)) : found;
   return (
     <Group
-      title={t("Found in your agents")}
-      description={t(
-        "Servers in your agents' own settings. W Code's agents only get the ones you add. Their files stay as they are.",
-      )}
+      title="Found in your agents"
+      description="Servers in your agents' own settings. W Code's agents only get the ones you add. Their files stay as they are."
       action={
         agents.length > 1 && (
           <Choice
-            title={t("Show servers from")}
+            title="Show servers from"
             value={from ?? "all"}
             options={{
-              all: t("All agents"),
+              all: "All agents",
               ...Object.fromEntries(agents.map((id) => [id, providerNames[id]])),
             }}
             select={setAgent}
@@ -227,7 +214,7 @@ function AgentServers({
         )
       }
     >
-      <ServerTable place={t("From")}>
+      <ServerTable place="From">
         {shown.map((item, index) => {
           const { name, project, transport } = item.server;
           return (
@@ -249,16 +236,12 @@ function AgentServers({
                 {servers.some((server) => covers(server, item.server)) ? (
                   <small className="mcp-added">
                     <Check />
-                    {t("Added")}
+                    Added
                   </small>
                 ) : (
-                  <button
-                    className="pref-action"
-                    aria-label={t("Add {name}…", { name })}
-                    onClick={() => add(item)}
-                  >
+                  <button className="pref-action" aria-label={`Add ${name}…`} onClick={() => add(item)}>
                     <Plus />
-                    {t("Add…")}
+                    Add…
                   </button>
                 )}
               </div>
@@ -303,9 +286,8 @@ export function McpServers({
   const known = [...projects.list, ...projects.archived];
   const scope = ({ project }: McpServerInput) =>
     project === undefined
-      ? t("All projects")
-      : (known.find((item) => item.id === project)?.name ??
-        t("{project} (not in your list)", { project }));
+      ? "All projects"
+      : (known.find((item) => item.id === project)?.name ?? `${project} (not in your list)`);
   // With a project selected, only what its threads get.
   const here = ({ project }: McpServerInput) =>
     selected === "device" || project === undefined || project === controller.edited;
@@ -315,15 +297,13 @@ export function McpServers({
     <>
       {failure && <p role="alert">{failure}</p>}
       <Group
-        title={t("MCP servers")}
-        description={t(
-          "More tools for agents, such as your issue tracker or a database. Codex and Claude Code get every server in this list, and no others.",
-        )}
+        title="MCP servers"
+        description="More tools for agents, such as your issue tracker or a database. Codex and Claude Code get every server in this list, and no others."
         action={
           <div className="mcp-actions">
             <button
               data-tip
-              aria-label={t("Refresh server status")}
+              aria-label="Refresh server status"
               disabled={loading}
               onClick={() => {
                 setFailure("");
@@ -339,7 +319,7 @@ export function McpServers({
               onClick={() => edit({})}
             >
               <Plus />
-              {t("Add server…")}
+              Add server…
             </button>
           </div>
         }
@@ -360,8 +340,8 @@ export function McpServers({
         ) : (
           <Row
             id="mcp-empty"
-            title={t("No MCP servers")}
-            description={t("Add one here, or one of those your agents have.")}
+            title="No MCP servers"
+            description="Add one here, or one of those your agents have."
           />
         )}
       </Group>
@@ -381,9 +361,9 @@ export function McpServers({
       {removing && (
         <ConfirmDialog
           dialog={{
-            title: t("Remove {name}?", { name: removing.name }),
-            description: t("Agents stop getting it, and its saved secrets and sign-in are deleted."),
-            confirmLabel: t("Remove server"),
+            title: `Remove ${removing.name}?`,
+            description: "Agents stop getting it, and its saved secrets and sign-in are deleted.",
+            confirmLabel: "Remove server",
             destructive: true,
             onConfirm: async () => setServers(await call("removeMcpServer", removing.id)),
           }}

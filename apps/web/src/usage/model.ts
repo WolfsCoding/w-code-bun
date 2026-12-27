@@ -403,7 +403,7 @@ export const formatPercent = (share: number) =>
       ? ">99.9%"
       : (share * 100).toFixed(1) + "%";
 export const plural = (count: number, noun: string) =>
-  count.toLocaleString() + " " + noun + (count === 1 ? "" : "s");
+  count.toLocaleString("en-US") + " " + noun + (count === 1 ? "" : "s");
 
 /** Axis steps of 1, 2 or 5 times a power of ten, `least` at least, that cover the peak in about four. */
 export function scale(peak: number, least = 1, count = 4) {

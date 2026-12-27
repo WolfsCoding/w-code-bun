@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Search, X } from "@w-code/icons";
 import { groups, searchSettings, sections, type Context, type Page, type Result } from "./catalog";
-import { numbered, t } from "../i18n";
 import { ConnectAccount } from "../connect/SignIn";
 
 type Props = { page: Page; context: Context; go: (page: Page, id?: string) => void };
@@ -108,18 +107,18 @@ export function Navigation({ page, context, go }: Props) {
   return (
     <nav
       className={"pref-nav scroll" + (compact ? " expanded" : "")}
-      aria-label={t("Settings sections")}
+      aria-label="Settings sections"
       onKeyDown={keys}
     >
-      <button className="pref-find" ref={opener} aria-label={t("Search settings")} onClick={focusSearch}>
+      <button className="pref-find" ref={opener} aria-label="Search settings" onClick={focusSearch}>
         <Search />
       </button>
       <div className="pref-search">
         <Search />
         <input
           role="combobox"
-          aria-label={t("Search settings")}
-          placeholder={t("Search settings")}
+          aria-label="Search settings"
+          placeholder="Search settings"
           autoComplete="off"
           ref={input}
           aria-expanded={!!results.length}
@@ -130,7 +129,7 @@ export function Navigation({ page, context, go }: Props) {
         />
         {query || compact ? (
           <button
-            aria-label={t("Clear settings search")}
+            aria-label="Clear settings search"
             onClick={() => {
               if (!query) expand(false);
               search("");
@@ -145,7 +144,7 @@ export function Navigation({ page, context, go }: Props) {
       </div>
       {searching ? (
         results.length ? (
-          <div id="pref-results" role="listbox" aria-label={t("Settings search results")}>
+          <div id="pref-results" role="listbox" aria-label="Settings search results">
             {results.map((item, i) => {
               const Icon = sections[item.page];
               return (
@@ -161,28 +160,28 @@ export function Navigation({ page, context, go }: Props) {
                 >
                   <Icon />
                   <span className="clip">
-                    {numbered(item.title)}
-                    <small>{t(item.page)}</small>
+                    {item.title}
+                    <small>{item.page}</small>
                   </span>
                 </button>
               );
             })}
           </div>
         ) : (
-          <p role="status">{t("No settings found")}</p>
+          <p role="status">No settings found</p>
         )
       ) : (
         groups.map(({ label, hidden, pages }) => (
-          <div key={label} role="group" aria-label={t(label)}>
-            {!hidden && <h3>{t(label)}</h3>}
+          <div key={label} role="group" aria-label={label}>
+            {!hidden && <h3>{label}</h3>}
             {pages.map((section) => {
               const Icon = sections[section];
               return (
                 <button
                   key={section}
-                  aria-label={t(section)}
+                  aria-label={section}
                   data-section={section}
-                  data-tip={t(section)}
+                  data-tip={section}
                   aria-current={page === section ? "page" : undefined}
                   onClick={() => {
                     go(section);
@@ -190,7 +189,7 @@ export function Navigation({ page, context, go }: Props) {
                   }}
                 >
                   <Icon />
-                  <span className="clip">{t(section)}</span>
+                  <span className="clip">{section}</span>
                 </button>
               );
             })}

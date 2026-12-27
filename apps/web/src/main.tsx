@@ -185,13 +185,12 @@ import { appearance } from "./settings/look";
 import { Setup } from "./setup/Setup";
 import { UpdateNotice } from "./update/Update";
 import { ThemeCss } from "./themes/ThemeCss";
-import { loadLanguage, useLanguage } from "./i18n";
 import { PreferencesContext } from "./settings/context";
 import { useSettings } from "./settings/preferences";
 import { paletteVars } from "./themes/palette";
 import { playAlert, threadAlert } from "./settings/notifications";
 import { QuitShortcut } from "./settings/QuitShortcut";
-import { branchPrefixOf, freshThreadDefaults, resolvePreferences } from "@w-code/preferences";
+import { branchPrefixOf, freshThreadDefaults } from "@w-code/preferences";
 import { PolicyContext } from "./policy/Managed";
 import { chord, isPlain, type Command as CommandId } from "@w-code/preferences/keymap";
 import { ariaKey, commandOf, installKeymap, matchesAction, setKeymap, shownKey } from "@w-code/preferences/keys";
@@ -323,7 +322,6 @@ export function Workbench({ info }: { info: Info }) {
   const settings = useSettings(info, state, change, report, workspace?.project);
   const { preferences } = settings;
   useBroadcastMode(preferences.broadcastMode);
-  useLanguage(preferences.language, report);
   const openIn = useOpenIn(info.desktop, preferences.openIn, settings.write, report);
   const terminal = useTerminal(info, preferences, workspace && selected.id, workspace?.root);
   const browser = useBrowser({
@@ -2756,8 +2754,6 @@ export function Workbench({ info }: { info: Info }) {
         >
           {setupOpen && (
             <Setup
-              language={preferences.language}
-              setLanguage={(language) => settings.write("device", { language })}
               projects={projects.filter((project) => project.id !== scratch)}
               close={() => showSetup(false)}
               openImport={() => {
@@ -3441,11 +3437,8 @@ if (!container.dataset.started) {
   else if (pages) root.render(<PageWindow thread={pages} />);
   else
     call("init")
-      .then(async (info) => {
+      .then((info) => {
         showAccounts(info);
-        // English shows when the chosen language cannot be loaded.
-        const stored = { device: {}, project: {}, ...info.preferences, policy: info.policy };
-        await loadLanguage(resolvePreferences(stored, "device").language).catch(console.error);
         root.render(
           <PolicyContext value={info.policy}>
             <Workbench info={info} />

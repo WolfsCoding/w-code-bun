@@ -11,7 +11,6 @@ import {
   type SkillFile,
 } from "@w-code/contracts/skill";
 import { FileIcon } from "../explorer/FileIcon";
-import { t } from "../i18n";
 import { ConfirmDialog, DialogActions, DialogButton, Modal } from "../ui/dialogs";
 import { Segments } from "../ui/Segments";
 import { TextField } from "../ui/TextField";
@@ -93,7 +92,7 @@ export function SkillDialog({ controller, skill, taken, save, close }: Props) {
   const draft = { name, description, automatic, body, written, removed };
   const problem = attempted ? skillProblem(draft, taken) : undefined;
   const problemIn = (field: "name" | "description" | "body") =>
-    problem?.field === field && <p role="alert">{t(problem.message)}</p>;
+    problem?.field === field && <p role="alert">{problem.message}</p>;
   const changed =
     name !== start.name ||
     description !== start.description ||
@@ -115,7 +114,7 @@ export function SkillDialog({ controller, skill, taken, save, close }: Props) {
     if (naming === undefined) return;
     const path = naming.trim().replaceAll("\\", "/");
     const problem = path ? skillFileProblem(path, paths) : undefined;
-    setFileProblem(problem ? t(problem) : "");
+    setFileProblem(problem ?? "");
     if (problem) return;
     setNaming(undefined);
     if (path) include([{ path, text: "" }]);
@@ -125,12 +124,12 @@ export function SkillDialog({ controller, skill, taken, save, close }: Props) {
     const names = [...paths];
     for (const { name } of picked) {
       const problem = skillFileProblem(name, names);
-      if (problem) return setFileProblem(`${name}: ${t(problem)}`);
+      if (problem) return setFileProblem(`${name}: ${problem}`);
       names.push(name);
     }
     const sent = written.reduce((sum, { content }) => sum + content.length, 0);
     if (picked.reduce((sum, { size }) => sum + size, sent) > uploadLimit)
-      return setFileProblem(t("These files are too large. Add up to 20 MB at once."));
+      return setFileProblem("These files are too large. Add up to 20 MB at once.");
     try {
       include(await Promise.all(picked.map(readUpload)));
     } catch (error) {
@@ -155,11 +154,11 @@ export function SkillDialog({ controller, skill, taken, save, close }: Props) {
       await save(draft);
       close();
     } catch (error) {
-      setFailure(error instanceof Error ? t(error.message) : String(error));
+      setFailure(error instanceof Error ? error.message : String(error));
       setSaving(false);
     }
   }
-  const title = skill ? t("Edit skill") : t("New skill");
+  const title = skill ? "Edit skill" : "New skill";
   const text = open === SKILL_FILE ? body : files.find(({ path }) => path === open)?.text;
   return (
     <>
@@ -172,12 +171,12 @@ export function SkillDialog({ controller, skill, taken, save, close }: Props) {
         <form onSubmit={submit} noValidate>
           <div className="wc-confirm-copy">
             <h2>{title}</h2>
-            <p>{t("A skill teaches agents how you want a certain kind of task done.")}</p>
+            <p>A skill teaches agents how you want a certain kind of task done.</p>
           </div>
           <div className="pj-picker-body">
             <div>
               <label className="pj-picker-field">
-                <span className="pj-picker-label">{t("Name")}</span>
+                <span className="pj-picker-label">Name</span>
                 <TextField
                   data-initial-focus={!skill || undefined}
                   autoComplete="off"
@@ -193,11 +192,11 @@ export function SkillDialog({ controller, skill, taken, save, close }: Props) {
             </div>
             <div>
               <label className="pj-picker-field">
-                <span className="pj-picker-label">{t("When to use it")}</span>
+                <span className="pj-picker-label">When to use it</span>
                 <TextField
                   autoComplete="off"
                   maxLength={1024}
-                  placeholder={t("Use this when I ask for release notes or a changelog.")}
+                  placeholder="Use this when I ask for release notes or a changelog."
                   aria-invalid={problem?.field === "description"}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
@@ -206,20 +205,20 @@ export function SkillDialog({ controller, skill, taken, save, close }: Props) {
               {problemIn("description")}
             </div>
             <div className="skill-start">
-              <span className="pj-picker-label">{t("Started by")}</span>
+              <span className="pj-picker-label">Started by</span>
               <Segments
-                label={t("Started by")}
+                label="Started by"
                 value={automatic ? "agents" : "command"}
                 options={[
-                  ["agents", t("Agents and slash command")],
-                  ["command", t("Slash command only")],
+                  ["agents", "Agents and slash command"],
+                  ["command", "Slash command only"],
                 ]}
                 onChange={(value) => setAutomatic(value === "agents")}
               />
             </div>
             <div className="skill-text">
               <div>
-                <span className="pj-picker-label">{t("Files")}</span>
+                <span className="pj-picker-label">Files</span>
                 <button
                   type="button"
                   className="pref-action"
@@ -229,18 +228,18 @@ export function SkillDialog({ controller, skill, taken, save, close }: Props) {
                   }}
                 >
                   <Plus />
-                  {t("New file")}
+                  New file
                 </button>
                 <button type="button" className="pref-action" onClick={() => upload.current!.click()}>
                   <Upload />
-                  {t("Upload…")}
+                  Upload…
                 </button>
                 <input
                   ref={upload}
                   hidden
                   type="file"
                   multiple
-                  aria-label={t("Upload files")}
+                  aria-label="Upload files"
                   onChange={(e) => {
                     const picked = [...(e.target.files ?? [])];
                     e.target.value = "";
@@ -259,7 +258,7 @@ export function SkillDialog({ controller, skill, taken, save, close }: Props) {
                         code
                         autoComplete="off"
                         spellCheck={false}
-                        aria-label={t("File name")}
+                        aria-label="File name"
                         aria-invalid={!!fileProblem}
                         placeholder="scripts/check.sh"
                         value={naming}
@@ -295,7 +294,7 @@ export function SkillDialog({ controller, skill, taken, save, close }: Props) {
                         <button
                           type="button"
                           data-tip
-                          aria-label={t("Remove {name}", { name: path })}
+                          aria-label={`Remove ${path}`}
                           onClick={() => discard(path)}
                         >
                           <X />
@@ -305,7 +304,7 @@ export function SkillDialog({ controller, skill, taken, save, close }: Props) {
                   ))}
                 </ul>
                 {text === undefined ? (
-                  <p>{t("This file can't be edited here.")}</p>
+                  <p>This file can't be edited here.</p>
                 ) : (
                   <Editor
                     path={open}
@@ -332,9 +331,9 @@ export function SkillDialog({ controller, skill, taken, save, close }: Props) {
             {failure && <p role="alert">{failure}</p>}
           </div>
           <DialogActions busy={saving}>
-            <DialogButton onClick={leave}>{t("Cancel")}</DialogButton>
+            <DialogButton onClick={leave}>Cancel</DialogButton>
             <DialogButton type="submit" variant="primary" aria-disabled={saving}>
-              {skill ? t("Save skill") : t("Add skill")}
+              {skill ? "Save skill" : "Add skill"}
             </DialogButton>
           </DialogActions>
         </form>
@@ -342,10 +341,10 @@ export function SkillDialog({ controller, skill, taken, save, close }: Props) {
       {leaving && (
         <ConfirmDialog
           dialog={{
-            title: t("Discard your changes?"),
-            description: t("What you changed in this skill isn't saved yet."),
-            confirmLabel: t("Discard changes"),
-            cancelLabel: t("Keep editing"),
+            title: "Discard your changes?",
+            description: "What you changed in this skill isn't saved yet.",
+            confirmLabel: "Discard changes",
+            cancelLabel: "Keep editing",
             destructive: true,
             onConfirm: close,
           }}

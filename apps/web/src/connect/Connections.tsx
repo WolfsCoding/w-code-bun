@@ -531,7 +531,7 @@ export function Account({ go, data, run }: Context) {
                   title={item.label}
                   detail={
                     "Linked " +
-                    new Date(item.linkedAt).toLocaleDateString(undefined, { dateStyle: "medium" }) +
+                    new Date(item.linkedAt).toLocaleDateString("en-US", { dateStyle: "medium" }) +
                     " · " +
                     (item.managed ? "Managed tunnel" : "Activity publishing only")
                   }

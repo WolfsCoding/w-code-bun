@@ -27,7 +27,6 @@ import {
 import { call } from "../app/api";
 import type { ProjectActions } from "../app/workspace";
 import { actionProblem } from "../projects/model";
-import { t } from "../i18n";
 import { ActionMenu, Popover, type MenuItem } from "../ui/popover";
 import { KeyField, Keys } from "../ui/Keys";
 import { shortcutText } from "../ui/shortcut";
@@ -103,24 +102,24 @@ function CommandPicker({
         ref={trigger}
         aria-haspopup="dialog"
         aria-expanded={!!anchor}
-        aria-label={t("Command")}
+        aria-label="Command"
         onClick={() => (anchor ? open(null) : show())}
       >
-        <span className="clip fill">{value ? titleOf(value) : t("Command")}</span>
+        <span className="clip fill">{value ? titleOf(value) : "Command"}</span>
         <ChevronDown />
       </button>
       {anchor && (
         <Popover
           anchor={anchor}
-          label={t("Command")}
+          label="Command"
           align="start"
           className="key-picker"
           onClose={() => open(null)}
         >
           <SearchField
             role="combobox"
-            aria-label={t("Search")}
-            placeholder={t("Search")}
+            aria-label="Search"
+            placeholder="Search"
             value={query}
             aria-controls={list}
             aria-expanded
@@ -141,7 +140,7 @@ function CommandPicker({
               e.preventDefault();
             }}
           />
-          <div role="listbox" aria-label={t("Command")} id={list} className="scroll">
+          <div role="listbox" aria-label="Command" id={list} className="scroll">
             {options.map((id, i) => (
               <div
                 key={id}
@@ -164,7 +163,7 @@ function CommandPicker({
                 </span>
               </div>
             ))}
-            {!options.length && <p className="pref-empty">{t("No results found.")}</p>}
+            {!options.length && <p className="pref-empty">No results found.</p>}
           </div>
         </Popover>
       )}
@@ -199,7 +198,7 @@ function KeyRow({
   const [selected, select] = useState(initial);
   const id = row?.id ?? selected;
   const script = row && !row.id ? row : undefined;
-  const title = id ? titleOf(id) : (script?.title ?? t("new keybinding"));
+  const title = id ? titleOf(id) : (script?.title ?? "new keybinding");
   const rule = row?.rule;
   const start = row?.unassigned ? "" : (rule?.key ?? "");
   const [key, setKey] = useState(start);
@@ -219,9 +218,7 @@ function KeyRow({
     [bindings, id, key, when],
   );
   const warning = shared.length
-    ? t("Conflicts with {commands}.", {
-        commands: shared.slice(0, 3).join(", ") + (shared.length > 3 ? t(", and more") : ""),
-      })
+    ? `Conflicts with ${shared.slice(0, 3).join(", ") + (shared.length > 3 ? ", and more" : "")}.`
     : "";
   const showPill = row && !dirty && !recording;
   const next =
@@ -232,21 +229,21 @@ function KeyRow({
   const problem =
     script && key && actionProblem({ ...script.action, shortcut: key }, script.actions, shared[0]);
   if (script && rule) {
-    options.push({ label: t("Remove"), destructive: true, action: () => saveScript(script) });
+    options.push({ label: "Remove", destructive: true, action: () => saveScript(script) });
   }
   if (row?.id) {
     const update = (next?: Rule) => save(editBinding(bindings, row.id, row.index, next));
     if (row.source === "Custom" && row.original)
-      options.push([t("Reset to default"), () => update(row.original)]);
+      options.push(["Reset to default", () => update(row.original)]);
     if (row.source === "Default" && rule)
       options.push({
-        label: t("Unassign"),
+        label: "Unassign",
         destructive: true,
         action: () => update({ key: rule.key, when: "false" }),
       });
     else if (rule && (!row.unassigned || !row.original))
-      options.push({ label: t("Remove"), destructive: true, action: () => update() });
-    if (add && rule) options.push([t("Add another shortcut"), () => add(row.id)]);
+      options.push({ label: "Remove", destructive: true, action: () => update() });
+    if (add && rule) options.push(["Add another shortcut", () => add(row.id)]);
   }
   function capture(e: KeyboardEvent<HTMLInputElement>) {
     if (!recording && e.key === "Tab") return;
@@ -278,7 +275,7 @@ function KeyRow({
       }
       onClick={() => (script ? saveScript(script, draft) : next && save(next, cancel))}
     >
-      {saving ? t("Saving") : t("Save")}
+      {saving ? "Saving" : "Save"}
     </button>
   );
   return (
@@ -288,29 +285,29 @@ function KeyRow({
           {row ? (
             <span data-tip={row.id ?? "script." + row.action.id}>
               {title}
-              {row.source !== "Default" && <small>{t(row.source)}</small>}
+              {row.source !== "Default" && <small>{row.source}</small>}
             </span>
           ) : initial ? (
             titleOf(initial)
           ) : (
-            t("New keybinding")
+            "New keybinding"
           )}
         </h3>
         {row?.unassigned && !dirty ? (
-          <p>{t("No keyboard shortcut assigned. Click Unassigned to set one.")}</p>
+          <p>No keyboard shortcut assigned. Click Unassigned to set one.</p>
         ) : (
           <div className="key-when">
-            {t("When")}
+            When
             <button
               type="button"
-              aria-label={t("Edit when clause for {title}", { title })}
+              aria-label={`Edit when clause for ${title}`}
               aria-expanded={!!condition}
               onClick={(e) => {
                 setValid(true);
                 openCondition(condition ? null : e.currentTarget);
               }}
             >
-              <span className="clip">{when || t("Always")}</span>
+              <span className="clip">{when || "Always"}</span>
               <ChevronDown />
             </button>
             {condition && (
@@ -328,10 +325,10 @@ function KeyRow({
           </div>
         )}
         {key && (dirty || !row) && isPlain(key) && (
-          <p>{t("Typing in a text field does not run this shortcut.")}</p>
+          <p>Typing in a text field does not run this shortcut.</p>
         )}
         {next && !validBindings(next) && (
-          <p role="alert">{t("Check the shortcut and use at most 20 keybindings per command.")}</p>
+          <p role="alert">Check the shortcut and use at most 20 keybindings per command.</p>
         )}
         {dirty && problem && <p role="alert">{problem}</p>}
       </div>
@@ -344,7 +341,7 @@ function KeyRow({
             aria-label={warning}
             tabIndex={0}
             data-tip={
-              warning + " " + t("The most recent matching binding wins when both conditions can apply.")
+              warning + " " + "The most recent matching binding wins when both conditions can apply."
             }
           >
             <TriangleAlert />
@@ -355,7 +352,7 @@ function KeyRow({
             type="button"
             className="key-more"
             disabled={saving}
-            aria-label={t("Actions for {title}", { title })}
+            aria-label={`Actions for ${title}`}
             aria-haspopup="menu"
             aria-expanded={!!menu}
             onClick={(e) => openMenu(menu ? null : e.currentTarget)}
@@ -378,13 +375,10 @@ function KeyRow({
             type="button"
             ref={pill}
             className="key-pill"
-            aria-label={t("Edit shortcut for {title}: {key}", {
-              title,
-              key: key ? shortcutText(key) : t("Unassigned"),
-            })}
+            aria-label={`Edit shortcut for ${title}: ${key ? shortcutText(key) : "Unassigned"}`}
             onClick={() => record("first")}
           >
-            {key ? <Keys keys={key} /> : t("Unassigned")}
+            {key ? <Keys keys={key} /> : "Unassigned"}
           </button>
         ) : (
           <KeyField
@@ -394,13 +388,9 @@ function KeyRow({
             data-recording=""
             data-keybinding-capture=""
             className="key-capture"
-            aria-label={t("Keybinding for {title}", { title })}
+            aria-label={`Keybinding for ${title}`}
             placeholder={
-              recording === "second"
-                ? t("Press second key")
-                : recording
-                  ? t("Press shortcut")
-                  : t("Unassigned")
+              recording === "second" ? "Press second key" : recording ? "Press shortcut" : "Unassigned"
             }
             keys={recording ? "" : key}
             onFocus={() => record((now) => now ?? "first")}
@@ -413,7 +403,7 @@ function KeyRow({
           <button
             type="button"
             data-tip
-            aria-label={t("Add second key")}
+            aria-label="Add second key"
             onClick={() => {
               record("second");
               input.current?.focus();
@@ -424,12 +414,7 @@ function KeyRow({
         )}
         {!row && saveButton}
         {cancel && (
-          <button
-            type="button"
-            data-tip={t("Cancel")}
-            aria-label={t("Cancel new keybinding")}
-            onClick={cancel}
-          >
+          <button type="button" data-tip="Cancel" aria-label="Cancel new keybinding" onClick={cancel}>
             <X />
           </button>
         )}
@@ -452,7 +437,7 @@ function BindingFile({ bindings, saving, save, close }: EditProps & { close: () 
     <Group
       title="keybindings.json"
       action={
-        <button aria-label={t("Close keybindings.json")} onClick={close}>
+        <button aria-label="Close keybindings.json" onClick={close}>
           <X />
         </button>
       }
@@ -484,7 +469,7 @@ function BindingFile({ bindings, saving, save, close }: EditProps & { close: () 
         />
         {error && <p role="alert">{error}</p>}
         <button className="wc-primary" disabled={saving} onClick={submit}>
-          {saving ? t("Saving") : t("Save")}
+          {saving ? "Saving" : "Save"}
         </button>
       </div>
     </Group>
@@ -542,7 +527,7 @@ export function Keybindings({
     "Clipboard & undo",
     "Editor",
   ];
-  const notice = t("The browser may claim some shortcuts first. The desktop app receives them all.");
+  const notice = "The browser may claim some shortcuts first. The desktop app receives them all.";
   const toolbar = useRef<HTMLDivElement>(null);
   const save: EditProps["save"] = async (value, close) => {
     if (readOnly || saving) return;
@@ -575,13 +560,13 @@ export function Keybindings({
     try {
       if (!desktop || !(await call("openKeybindings"))) showFile(true);
     } catch (error) {
-      fail(t("Unable to open keybindings file") + ". " + String(error));
+      fail("Unable to open keybindings file" + ". " + String(error));
     }
   }
   return (
     <>
       <Group
-        title={t("Keybindings")}
+        title="Keybindings"
         action={
           !desktop && (
             <button className="key-warning" aria-label={notice} data-tip>
@@ -595,8 +580,8 @@ export function Keybindings({
             size="sm"
             role="searchbox"
             enterKeyHint="search"
-            aria-label={t("Search keybindings")}
-            placeholder={finding ? t("Press shortcut") : t("Search keybindings")}
+            aria-label="Search keybindings"
+            placeholder={finding ? "Press shortcut" : "Search keybindings"}
             readOnly={finding}
             data-recording={finding || undefined}
             value={exact ? shortcutText(exact) : query}
@@ -630,7 +615,7 @@ export function Keybindings({
             <button
               type="button"
               data-tip
-              aria-label={t("Search by pressing a shortcut")}
+              aria-label="Search by pressing a shortcut"
               aria-pressed={finding}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => {
@@ -649,14 +634,14 @@ export function Keybindings({
             disabled={readOnly || !!adding}
             onClick={() => add({})}
           >
-            <Plus /> {t("Add keybinding")}
+            <Plus /> Add keybinding
           </button>
           <button
             type="button"
             data-tip
             className="pref-action"
             disabled={project || locked || file}
-            aria-label={t("Open keybindings.json")}
+            aria-label="Open keybindings.json"
             onClick={openFile}
           >
             <FileJson />
@@ -666,7 +651,7 @@ export function Keybindings({
               className="pref-action"
               data-tip
               disabled={saving}
-              aria-label={t("Reset all")}
+              aria-label="Reset all"
               onClick={() => save({})}
             >
               <Undo2 />
@@ -678,9 +663,9 @@ export function Keybindings({
         <p role="alert">{error || "keybindings.json — " + keybindingsProblem}</p>
       )}
       {project ? (
-        <p>{t("Environment-wide setting. Select All projects to change it.")}</p>
+        <p>Environment-wide setting. Select All projects to change it.</p>
       ) : (
-        locked && <p>{t("Managed by {organization}", { organization: stored.policy!.organization })}</p>
+        locked && <p>{`Managed by ${stored.policy!.organization}`}</p>
       )}
       <div className="key-groups" inert={readOnly}>
         {file && <BindingFile {...editor} close={() => showFile(false)} />}
@@ -692,7 +677,7 @@ export function Keybindings({
         {[...groups]
           .sort(([a], [b]) => order.indexOf(a) - order.indexOf(b))
           .map(([title, list]) => (
-            <Group key={title} title={t(title)}>
+            <Group key={title} title={title}>
               {list.map((row, i) => (
                 <KeyRow
                   key={JSON.stringify([
@@ -714,9 +699,7 @@ export function Keybindings({
               ))}
             </Group>
           ))}
-        {!shown.length && (
-          <div className="pref-group pref-empty">{t("No keybindings match your search.")}</div>
-        )}
+        {!shown.length && <div className="pref-group pref-empty">No keybindings match your search.</div>}
       </div>
     </>
   );

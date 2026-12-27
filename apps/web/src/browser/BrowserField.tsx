@@ -10,7 +10,6 @@ import {
 } from "@w-code/browser/types";
 import { resolvePreferences } from "@w-code/preferences";
 import { isDecided } from "@w-code/policy";
-import { t } from "../i18n";
 import { FieldControl, Row, type ControlProps } from "../settings/Controls";
 import type { Field } from "../settings/catalog";
 import { ActionMenu, ConfirmDialog, type Confirmation } from "../ui/dialogs";
@@ -28,9 +27,9 @@ export function BrowserField(props: Props) {
   const search = field.id === "browserSearch" || field.id === "browserSearchUrl";
   const unavailable =
     !search && !info.desktop
-      ? t("Only available in the desktop app.")
+      ? "Only available in the desktop app."
       : scope === "project"
-        ? t("Saved on this device. Select All projects to change it.")
+        ? "Saved on this device. Select All projects to change it."
         : undefined;
   return <FieldControl {...{ field, controller, unavailable }} scope="device" />;
 }
@@ -60,41 +59,39 @@ function ProfileSettings({ field, controller, scope, info }: Props) {
   function options({ id, name }: BrowserProfile) {
     return [
       {
-        label: t("Set as default"),
+        label: "Set as default",
         disabled: current === id || readOnly,
         action: () => controller.write("device", { browserDefaultProfile: id }),
       },
       {
-        label: t("Clear cookies and cache"),
+        label: "Clear cookies and cache",
         action: () =>
           confirm({
-            title: t("Clear “{name}”’s cookies and cache?", { name }),
-            description: t(
+            title: `Clear “${name}”’s cookies and cache?`,
+            description:
               "You are signed out of its sites. Server browser tabs open in this profile close now.",
-            ),
             destructive: true,
             initialFocus: "cancel",
-            confirmLabel: t("Clear data"),
+            confirmLabel: "Clear data",
             onConfirm: async () => {
               await changeProfile({ type: "clearProfile", profile: id });
-              report(t("Cleared {name}'s cookies and cache", { name }));
+              report(`Cleared ${name}'s cookies and cache`);
             },
           }),
       },
       ...(id
         ? [
             {
-              label: t("Remove profile and data"),
+              label: "Remove profile and data",
               destructive: true,
               action: () =>
                 confirm({
-                  title: t("Remove “{name}”?", { name }),
-                  description: t(
+                  title: `Remove “${name}”?`,
+                  description:
                     "Its cookies and logins are deleted. Browser tabs open in this profile close now.",
-                  ),
                   destructive: true,
                   initialFocus: "cancel",
-                  confirmLabel: t("Remove profile"),
+                  confirmLabel: "Remove profile",
                   onConfirm: async () => {
                     await changeProfile({ type: "removeProfile", profile: id });
                     report("");
@@ -108,9 +105,9 @@ function ProfileSettings({ field, controller, scope, info }: Props) {
   return (
     <Row
       id={field.id}
-      title={t(field.title)}
-      unavailable={!info.desktop ? t("Only available in the desktop app.") : undefined}
-      description={t(field.description)}
+      title={field.title}
+      unavailable={!info.desktop ? "Only available in the desktop app." : undefined}
+      description={field.description}
       below={
         <div className="pref-browser-profiles">
           {[defaultProfile, ...profiles].map((profile) => {
@@ -122,7 +119,7 @@ function ProfileSettings({ field, controller, scope, info }: Props) {
                     key={name}
                     size="sm"
                     disabled={disabled}
-                    aria-label={t("Rename {name}", { name })}
+                    aria-label={`Rename ${name}`}
                     defaultValue={name}
                     maxLength={48}
                     onKeyDown={(e) => {
@@ -144,11 +141,11 @@ function ProfileSettings({ field, controller, scope, info }: Props) {
                 ) : (
                   <span>{name}</span>
                 )}
-                {current === id && <small>{t("Default")}</small>}
+                {current === id && <small>Default</small>}
                 <button
                   aria-haspopup="menu"
                   disabled={disabled}
-                  aria-label={t("{name} options", { name })}
+                  aria-label={`${name} options`}
                   onClick={(e) => open({ anchor: e.currentTarget, profile })}
                 >
                   <EllipsisVertical />
@@ -173,33 +170,33 @@ function ProfileSettings({ field, controller, scope, info }: Props) {
           browser.send({ type: "signIns" });
         }}
       >
-        <Plus /> {t("Add profile")}
+        <Plus /> Add profile
       </button>
       {menu && (
         <ActionMenu
           anchor={menu.anchor}
-          label={menu.profile?.name ?? t("Add profile")}
+          label={menu.profile?.name ?? "Add profile"}
           onClose={() => open(undefined)}
           items={
             menu.profile
               ? options(menu.profile)
               : [
                   {
-                    label: t("Blank profile"),
+                    label: "Blank profile",
                     disabled: limit,
                     action: () =>
                       void changeProfile({
                         type: "addProfile",
-                        name: newProfileName(t("New profile")),
+                        name: newProfileName("New profile"),
                       }).catch((error) => report(error.message)),
                   },
-                  ...(limit ? [{ label: t("You’ve reached the profile limit"), disabled: true }] : []),
-                  { label: t("Import from"), disabled: true, separatorBefore: true },
+                  ...(limit ? [{ label: "You’ve reached the profile limit", disabled: true }] : []),
+                  { label: "Import from", disabled: true, separatorBefore: true },
                   ...browsers.map((name) => ({ label: name, action: () => importing(name) })),
                   ...(!browsers.length
                     ? [
                         {
-                          label: sources ? t("No supported browsers found") : t("Looking for browsers…"),
+                          label: sources ? "No supported browsers found" : "Looking for browsers…",
                           disabled: true,
                         },
                       ]

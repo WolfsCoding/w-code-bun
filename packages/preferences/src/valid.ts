@@ -20,7 +20,6 @@ import { validFileGroups } from "./fileGroups";
 import { validMachines } from "@w-code/devices";
 import { validBindings } from "./keymap";
 import { validShellName, validShells } from "./shells";
-import { languages, type Language } from "./languages";
 import { validOwnPrices } from "./prices";
 import { validRowLayout } from "./rowLayout";
 import { validSnoozePresets } from "./snooze";
@@ -46,7 +45,6 @@ const choices: { [K in keyof Preferences]?: readonly Preferences[K][] } = {
   notificationMode: ["off", "notifications", "sound", "notifications-and-sound"],
   projectOrder: ["updated_at", "created_at", "manual"],
   startSidebar: ["auto", "open", "closed"],
-  language: ["system", ...(Object.keys(languages) as Language[])],
   timeFormat: ["locale", "12-hour", "24-hour"],
   sendShortcut: ["enter", "mod-enter", "mod-enter-multiline"],
   followUpBehavior: ["steer", "queue"],

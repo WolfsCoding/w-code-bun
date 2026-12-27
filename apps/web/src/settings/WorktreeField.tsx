@@ -9,7 +9,6 @@ import {
   worktreeRules,
   type PreferencePatch,
 } from "@w-code/preferences";
-import { t } from "../i18n";
 import { Held, ManagedBy } from "../policy/Managed";
 import { pastedPath } from "../projects/paths";
 import { Switch } from "../ui/Switch";
@@ -75,7 +74,7 @@ export function Retention({
         <div className="pref-retention-days">
           <button
             type="button"
-            aria-label={t("Decrease {label}", { label })}
+            aria-label={`Decrease ${label}`}
             disabled={valid && days <= min}
             onClick={() => step(-1)}
           >
@@ -89,7 +88,7 @@ export function Retention({
             aria-valuemin={min}
             aria-valuemax={max}
             aria-valuenow={valid ? days : undefined}
-            aria-label={t("{label} in days", { label })}
+            aria-label={`${label} in days`}
             value={text}
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={(event) => {
@@ -101,10 +100,10 @@ export function Retention({
               }
             }}
           />
-          <span aria-hidden>{t(days === 1 ? "day" : "days")}</span>
+          <span aria-hidden>{days === 1 ? "day" : "days"}</span>
           <button
             type="button"
-            aria-label={t("Increase {label}", { label })}
+            aria-label={`Increase ${label}`}
             disabled={valid && days >= max}
             onClick={() => step(1)}
           >
@@ -112,7 +111,7 @@ export function Retention({
           </button>
         </div>
       ) : (
-        <span>{t("Off")}</span>
+        <span>Off</span>
       )}
       <Switch
         label={label}
@@ -138,7 +137,7 @@ export function WorktreeField({
   choose: (id: string) => void;
 }) {
   const { id } = field;
-  const title = t(field.title);
+  const title = field.title;
   const project = scope === "project";
   const { stored } = controller;
   const { policy } = stored;
@@ -159,9 +158,9 @@ export function WorktreeField({
     } as PreferencePatch);
   const show = (value: unknown) => {
     if (value === undefined) return;
-    if (field.kind === "choice") return t(field.options[String(value)]);
-    if (typeof value === "boolean") return t(value ? "On" : "Off");
-    return String(value) || t("None");
+    if (field.kind === "choice") return field.options[String(value)];
+    if (typeof value === "boolean") return value ? "On" : "Off";
+    return String(value) || "None";
   };
   const sources = (project ? controller.members : ["device"]).map((key) => {
     const member = project ? controller.storedOf(key) : stored;
@@ -203,7 +202,7 @@ export function WorktreeField({
       case "switch":
         return (
           <Switch
-            label={id === "worktreeFromRemote" ? t("Start new worktrees from remote by default") : title}
+            label={id === "worktreeFromRemote" ? "Start new worktrees from remote by default" : title}
             checked={!mixed && prefs[field.id]}
             onChange={save}
           />
@@ -216,11 +215,11 @@ export function WorktreeField({
       case "choice":
         return (
           <Choice
-            title={id === "worktreeSubmodules" ? t("Worktree submodules") : title}
+            title={id === "worktreeSubmodules" ? "Worktree submodules" : title}
             value={mixed ? "" : prefs[field.id]}
-            shown={mixed ? t("Mixed") : undefined}
+            shown={mixed ? "Mixed" : undefined}
             options={Object.fromEntries(
-              Object.entries(field.options).map(([key, label]) => [key, t(label)]),
+              Object.entries(field.options).map(([key, label]) => [key, label]),
             )}
             select={save}
           />
@@ -230,7 +229,7 @@ export function WorktreeField({
           <TextInput
             label={title}
             value={mixed ? "" : prefs[field.id]}
-            placeholder={mixed ? t("Mixed") : t(field.placeholder)}
+            placeholder={mixed ? "Mixed" : field.placeholder}
             save={save}
             normalize={id === "worktreeFolder" ? pastedPath : undefined}
             check={(text) => textProblem(field.id, text)}
@@ -266,18 +265,17 @@ export function WorktreeField({
           ? () => save(project || id === "worktreeSubmodules" ? null : (base[id] as string | boolean))
           : undefined
       }
-      resetTip={project ? t("Reset to inherited value") : undefined}
+      resetTip={project ? "Reset to inherited value" : undefined}
       description={
         <>
-          {t(description)}
+          {description}
           {id === "branchNaming" && !mixed && prefs.branchNaming === "semantic" && (
             <span className="pref-worktree-status">
-              {t(
-                "The model chooses a prefix that describes the work, such as feat/add-search, fix/login-timeout, or refactor/auth.",
-              )}
+              The model chooses a prefix that describes the work, such as feat/add-search,
+              fix/login-timeout, or refactor/auth.
             </span>
           )}
-          {mixed && <span className="pref-worktree-status">{t("Mixed across selected checkouts")}</span>}
+          {mixed && <span className="pref-worktree-status">Mixed across selected checkouts</span>}
           {policy && locked && <ManagedBy policy={policy} />}
         </>
       }
@@ -289,9 +287,7 @@ export function WorktreeField({
               value={mixed ? "" : prefs[field.id]}
               save={save}
               placeholder={
-                mixed
-                  ? t("Mixed. Enter instructions to apply to all selected targets.")
-                  : t(field.placeholder)
+                mixed ? "Mixed. Enter instructions to apply to all selected targets." : field.placeholder
               }
             />
           </Held>

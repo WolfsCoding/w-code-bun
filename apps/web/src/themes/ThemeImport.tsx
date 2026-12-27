@@ -1,6 +1,5 @@
 import { useRef, useState } from "react";
 import { FileJson } from "@w-code/icons";
-import { t } from "../i18n";
 import { freeId, maxThemeName, slug, type CustomThemes, type Look } from "@w-code/themes";
 import { maxThemeFile, parseTheme, type ImportedTheme } from "@w-code/themes/files";
 import type { ThemeExtension } from "@w-code/themes/openVsx";
@@ -52,24 +51,24 @@ export function ThemeImport({
     try {
       const items = await Promise.all(
         batch.map(async (file) => {
-          if (file.size > maxThemeFile) throw Error(t("Theme files can be at most 256 KB."));
+          if (file.size > maxThemeFile) throw Error("Theme files can be at most 256 KB.");
           return parseTheme(await file.text(), file.name);
         }),
       );
       addMany(items);
     } catch (error) {
-      setError(error instanceof Error ? t(error.message) : String(error));
+      setError(error instanceof Error ? error.message : String(error));
     }
   }
   async function read(file?: File) {
     if (!file) return;
     edit("");
     setFileName(file.name);
-    if (file.size > maxThemeFile) return setError(t("Theme files can be at most 256 KB."));
+    if (file.size > maxThemeFile) return setError("Theme files can be at most 256 KB.");
     try {
       setSource(await file.text());
     } catch {
-      setError(t("Could not read that file. Paste its JSON instead."));
+      setError("Could not read that file. Paste its JSON instead.");
     }
   }
   function submit(theme: ImportedTheme) {
@@ -80,7 +79,7 @@ export function ThemeImport({
     try {
       submit(parseTheme(source, fileName));
     } catch (reason) {
-      setError(reason instanceof Error ? t(reason.message) : String(reason));
+      setError(reason instanceof Error ? reason.message : String(reason));
     }
   }
   function keepBoth(theme: ImportedTheme) {
@@ -89,12 +88,12 @@ export function ThemeImport({
     add({ ...theme, name: theme.name.slice(0, maxThemeName - suffix.length) + suffix }, id);
   }
   const warning = existing && (
-    <p role="alert">{t("You already have a theme called “{name}”.", { name: existing.name })}</p>
+    <p role="alert">{`You already have a theme called “${existing.name}”.`}</p>
   );
   const choices = conflict && existing && (
     <>
       <button type="button" className="pref-action" onClick={() => keepBoth(conflict)}>
-        {t("Keep both")}
+        Keep both
       </button>
       {/* A light and a dark file with one name become the two halves of one theme. */}
       <button
@@ -102,7 +101,7 @@ export function ThemeImport({
         className="pref-action primary"
         onClick={() => add({ ...existing, ...conflict }, existing.id)}
       >
-        {t("Update existing")}
+        Update existing
       </button>
     </>
   );
@@ -125,7 +124,7 @@ export function ThemeImport({
         {warning}
         <footer>
           <button type="button" className="pref-action" onClick={back}>
-            {t("Back")}
+            Back
           </button>
           {!conflict && tried.themes.length > 1 && (
             <button
@@ -137,12 +136,12 @@ export function ThemeImport({
                 addMany(variants, variants[tried.themes.indexOf(tried.selected)]);
               }}
             >
-              {t("Add all ({count})", { count: tried.themes.length })}
+              {`Add all (${tried.themes.length})`}
             </button>
           )}
           {choices || (
             <button type="button" className="pref-action primary" onClick={() => submit(tried.selected)}>
-              {t("Add theme")}
+              Add theme
             </button>
           )}
         </footer>
@@ -150,8 +149,8 @@ export function ThemeImport({
     );
   }
   return (
-    <Modal label={t("Add a theme")} className="theme-import" close={close}>
-      <h2>{t("Add a theme")}</h2>
+    <Modal label="Add a theme" className="theme-import" close={close}>
+      <h2>Add a theme</h2>
       <ThemeSearch
         search={search}
         show={(extension, themes) => {
@@ -161,7 +160,7 @@ export function ThemeImport({
       />
       {!search.query.trim() && (
         <>
-          <p>{t("Use a theme file from W Code, T3 Code or VS Code.")}</p>
+          <p>Use a theme file from W Code, T3 Code or VS Code.</p>
           <div
             className="theme-drop"
             data-over={dropping || undefined}
@@ -178,15 +177,15 @@ export function ThemeImport({
           >
             <button type="button" className="pref-action" onClick={() => picker.current!.click()}>
               <FileJson />
-              {t("Choose file…")}
+              Choose file…
             </button>
-            <span>{t("or drop it here, or paste its JSON below")}</span>
+            <span>or drop it here, or paste its JSON below</span>
             <input
               ref={picker}
               type="file"
               multiple
               hidden
-              aria-label={t("Theme file")}
+              aria-label="Theme file"
               accept=".json,.jsonc,application/json"
               onChange={(e) => {
                 void readFiles(e.target.files);
@@ -196,7 +195,7 @@ export function ThemeImport({
           </div>
           <TextArea
             code
-            aria-label={t("Theme JSON")}
+            aria-label="Theme JSON"
             className="scroll"
             spellCheck={false}
             rows={10}
@@ -210,7 +209,7 @@ export function ThemeImport({
       )}
       <footer>
         <button type="button" className="pref-action" onClick={close}>
-          {t("Cancel")}
+          Cancel
         </button>
         {!search.query.trim() &&
           (choices || (
@@ -220,7 +219,7 @@ export function ThemeImport({
               disabled={!source.trim()}
               onClick={submitFile}
             >
-              {t("Add theme")}
+              Add theme
             </button>
           ))}
       </footer>

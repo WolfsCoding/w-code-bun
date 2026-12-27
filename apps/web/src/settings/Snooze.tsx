@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { Plus, X } from "@w-code/icons";
-import { counted, formatLocale, t } from "../i18n";
 import { defaults } from "@w-code/preferences";
 import {
   maxSnoozeMinutes,
@@ -21,14 +20,6 @@ type Unit = keyof typeof units;
 const unitOf = (minutes: number): Unit =>
   minutes % units.days === 0 ? "days" : minutes % units.hours === 0 ? "hours" : "minutes";
 const capital = (text: string) => text[0].toUpperCase() + text.slice(1);
-/** The label of `resolveSnooze` in the chosen language. */
-function translated(label: string) {
-  const [, amount, unit] = /^In (\d+) (day|hour|minute)/.exec(label) ?? [];
-  if (unit === "day") return counted(+amount, "In {count} day", "In {count} days");
-  if (unit === "hour") return counted(+amount, "In {count} hour", "In {count} hours");
-  if (unit) return counted(+amount, "In {count} minute", "In {count} minutes");
-  return t(label);
-}
 
 // Offered in order when adding, skipping any already in the list.
 const candidates: SnoozePreset[] = [
@@ -47,11 +38,11 @@ function Fields({ preset, change }: { preset: SnoozePreset; change: (preset: Sno
     return (
       <>
         <When preset={preset} change={change} />
-        <span>{t("at")}</span>
+        <span>at</span>
         <TextField
           size="sm"
           type="time"
-          aria-label={t("Time")}
+          aria-label="Time"
           value={preset.time}
           onChange={(e) => e.target.value && change({ ...preset, time: e.target.value })}
         />
@@ -65,18 +56,18 @@ function Fields({ preset, change }: { preset: SnoozePreset; change: (preset: Sno
       <When preset={preset} change={change} />
       <ThreadNumber
         steps
-        label={t("Amount")}
+        label="Amount"
         value={amount}
         max={max}
         save={(amount) => change({ kind: "after", minutes: amount * units[unit] })}
       />
       <Choice
         hideIndicator
-        title={t("Unit")}
+        title="Unit"
         options={{
-          minutes: t(amount === 1 ? "minute" : "minutes"),
-          hours: t(amount === 1 ? "hour" : "hours"),
-          days: t(amount === 1 ? "day" : "days"),
+          minutes: amount === 1 ? "minute" : "minutes",
+          hours: amount === 1 ? "hour" : "hours",
+          days: amount === 1 ? "day" : "days",
         }}
         value={unit}
         select={(value) => {
@@ -94,10 +85,10 @@ function When({ preset, change }: { preset: SnoozePreset; change: (preset: Snooz
   return (
     <Choice
       hideIndicator
-      title={t("When")}
+      title="When"
       options={{
-        after: t("In"),
-        ...Object.fromEntries(snoozeDays.map((day) => [day, t(capital(day))])),
+        after: "In",
+        ...Object.fromEntries(snoozeDays.map((day) => [day, capital(day)])),
       }}
       value={preset.kind === "after" ? "after" : preset.day}
       select={(value) => {
@@ -173,14 +164,14 @@ export function SnoozeEditor({
     const resolved = resolveSnooze(preset, now);
     const duplicate = used.has(idOf(preset));
     used.add(idOf(preset));
-    if (!resolved) return t("Passed for today");
-    if (duplicate) return t("Duplicate of an option above");
-    if (seen.has(resolved.time)) return t("Same time as an option above");
+    if (!resolved) return "Passed for today";
+    if (duplicate) return "Duplicate of an option above";
+    if (seen.has(resolved.time)) return "Same time as an option above";
     seen.add(resolved.time);
-    const day = new Date(resolved.time).toLocaleDateString(formatLocale(), { weekday: "short" });
+    const day = new Date(resolved.time).toLocaleDateString("en-US", { weekday: "short" });
     return (
       <>
-        <span>{translated(resolved.label)}</span> {day} {clock(resolved.time, format)}
+        <span>{resolved.label}</span> {day} {clock(resolved.time, format)}
       </>
     );
   }
@@ -208,20 +199,15 @@ export function SnoozeEditor({
       }}
     >
       {rows.map(({ key, preset }, i) => (
-        <div
-          role="group"
-          aria-label={t("Snooze option {n}", { n: i + 1 })}
-          className="pref-control"
-          key={key}
-        >
+        <div role="group" aria-label={`Snooze option ${i + 1}`} className="pref-control" key={key}>
           <Fields
             preset={preset}
             change={(next) => write(rows.map((row) => (row.key === key ? { key, preset: next } : row)))}
           />
           <small>{preview(preset)}</small>
           <button
-            aria-label={t("Remove snooze option {n}", { n: i + 1 })}
-            data-tip={t("Remove")}
+            aria-label={`Remove snooze option ${i + 1}`}
+            data-tip="Remove"
             onClick={() => write(rows.filter((row) => row.key !== key))}
           >
             <X />
@@ -230,8 +216,8 @@ export function SnoozeEditor({
       ))}
       <small>
         {menu.length
-          ? t("Menu now: {options}", { options: menu.map(([name]) => translated(name)).join(" · ") })
-          : t("Menus offer only Custom…")}
+          ? `Menu now: ${menu.map(([name]) => name).join(" · ")}`
+          : "Menus offer only Custom…"}
       </small>
       <div>
         <button
@@ -240,9 +226,9 @@ export function SnoozeEditor({
           onClick={full ? undefined : add}
         >
           <Plus />
-          {t("Add option")}
+          Add option
         </button>
-        {full && <small>{t("Up to {count} options", { count: maxSnoozePresets })}</small>}
+        {full && <small>{`Up to ${maxSnoozePresets} options`}</small>}
       </div>
     </div>
   );

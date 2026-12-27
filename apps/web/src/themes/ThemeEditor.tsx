@@ -21,7 +21,6 @@ import {
 import type { ImportedTheme } from "@w-code/themes/files";
 import { Checkbox } from "../ui/Checkbox";
 import { Modal } from "../ui/dialogs";
-import { t } from "../i18n";
 import { ColorPicker } from "../ui/ColorPicker";
 import { Segments } from "../ui/Segments";
 import { TextArea, TextField } from "../ui/TextField";
@@ -141,7 +140,7 @@ export function ThemeEditor({
 
   return (
     <Modal
-      label={created ? t("Create theme") : t("Edit theme")}
+      label={created ? "Create theme" : "Edit theme"}
       className="theme-editor"
       dismissable={false}
       close={close}
@@ -161,44 +160,44 @@ export function ThemeEditor({
         }}
       >
         <header onPointerDown={drag}>
-          <h2>{created ? t("Create theme") : t("Edit theme")}</h2>
+          <h2>{created ? "Create theme" : "Edit theme"}</h2>
         </header>
         <div className="theme-fields scroll">
-          <label htmlFor={nameId}>{t("Name")}</label>
+          <label htmlFor={nameId}>Name</label>
           <TextField
             id={nameId}
             data-initial-focus
             required
             pattern=".*\S.*"
             maxLength={maxThemeName}
-            placeholder={t("My theme")}
+            placeholder="My theme"
             autoComplete="off"
             value={name}
             onChange={(e) => setDraft({ ...draft, name: e.target.value })}
           />
           <Segments
             fill
-            label={t("Theme version")}
+            label="Theme version"
             value={mode}
             options={appearances.map((value) => [
               value,
               value === "light"
                 ? draft.light
-                  ? t("Light")
-                  : t("Add Light")
+                  ? "Light"
+                  : "Add Light"
                 : draft.dark
-                  ? t("Dark")
-                  : t("Add Dark"),
+                  ? "Dark"
+                  : "Add Dark",
             ])}
             onChange={switchTo}
           />
           {groups.map(({ title, fields }) => (
-            <fieldset key={title} aria-label={title ? t(title) : t("Colors")}>
-              {title && <h3>{t(title)}</h3>}
+            <fieldset key={title} aria-label={title ? title : "Colors"}>
+              {title && <h3>{title}</h3>}
               {fields.map(({ role, label }) => (
                 <ColorField
                   key={mode + role}
-                  label={t(label)}
+                  label={label}
                   value={palette.colors[role]}
                   swatches={swatches}
                   change={(value) => edit(role, value)}
@@ -208,16 +207,16 @@ export function ThemeEditor({
               ))}
             </fieldset>
           ))}
-          {!advanced && <p>{t("Every other color follows from these two.")}</p>}
+          {!advanced && <p>Every other color follows from these two.</p>}
           <label className="theme-advanced">
-            {t("Set each color")}
+            Set each color
             <Checkbox checked={advanced} onChange={(e) => setAdvanced(e.target.checked)} />
           </label>
           <details className="theme-css" open={!!initial.css}>
-            <summary>{t("Custom CSS")}</summary>
+            <summary>Custom CSS</summary>
             <TextArea
               code
-              aria-label={t("Custom CSS")}
+              aria-label="Custom CSS"
               rows={8}
               spellCheck={false}
               maxLength={maxThemeCss}
@@ -226,9 +225,8 @@ export function ThemeEditor({
               onChange={(e) => setDraft({ ...draft, css: e.target.value })}
             />
             <p>
-              {t(
-                "It is applied when you save, and you then have 15 seconds to keep it. It cannot load files from the internet.",
-              )}
+              It is applied when you save, and you then have 15 seconds to keep it. It cannot load files
+              from the internet.
             </p>
           </details>
           {draft[other] && (
@@ -237,17 +235,15 @@ export function ThemeEditor({
               className="pref-action"
               onClick={() => setDraft({ ...draft, mode: other, [mode]: undefined })}
             >
-              {mode === "light" ? t("Remove light version") : t("Remove dark version")}
+              {mode === "light" ? "Remove light version" : "Remove dark version"}
             </button>
           )}
         </div>
         <footer>
           <button type="button" className="pref-action" onClick={close}>
-            {t("Cancel")}
+            Cancel
           </button>
-          <button className="pref-action primary">
-            {created ? t("Create theme") : t("Save theme")}
-          </button>
+          <button className="pref-action primary">{created ? "Create theme" : "Save theme"}</button>
         </footer>
       </form>
     </Modal>

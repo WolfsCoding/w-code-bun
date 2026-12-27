@@ -232,7 +232,7 @@ function Guest() {
         <p>{ended || (offline && "That computer does not answer. Trying again.")}</p>
       </div>
     );
-  const until = new Date(thread.expires).toLocaleString(undefined, {
+  const until = new Date(thread.expires).toLocaleString("en-US", {
     dateStyle: "medium",
     timeStyle: "short",
   });

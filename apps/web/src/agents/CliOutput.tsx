@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import type { CliRun } from "@w-code/agents/clis";
 import { call } from "../app/api";
-import { t } from "../i18n";
 import { TextField } from "../ui/TextField";
 import "../settings/providers.css";
 
@@ -22,12 +21,11 @@ export function CliOutput({ run, reply }: { run: CliRun; reply: (line: string) =
     setLine("");
   }
   return (
-    <section className="cli-run" aria-label={t(run.label)}>
+    <section className="cli-run" aria-label={run.label}>
       <h3>
-        {t(run.label)}{" "}
-        <small role="status">{run.problem ? t(run.problem) : t(stateText[run.status])}</small>
+        {run.label} <small role="status">{run.problem ? run.problem : stateText[run.status]}</small>
       </h3>
-      <pre ref={log} tabIndex={0} aria-label={t("Output")}>
+      <pre ref={log} tabIndex={0} aria-label="Output">
         {run.output.split(LINK).map((part, i) =>
           i % 2 ? (
             <a key={i} href={part} target="_blank" rel="noopener noreferrer">
@@ -44,13 +42,13 @@ export function CliOutput({ run, reply }: { run: CliRun; reply: (line: string) =
             size="sm"
             autoComplete="off"
             spellCheck={false}
-            aria-label={t("Reply to the command")}
-            placeholder={t("Paste a code here if it asks for one")}
+            aria-label="Reply to the command"
+            placeholder="Paste a code here if it asks for one"
             maxLength={4096}
             value={line}
             onChange={(e) => setLine(e.target.value)}
           />
-          <button className="pref-action">{t("Send")}</button>
+          <button className="pref-action">Send</button>
         </form>
       )}
     </section>

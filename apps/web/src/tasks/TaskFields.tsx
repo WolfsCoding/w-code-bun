@@ -3,7 +3,6 @@ import { ChevronDown, MessageSquare, Check, Ellipsis } from "@w-code/icons";
 import type { TaskThread } from "@w-code/contracts";
 import { defaultOpenedPrompt, defaultWebhookPrompt } from "@w-code/tasks/template";
 import { onOpened } from "@w-code/tasks/schedule";
-import { t } from "../i18n";
 import { Button } from "../ui/Button";
 import { MenuButton } from "../ui/MenuButton";
 import { Popover } from "../ui/popover";
@@ -21,10 +20,9 @@ function ThreadPicker({ draft, edit, threads }: Props & { threads: TaskThread[] 
   const close = () => open(undefined);
   const choices = continuable(threads, draft.project);
   const current = draft.thread
-    ? threads.find((thread) => thread.id === draft.thread)?.title ||
-      t("Thread {id}", { id: draft.thread })
-    : t("Started by the first run");
-  const rows = [{ id: "", title: t("Started by the first run") }, ...choices].filter((item) =>
+    ? threads.find((thread) => thread.id === draft.thread)?.title || `Thread ${draft.thread}`
+    : "Started by the first run";
+  const rows = [{ id: "", title: "Started by the first run" }, ...choices].filter((item) =>
     item.title.toLowerCase().includes(search.trim().toLowerCase()),
   );
   function pick(id: string) {
@@ -46,7 +44,7 @@ function ThreadPicker({ draft, edit, threads }: Props & { threads: TaskThread[] 
         aria-haspopup="dialog"
         aria-expanded={!!anchor}
         className="st-destination"
-        aria-label={t("Destination thread")}
+        aria-label="Destination thread"
         onClick={(e) => {
           open(e.currentTarget);
           query("");
@@ -63,7 +61,7 @@ function ThreadPicker({ draft, edit, threads }: Props & { threads: TaskThread[] 
         <Popover
           anchor={anchor}
           align="start"
-          label={t("Destination thread")}
+          label="Destination thread"
           className="st-threads"
           onClose={close}
           onKeyDown={(e) => {
@@ -75,15 +73,15 @@ function ThreadPicker({ draft, edit, threads }: Props & { threads: TaskThread[] 
           }}
         >
           <SearchField
-            aria-label={t("Search threads")}
-            placeholder={t("Search all threads...")}
+            aria-label="Search threads"
+            placeholder="Search all threads..."
             value={search}
             onChange={(e) => {
               query(e.target.value);
               move(0);
             }}
           />
-          <div role="listbox" aria-label={t("Destination thread")}>
+          <div role="listbox" aria-label="Destination thread">
             {rows.map(({ id, title }, index) => (
               <button
                 type="button"
@@ -95,12 +93,12 @@ function ThreadPicker({ draft, edit, threads }: Props & { threads: TaskThread[] 
                 onClick={() => pick(id)}
               >
                 <span className="clip fill" dir="auto">
-                  {title || t("Untitled thread")}
+                  {title || "Untitled thread"}
                 </span>
                 {id === (draft.thread ?? "") && <Check />}
               </button>
             ))}
-            {!rows.length && <p>{t("No threads found.")}</p>}
+            {!rows.length && <p>No threads found.</p>}
           </div>
         </Popover>
       )}
@@ -112,29 +110,25 @@ export function Destination({ draft, edit, threads }: Props & { threads: TaskThr
   const { thread, fresh, sendMode } = draft;
   const detail =
     thread === undefined
-      ? t("Each run starts a new thread with the workspace and model below.")
+      ? "Each run starts a new thread with the workspace and model below."
       : thread === null
         ? fresh
-          ? t(
-              "The first run starts a thread with the workspace and model below. Later runs post there, each in a fresh session without earlier runs' context.",
-            )
-          : t(
-              "The first run starts a thread with the workspace and model below. Later runs continue that conversation.",
-            )
+          ? "The first run starts a thread with the workspace and model below. Later runs post there, each in a fresh session without earlier runs' context."
+          : "The first run starts a thread with the workspace and model below. Later runs continue that conversation."
         : fresh
-          ? t("Each run starts a fresh session in this thread, without earlier runs' context.")
-          : t("Each run continues this conversation, in its workspace and with its current model.");
+          ? "Each run starts a fresh session in this thread, without earlier runs' context."
+          : "Each run continues this conversation, in its workspace and with its current model.";
   return (
     <>
       <div className="st-field">
-        <span className="pj-picker-label">{t("Destination")}</span>
+        <span className="pj-picker-label">Destination</span>
         <Select
-          label={t("Destination")}
+          label="Destination"
           value={thread === undefined ? "new" : fresh ? "fresh" : "one"}
           options={[
-            ["new", t("New thread each run")],
-            ["one", t("One thread, continuing the conversation")],
-            ["fresh", t("One thread, fresh session each run")],
+            ["new", "New thread each run"],
+            ["one", "One thread, continuing the conversation"],
+            ["fresh", "One thread, fresh session each run"],
           ]}
           onChange={(mode) =>
             edit({
@@ -148,28 +142,24 @@ export function Destination({ draft, edit, threads }: Props & { threads: TaskThr
         />
         {thread !== undefined && <ThreadPicker {...{ draft, edit, threads }} />}
         <p className="st-note">{detail}</p>
-        {thread !== undefined && (
-          <p className="st-note">{t("Deleting the thread also deletes this task.")}</p>
-        )}
+        {thread !== undefined && <p className="st-note">Deleting the thread also deletes this task.</p>}
       </div>
       {thread !== undefined && !fresh && (
         <div className="st-field">
-          <span className="pj-picker-label">{t("Delivery")}</span>
+          <span className="pj-picker-label">Delivery</span>
           <Select
-            label={t("Delivery")}
+            label="Delivery"
             value={sendMode ?? "queue"}
             options={[
-              ["queue", t("Queue")],
-              ["auto", t("Steer or start")],
+              ["queue", "Queue"],
+              ["auto", "Steer or start"],
             ]}
             onChange={(sendMode) => edit({ sendMode })}
           />
           <p className="st-note">
             {sendMode === "auto"
-              ? t(
-                  "Steers the current turn when it can take new input. Otherwise works like Queue, which starts a new turn when the thread is idle.",
-                )
-              : t("Waits for the current turn to finish, then starts a new turn.")}
+              ? "Steers the current turn when it can take new input. Otherwise works like Queue, which starts a new turn when the thread is idle."
+              : "Waits for the current turn to finish, then starts a new turn."}
           </p>
         </div>
       )}
@@ -179,19 +169,18 @@ export function Destination({ draft, edit, threads }: Props & { threads: TaskThr
 
 export function ScheduleFields({ draft, edit, zone }: Props & { zone: string }) {
   const { kind, time, days, every } = draft;
-  const names = weekdays();
   const fixed = kind === "daily" || kind === "weekly";
   const dayList = kind === "daily" ? [0, 1, 2, 3, 4, 5, 6] : days;
   const modes = [
-    ["weekly", t("At a time")],
-    ["once", t("Once")],
-    ["interval", t("Every interval")],
-    ["webhook", t("On webhook")],
+    ["weekly", "At a time"],
+    ["once", "Once"],
+    ["interval", "Every interval"],
+    ["webhook", "On webhook"],
   ] as const;
   const other = [
-    ["issues", t("On new issues")],
-    ["pulls", t("On new pull requests")],
-    ["manual", t("Only by hand")],
+    ["issues", "On new issues"],
+    ["pulls", "On new pull requests"],
+    ["manual", "Only by hand"],
   ] as const;
   function choose(next: Draft["kind"]) {
     if (next === kind || (fixed && next === "weekly")) return;
@@ -217,8 +206,8 @@ export function ScheduleFields({ draft, edit, zone }: Props & { zone: string }) 
   return (
     <div className="st-schedule">
       <div className="st-line">
-        <span className="pj-picker-label">{t("Schedule")}</span>
-        <div className="st-toggle" role="group" aria-label={t("Schedule type")}>
+        <span className="pj-picker-label">Schedule</span>
+        <div className="st-toggle" role="group" aria-label="Schedule type">
           {modes.map(([type, label]) => (
             <button
               type="button"
@@ -232,8 +221,8 @@ export function ScheduleFields({ draft, edit, zone }: Props & { zone: string }) 
           <MenuButton
             size="icon-xs"
             variant="ghost"
-            label={t("More schedules")}
-            aria-label={t("More schedules")}
+            label="More schedules"
+            aria-label="More schedules"
             aria-pressed={!!current}
             items={other.map(([type, label]) => ({ label, action: () => choose(type) }))}
           >
@@ -245,7 +234,7 @@ export function ScheduleFields({ draft, edit, zone }: Props & { zone: string }) 
       {fixed && (
         <div className="st-time">
           <label>
-            {t("Run at")}
+            Run at
             <TextField
               type="time"
               required
@@ -259,13 +248,13 @@ export function ScheduleFields({ draft, edit, zone }: Props & { zone: string }) 
           <small data-tip={zone} translate="no">
             {zoneLabel(zone)}
           </small>
-          <small>{t("on")}</small>
-          <div className="st-toggle st-week" role="group" aria-label={t("Days to run")}>
+          <small>on</small>
+          <div className="st-toggle st-week" role="group" aria-label="Days to run">
             {[1, 2, 3, 4, 5, 6, 0].map((day) => (
               <button
                 key={day}
                 type="button"
-                aria-label={names[day]}
+                aria-label={weekdays[day]}
                 aria-pressed={dayList.includes(day)}
                 onClick={() => {
                   const next = dayList.includes(day)
@@ -274,7 +263,7 @@ export function ScheduleFields({ draft, edit, zone }: Props & { zone: string }) 
                   if (next.length) edit({ kind: next.length === 7 ? "daily" : "weekly", days: next });
                 }}
               >
-                {names[day].slice(0, 2)}
+                {weekdays[day].slice(0, 2)}
               </button>
             ))}
           </div>
@@ -283,7 +272,7 @@ export function ScheduleFields({ draft, edit, zone }: Props & { zone: string }) 
       {kind === "once" && (
         <div className="st-time">
           <label>
-            {t("Run on")}
+            Run on
             <TextField
               type="datetime-local"
               value={draft.runAt ?? ""}
@@ -295,7 +284,7 @@ export function ScheduleFields({ draft, edit, zone }: Props & { zone: string }) 
       {kind === "interval" && (
         <div className="st-time">
           <label>
-            {t("Run every")}
+            Run every
             <TextField
               type="number"
               step="any"
@@ -304,13 +293,13 @@ export function ScheduleFields({ draft, edit, zone }: Props & { zone: string }) 
               onChange={(e) => edit({ every: e.target.value })}
             />
           </label>
-          <small>{+every === 1 ? t("minute") : t("minutes")}</small>
+          <small>{+every === 1 ? "minute" : "minutes"}</small>
         </div>
       )}
       {(kind === "webhook" || onOpened(draft)) && (
         <div className="st-time">
           <label>
-            {t("Runs an hour")}
+            Runs an hour
             <TextField
               inputMode="numeric"
               maxLength={2}
@@ -328,10 +317,10 @@ export function Enabled({ draft, edit }: Props) {
   return (
     <div className="st-line">
       <div>
-        <span className="pj-picker-label">{t("Enabled")}</span>
-        <p className="st-note">{t("Disabled tasks stay saved but do not run.")}</p>
+        <span className="pj-picker-label">Enabled</span>
+        <p className="st-note">Disabled tasks stay saved but do not run.</p>
       </div>
-      <Switch label={t("Enabled")} checked={draft.enabled} onChange={(enabled) => edit({ enabled })} />
+      <Switch label="Enabled" checked={draft.enabled} onChange={(enabled) => edit({ enabled })} />
     </div>
   );
 }

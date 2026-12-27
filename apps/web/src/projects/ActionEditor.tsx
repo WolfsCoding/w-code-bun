@@ -4,7 +4,6 @@ import { X } from "@w-code/icons";
 import { chord, commands, conflicts } from "@w-code/preferences/keymap";
 import type { ProjectAction } from "@w-code/contracts";
 import { actionIcons, type ActionIcon } from "@w-code/contracts/project";
-import { rich, t } from "../i18n";
 import { Button } from "../ui/Button";
 import { DialogButton, Modal, Popover } from "../ui/dialogs";
 import { usePreferences } from "../settings/context";
@@ -21,7 +20,7 @@ function IconPicker({ icon, choose }: { icon: ActionIcon; choose: (icon: ActionI
       <Button
         variant="outline"
         className="pj-action-icon"
-        aria-label={t("Choose icon")}
+        aria-label="Choose icon"
         aria-haspopup="dialog"
         aria-expanded={!!anchor}
         onClick={(e) => open(anchor ? null : e.currentTarget)}
@@ -32,7 +31,7 @@ function IconPicker({ icon, choose }: { icon: ActionIcon; choose: (icon: ActionI
         <Popover
           anchor={anchor}
           align="start"
-          label={t("Choose icon")}
+          label="Choose icon"
           className="pj-action-icons"
           onClose={() => open(null)}
         >
@@ -47,7 +46,7 @@ function IconPicker({ icon, choose }: { icon: ActionIcon; choose: (icon: ActionI
               }}
             >
               {createElement(actionGlyphs[item])}
-              {t(glyphLabel(item))}
+              {glyphLabel(item)}
             </button>
           ))}
         </Popover>
@@ -92,7 +91,7 @@ export function ActionEditor({
   // Another window can remove the action. Saving would then bring it back.
   const [removed, setRemoved] = useState(false);
   if (action && !removed && !saved.some((item) => item.id === action.id)) setRemoved(true);
-  const title = action ? t("Edit Action") : t("Add Action");
+  const title = action ? "Edit Action" : "Add Action";
   const preview = !!draft.previewUrl?.trim();
   function edit(patch: Partial<ProjectAction>) {
     setDraft({ ...draft, ...patch });
@@ -105,7 +104,7 @@ export function ActionEditor({
       : undefined;
     const found =
       actionProblem(draft, saved, command && commands[command].title) ??
-      (removed ? t("Script not found.") : undefined);
+      (removed ? "Script not found." : undefined);
     if (found) return setProblem(found);
     save(draft);
     close();
@@ -126,25 +125,25 @@ export function ActionEditor({
         size="icon-sm"
         variant="muted"
         className="wc-wizard-close"
-        aria-label={t("Close")}
+        aria-label="Close"
         onClick={close}
       >
         <X />
       </Button>
       <header>
         <h2>{title}</h2>
-        <p>{t("Actions are project-scoped commands you can run from the top bar or keybindings.")}</p>
+        <p>Actions are project-scoped commands you can run from the top bar or keybindings.</p>
       </header>
       <form onSubmit={submit}>
         <div className="pj-action-body">
           <div className="pj-field">
-            <label htmlFor={id + "name"}>{t("Name")}</label>
+            <label htmlFor={id + "name"}>Name</label>
             <div>
               <IconPicker icon={draft.icon} choose={(icon) => edit({ icon })} />
               <TextField
                 id={id + "name"}
                 data-initial-focus
-                placeholder={t("Test")}
+                placeholder="Test"
                 autoComplete="off"
                 maxLength={100}
                 value={draft.name}
@@ -153,24 +152,22 @@ export function ActionEditor({
             </div>
           </div>
           <div className="pj-field">
-            <label htmlFor={id + "shortcut"}>{t("Keybinding")}</label>
+            <label htmlFor={id + "shortcut"}>Keybinding</label>
             <KeyField
               id={id + "shortcut"}
               data-recording
               aria-describedby={id + "shortcut-hint"}
-              placeholder={t("Press shortcut")}
+              placeholder="Press shortcut"
               keys={draft.shortcut ?? ""}
               onKeyDown={record}
             />
             <p id={id + "shortcut-hint"}>
-              {rich(
-                "Press a shortcut. Use {key} to clear. Projects using the same action share its shortcut.",
-                { key: <kbd>Backspace</kbd> },
-              )}
+              Press a shortcut. Use <kbd>Backspace</kbd> to clear. Projects using the same action share
+              its shortcut.
             </p>
           </div>
           <div className="pj-field">
-            <label htmlFor={id + "command"}>{t("Command")}</label>
+            <label htmlFor={id + "command"}>Command</label>
             <TextField
               id={id + "command"}
               code
@@ -183,7 +180,7 @@ export function ActionEditor({
             />
           </div>
           <div className="pj-field">
-            <label htmlFor={id + "preview"}>{t("Preview URL (optional)")}</label>
+            <label htmlFor={id + "preview"}>Preview URL (optional)</label>
             <TextField
               id={id + "preview"}
               aria-describedby={id + "preview-hint"}
@@ -194,31 +191,31 @@ export function ActionEditor({
               value={draft.previewUrl ?? ""}
               onChange={(e) => edit({ previewUrl: e.target.value || undefined })}
             />
-            <p id={id + "preview-hint"}>{t("Open this URL when this action runs.")}</p>
+            <p id={id + "preview-hint"}>Open this URL when this action runs.</p>
           </div>
           <Option
-            label={t("Run automatically on worktree creation")}
+            label="Run automatically on worktree creation"
             value={draft.runOnWorktreeCreate}
             update={(on) => edit({ runOnWorktreeCreate: on || undefined })}
           />
           <Option
-            label={t("Wait for it to finish before the agent starts")}
+            label="Wait for it to finish before the agent starts"
             value={draft.async === false}
             disabled={!draft.runOnWorktreeCreate}
             update={(on) => edit({ async: on ? false : undefined })}
           />
           <Option
-            label={t("Run in the thread’s worktree when the thread settles")}
+            label="Run in the thread’s worktree when the thread settles"
             value={draft.runOnSettle}
             update={(on) => edit({ runOnSettle: on || undefined })}
           />
           <Option
-            label={t("Stop this action when the thread settles")}
+            label="Stop this action when the thread settles"
             value={draft.stopOnSettle}
             update={(on) => edit({ stopOnSettle: on || undefined })}
           />
           <Option
-            label={t("Open preview automatically when this action runs")}
+            label="Open preview automatically when this action runs"
             value={draft.autoOpenPreview}
             disabled={!preview}
             update={(on) => edit({ autoOpenPreview: on || undefined })}
@@ -228,12 +225,12 @@ export function ActionEditor({
         <footer>
           {action && (
             <DialogButton variant="danger" onClick={() => remove(action)}>
-              {t("Delete")}
+              Delete
             </DialogButton>
           )}
-          <DialogButton onClick={close}>{t("Cancel")}</DialogButton>
+          <DialogButton onClick={close}>Cancel</DialogButton>
           <DialogButton type="submit" variant="primary">
-            {action ? t("Save changes") : t("Save action")}
+            {action ? "Save changes" : "Save action"}
           </DialogButton>
         </footer>
       </form>

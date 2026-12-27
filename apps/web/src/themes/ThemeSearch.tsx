@@ -5,14 +5,13 @@ import { modesOf, paletteLook, type Look, type ThemeEntry } from "@w-code/themes
 import type { ImportedTheme } from "@w-code/themes/files";
 import type { ThemeExtension, ThemeSort } from "@w-code/themes/openVsx";
 import { call } from "../app/api";
-import { counted, formatLocale, t } from "../i18n";
 import { Modal } from "../ui/dialogs";
 import { Select } from "../ui/Select";
 import { SearchField } from "../ui/TextField";
 import { Circle } from "./Preview";
 
 const suggested = ["Dracula", "Catppuccin", "Nord", "Tokyo Night"];
-const message = (error: unknown) => (error instanceof Error ? t(error.message) : String(error));
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** Searches while the user types. It lives above the results, so they are there after a preview. */
 export function useThemeSearch() {
@@ -75,7 +74,7 @@ export function ThemeSearch({
 }) {
   const { query, setQuery, sort, setSort, results, error, setError, busy } = search;
   const [loading, setLoading] = useState("");
-  const compact = new Intl.NumberFormat(formatLocale(), { notation: "compact" });
+  const compact = new Intl.NumberFormat("en-US", { notation: "compact" });
   async function load(extension: ThemeExtension) {
     setError("");
     setLoading(extension.id);
@@ -89,8 +88,8 @@ export function ThemeSearch({
   return (
     <>
       <SearchField
-        aria-label={t("Search themes on Open VSX")}
-        placeholder={t("Search themes on Open VSX")}
+        aria-label="Search themes on Open VSX"
+        placeholder="Search themes on Open VSX"
         maxLength={200}
         value={query}
         onChange={(e) => setQuery(e.target.value)}
@@ -109,14 +108,14 @@ export function ThemeSearch({
         ))}
         {!!results?.length && (
           <Select
-            label={t("Sort themes")}
+            label="Sort themes"
             value={sort}
             onChange={setSort}
             options={[
-              ["downloadCount", t("Most downloaded")],
-              ["rating", t("Best rated")],
-              ["timestamp", t("Newest")],
-              ["relevance", t("Most relevant")],
+              ["downloadCount", "Most downloaded"],
+              ["rating", "Best rated"],
+              ["timestamp", "Newest"],
+              ["relevance", "Most relevant"],
             ]}
           />
         )}
@@ -125,10 +124,10 @@ export function ThemeSearch({
       {query.trim() && !error && (
         <p role="status" className={results?.length ? "theme-search-count" : "theme-search-note"}>
           {busy
-            ? t("Searching…")
+            ? "Searching…"
             : results?.length
-              ? counted(results.length, "{count} result", "{count} results")
-              : t("No open-source themes found. Try a broader search.")}
+              ? `${results.length} result${results.length === 1 ? "" : "s"}`
+              : "No open-source themes found. Try a broader search."}
         </p>
       )}
       {!!results?.length && (
@@ -140,9 +139,7 @@ export function ThemeSearch({
                 <h3>{item.name}</h3>
                 <p>
                   {item.publisher} ·{" "}
-                  {counted(item.downloads, "{count} download", "{count} downloads", {
-                    count: compact.format(item.downloads),
-                  })}
+                  {`${compact.format(item.downloads)} download${item.downloads === 1 ? "" : "s"}`}
                 </p>
                 {item.description && <p className="theme-found-text">{item.description}</p>}
               </div>
@@ -151,8 +148,8 @@ export function ThemeSearch({
                   href={item.source}
                   target="_blank"
                   rel="noreferrer"
-                  data-tip={t("View source")}
-                  aria-label={t("View source of {name}", { name: item.name })}
+                  data-tip="View source"
+                  aria-label={`View source of ${item.name}`}
                 >
                   <ExternalLink />
                 </a>
@@ -160,11 +157,11 @@ export function ThemeSearch({
               <button
                 type="button"
                 className="pref-action"
-                aria-label={t("Preview {name}", { name: item.name })}
+                aria-label={`Preview ${item.name}`}
                 disabled={!!loading}
                 onClick={() => void load(item)}
               >
-                {loading === item.id ? t("Loading…") : t("Preview")}
+                {loading === item.id ? "Loading…" : "Preview"}
               </button>
             </li>
           ))}
@@ -202,7 +199,7 @@ export function ThemeTry({
       <form>
         <header>
           <h2 className="clip">{extension.name}</h2>
-          <p className="clip">{t("By {publisher}", { publisher: extension.publisher })}</p>
+          <p className="clip">{`By ${extension.publisher}`}</p>
         </header>
         <div className="theme-variants scroll">
           {themes.map((theme, index) => {
@@ -217,7 +214,7 @@ export function ThemeTry({
               >
                 <Circle palette={theme[mode]!} mode={mode} />
                 <span className="clip fill">{theme.name}</span>
-                <small>{mode === "light" ? t("Light") : t("Dark")}</small>
+                <small>{mode === "light" ? "Light" : "Dark"}</small>
               </button>
             );
           })}

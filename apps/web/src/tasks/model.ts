@@ -29,17 +29,10 @@ import {
   type WebhookSignature,
 } from "@w-code/tasks/schedule";
 import { isKey, parseFilter, type WebhookFilter } from "@w-code/tasks/template";
-import { counted, formatLocale, t, textLocale } from "../i18n";
 import { clock, type TimeFormat } from "../app/time";
 
-const dayNames = (count: number, step: number, part: Intl.DateTimeFormatOptions) => {
-  const format = new Intl.DateTimeFormat(textLocale(), { ...part, timeZone: "UTC" });
-  // The second of January 2000 was a Sunday.
-  return Array.from({ length: count }, (_, i) => format.format(Date.UTC(2000, 0, 2 + i * step)));
-};
-/** Short names, Sunday first, and January first. */
-export const weekdays = () => dayNames(7, 1, { weekday: "short" });
-export const months = () => dayNames(12, 30, { month: "short" });
+export const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
+export const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
 export type Day = { year: number; month: number; day: number };
 export const daysIn = ({ year, month }: Omit<Day, "day">) =>
   new Date(Date.UTC(year, month, 0)).getUTCDate();
@@ -165,8 +158,8 @@ export function dateTimeLocal(time: number) {
 }
 export function localInstant(value: string, saved?: number) {
   const at = new Date(value).getTime();
-  if (!Number.isFinite(at)) return t("Pick a date and time.");
-  if (dateTimeLocal(at) !== value) return t("That time does not exist in your time zone.");
+  if (!Number.isFinite(at)) return "Pick a date and time.";
+  if (dateTimeLocal(at) !== value) return "That time does not exist in your time zone.";
   if (saved !== undefined) {
     if (dateTimeLocal(saved) === value) return saved;
     const shifted = Date.parse(value + "Z") + new Date(saved).getTimezoneOffset() * 60000;
@@ -177,7 +170,7 @@ export function localInstant(value: string, saved?: number) {
 /** The schedule a draft asks for, or why it has none yet. */
 export function scheduleOf(draft: Draft, zone: string): Schedule | string {
   if ((draft.kind === "weekly" || draft.kind === "daily") && !Number.isFinite(draft.time.hour))
-    return t("Pick a time.");
+    return "Pick a time.";
   switch (draft.kind) {
     case "once": {
       const at =
@@ -193,15 +186,15 @@ export function scheduleOf(draft: Draft, zone: string): Schedule | string {
         minutes <= maxIntervalMinutes
         ? { kind: "interval", minutes: Math.round(minutes * 60000) / 60000 }
         : draft.unit === "hours"
-          ? t("Enter a whole number of hours, 1 or more.")
-          : t("Enter an interval of at least one minute.");
+          ? "Enter a whole number of hours, 1 or more."
+          : "Enter an interval of at least one minute.";
     }
     case "daily":
       return { kind: "daily", time: draft.time };
     case "weekly":
       return draft.days.length
         ? { kind: "weekly", time: draft.time, days: draft.days }
-        : t("Choose at least one day.");
+        : "Choose at least one day.";
     case "manual":
       return { kind: "manual" };
     case "issues":
@@ -209,32 +202,31 @@ export function scheduleOf(draft: Draft, zone: string): Schedule | string {
     case "webhook": {
       const perHour = /^\d+$/.test(draft.perHour.trim()) ? +draft.perHour : 0;
       if (perHour < 1 || perHour > maxPerHour)
-        return t("Enter how many runs an hour are allowed, 1 to {max}.", { max: maxPerHour });
+        return `Enter how many runs an hour are allowed, 1 to ${maxPerHour}.`;
       const filters: WebhookFilter[] = [];
       for (const [i, { path, op, value }] of draft.filters.entries()) {
         const values = value.split(",").flatMap((item) => item.trim() || []);
         const filter = parseFilter({ path: path.trim(), op, value: value.trim(), values });
-        if (!filter)
-          return t("Enter a path such as body.action and a value for filter {n}.", { n: i + 1 });
+        if (!filter) return `Enter a path such as body.action and a value for filter ${i + 1}.`;
         filters.push(filter);
       }
       const limits = { perHour, ...(filters.length && { filters }) };
       if (draft.kind !== "webhook") return { kind: draft.kind, ...limits };
       const duplicateKey = draft.duplicateKey.trim();
       if (duplicateKey && !isKey(duplicateKey))
-        return t("Enter a duplicate key that names a part of the request, such as {{body.id}}.");
+        return "Enter a duplicate key that names a part of the request, such as {{body.id}}.";
       const coalesceKey = draft.coalesceKey.trim();
       const seconds = draft.coalesceWindowSeconds.trim();
       const age = draft.maxDeliveryAgeMinutes.trim();
       if (coalesceKey && !isKey(coalesceKey))
-        return t("Coalesce key must contain a valid request placeholder.");
+        return "Coalesce key must contain a valid request placeholder.";
       if (seconds && (!Number.isInteger(+seconds) || +seconds < 10 || +seconds > 3600))
-        return t("Coalesce window must be whole seconds from 10 to 3600.");
+        return "Coalesce window must be whole seconds from 10 to 3600.";
       if (age && (!Number.isInteger(+age) || +age < 1 || +age > maxDeliveryAge))
-        return t("Enter whole minutes from 1 to {max}, or leave it blank.", { max: maxDeliveryAge });
+        return `Enter whole minutes from 1 to ${maxDeliveryAge}, or leave it blank.`;
       const { signature } = draft;
       if (signature && !/^[\w-]+$/.test(signature.header.trim()))
-        return t("Enter the header that has the signature.");
+        return "Enter the header that has the signature.";
       return {
         ...{ kind: "webhook", ...limits },
         ...(signature && { signature: { ...signature, header: signature.header.trim() } }),
@@ -250,18 +242,16 @@ export function scheduleOf(draft: Draft, zone: string): Schedule | string {
 export function settingsOf(draft: Draft, zone: string): TaskSettings | string {
   const { name, prompt, project, provider, account, model, access, enabled, thread, steps } = draft;
   const { fresh, start, gate, retries } = draft;
-  if (!name.trim()) return t("Enter a name.");
-  if (!prompt.trim()) return t("Enter a prompt.");
-  if (!project) return t("Choose a project.");
+  if (!name.trim()) return "Enter a name.";
+  if (!prompt.trim()) return "Enter a prompt.";
+  if (!project) return "Choose a project.";
   if (start?.kind === "existing" && !start.path.trim())
-    return t("Enter the path of the checkout to run in.");
+    return "Enter the path of the checkout to run in.";
   const schedule = scheduleOf(draft, zone);
   if (typeof schedule === "string") return schedule;
   for (const [i, step] of steps?.entries() ?? [])
     if ("ask" in step ? !step.ask.trim() : !step.prompt.trim())
-      return "ask" in step
-        ? t("Enter a question for step {n}.", { n: i + 2 })
-        : t("Enter a prompt for step {n}.", { n: i + 2 });
+      return "ask" in step ? `Enter a question for step ${i + 2}.` : `Enter a prompt for step ${i + 2}.`;
   return {
     ...{ name, prompt, project, provider, account, model: model.trim(), access, enabled, schedule },
     ...(thread === undefined ? {} : { thread, ...(fresh && { fresh }) }),
@@ -296,7 +286,7 @@ export const timeLabel = ({ hour, minute }: TimeOfDay, format?: TimeFormat) =>
   });
 /** A moment as the clocks in `zone` show it. */
 export function whenLabel(time: number, zone: string, format?: TimeFormat) {
-  const day = new Date(time).toLocaleDateString(formatLocale(), {
+  const day = new Date(time).toLocaleDateString("en-US", {
     timeZone: zone,
     weekday: "short",
     month: "short",
@@ -317,20 +307,19 @@ export function zoneLabel(timeZone: string, at?: number | null) {
   }
 }
 export function scheduleLabel(schedule: Schedule, zone: string, format?: TimeFormat) {
-  if (schedule.kind === "once") return t("Once, {when}", { when: whenLabel(schedule.at, zone, format) });
-  if (schedule.kind === "interval")
-    return schedule.minutes % 60
-      ? counted(schedule.minutes, "Every minute", "Every {count} minutes")
-      : counted(schedule.minutes / 60, "Every hour", "Every {count} hours");
-  if (schedule.kind === "webhook") return t("On webhook");
-  if (schedule.kind === "manual") return t("By hand");
-  if (onOpened(schedule))
-    return schedule.kind === "issues" ? t("On new issues") : t("On new pull requests");
+  if (schedule.kind === "once") return `Once, ${whenLabel(schedule.at, zone, format)}`;
+  if (schedule.kind === "interval") {
+    const { minutes } = schedule;
+    if (minutes % 60) return minutes === 1 ? "Every minute" : `Every ${minutes} minutes`;
+    return minutes === 60 ? "Every hour" : `Every ${minutes / 60} hours`;
+  }
+  if (schedule.kind === "webhook") return "On webhook";
+  if (schedule.kind === "manual") return "By hand";
+  if (onOpened(schedule)) return schedule.kind === "issues" ? "On new issues" : "On new pull requests";
   const time = timeLabel(schedule.time, format);
-  if (schedule.kind === "daily" || schedule.days.length === 7) return t("Daily at {time}", { time });
-  if (schedule.days.join() === "1,2,3,4,5") return t("Weekdays at {time}", { time });
-  const names = weekdays();
-  return t("{days} at {time}", { days: schedule.days.map((day) => names[day]).join(", "), time });
+  if (schedule.kind === "daily" || schedule.days.length === 7) return `Daily at ${time}`;
+  if (schedule.days.join() === "1,2,3,4,5") return `Weekdays at ${time}`;
+  return `${schedule.days.map((day) => weekdays[day]).join(", ")} at ${time}`;
 }
 /** How far a time is from now, in the largest unit that fits. */
 export function relativeLabel(time: number, now: number) {
@@ -338,13 +327,13 @@ export function relativeLabel(time: number, now: number) {
   const hours = Math.round(minutes / 60);
   const days = Math.round(hours / 24);
   if (time > now) {
-    if (minutes < 2) return t("in under a minute");
-    if (minutes < 60) return t("in {n} min", { n: minutes });
-    return hours < 24 ? t("in {n} h", { n: hours }) : t("in {n} d", { n: days });
+    if (minutes < 2) return "in under a minute";
+    if (minutes < 60) return `in ${minutes} min`;
+    return hours < 24 ? `in ${hours} h` : `in ${days} d`;
   }
-  if (minutes < 2) return t("just now");
-  if (minutes < 60) return t("{n} min ago", { n: minutes });
-  return hours < 24 ? t("{n} h ago", { n: hours }) : t("{n} d ago", { n: days });
+  if (minutes < 2) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  return hours < 24 ? `${hours} h ago` : `${days} d ago`;
 }
 export const outcomes: Record<TaskRun["outcome"] | StepRun["outcome"], string> = {
   waiting: "Waiting",
@@ -363,12 +352,12 @@ export function runLabel(run: TaskRun | StepRun) {
     const at = (outcome: StepRun["outcome"]) =>
       run.steps.flatMap((step) => (step.outcome === outcome ? [step.step] : [])).join(", ");
     const working = at("running");
-    if (!working && at("retrying")) return t("Waiting to try step {n} again", { n: at("retrying") });
+    if (!working && at("retrying")) return `Waiting to try step ${at("retrying")} again`;
     // Between two steps, the last one is shown.
     const n = working || run.steps.at(-1)!.step;
-    return run.pausing ? t("Running step {n}, then pausing", { n }) : t("Running step {n}", { n });
+    return run.pausing ? `Running step ${n}, then pausing` : `Running step ${n}`;
   }
-  return t(outcomes[run.outcome]) + (run.reason ? ": " + t(run.reason) : "");
+  return outcomes[run.outcome] + (run.reason ? ": " + run.reason : "");
 }
 
 /** What only the user can move on: runs that paused by themselves, and questions of any run. */

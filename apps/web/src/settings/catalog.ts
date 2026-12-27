@@ -26,11 +26,9 @@ import { serviceIds, services } from "@w-code/forges/services";
 import { projectKeys, type NumericKey, type Preferences, type Scope } from "@w-code/preferences";
 import { commandIds, commands } from "@w-code/preferences/keymap";
 import { snapShotSounds } from "@w-code/snapshots";
-import { languages } from "@w-code/preferences/languages";
 import { labs } from "./labsFields";
 import { browserSettings } from "../browser/settings";
 import { permissionLabels } from "../chat/permissions";
-import { numbered } from "../i18n";
 import { lower } from "../palette/match";
 
 export const sections = {
@@ -368,14 +366,6 @@ export const pages: Partial<Record<Page, Section[]>> = {
           description:
             "Fill usage limit bars from 0% to 100% used instead of draining the remaining allowance.",
           terms: "quota percent direction",
-        },
-        {
-          kind: "choice",
-          id: "language",
-          title: "Language",
-          description: "System default follows your browser or OS language.",
-          terms: "locale translation english deutsch español français",
-          options: { system: "System default", ...languages },
         },
         {
           kind: "choice",
@@ -1441,7 +1431,7 @@ export type Result = {
   page: Page;
   id: string;
   title: string;
-  /** Texts of the row that a search finds in English and in the chosen language. */
+  /** Additional text from the row to include in searches. */
   texts?: string[];
   terms?: string;
   when?: Base["when"];
@@ -1679,7 +1669,7 @@ export function searchSettings(query: string, context: Omit<Context, "scope"> & 
     .filter((item) => {
       if (item.page === "Worktrees" && context.scope === "project" && item.id === "worktreeFolder") return false;
       const texts = [item.title, item.page, ...(item.texts ?? [])];
-      const text = lower([...texts, ...texts.map(numbered), item.terms].join(" "));
+      const text = lower([...texts, item.terms].join(" "));
       return (
         words.every((word) => text.includes(word)) &&
         (item.id === "promptFont" ||
@@ -1692,7 +1682,7 @@ export function searchSettings(query: string, context: Omit<Context, "scope"> & 
     })
     .sort(
       (a, b) =>
-        Number(lower(numbered(b.title)).startsWith(words[0])) -
-        Number(lower(numbered(a.title)).startsWith(words[0])),
+        Number(lower(b.title).startsWith(words[0])) -
+        Number(lower(a.title).startsWith(words[0])),
     );
 }

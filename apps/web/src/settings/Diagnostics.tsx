@@ -12,7 +12,6 @@ import {
   type ProcessInfo,
 } from "@w-code/diagnostics";
 import { call } from "../app/api";
-import { t } from "../i18n";
 import { dateTime, type TimeFormat } from "../app/time";
 import { ConfirmDialog } from "../ui/dialogs";
 import { Group, Row } from "./Controls";
@@ -27,7 +26,6 @@ function download(text: string) {
   URL.revokeObjectURL(link.href);
 }
 
-/** What the report says is in English, as whoever gets it has to read it. */
 export function AppHealth({ desktop, format, machine }: { desktop: boolean; format: TimeFormat; machine?: string }) {
   const [report, setReport] = useState<Diagnostics>();
   const [busy, setBusy] = useState(true);
@@ -50,14 +48,14 @@ export function AppHealth({ desktop, format, machine }: { desktop: boolean; form
       (error: Error) => setMessage(error.message),
     );
   }
-  const wait = busy ? t("Checking…") : t("Unavailable");
+  const wait = busy ? "Checking…" : "Unavailable";
   return (
     <Group
-      title={t("Report a problem")}
+      title="Report a problem"
       action={
         <button
           data-tip
-          aria-label={t("Refresh diagnostics")}
+          aria-label="Refresh diagnostics"
           disabled={busy}
           onClick={() => {
             setMessage("");
@@ -70,10 +68,10 @@ export function AppHealth({ desktop, format, machine }: { desktop: boolean; form
     >
       <Row
         id="report"
-        title={t("Diagnostics report")}
+        title="Diagnostics report"
         description={
           <>
-            {t("Everything listed below, as text.")} {t(leftOut)} {t("Nothing is sent anywhere.")}
+            Everything listed below, as text. {leftOut} Nothing is sent anywhere.
             {message && (
               <span role="status" className="diag-message">
                 {message}
@@ -86,11 +84,11 @@ export function AppHealth({ desktop, format, machine }: { desktop: boolean; form
           className="pref-action"
           disabled={!report}
           onClick={() =>
-            send(() => navigator.clipboard.writeText(reportText(report!)), t("Copied the report."))
+            send(() => navigator.clipboard.writeText(reportText(report!)), "Copied the report.")
           }
         >
           <Copy />
-          {t("Copy report")}
+          Copy report
         </button>
         <button
           className="pref-action"
@@ -98,17 +96,17 @@ export function AppHealth({ desktop, format, machine }: { desktop: boolean; form
           onClick={() =>
             send(
               async () => (desktop ? call("saveDiagnostics") : download(reportText(report!))),
-              t("Saved the report."),
+              "Saved the report.",
             )
           }
         >
           <Download />
-          {t("Save report")}
+          Save report
         </button>
       </Row>
       <Row
         id="system"
-        title={t("System")}
+        title="System"
         description={
           report
             ? systemLines(report).map((line) => (
@@ -122,27 +120,27 @@ export function AppHealth({ desktop, format, machine }: { desktop: boolean; form
       <ResourceHistory machine={machine} read={report} format={format} />
       <Row
         id="processes"
-        title={t("Processes")}
+        title="Processes"
         description={
           !report ? (
             wait
           ) : report.processes ? (
             <span translate="no">{processTotals(report.processes)}</span>
           ) : (
-            t("The system did not list them.")
+            "The system did not list them."
           )
         }
         below={
           report?.processes && (
-            <div className="diag-scroll" tabIndex={0} role="region" aria-label={t("Process list")}>
+            <div className="diag-scroll" tabIndex={0} role="region" aria-label="Process list">
               <table className="diag-table">
                 <thead>
                   <tr>
-                    <th>{t("Name")}</th>
+                    <th>Name</th>
                     <th translate="no">PID</th>
                     <th translate="no">CPU</th>
-                    <th>{t("Memory")}</th>
-                    <th aria-label={t("Stop")} />
+                    <th>Memory</th>
+                    <th aria-label="Stop" />
                   </tr>
                 </thead>
                 <tbody translate="no">
@@ -155,11 +153,8 @@ export function AppHealth({ desktop, format, machine }: { desktop: boolean; form
                       <td>
                         {!machine && process.stoppable && (
                           <button
-                            data-tip={t("Stop")}
-                            aria-label={t("Stop {name} ({pid})", {
-                              name: process.name,
-                              pid: process.pid,
-                            })}
+                            data-tip="Stop"
+                            aria-label={`Stop ${process.name} (${process.pid})`}
                             onClick={() => ask(process)}
                           >
                             <CircleStop />
@@ -176,15 +171,15 @@ export function AppHealth({ desktop, format, machine }: { desktop: boolean; form
       />
       <Row
         id="events"
-        title={t("Recent events")}
+        title="Recent events"
         description={
           report
-            ? t("The app's own log, newest first. It stays on this computer and keeps no messages.")
+            ? "The app's own log, newest first. It stays on this computer and keeps no messages."
             : wait
         }
         below={
           report && (
-            <div className="diag-scroll" tabIndex={0} role="region" aria-label={t("Event list")}>
+            <div className="diag-scroll" tabIndex={0} role="region" aria-label="Event list">
               <ol className="diag-events" translate="no">
                 {report.events.map((event, index) => (
                   <li key={index}>
@@ -205,12 +200,9 @@ export function AppHealth({ desktop, format, machine }: { desktop: boolean; form
       {asked && (
         <ConfirmDialog
           dialog={{
-            title: t("Stop {name}?", { name: asked.name }),
-            description: t(
-              "This ends process {pid} at once, with everything it started. An agent or terminal that uses it stops or reports an error, and work it did not save is lost.",
-              { pid: asked.pid },
-            ),
-            confirmLabel: t("Stop process"),
+            title: `Stop ${asked.name}?`,
+            description: `This ends process ${asked.pid} at once, with everything it started. An agent or terminal that uses it stops or reports an error, and work it did not save is lost.`,
+            confirmLabel: "Stop process",
             destructive: true,
             initialFocus: "cancel",
             async onConfirm() {

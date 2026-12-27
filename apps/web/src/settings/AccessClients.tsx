@@ -30,7 +30,7 @@ type Client = {
   revoke?: () => Promise<unknown>;
   request?: boolean;
 };
-const date = (time: number) => new Date(time).toLocaleString();
+const date = (time: number) => new Date(time).toLocaleString("en-US");
 const deviceIcons = { machine: Laptop, app: Smartphone, browser: Globe };
 function clients(env: Environment, sharing: Sharing): Client[] {
   const { access: data, id } = env;

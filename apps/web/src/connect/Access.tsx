@@ -59,7 +59,7 @@ const icons: Record<Device["kind"], typeof Monitor> = {
   app: Smartphone,
   machine: Laptop,
 };
-const day = (time: number) => new Date(time).toLocaleDateString(undefined, { dateStyle: "medium" });
+const day = (time: number) => new Date(time).toLocaleDateString("en-US", { dateStyle: "medium" });
 
 function Code({ code, done }: { code: PairingCode; done: () => void }) {
   const [chosen, choose] = useState(0);

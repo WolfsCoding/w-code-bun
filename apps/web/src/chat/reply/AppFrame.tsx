@@ -73,7 +73,7 @@ function Running({ app, addToDraft, stop }: Props & { stop: () => void }) {
               ? { width, height: clientHeight }
               : { width, maxHeight: 20_000 },
           platform: "web",
-          locale: navigator.language,
+          locale: "en-US",
           timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         };
       },

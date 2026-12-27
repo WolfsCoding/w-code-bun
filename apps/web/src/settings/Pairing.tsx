@@ -249,7 +249,7 @@ export function LinkDetails({
         <div>
           <h3>{link.label || "Pairing link"}</h3>
           <p>
-            Created {new Date(link.created).toLocaleString()} · <Countdown expires={link.expires} />
+            Created {new Date(link.created).toLocaleString("en-US")} · <Countdown expires={link.expires} />
           </p>
           {link.scopes && <Scopes scopes={link.scopes} />}
         </div>

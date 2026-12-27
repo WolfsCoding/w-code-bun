@@ -12,7 +12,6 @@ import { maxDeviceMachines } from "@w-code/devices";
 import { isDecided } from "@w-code/policy";
 import { resolvePreferences } from "@w-code/preferences";
 import { applyTo, matches, request, type Environment } from "./deviceRequests";
-import { t } from "../i18n";
 import { ManagedBy } from "../policy/Managed";
 import { Button } from "../ui/Button";
 import { ActionMenu, Popover, type MenuItem } from "../ui/dialogs";
@@ -23,7 +22,7 @@ import { DeviceEditor, type Editing } from "./DeviceEditor";
 import "./deviceSettings.css";
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
-const toolTitle = (tool: DeviceToolKind) => (tool === "hub" ? t("Device hub") : t("Agent device"));
+const toolTitle = (tool: DeviceToolKind) => (tool === "hub" ? "Device hub" : "Agent device");
 // Disabled action buttons can drop focus back to the settings dialog mid-check.
 function useDismiss(open: boolean, close: () => void) {
   useEffect(() => {
@@ -110,7 +109,7 @@ export function DeviceSettings({ controller, scope, members }: Props) {
   const updating = state?.updating ?? state?.startingTool;
   return (
     <>
-      <Group title={t("Devices")}>
+      <Group title="Devices">
         {pages.Devices![0].fields.map((field) => {
           const hub = field.id === "devices";
           const tool = hub ? "hub" : "agent";
@@ -123,22 +122,22 @@ export function DeviceSettings({ controller, scope, members }: Props) {
           const locked = members.some(
             (m) => m.readOnly || m.locked.includes(hub ? "devices" : "agentDevices"),
           );
-          const label = shown ? "v" + shown : version ? t("Not installed") : t("Version unknown");
+          const label = shown ? "v" + shown : version ? "Not installed" : "Version unknown";
           const disabled = locked || writing || !!updating || (hub ? project : !project && !anyEnabled);
           return (
             <Row
               key={field.id}
               id={field.id}
-              title={t(field.title)}
+              title={field.title}
               unavailable={
                 hub && project
-                  ? t("Environment-wide setting. Select All projects to change it.")
+                  ? "Environment-wide setting. Select All projects to change it."
                   : undefined
               }
               reset={!hub && override && !locked ? () => void toggle(false, false, true) : undefined}
               description={
                 <>
-                  {t(field.description)}{" "}
+                  {field.description}{" "}
                   <button
                     className="device-version"
                     aria-label={
@@ -146,7 +145,7 @@ export function DeviceSettings({ controller, scope, members }: Props) {
                       ": " +
                       (shown ? "version " + shown : label) +
                       ". " +
-                      t("Show details")
+                      "Show details"
                     }
                     aria-expanded={detail?.tool === tool}
                     onClick={(e) =>
@@ -155,8 +154,8 @@ export function DeviceSettings({ controller, scope, members }: Props) {
                   >
                     {label}
                   </button>
-                  {!hub && mixed && " " + t("The checkouts of this project differ here.")}
-                  {hub && anyEnabled && !enabled && " " + t("Mixed")}
+                  {!hub && mixed && " " + "The checkouts of this project differ here."}
+                  {hub && anyEnabled && !enabled && " " + "Mixed"}
                   {policy && !primary.id && isDecided(policy, field.id) && <ManagedBy policy={policy} />}
                 </>
               }
@@ -164,11 +163,11 @@ export function DeviceSettings({ controller, scope, members }: Props) {
               {updating === tool && (
                 <span role="status">
                   <LoaderCircle className="device-spin" />
-                  {state?.updating ? t("Installing…") : t("Starting…")}
+                  {state?.updating ? "Installing…" : "Starting…"}
                 </span>
               )}
               <Switch
-                label={hub ? t("Device hub") : t("Agent device access")}
+                label={hub ? "Device hub" : "Agent device access"}
                 checked={hub ? enabled : members.every((m) => m.access)}
                 disabled={disabled}
                 onChange={(value) => void toggle(hub, value)}
@@ -187,7 +186,7 @@ export function DeviceSettings({ controller, scope, members }: Props) {
                 void request(primary.id, "refreshDevices", "").catch((error) => report(message(error)));
               }}
             >
-              {t("Retry")}
+              Retry
             </Button>
           </div>
         )}
@@ -203,27 +202,27 @@ export function DeviceSettings({ controller, scope, members }: Props) {
           <h3>{toolTitle(detail.tool)}</h3>
           {selected ? (
             <dl>
-              <dt>{t("Running")}</dt>
-              <dd>{selected.runningVersion ?? t("Not running")}</dd>
-              <dt>{t("Required")}</dt>
+              <dt>Running</dt>
+              <dd>{selected.runningVersion ?? "Not running"}</dd>
+              <dt>Required</dt>
               <dd>{selected.requiredVersion}</dd>
-              <dt>{t("Installed")}</dt>
-              <dd>{selected.installedVersions.join(", ") || t("None")}</dd>
+              <dt>Installed</dt>
+              <dd>{selected.installedVersions.join(", ") || "None"}</dd>
             </dl>
           ) : (
-            <p>{t("Versions have not been checked.")}</p>
+            <p>Versions have not been checked.</p>
           )}
-          <p>{t("Tools update automatically on this host when needed.")}</p>
+          <p>Tools update automatically on this host when needed.</p>
           <div className="row">
             {!primary.readOnly &&
               selected &&
               !selected.installedVersions.includes(selected.requiredVersion) && (
                 <Button disabled={!!busy || !!updating} onClick={() => void check(detail.tool)}>
-                  {busy === detail.tool ? t("Updating…") : t("Update")}
+                  {busy === detail.tool ? "Updating…" : "Update"}
                 </Button>
               )}
             <Button variant="outline" disabled={!!busy || !!updating} onClick={() => void check()}>
-              {busy === "check" ? t("Checking…") : t("Check versions")}
+              {busy === "check" ? "Checking…" : "Check versions"}
             </Button>
           </div>
           {problem && <p role="alert">{problem}</p>}
@@ -235,27 +234,13 @@ export function DeviceSettings({ controller, scope, members }: Props) {
 }
 
 function description(source: CloudSource) {
-  if (source.kind === "expo")
-    return t(
-      source.maxConcurrentSessions === 1
-        ? "Up to {count} session at once, each stopped after {minutes} min or {idle} idle min"
-        : "Up to {count} sessions at once, each stopped after {minutes} min or {idle} idle min",
-      {
-        count: source.maxConcurrentSessions,
-        minutes: source.maxSessionMinutes,
-        idle: source.idleMinutes,
-      },
-    );
-  return (
-    source.gatewayUrl.replace(/^https?:\/\//, "") +
-    " · " +
-    t(
-      source.maxLeases === 1
-        ? "Up to {count} device at once, each released after {minutes} min"
-        : "Up to {count} devices at once, each released after {minutes} min",
-      { count: source.maxLeases, minutes: source.maxLeaseMinutes },
-    )
-  );
+  if (source.kind === "expo") {
+    const { maxConcurrentSessions: count, maxSessionMinutes, idleMinutes } = source;
+    return `Up to ${count} session${count === 1 ? "" : "s"} at once, each stopped after ${maxSessionMinutes} min or ${idleMinutes} idle min`;
+  }
+  const { maxLeases: count, maxLeaseMinutes } = source;
+  const gateway = source.gatewayUrl.replace(/^https?:\/\//, "");
+  return `${gateway} · Up to ${count} device${count === 1 ? "" : "s"} at once, each released after ${maxLeaseMinutes} min`;
 }
 
 type Card = { anchor: HTMLElement; label: string; reason?: string };
@@ -295,22 +280,21 @@ function Sources({ controller, scope, members }: Props) {
   }
   const add: MenuItem[] = [
     {
-      label: t("Machine over SSH"),
+      label: "Machine over SSH",
       disabled: members.some((m) => m.settings.deviceMachines.length >= maxDeviceMachines),
       action: () => edit({ kind: "ssh" }),
     },
-    [t("Expo Simulators"), () => edit({ kind: "expo" })],
-    [t("Simlock pool"), () => edit({ kind: "simlock" })],
+    ["Expo Simulators", () => edit({ kind: "expo" })],
+    ["Simlock pool", () => edit({ kind: "simlock" })],
   ];
   const rows = [
     {
       id: "",
-      title: t("Local simulators"),
-      text: t(
+      title: "Local simulators",
+      text:
         members.length > 1
           ? "Simulators and emulators installed on each environment's own machine."
           : "Simulators and emulators installed on this environment's machine.",
-      ),
       kind: "",
       source: undefined,
     },
@@ -337,7 +321,7 @@ function Sources({ controller, scope, members }: Props) {
     <>
       <div id="pref-deviceMachines" tabIndex={-1}>
         <Group
-          title={t("Device sources")}
+          title="Device sources"
           action={
             <Button
               variant="outline"
@@ -346,15 +330,13 @@ function Sources({ controller, scope, members }: Props) {
               onClick={(e) => open({ anchor: e.currentTarget, items: add })}
             >
               <Plus />
-              {t("Add source")}
+              Add source
               <ChevronDown />
             </Button>
           }
         >
           {project && (
-            <p className="device-note">
-              {t("Environment-wide setting. Select All projects to change it.")}
-            </p>
+            <p className="device-note">Environment-wide setting. Select All projects to change it.</p>
           )}
           {locked && controller.stored.policy && (
             <p className="device-note">
@@ -380,17 +362,17 @@ function Sources({ controller, scope, members }: Props) {
             if (source) {
               if (!("kind" in source))
                 items.push([
-                  t("Test connection"),
+                  "Test connection",
                   () =>
                     void perform(id, async () => {
                       await applyTo(members, (m) =>
                         request(m.id, "checkDeviceMachine", id, source.identityFile),
                       );
-                      notify(title + ": " + t("Connection checks passed"));
+                      notify(title + ": " + "Connection checks passed");
                     }),
                 ]);
               items.push({
-                label: t("Remove"),
+                label: "Remove",
                 destructive: true,
                 action: () =>
                   void perform(id, async () => {
@@ -437,7 +419,7 @@ function Sources({ controller, scope, members }: Props) {
                               )
                             }
                           >
-                            {id ? t("Retry") : t("Refresh")}
+                            {id ? "Retry" : "Refresh"}
                           </button>
                         </p>
                       ),
@@ -452,9 +434,7 @@ function Sources({ controller, scope, members }: Props) {
                       );
                       return warnings?.length ? (
                         <details key={member.id}>
-                          <summary>
-                            {t("Device list may be incomplete")} · {t("Details")}
-                          </summary>
+                          <summary>Device list may be incomplete · Details</summary>
                           <p>{warnings.join(" ")}</p>
                         </details>
                       ) : null;
@@ -463,7 +443,7 @@ function Sources({ controller, scope, members }: Props) {
                 {loading || busy === (id || "local") ? (
                   <span role="status">
                     <LoaderCircle className="device-spin" />
-                    {busy && id ? t("Testing connection") : t("Starting")}
+                    {busy && id ? "Testing connection" : "Starting"}
                   </span>
                 ) : (
                   known.length > 0 && (
@@ -479,8 +459,7 @@ function Sources({ controller, scope, members }: Props) {
                                   (s) =>
                                     s.member.label +
                                     ": " +
-                                    (s.problem ??
-                                      (s.missing ? (why(s) ?? t("Available")) : t("Not added"))),
+                                    (s.problem ?? (s.missing ? (why(s) ?? "Available") : "Not added")),
                                 )
                                 .join("\n")
                             : why(known[0]);
@@ -488,10 +467,10 @@ function Sources({ controller, scope, members }: Props) {
                           (platform === "ios" ? "iOS" : "Android") +
                           " " +
                           (!available
-                            ? t("not available")
+                            ? "not available"
                             : available < known.length
-                              ? t("available on some")
-                              : t("available"));
+                              ? "available on some"
+                              : "available");
                         return (
                           <Button
                             key={platform}
@@ -527,12 +506,12 @@ function Sources({ controller, scope, members }: Props) {
                         edit("kind" in source ? { kind: source.kind, source } : { kind: "ssh", source })
                       }
                     >
-                      {t("Edit")}
+                      Edit
                     </Button>
                     <Button
                       variant="muted"
                       size="icon-sm"
-                      aria-label={t("More")}
+                      aria-label="More"
                       aria-haspopup="menu"
                       disabled={disabled}
                       onClick={(e) => open({ anchor: e.currentTarget, items })}
@@ -549,7 +528,7 @@ function Sources({ controller, scope, members }: Props) {
       {notice && <p role="status">{notice}</p>}
       {failure && <p role="alert">{failure}</p>}
       {menu && (
-        <ActionMenu {...menu} label={t("Device sources")} align="end" onClose={() => open(undefined)} />
+        <ActionMenu {...menu} label="Device sources" align="end" onClose={() => open(undefined)} />
       )}
       {card && (
         <Popover

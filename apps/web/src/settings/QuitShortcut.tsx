@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import type { Preferences } from "@w-code/preferences";
 import { pressed } from "@w-code/preferences/keymap";
 import { call } from "../app/api";
-import { t } from "../i18n";
 
 const holdMs = 1200;
 const doubleMs = 500;
@@ -80,9 +79,7 @@ export function QuitShortcut({
   }, [mac, mode, report]);
   return visible ? (
     <div ref={overlay} className="quit-hint" popover="manual" role="status">
-      {mode === "hold"
-        ? t("Hold {shortcut} or press twice to quit", { shortcut })
-        : t("Press {shortcut} again to quit", { shortcut })}
+      {mode === "hold" ? `Hold ${shortcut} or press twice to quit` : `Press ${shortcut} again to quit`}
     </div>
   ) : null;
 }

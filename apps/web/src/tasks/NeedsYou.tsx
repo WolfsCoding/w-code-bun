@@ -1,7 +1,6 @@
 import { useState } from "react";
 import type { StepRun, TaskList } from "@w-code/tasks";
 import { call } from "../app/api";
-import { t } from "../i18n";
 import { Group } from "../settings/Controls";
 import { TextArea } from "../ui/TextField";
 import { runLabel, type Needed } from "./model";
@@ -20,7 +19,7 @@ function Question({ step: { step: n, question }, answer }: QuestionProps) {
   return (
     <form
       className="st-question"
-      aria-label={t("Question of step {n}", { n })}
+      aria-label={`Question of step ${n}`}
       onSubmit={(e) => {
         e.preventDefault();
         if (note.trim()) send();
@@ -28,8 +27,8 @@ function Question({ step: { step: n, question }, answer }: QuestionProps) {
     >
       <pre tabIndex={0}>{text}</pre>
       <TextArea
-        aria-label={t("Your answer")}
-        placeholder={choices.length ? t("Add a note (optional)") : t("Your answer")}
+        aria-label="Your answer"
+        placeholder={choices.length ? "Add a note (optional)" : "Your answer"}
         rows={2}
         maxLength={10000}
         value={note}
@@ -43,7 +42,7 @@ function Question({ step: { step: n, question }, answer }: QuestionProps) {
         ))}
         {!choices.length && (
           <button className="pref-action" disabled={!note.trim()}>
-            {t("Send answer")}
+            Send answer
           </button>
         )}
       </div>
@@ -54,7 +53,7 @@ function Question({ step: { step: n, question }, answer }: QuestionProps) {
 export function NeedsYou({ items, when, apply }: Props) {
   if (!items.length) return null;
   return (
-    <Group title={t("Needs you")}>
+    <Group title="Needs you">
       {items.map(({ task, run, asking }) => (
         <div key={run.id} className="pref-row st-needs">
           <div>
@@ -66,11 +65,11 @@ export function NeedsYou({ items, when, apply }: Props) {
           </div>
           <div className="pref-control pj-controls">
             <button className="pref-action" onClick={() => apply(call("stopRun", run.id))}>
-              {t("End run")}
+              End run
             </button>
             {!asking.length && (
               <button className="pref-action" onClick={() => apply(call("resumeRun", run.id))}>
-                {t("Resume")}
+                Resume
               </button>
             )}
           </div>

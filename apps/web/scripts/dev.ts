@@ -130,11 +130,8 @@ function serve(port: number) {
           headers: { "Content-Type": "text/javascript; charset=utf-8" },
         });
       if (pathname === "/inter.woff2") return new Response(Bun.file(font));
-      const [folder, path] = pathname.startsWith("/i18n/")
-        ? ["src/i18n/translations", pathname.slice("/i18n/".length)]
-        : ["assets", pathname.slice(1)];
       try {
-        return new Response(Bun.file(assetPath(join(app, folder), decodeURIComponent(path))));
+        return new Response(Bun.file(assetPath(join(app, "assets"), decodeURIComponent(pathname.slice(1)))));
       } catch {
         return new Response(null, { status: 404 });
       }

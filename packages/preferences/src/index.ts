@@ -18,7 +18,6 @@ import {
 } from "@w-code/themes";
 import type { FileGroups } from "./fileGroups";
 import type { Bindings } from "./keymap";
-import type { Language } from "./languages";
 import { defaultNesting } from "./nesting";
 import type { OwnPrices } from "./prices";
 import { defaultRowLayout, type RowLayout } from "./rowLayout";
@@ -108,7 +107,6 @@ export type Preferences = {
   showActivity: boolean;
   sidebarRowLayout: RowLayout;
   startSidebar: "auto" | "open" | "closed";
-  language: "system" | Language;
   timeFormat: "locale" | "12-hour" | "24-hour";
   reducedMotion: boolean;
   confirmUnpin: boolean;
@@ -335,7 +333,6 @@ export const defaults: Preferences = {
   sidebarRowLayout: defaultRowLayout,
   notifications: false,
   startSidebar: "auto",
-  language: "system",
   timeFormat: "locale",
   reducedMotion: false,
   confirmUnpin: false,

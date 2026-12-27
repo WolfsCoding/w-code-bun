@@ -5,7 +5,6 @@ import { flushSync } from "react-dom";
 import { ChevronDown, Folder, Layers, Monitor } from "@w-code/icons";
 import type { Project } from "@w-code/contracts";
 import type { ProjectActions } from "../app/workspace";
-import { rich, t } from "../i18n";
 import { checkoutNames } from "../projects/model";
 import type { ProjectGroup } from "../projects/order";
 import { ProjectIcon } from "../projects/ProjectIcon";
@@ -31,7 +30,7 @@ export type ScopeBarProps = {
 
 function ProjectMenu({ projects, groups, group, chooseProject }: ScopeBarProps) {
   const [anchor, open] = useState<HTMLElement | null>(null);
-  const label = t("Project scope");
+  const label = "Project scope";
   const value = group ? group[0].id : ALL;
   const select = (id: string) => chooseProject(id === ALL ? undefined : id);
   if (groups.length <= SHORT)
@@ -39,7 +38,7 @@ function ProjectMenu({ projects, groups, group, chooseProject }: ScopeBarProps) 
       <Select
         {...{ label, value }}
         options={[
-          [ALL, t("All projects"), <Layers />],
+          [ALL, "All projects", <Layers />],
           ...groups.map(([lead]) => [lead.id, lead.name, <ProjectIcon project={lead} />] as const),
         ]}
         onChange={select}
@@ -68,7 +67,7 @@ function ProjectMenu({ projects, groups, group, chooseProject }: ScopeBarProps) 
         onClick={(e) => open(anchor ? null : e.currentTarget)}
       >
         {group ? <ProjectIcon project={group[0]} /> : <Layers />}
-        <span className="clip fill">{group ? group[0].name : t("All projects")}</span>
+        <span className="clip fill">{group ? group[0].name : "All projects"}</span>
         <ChevronDown />
       </button>
       {anchor && (
@@ -76,7 +75,7 @@ function ProjectMenu({ projects, groups, group, chooseProject }: ScopeBarProps) 
           {...{ projects, anchor, label, close }}
           inSettings
           rows={(query) => [
-            ...(query.trim() ? [] : [row(ALL, t("All projects"))]),
+            ...(query.trim() ? [] : [row(ALL, "All projects")]),
             ...groups.flatMap((members) =>
               matchProjects(members, query).length
                 ? row(members[0].id, members[0].name, members[0])
@@ -106,10 +105,10 @@ function CheckoutMenu({
   const names = checkoutNames(group.map(({ root }) => root));
   return (
     <Select
-      label={t("Checkout scope")}
+      label="Checkout scope"
       value={checkout?.id ?? ALL}
       options={[
-        [ALL, t("All checkouts"), <Folder />],
+        [ALL, "All checkouts", <Folder />],
         ...group.map(({ id }, i) => [id, names[i], <Folder />] as const),
       ]}
       onChange={(id) => choose(id === ALL ? undefined : id)}
@@ -119,22 +118,20 @@ function CheckoutMenu({
 
 export function ScopeBar(props: ScopeBarProps) {
   const { group, checkout, chooseCheckout } = props;
-  const values = {
-    project: <ProjectMenu {...props} />,
-    machine: props.machine ?? (
-      <span>
-        <Monitor /> {t("Local")}
-      </span>
-    ),
-  };
   return (
     <div className="pref-scope">
-      {group && group.length > 1
-        ? rich("Applying settings for {project} on {machine} in {checkout}", {
-            ...values,
-            checkout: <CheckoutMenu {...{ group, checkout }} choose={chooseCheckout} />,
-          })
-        : rich("Applying settings for {project} on {machine}", values)}
+      Applying settings for <ProjectMenu {...props} /> on{" "}
+      {props.machine ?? (
+        <span>
+          <Monitor /> Local
+        </span>
+      )}
+      {group && group.length > 1 && (
+        <>
+          {" "}
+          in <CheckoutMenu {...{ group, checkout }} choose={chooseCheckout} />
+        </>
+      )}
     </div>
   );
 }

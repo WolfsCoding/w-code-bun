@@ -1,7 +1,6 @@
 import { EnvironmentsPage } from "./Environments";
 import { useEffect, useState } from "react";
 import { PanelTop, RefreshCw } from "@w-code/icons";
-import { t } from "../i18n";
 import { resolvePreferences } from "@w-code/preferences";
 import type { Info, Project, State } from "@w-code/contracts";
 import { call, callIn } from "../app/api";
@@ -46,7 +45,7 @@ export function LocalPages(props: Props) {
     setBusy(true);
     try {
       await checkAccounts();
-      setMessage(t("Provider status refreshed."));
+      setMessage("Provider status refreshed.");
     } catch (error) {
       setMessage(String(error));
     } finally {
@@ -58,58 +57,55 @@ export function LocalPages(props: Props) {
     change().catch((error) => setMessage(String(error)));
   }
   const refresh = (
-    <button data-tip aria-label={t("Refresh provider status")} disabled={busy} onClick={check}>
+    <button data-tip aria-label="Refresh provider status" disabled={busy} onClick={check}>
       <RefreshCw className={busy ? "spin" : ""} />
     </button>
   );
   return (
     <>
       {page === "Diagnostics" && info.desktop && (info.frontend || project) && (
-        <Group title={t("Desktop")}>
+        <Group title="Desktop">
           {info.frontend && (
             <Row
               id="frontend"
-              title={t("Custom frontend")}
+              title="Custom frontend"
               description={
                 info.frontend.saved
                   ? info.frontend.active
-                    ? t("This window shows {folder}", { folder: info.frontend.saved })
-                    : t("Not available at the last start: {folder}", { folder: info.frontend.saved })
-                  : t(
-                      "Replace this workbench with a trusted development server or build folder, such as your own W Code Bun checkout. Your projects, threads and running agents stay.",
-                    )
+                    ? `This window shows ${info.frontend.saved}`
+                    : `Not available at the last start: ${info.frontend.saved}`
+                  : "Replace this workbench with a trusted development server or build folder, such as your own W Code Bun checkout. Your projects, threads and running agents stay."
               }
               reset={info.frontend.saved ? () => frontend(() => call("restoreFrontend")) : undefined}
             >
               <button className="pref-action" onClick={() => frontend(() => call("useFrontend"))}>
                 <PanelTop />
-                {t("Use custom frontend…")}
+                Use custom frontend…
               </button>
             </Row>
           )}
           {project && (
             <Row
               id="frontend-window"
-              title={t("Separate frontend window")}
-              description={t(
-                "Open a trusted build folder in a window of its own, with its own threads and settings. It will have access to {project} and your agents.",
-                { project: project.name },
-              )}
+              title="Separate frontend window"
+              description={`Open a trusted build folder in a window of its own, with its own threads and settings. It will have access to ${project.name} and your agents.`}
             >
               <button
                 className="pref-action"
                 onClick={() => frontend(() => callIn(project.root, "openFrontend"))}
               >
                 <PanelTop />
-                {t("Open in new window…")}
+                Open in new window…
               </button>
             </Row>
           )}
         </Group>
       )}
       {page === "Projects" && (
-        <Group title={t("Thread defaults")}>
-          {threadExtras.map(field => <FieldControl key={field.id} {...{field, controller, scope}} />)}
+        <Group title="Thread defaults">
+          {threadExtras.map((field) => (
+            <FieldControl key={field.id} {...{ field, controller, scope }} />
+          ))}
         </Group>
       )}
       {page === "Providers" && (
@@ -122,19 +118,23 @@ export function LocalPages(props: Props) {
       {page === "Providers" && <QuotaSources />}
       {page === "Providers" && <TextApis />}
       {page === "Providers" && (
-        <Group title={t("Advanced")}>
+        <Group title="Advanced">
           <FieldControl field={providerUpdates} controller={controller} scope="device" />
           <FieldControl field={healthCheck} controller={controller} scope="device" />
           <FieldControl field={outsideUsage} controller={controller} scope="device" />
           <FieldControl field={compactIdle} controller={controller} scope="device" />
         </Group>
       )}
-      {page === "Environments" && <EnvironmentsPage info={info} target={target} access={()=>go("Sharing & access")} />}
-      {page === "Maintenance" && <Maintenance {...{controller, info}} diagnostics={(id) => go("Diagnostics", id)} />}
+      {page === "Environments" && (
+        <EnvironmentsPage info={info} target={target} access={() => go("Sharing & access")} />
+      )}
+      {page === "Maintenance" && (
+        <Maintenance {...{ controller, info }} diagnostics={(id) => go("Diagnostics", id)} />
+      )}
       {page === "Diagnostics" && (
         <>
           <section id="pref-diagnostics" tabIndex={-1}>
-            <Group title={t("Diagnostics")} action={refresh}>
+            <Group title="Diagnostics" action={refresh}>
               <ProviderStates />
             </Group>
           </section>

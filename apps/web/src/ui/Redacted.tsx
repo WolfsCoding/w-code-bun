@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { t } from "../i18n";
 import "./controls.css";
 
 const letters = "abcdefghjkmnpqrstuvwxyz23456789";
@@ -18,7 +17,7 @@ export function Redacted({ label, text }: { label: string; text: string }) {
       className="wc-redacted"
       aria-label={label}
       aria-pressed={shown}
-      data-tip={shown ? t("Click to hide") : t("Click to reveal")}
+      data-tip={shown ? "Click to hide" : "Click to reveal"}
       onClick={() => show(!shown)}
     >
       {shown ? text : redacted(text)}

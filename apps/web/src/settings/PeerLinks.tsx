@@ -7,7 +7,6 @@ import { standardScopes } from "@w-code/remote/types";
 import { call } from "../app/api";
 import { Row } from "../connect/Connections";
 import { ConfirmDialog, Modal, DialogActions, DialogButton } from "../ui/dialogs";
-import { t } from "../i18n";
 import { accessLabels } from "./AddEnvironment";
 
 export function canLinkFrom(machine: Machine) {
@@ -41,7 +40,7 @@ export function PeerLinks({ source, localId }: { source: Machine; localId?: stri
     };
   }, [source.id]);
   const links = peers?.filter((p) => p.access !== "off");
-  const title = t("Link {name} to another machine", { name: source.label });
+  const title = `Link ${source.label} to another machine`;
   async function save() {
     if (!selected || busy) return;
     wait(true);
@@ -61,11 +60,11 @@ export function PeerLinks({ source, localId }: { source: Machine; localId?: stri
   return (
     <section>
       <h2>
-        {t("Linked environments")} · {source.label}
+        Linked environments · {source.label}
         {peers && (
           <button className="wc-add" onClick={() => pick([])}>
             <Plus />
-            {t("Link an environment")}
+            Link an environment
           </button>
         )}
       </h2>
@@ -73,7 +72,7 @@ export function PeerLinks({ source, localId }: { source: Machine; localId?: stri
         {error && !selected ? (
           <p role="alert">{error}</p>
         ) : !links ? (
-          <p className="wc-hint">{t("Loading linked environments…")}</p>
+          <p className="wc-hint">Loading linked environments…</p>
         ) : links.length ? (
           links.map((p) => (
             <Row
@@ -81,18 +80,18 @@ export function PeerLinks({ source, localId }: { source: Machine; localId?: stri
               title={p.label}
               detail={
                 p.access !== "off" &&
-                t(accessLabels[p.access]) + " · " + (p.connected ? t("Reachable") : t("Not connected"))
+                accessLabels[p.access] + " · " + (p.connected ? "Reachable" : "Not connected")
               }
             >
               <button className="wc-danger" onClick={() => remove(p)}>
-                {t("Forget")}
+                Forget
               </button>
             </Row>
           ))
         ) : (
           <Row
-            title={t("No linked environments")}
-            detail={t("Link a machine already paired with {name}.", { name: source.label })}
+            title="No linked environments"
+            detail={`Link a machine already paired with ${source.label}.`}
           />
         )}
       </div>
@@ -114,15 +113,10 @@ export function PeerLinks({ source, localId }: { source: Machine; localId?: stri
               <h2>{title}</h2>
             </div>
             <p>
-              {t(
-                "Choose machines already paired with {name}. A link reaches one machine and stops there.",
-                { name: source.label },
-              )}
+              {`Choose machines already paired with ${source.label}. A link reaches one machine and stops there.`}
             </p>
             <fieldset disabled={busy}>
-              {!peers?.length && (
-                <p>{t("Pair another environment on {name} first.", { name: source.label })}</p>
-              )}
+              {!peers?.length && <p>{`Pair another environment on ${source.label} first.`}</p>}
               <div className="env-checks">
                 {peers?.map((peer) => (
                   <label key={peer.id}>
@@ -137,27 +131,27 @@ export function PeerLinks({ source, localId }: { source: Machine; localId?: stri
                       }
                     />
                     {peer.label}
-                    {peer.id === localId ? " · " + t("This device") : ""}
+                    {peer.id === localId ? " · " + "This device" : ""}
                   </label>
                 ))}
               </div>
               <label>
-                {t("Agent access")}
+                Agent access
                 <Select
-                label={t("Agent access")}
-                value={access}
-                onChange={(value) => permit(value as keyof typeof accessLabels)}
-                options={Object.entries(accessLabels).map(([v, label]) => [v, t(label)] as const)}
-              />
+                  label="Agent access"
+                  value={access}
+                  onChange={(value) => permit(value as keyof typeof accessLabels)}
+                  options={Object.entries(accessLabels).map(([v, label]) => [v, label] as const)}
+                />
               </label>
             </fieldset>
             {error && <p role="alert">{error}</p>}
             <DialogActions>
               <DialogButton disabled={busy} onClick={() => pick(undefined)}>
-                {t("Cancel")}
+                Cancel
               </DialogButton>
               <DialogButton type="submit" variant="primary" disabled={busy || !selected.length}>
-                {t("Link")}
+                Link
               </DialogButton>
             </DialogActions>
           </form>
@@ -167,11 +161,9 @@ export function PeerLinks({ source, localId }: { source: Machine; localId?: stri
         <ConfirmDialog
           close={() => remove(undefined)}
           dialog={{
-            title: t("Forget {name}?", { name: forget.label }),
-            description: t("Agents on {name} will lose access through this link.", {
-              name: source.label,
-            }),
-            confirmLabel: t("Forget"),
+            title: `Forget ${forget.label}?`,
+            description: `Agents on ${source.label} will lose access through this link.`,
+            confirmLabel: "Forget",
             destructive: true,
             onConfirm: async () =>
               list(await call("peerLinks", source.id, { id: forget.id, access: "off" })),

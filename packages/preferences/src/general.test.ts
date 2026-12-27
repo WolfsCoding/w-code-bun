@@ -16,8 +16,9 @@ test("General keeps the desktop-only actions out of web settings and search", ()
     "Privacy & telemetry",
   ]);
   const fields = groups.flatMap((group) => group.fields);
-  expect(fields.filter((field) => applies(field, web))).toHaveLength(15);
-  expect(fields.filter((field) => applies(field, desktop))).toHaveLength(17);
+  expect(fields.filter((field) => applies(field, web))).toHaveLength(14);
+  expect(fields.filter((field) => applies(field, desktop))).toHaveLength(16);
+  expect(searchSettings("language", desktop)).toEqual([]);
   for (const q of ["Quit shortcut", "W Connect join requests"]) {
     expect(searchSettings(q, web)).toEqual([]);
     expect(searchSettings(q, desktop)[0].page).toBe("General");

@@ -3,7 +3,6 @@ import type { Info, Methods } from "@w-code/contracts";
 import { resolvePreferences, type PreferencePatch } from "@w-code/preferences";
 import { maintenanceKeys } from "@w-code/preferences/background";
 import { call } from "../app/api";
-import { t } from "../i18n";
 import type { SettingsController } from "./preferences";
 
 type Snapshot = ReturnType<Methods["maintenanceSettings"]>;
@@ -62,7 +61,7 @@ export function useMaintenanceHosts(info: Info, controller: SettingsController) 
   const ids = remotes.map((m) => m.id).join(",");
   const local: Host = {
     id: "",
-    label: t("Local"),
+    label: "Local",
     writable: !info.remote?.scopes || info.remote.scopes.includes("settings"),
     data: { stored: controller.stored, agentFeedback: info.agentFeedback },
   };

@@ -30,7 +30,6 @@ import {
   type Tab,
 } from "../chat/models";
 import { loadModels, useLiveModels } from "../chat/useModels";
-import { t } from "../i18n";
 import { Held, usePolicy } from "../policy/Managed";
 import { Popover } from "../ui/popover";
 import { Select } from "../ui/Select";
@@ -51,16 +50,16 @@ const OLDER = "older";
 
 const efforts = () =>
   [
-    ["", t("Default effort")],
-    ["low", t("Low")],
-    ["medium", t("Medium")],
-    ["high", t("High")],
+    ["", "Default effort"],
+    ["low", "Low"],
+    ["medium", "Medium"],
+    ["high", "High"],
   ] as const;
 
 /** The model of new threads with these settings, in words. */
 export function defaultModelName(chosen: Chosen, live: Live) {
   const { defaultProvider: provider } = chosen;
-  if (provider === "last") return t("Last used");
+  if (provider === "last") return "Last used";
   return isKept(provider)
     ? modelName(
         { provider, account: chosen.defaultAccount || undefined, model: chosen[modelKeys[provider]] },
@@ -175,17 +174,17 @@ export function Picker({
     <Popover
       {...{ anchor }}
       align="end"
-      label={t("Choose model")}
+      label="Choose model"
       className="chat-models pj-models"
       initialFocus="none"
       onClose={close}
     >
       <div className="chat-model-main">
         {!searching && (
-          <div className="chat-model-rail" role="toolbar" aria-label={t("Providers")}>
+          <div className="chat-model-rail" role="toolbar" aria-label="Providers">
             <button
               data-tip
-              aria-label={t("Favorites")}
+              aria-label="Favorites"
               aria-pressed={tab === FAVORITES}
               onClick={() => setTab(FAVORITES)}
             >
@@ -198,9 +197,7 @@ export function Picker({
                 <button
                   key={account.id}
                   data-tip
-                  aria-label={
-                    account.ready ? name : t("{agent}: Not ready. CLI not found.", { agent: name })
-                  }
+                  aria-label={account.ready ? name : `${name}: Not ready. CLI not found.`}
                   aria-pressed={tab === account.id}
                   aria-disabled={!account.ready || undefined}
                   onClick={() => account.ready && setTab(account.id)}
@@ -221,15 +218,15 @@ export function Picker({
                 aria-expanded="true"
                 aria-controls={id}
                 aria-activedescendant={current === undefined ? undefined : id + current}
-                aria-label={t("Search models...")}
-                placeholder={t("Search models...")}
+                aria-label="Search models..."
+                placeholder="Search models..."
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 onKeyDown={onKeyDown}
               />
             </div>
           </label>
-          <div id={id} className="chat-model-rows scroll" role="listbox" aria-label={t("Models")}>
+          <div id={id} className="chat-model-rows scroll" role="listbox" aria-label="Models">
             {models.map((choice) => {
               const key = keyOf(choice);
               const favorite = favorites.has(key);
@@ -255,7 +252,7 @@ export function Picker({
                       className={
                         "chat-model-star" + (favorite && (searching || tab !== FAVORITES) ? " on" : "")
                       }
-                      aria-label={favorite ? t("Remove from favorites") : t("Add to favorites")}
+                      aria-label={favorite ? "Remove from favorites" : "Add to favorites"}
                       onClick={(e) => {
                         e.stopPropagation();
                         props.setFavorites(
@@ -281,7 +278,7 @@ export function Picker({
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => choose(OLDER)}
               >
-                {older.expanded ? t("Show less") : t("Show more")}
+                {older.expanded ? "Show less" : "Show more"}
               </div>
             )}
             {apis.map((api) => (
@@ -303,7 +300,7 @@ export function Picker({
           </div>
           {!keys.length && (
             <p className="chat-model-empty">
-              {tab === FAVORITES && !searching ? t("No favorites yet") : t("No models found")}
+              {tab === FAVORITES && !searching ? "No favorites yet" : "No models found"}
             </p>
           )}
         </div>
@@ -372,21 +369,17 @@ export function DefaultModel({ prefs, mixed, update, setFavorites, kind = "defau
     if (selection && isKept(selection.provider)) loadModels(selection);
   }, [selection?.provider, selection?.account]);
   const name = mixed
-    ? t("Mixed")
+    ? "Mixed"
     : api
       ? api.label + " · " + api.model
       : selection
         ? modelName(selection, live)
         : fallback
-          ? t("None")
+          ? "None"
           : text
-            ? t("The thread’s provider")
-            : t("Last used");
-  const label = fallback
-    ? t("Fallback model")
-    : text
-      ? t("Text generation model")
-      : t("Default model: {name}", { name });
+            ? "The thread’s provider"
+            : "Last used";
+  const label = fallback ? "Fallback model" : text ? "Text generation model" : `Default model: ${name}`;
   const pick = ({ provider, account, id }: Choice) => {
     if (fallback)
       update({ fallbackModel: { provider, ...(account && { account }), model: id, effort: "" } });
@@ -414,9 +407,7 @@ export function DefaultModel({ prefs, mixed, update, setFavorites, kind = "defau
     ) &&
     !apis.length
   )
-    return (
-      <span>{text ? t("No text generation providers available.") : t("No providers available")}</span>
-    );
+    return <span>{text ? "No text generation providers available." : "No providers available"}</span>;
   return (
     <div className="pj-model">
       <Held when={locked}>
@@ -438,10 +429,10 @@ export function DefaultModel({ prefs, mixed, update, setFavorites, kind = "defau
           <Select
             label={
               fallback
-                ? t("Fallback reasoning effort")
+                ? "Fallback reasoning effort"
                 : text
-                  ? t("Text generation reasoning effort")
-                  : t("Reasoning effort")
+                  ? "Text generation reasoning effort"
+                  : "Reasoning effort"
             }
             value={effort}
             options={efforts()}

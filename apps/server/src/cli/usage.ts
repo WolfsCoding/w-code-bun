@@ -53,7 +53,7 @@ const limitLines = (account: ProviderLimits) => {
   const id = accountId(account);
   if ("error" in account) return [`${id}  ${account.error}`];
   return account.windows.map(({ label, usedPercent, resetsAt }) => {
-    const resets = resetsAt ? "  resets " + new Date(resetsAt).toLocaleString() : "";
+    const resets = resetsAt ? "  resets " + new Date(resetsAt).toLocaleString("en-US") : "";
     return `${id}  ${label}  ${Math.round(100 - usedPercent)}% left${resets}`;
   });
 };

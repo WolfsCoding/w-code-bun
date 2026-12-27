@@ -12,7 +12,6 @@ import {
 } from "../agents/accounts";
 import { useCliRun } from "../agents/CliOutput";
 import { forgetModels } from "../chat/useModels";
-import { t } from "../i18n";
 import { usePolicy } from "../policy/Managed";
 import { relativeLabel } from "../tasks/model";
 import { Button } from "../ui/Button";
@@ -64,13 +63,13 @@ function ProviderListRow({ setup, selected, select }: ItemProps) {
           {account.enabled && info?.latest && (
             <>
               <CircleArrowUp />
-              <span className="pref-hidden">{t("Update available")}</span>
+              <span className="pref-hidden">Update available</span>
             </>
           )}
         </span>
         <span data-tone={tone}>
           <span className="clip">
-            {updating ? t("Updating") : enabled && info?.signedIn && info.plan ? info.plan : headline}
+            {updating ? "Updating" : enabled && info?.signedIn && info.plan ? info.plan : headline}
           </span>
         </span>
       </span>
@@ -84,7 +83,7 @@ function LastChecked({ at }: { at: number }) {
     const timer = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(timer);
   }, []);
-  return t("Checked {time}", { time: relativeLabel(at, Math.max(now, at)) });
+  return `Checked ${relativeLabel(at, Math.max(now, at))}`;
 }
 
 /** The account that a search result asks for. */
@@ -228,8 +227,7 @@ export function ProviderPanel({ controller, target, scope }: Props) {
         const result = await cli.start(account.id, command);
         if (result?.status !== "done") failed.push(accountName(account));
       }
-      if (failed.length && !cancel.current)
-        setFailure(t("Could not update {names}", { names: failed.join(", ") }));
+      if (failed.length && !cancel.current) setFailure(`Could not update ${failed.join(", ")}`);
     } finally {
       setBatch(false);
     }
@@ -237,12 +235,12 @@ export function ProviderPanel({ controller, target, scope }: Props) {
   const canAdd = addable(accounts, policy).length > 0;
   return (
     <Group
-      title={t("Providers")}
+      title="Providers"
       action={
         <div className="provider-tools">
           <span role="status">
             {checking || (!checked && accounts.some((account) => account.enabled)) ? (
-              t("Checking…")
+              "Checking…"
             ) : checked ? (
               <LastChecked at={checked} />
             ) : null}
@@ -251,7 +249,7 @@ export function ProviderPanel({ controller, target, scope }: Props) {
             size="icon-xs"
             variant="muted"
             data-tip
-            aria-label={t("Refresh provider status")}
+            aria-label="Refresh provider status"
             aria-busy={checking}
             disabled={checking || batch}
             onClick={check}
@@ -266,13 +264,13 @@ export function ProviderPanel({ controller, target, scope }: Props) {
               data-tip={[...updates.values()].map(accountName).join(", ")}
               onClick={updateAll}
             >
-              {batch ? t("Updating…") : t("Update all")}
+              {batch ? "Updating…" : "Update all"}
             </Button>
           )}
           {canAdd && (
             <Button id="pref-account-add" size="xs" variant="outline" onClick={() => add(true)}>
               <Plus />
-              {t("Add provider")}
+              Add provider
             </Button>
           )}
         </div>
@@ -280,7 +278,7 @@ export function ProviderPanel({ controller, target, scope }: Props) {
     >
       {failure && <p role="alert">{failure}</p>}
       <div className="provider-panel">
-        <nav className="provider-list" aria-label={t("Providers")}>
+        <nav className="provider-list" aria-label="Providers">
           {listed.map((account) => (
             <ProviderListRow
               key={account.id}
@@ -299,9 +297,7 @@ export function ProviderPanel({ controller, target, scope }: Props) {
             change={(patch) => change(current.id, patch)}
           />
         ) : (
-          <p className="provider-none">
-            {t("No providers yet. Add one to start working with an agent.")}
-          </p>
+          <p className="provider-none">No providers yet. Add one to start working with an agent.</p>
         )}
       </div>
       {adding && (

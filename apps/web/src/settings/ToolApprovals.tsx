@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import type { ToolApproval } from "@w-code/contracts";
 import { call } from "../app/api";
 import type { ProjectActions } from "../app/workspace";
-import { t } from "../i18n";
 import { Group } from "./Controls";
 
 /** The tools of W Code that agents use unasked, each with a way to take it back. */
@@ -23,17 +22,15 @@ export function ToolApprovals({ projects }: { projects: ProjectActions }) {
     call("revokeToolApproval", approval).then(setApprovals, (error: Error) => setFailure(error.message));
   const known = [...projects.list, ...projects.archived];
   const name = (project: string) =>
-    known.find((item) => item.id === project)?.name ?? t("{project} (not in your list)", { project });
+    known.find((item) => item.id === project)?.name ?? `${project} (not in your list)`;
   return (
     <Group
-      title={t("Tools you always allow")}
-      description={t(
-        "When an agent asks for one of W Code's own tools, “Always allow in this project” adds it here.",
-      )}
+      title="Tools you always allow"
+      description="When an agent asks for one of W Code's own tools, “Always allow in this project” adds it here."
       action={
         approvals.length > 1 && (
           <button className="pref-action" onClick={() => void revoke()}>
-            {t("Ask for all again")}
+            Ask for all again
           </button>
         )
       }
@@ -50,23 +47,23 @@ export function ToolApprovals({ projects }: { projects: ProjectActions }) {
               </h3>
               <p>
                 {outside
-                  ? t("Calls that reach other folders or other people.")
-                  : t("Calls that stay in W Code and the thread's own folder.")}
+                  ? "Calls that reach other folders or other people."
+                  : "Calls that stay in W Code and the thread's own folder."}
               </p>
             </div>
             <div className="pref-control">
               <button
                 className="pref-action"
-                aria-label={t("Ask again for {tool} in {project}", { tool, project: name(project) })}
+                aria-label={`Ask again for ${tool} in ${name(project)}`}
                 onClick={() => void revoke(approval)}
               >
-                {t("Ask again")}
+                Ask again
               </button>
             </div>
           </div>
         );
       })}
-      {!approvals.length && <p className="mcp-none">{t("None yet.")}</p>}
+      {!approvals.length && <p className="mcp-none">None yet.</p>}
     </Group>
   );
 }

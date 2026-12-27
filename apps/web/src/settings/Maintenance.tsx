@@ -5,7 +5,6 @@ import { isDecided } from "@w-code/policy";
 import { ranges, resolvePreferences } from "@w-code/preferences";
 import { call } from "../app/api";
 import { dateTime } from "../app/time";
-import { t } from "../i18n";
 import { Held, ManagedBy } from "../policy/Managed";
 import { BackgroundActivity } from "./BackgroundActivity";
 import { Choice, FieldControl, Group, Row } from "./Controls";
@@ -71,17 +70,17 @@ function Cleanup({
   }
   return (
     <>
-      <Group title={t("Artifacts and logs")}>
+      <Group title="Artifacts and logs">
         {rules.map(([id, label, description]) => {
           const managed = isDecided(controller.stored.policy, id);
           return (
             <Row
               key={id}
               id={id}
-              title={t(label)}
+              title={label}
               description={
                 <>
-                  {t(description)}
+                  {description}
                   {managed && <ManagedBy policy={controller.stored.policy!} />}
                 </>
               }
@@ -89,7 +88,7 @@ function Cleanup({
               <Held when={managed}>
                 <Retention
                   key={prefs[id]}
-                  label={t(label)}
+                  label={label}
                   value={prefs[id]}
                   off={0}
                   max={ranges[id][1]}
@@ -100,36 +99,30 @@ function Cleanup({
           );
         })}
       </Group>
-      <Group title={t("Cleanup")}>
+      <Group title="Cleanup">
         <Row
           id="cleanup"
-          title={t("Delete now")}
+          title="Delete now"
           description={
             error ||
             (!state
-              ? t("Loading last run…")
+              ? "Loading last run…"
               : state.map(({ label, enabled, report }, index) => (
                   <span key={index} style={{ display: "block" }}>
                     {state.length > 1 && label + " · "}
                     {!enabled
-                      ? t("Turn on a cleanup rule to use this.")
+                      ? "Turn on a cleanup rule to use this."
                       : report
                         ? report.removed && report.bytes === 0
-                          ? t("Last run {when}. {count} removed.", {
-                              when: dateTime(report.time, prefs.timeFormat),
-                              count: report.removed,
-                            })
-                          : t("Last run {when}. {bytes} recovered.", {
-                              when: dateTime(report.time, prefs.timeFormat),
-                              bytes: formatBytes(report.bytes),
-                            })
-                        : t("Cleanup hasn't run yet.")}
+                          ? `Last run ${dateTime(report.time, prefs.timeFormat)}. ${report.removed} removed.`
+                          : `Last run ${dateTime(report.time, prefs.timeFormat)}. ${formatBytes(report.bytes)} recovered.`
+                        : "Cleanup hasn't run yet."}
                   </span>
                 )))
           }
         >
           <button className="pref-action" disabled={!enabled || busy || scope.pending} onClick={run}>
-            {busy ? t("Deleting…") : t("Delete now")}
+            {busy ? "Deleting…" : "Delete now"}
           </button>
         </Row>
         {state?.map(
@@ -138,40 +131,36 @@ function Cleanup({
               <details className="maintenance-report" key={index}>
                 <summary>
                   {state.length > 1 && label + " · "}
-                  {t("Last run")}{" "}
+                  Last run{" "}
                   <span>
-                    {t("{removed} removed, {kept} kept, {failed} failed", {
-                      removed: report.removed,
-                      kept: report.kept,
-                      failed: report.failed,
-                    })}
+                    {`${report.removed} removed, ${report.kept} kept, ${report.failed} failed`}
                   </span>
                 </summary>
                 {report.entries.map(({ kind, path, result, reason, bytes }, i) => (
                   <Row
                     key={i}
                     id={"cleanup-" + index + "-" + i}
-                    title={t(kind)}
+                    title={kind}
                     description={
                       <>
                         {path}
-                        {reason && <> · {t(reason)}</>}
+                        {reason && <> · {reason}</>}
                       </>
                     }
                   >
-                    {t(result)} {bytes !== undefined && formatBytes(bytes)}
+                    {result} {bytes !== undefined && formatBytes(bytes)}
                   </Row>
                 ))}
                 {report.removed + report.kept + report.failed > report.entries.length && (
-                  <p>{t("Showing the first 100 results, prioritizing failures.")}</p>
+                  <p>Showing the first 100 results, prioritizing failures.</p>
                 )}
               </details>
             ),
         )}
         {reclaimable >= 1024 ** 3 && (
-          <Row id="reclaim" title={t("Unused database space")} description={formatBytes(reclaimable)}>
+          <Row id="reclaim" title="Unused database space" description={formatBytes(reclaimable)}>
             <button className="pref-action" onClick={() => diagnostics("storage")}>
-              {t("View storage")}
+              View storage
             </button>
           </Row>
         )}
@@ -193,12 +182,12 @@ export function Maintenance(props: Props) {
       {!!links.length && (
         <div className="pref-scope">
           <Select
-            label={t("Environment scope")}
+            label="Environment scope"
             value={selected}
             disabled={pending}
             options={[
-              ["*", t("All environments")],
-              ["", t("Local")],
+              ["*", "All environments"],
+              ["", "Local"],
               ...links.map((m) => [m.id, m.label] as const),
             ]}
             onChange={(value) => {
@@ -208,7 +197,7 @@ export function Maintenance(props: Props) {
           />
           {inspect && (
             <button className="pref-action" onClick={() => show(false)}>
-              {t("Back to Maintenance")}
+              Back to Maintenance
             </button>
           )}
         </div>
@@ -217,12 +206,12 @@ export function Maintenance(props: Props) {
         <p role="alert">
           {error}{" "}
           <button className="pref-action" onClick={scope.retry}>
-            {t("Retry")}
+            Retry
           </button>
         </p>
       )}
       {loading ? (
-        pending && <p role="status">{t("Loading…")}</p>
+        pending && <p role="status">Loading…</p>
       ) : inspect ? (
         <AppHealth
           key={selected}
@@ -232,12 +221,11 @@ export function Maintenance(props: Props) {
         />
       ) : (
         <>
-          {!writable && <p role="status">{t("This selection includes a read-only environment.")}</p>}
+          {!writable && <p role="status">This selection includes a read-only environment.</p>}
           {mixed && (
             <p role="status">
-              {t(
-                "Settings differ across environments. Local values are shown. Changes apply to all selected environments.",
-              )}
+              Settings differ across environments. Local values are shown. Changes apply to all selected
+              environments.
             </p>
           )}
           <div className="maintenance-fields" inert={!writable}>
@@ -258,7 +246,7 @@ export function Maintenance(props: Props) {
               className="pref-action"
               onClick={() => (selected && selected !== "*" ? show(true) : props.diagnostics())}
             >
-              {t("View diagnostics")}
+              View diagnostics
             </button>
           )}
         </>
@@ -272,36 +260,31 @@ function Fields({ controller, info, diagnostics, scope }: Props & { scope: Scope
   const destination = info.agentFeedback?.destination;
   const managed = isDecided(controller.stored.policy, "agentFeedback");
   const descriptions = {
-    off: t("Agents send no feedback."),
+    off: "Agents send no feedback.",
     "on-request": destination
-      ? t(
-          "When you ask, agents show you a short report about W Code and send it to {destination} if you approve.",
-          { destination },
-        )
-      : t(
-          "When you ask, agents show you a short report about W Code and save it in local diagnostics if you approve.",
-        ),
+      ? `When you ask, agents show you a short report about W Code and send it to ${destination} if you approve.`
+      : "When you ask, agents show you a short report about W Code and save it in local diagnostics if you approve.",
     auto: destination
-      ? t("Agents also report W Code problems they hit on their own to {destination}.", { destination })
-      : t("Agents also save reports about W Code problems they hit on their own in local diagnostics."),
+      ? `Agents also report W Code problems they hit on their own to ${destination}.`
+      : "Agents also save reports about W Code problems they hit on their own in local diagnostics.",
   };
   return (
     <>
-      <Group title={t("Updates")}>
+      <Group title="Updates">
         {info.updates && <FieldControl field={autoUpdate} controller={controller} scope="device" />}
         <FieldControl field={providerChecks} controller={controller} scope="device" />
         <FieldControl field={continueAfterRestart} controller={controller} scope="device" />
       </Group>
-      <Group title={t("Background activity")}>
+      <Group title="Background activity">
         <BackgroundActivity controller={controller} />
         <FieldControl field={keepAwake} controller={controller} scope="device" />
       </Group>
       <Cleanup {...{ controller, diagnostics, scope }} />
-      <Group title={t("Diagnostics")}>
+      <Group title="Diagnostics">
         {info.agentFeedback && (
           <Row
             id="agentFeedback"
-            title={t("Agent feedback")}
+            title="Agent feedback"
             description={
               <>
                 {descriptions[mode]}
@@ -310,10 +293,10 @@ function Fields({ controller, info, diagnostics, scope }: Props & { scope: Scope
             }
           >
             <Choice
-              title={t("Agent feedback")}
+              title="Agent feedback"
               value={mode}
               disabled={managed}
-              options={{ off: t("Off"), "on-request": t("When I ask"), auto: t("Automatic") }}
+              options={{ off: "Off", "on-request": "When I ask", auto: "Automatic" }}
               select={(v) => controller.write("device", { agentFeedback: v as typeof mode })}
             />
           </Row>
@@ -321,15 +304,15 @@ function Fields({ controller, info, diagnostics, scope }: Props & { scope: Scope
         {scope.writable && (
           <Row
             id="diagnostics"
-            title={t("Diagnostics")}
+            title="Diagnostics"
             description={
               scope.selected === "*"
-                ? t("Inspect processes, resource use, and logs on one environment at a time.")
-                : t("Inspect processes, resource use, and logs on this environment.")
+                ? "Inspect processes, resource use, and logs on one environment at a time."
+                : "Inspect processes, resource use, and logs on this environment."
             }
           >
             <button className="pref-action" onClick={() => diagnostics()}>
-              {t("View diagnostics")}
+              View diagnostics
             </button>
           </Row>
         )}
@@ -347,7 +330,7 @@ export function AgentReports() {
   }, []);
   if (!reports.length) return null;
   return (
-    <Group title={t("Agent feedback")}>
+    <Group title="Agent feedback">
       {reports.map(({ time, report }, i) => (
         <Row key={i} id={"feedback-" + i} title={dateTime(time)} description={report} />
       ))}

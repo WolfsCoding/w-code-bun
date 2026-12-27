@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { Plus, X } from "@w-code/icons";
 import { nestingFiles, nestingRules, nestingText, type NestingRule } from "@w-code/preferences/nesting";
-import { t } from "../i18n";
 import { TextInput } from "./Controls";
 
 const maxText = 4000;
@@ -23,11 +22,11 @@ export function NestingPatterns({
 
   function problem(index: number, next: NestingRule) {
     const isDraft = index === rules.length;
-    if (next.parent.includes(":")) return t("A file name cannot have a colon.");
-    if (!isDraft && !next.parent) return t("Enter a file name or pattern.");
-    if (!isDraft && !next.children.length) return t("Enter at least one file.");
+    if (next.parent.includes(":")) return "A file name cannot have a colon.";
+    if (!isDraft && !next.parent) return "Enter a file name or pattern.";
+    if (!isDraft && !next.children.length) return "Enter at least one file.";
     if (nestingText(rows.with(index, next)).length > maxText)
-      return t("The table is full. Shorten or remove a row first.");
+      return "The table is full. Shorten or remove a row first.";
   }
   function change(index: number, next: NestingRule) {
     if (index === rules.length) {
@@ -46,20 +45,20 @@ export function NestingPatterns({
         <thead>
           <tr>
             <td />
-            <th scope="col">{t("Parent file")}</th>
-            <th scope="col">{t("Nested files")}</th>
+            <th scope="col">Parent file</th>
+            <th scope="col">Nested files</th>
             <td />
           </tr>
         </thead>
         <tbody>
           {rows.map((rule, i) => {
-            const name = rule.parent || t("New pattern");
+            const name = rule.parent || "New pattern";
             return (
               <tr key={i} ref={i === rules.length ? focusFirst : undefined}>
                 <td>{i + 1}</td>
                 <td>
                   <TextInput
-                    label={t("Parent file")}
+                    label="Parent file"
                     placeholder="package.json"
                     value={rule.parent}
                     check={(parent) => problem(i, { ...rule, parent })}
@@ -68,7 +67,7 @@ export function NestingPatterns({
                 </td>
                 <td>
                   <TextInput
-                    label={t("Files nested under {name}", { name })}
+                    label={`Files nested under ${name}`}
                     placeholder="bun.lock, yarn.lock"
                     value={rule.children.join(", ")}
                     check={(text) => problem(i, { ...rule, children: nestingFiles(text) })}
@@ -76,11 +75,7 @@ export function NestingPatterns({
                   />
                 </td>
                 <td>
-                  <button
-                    aria-label={t("Remove {name}", { name })}
-                    data-tip={t("Remove")}
-                    onClick={() => remove(i)}
-                  >
+                  <button aria-label={`Remove ${name}`} data-tip="Remove" onClick={() => remove(i)}>
                     <X />
                   </button>
                 </td>
@@ -94,7 +89,7 @@ export function NestingPatterns({
               <td colSpan={4}>
                 <button onClick={() => setDraft({ parent: "", children: [] })}>
                   <Plus />
-                  <span>{t("Add pattern")}</span>
+                  <span>Add pattern</span>
                 </button>
               </td>
             </tr>

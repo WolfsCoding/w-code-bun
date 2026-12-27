@@ -26,7 +26,7 @@ const textNames = {
   guide: "Review guides",
   branch: "Branch names",
 };
-const exact = (tokens: number) => tokens.toLocaleString() + " tokens";
+const exact = (tokens: number) => tokens.toLocaleString("en-US") + " tokens";
 const money = ({ cost, unpriced }: Row) => (unpriced > 0 && !cost ? "Unpriced" : formatUsd(cost));
 
 function ShareBar({
@@ -369,7 +369,7 @@ export function TokensTab({
                 {summary.texts.map((text) => (
                   <tr key={text.kind}>
                     <td className="us-wide">
-                      {textNames[text.kind]} ({text.count.toLocaleString()})
+                      {textNames[text.kind]} ({text.count.toLocaleString("en-US")})
                     </td>
                     {figures(text)}
                   </tr>

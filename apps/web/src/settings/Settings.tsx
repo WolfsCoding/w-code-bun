@@ -13,7 +13,6 @@ import {
   type Preferences,
 } from "@w-code/preferences";
 import { backgroundKeys } from "@w-code/preferences/background";
-import { t } from "../i18n";
 import type { Info, State, Thread } from "@w-code/contracts";
 import type { ProjectActions } from "../app/workspace";
 import { PolicyBanner } from "../policy/Managed";
@@ -133,15 +132,15 @@ export function Settings({
   const changed = restorable.filter((key) => !sameValue(device[key], base[key]));
   const changedTitles = [
     ...(changed.some((key) => ["mode", "lightTheme", "darkTheme"].includes(key))
-      ? [t("Colors & themes")]
+      ? ["Colors & themes"]
       : []),
-    ...(changed.some(key => key === "backgroundProfile" || backgroundKeys.some(id => id === key && id !== "providerCheckSeconds")) ? [t("Background activity")] : []),
-    ...(changed.includes("logsAfterDays") ? [t("Delete old rotated logs")] : []),
-    ...(changed.includes("browserArtifactsAfterDays") ? [t("Delete old browser artifacts")] : []),
-    ...(changed.includes("agentFeedback") ? [t("Agent feedback")] : []),
+    ...(changed.some(key => key === "backgroundProfile" || backgroundKeys.some(id => id === key && id !== "providerCheckSeconds")) ? ["Background activity"] : []),
+    ...(changed.includes("logsAfterDays") ? ["Delete old rotated logs"] : []),
+    ...(changed.includes("browserArtifactsAfterDays") ? ["Delete old browser artifacts"] : []),
+    ...(changed.includes("agentFeedback") ? ["Agent feedback"] : []),
     ...allFields
       .filter((field) => fieldKeys(field).some((key) => changed.includes(key)))
-      .map((field) => t(field.title)),
+      .map((field) => field.title),
   ];
   function close() {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
@@ -223,7 +222,7 @@ export function Settings({
     <dialog
       ref={dialog}
       className="pref-modal"
-      aria-label={t("Settings")}
+      aria-label="Settings"
       onCancel={(e) => {
         e.preventDefault();
         if (!confirm) close();
@@ -253,28 +252,28 @@ export function Settings({
         <Navigation page={page === "Diagnostics" ? "Maintenance" : page} context={context} go={go} />
         <div className="pref-main">
           <div className="pref-header">
-            <div className="pref-crumb" aria-label={t("Settings breadcrumb")}>
-              <span>{t("Settings")}</span>/
-              {page === "Diagnostics" && <><button onClick={() => go("Maintenance")}>{t("Maintenance")}</button>/</>}
-              {target.legal && <><button onClick={() => go("About")}>{t("About")}</button>/</>}
-              <strong className="clip">{t(target.legal ?? page)}</strong>
+            <div className="pref-crumb" aria-label="Settings breadcrumb">
+              <span>Settings</span>/
+              {page === "Diagnostics" && <><button onClick={() => go("Maintenance")}>Maintenance</button>/</>}
+              {target.legal && <><button onClick={() => go("About")}>About</button>/</>}
+              <strong className="clip">{(target.legal ?? page)}</strong>
             </div>
             {page === "General" && (
               <button
                 disabled={!changed.length}
-                aria-label={t("Restore defaults")}
+                aria-label="Restore defaults"
                 onClick={() => setConfirm(true)}
               >
                 <Undo2 />
-                <span>{t("Restore defaults")}</span>
+                <span>Restore defaults</span>
               </button>
             )}
-            <button data-tip aria-label={t("Close")} aria-keyshortcuts="Escape" onClick={close}>
+            <button data-tip aria-label="Close" aria-keyshortcuts="Escape" onClick={close}>
               <X />
             </button>
           </div>
           {controller.failure && <p role="alert">{controller.failure}</p>}
-          <div className="scroll pref-scroll" ref={content} aria-label={t("Settings content")}>
+          <div className="scroll pref-scroll" ref={content} aria-label="Settings content">
             <div className="pref-page" data-page={page} key={page + (page === "Archive" ? "" : selected) + sectionKey}>
               {page === "General" && <PolicyBanner />}
               {page === "Archive" ? (
@@ -288,13 +287,13 @@ export function Settings({
               ) : showScope && page!=="Devices" && page!=="Scheduled tasks" && <ScopeBar {...scopeBar} />}
               {page === "Appearance" && (
                 <section className="pref-colors">
-                  <h2 className="pref-hidden">{t("Colors & themes")}</h2>
+                  <h2 className="pref-hidden">{"Colors & themes"}</h2>
                   <Appearance controller={controller} desktop={info.desktop} />
                 </section>
               )}
               {page === "SnapShots" && snapShotProblem && <p role="alert">{snapShotProblem}</p>}
               {page === "SnapShots" && !info.snapShots && (
-                <p>{t("SnapShots are available in the W Code desktop app on Windows.")}</p>
+                <p>SnapShots are available in the W Code desktop app on Windows.</p>
               )}
               {page === "Devices" && (
                 <DeviceEnvironments
@@ -330,7 +329,7 @@ export function Settings({
                           target={target.id}
                         />
                       )}
-                      <Group title={t(title)} hideTitle={hideTitle}>
+                      <Group title={title} hideTitle={hideTitle}>
                         {page === "Source control & issues" &&
                           title === "Repositories" &&
                           selected === "project" && (
@@ -368,8 +367,8 @@ export function Settings({
               )}
               {page === "Workflows" && !device.workflowsEnabled && (
                 <section id="pref-workflows">
-                  <p>{t("Turn on Workflows in Labs to start or resume runs.")}</p>
-                  <button className="pref-action" onClick={() => go("Labs", "workflowsEnabled")}>{t("Settings → Labs")}</button>
+                  <p>Turn on Workflows in Labs to start or resume runs.</p>
+                  <button className="pref-action" onClick={() => go("Labs", "workflowsEnabled")}>Settings → Labs</button>
                 </section>
               )}
               {(page === "Scheduled tasks" || (page === "Workflows" && device.workflowsEnabled)) && (
@@ -413,19 +412,16 @@ export function Settings({
       </div>
       {confirm && (
         <div className="pref-confirm">
-          <div role="alertdialog" aria-modal="true" aria-label={t("Restore defaults")}>
+          <div role="alertdialog" aria-modal="true" aria-label="Restore defaults">
             <div className="wc-confirm-copy">
-              <h2>{t("Restore defaults?")}</h2>
+              <h2>Restore defaults?</h2>
               <p>
-                {t(
-                  "This resets {list}. Your project overrides, new thread defaults and hotkeys stay the same.",
-                  { list: changedTitles.join(", ") },
-                )}
+                {`This resets ${changedTitles.join(", ")}. Your project overrides, new thread defaults and hotkeys stay the same.`}
               </p>
             </div>
             <DialogActions>
               <DialogButton autoFocus onClick={() => setConfirm(false)}>
-                {t("Cancel")}
+                Cancel
               </DialogButton>
               <DialogButton
                 variant="primary"
@@ -439,7 +435,7 @@ export function Settings({
                   setConfirm(false);
                 }}
               >
-                {t("Restore defaults")}
+                Restore defaults
               </DialogButton>
             </DialogActions>
           </div>

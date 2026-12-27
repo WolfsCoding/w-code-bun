@@ -11,7 +11,6 @@ import { fakeProgram } from "@w-code/agents/fixtures/program";
 import { fakeSource, withoutClis } from "@w-code/agents/fixtures/source";
 import { startHost } from "@w-code/server";
 import { fixture } from "@w-code/testing/fixture";
-import { choose } from "@w-code/testing/ui";
 import { repoPath } from "@w-code/testing/repo";
 
 const profile = await realpath(await mkdtemp(join(tmpdir(), "wcb-setup-demo-")));
@@ -34,6 +33,7 @@ const shots = process.env.WCB_SETUP_SHOTS;
 if (shots) await mkdir(shots, { recursive: true });
 try {
   const context = await browser.newContext({
+    locale: "de-DE",
     viewport: { width: 1450, height: 900 },
     colorScheme: "dark",
     permissions: ["clipboard-read", "clipboard-write"],
@@ -132,18 +132,16 @@ try {
   await settings.getByRole("button", { name: "About", exact: true }).click();
   await settings.locator("#pref-setup").getByRole("button", { name: "Open" }).click();
   await agent("Codex").waitFor();
-  await choose(setup.getByRole("combobox", { name: "Language" }), "de");
-  await page.locator("html[lang=de]").waitFor();
-  await page.locator(".setup h1").getByText("Alles bereit.").waitFor();
-  await shot("setup-german");
+  await setup.getByRole("heading", { name: /You’re set/ }).waitFor();
+  assert.equal(await setup.getByRole("combobox", { name: "Language" }).count(), 0);
   await page.locator(".setup footer button").click();
 
-  // The language and the finished setup are remembered.
+  // Setup stays finished and the workbench stays in English after a restart.
   await host.close();
   host = startHost(options);
   await page.goto(host.url);
   await page.locator(".titlebar, header").first().waitFor();
-  await page.locator("html[lang=de]").waitFor();
+  await page.locator("html[lang=en]").waitFor();
   assert.equal(await page.locator(".setup").count(), 0);
 
   // A profile from before the setup page opens on its projects.

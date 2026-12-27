@@ -83,6 +83,17 @@ test.each([
   expect(() => parsePolicy(policy(value))).toThrow(reason);
 });
 
+test("old language choices are ignored without losing other preferences or policy locks", () => {
+  using db = new Database(":memory:");
+  const fontSize = { value: 16, locked: true };
+  const old = parsePolicy(policy({ settings: { language: { value: "de", locked: true }, fontSize } }));
+  expect(old.settings).toEqual({ fontSize });
+  const prefs = preferenceStore(db, (root) => root, undefined, old);
+  db.run("INSERT INTO preferences VALUES (?, ?)", ["device", JSON.stringify({ language: "fr", fontSize: 20 })]);
+  expect(prefs.read().device).toEqual({ fontSize: 20 });
+  expect(resolvePreferences(prefs.read()).fontSize).toBe(16);
+});
+
 const managed = parsePolicy(
   policy({
     settings: {

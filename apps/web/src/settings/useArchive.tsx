@@ -3,7 +3,6 @@ import type { Info, Methods, Thread } from "@w-code/contracts";
 import type { Preferences } from "@w-code/preferences";
 import { Layers, Monitor, Server } from "@w-code/icons";
 import { call } from "../app/api";
-import { t } from "../i18n";
 import { groupKeys, groupProjects } from "../projects/order";
 import { tileText } from "../projects/model";
 import { useRemotes } from "../projects/useRemotes";
@@ -50,7 +49,7 @@ function useSources(linked: boolean, hidden: string) {
       const next: Source[] = machines
         .filter((m) => !m.disabled && m.link && m.link !== "off")
         .map((m) => ({ id: m.id, label: m.alias || m.label, readOnly: m.link === "read" }));
-      if (hidden) next.unshift({ id: "", label: t("Local"), readOnly: false });
+      if (hidden) next.unshift({ id: "", label: "Local", readOnly: false });
       if (!active) return;
       set(next);
       await Promise.all(next.map((source) => refresh(source.id)));
@@ -70,7 +69,7 @@ function useSources(linked: boolean, hidden: string) {
     const ok = await (machine
       ? call("editArchivedThread", original, id, action, machine)
       : call("editArchivedThread", original, id, action));
-    if (!ok) throw Error(t("Archived thread action failed"));
+    if (!ok) throw Error("Archived thread action failed");
     set((list) =>
       list.map((source) =>
         source.id === machine && source.data
@@ -163,7 +162,7 @@ export function useArchive(
   add(
     threads.filter((thread) => thread.archivedAt && !thread.side),
     "",
-    t("Local"),
+    "Local",
     !!info.remote?.scopes && !info.remote.scopes.includes("operate"),
     false,
   );
@@ -189,11 +188,11 @@ export function useArchive(
         checkout,
         machine: (
           <Select
-            label={t("Environment scope")}
+            label="Environment scope"
             value={environment}
             options={[
-              ["*", t("All environments"), <Layers />],
-              ["", t("Local"), <Monitor />],
+              ["*", "All environments", <Layers />],
+              ["", "Local", <Monitor />],
               ...machines.map((source) => [source.id, source.label, <Server />] as const),
             ]}
             onChange={select}

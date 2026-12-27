@@ -8,7 +8,6 @@ import {
   customized,
   type Profile,
 } from "@w-code/preferences/background";
-import { t } from "../i18n";
 import { ManagedBy } from "../policy/Managed";
 import { DialogActions, DialogButton, Modal } from "../ui/dialogs";
 import { Switch } from "../ui/Switch";
@@ -78,7 +77,7 @@ function Interval({
   return (
     <>
       <button
-        aria-label={t("Decrease {label}", { label })}
+        aria-label={`Decrease ${label}`}
         disabled={amount <= min}
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => commit(amount - step)}
@@ -88,7 +87,7 @@ function Interval({
       <input
         role="spinbutton"
         inputMode="numeric"
-        aria-label={t("{label} in seconds", { label })}
+        aria-label={`${label} in seconds`}
         aria-valuemin={min}
         aria-valuemax={max}
         aria-valuenow={amount}
@@ -109,9 +108,9 @@ function Interval({
           }
         }}
       />
-      <span>{t(amount === 1 ? "second" : "seconds")}</span>
+      <span>{amount === 1 ? "second" : "seconds"}</span>
       <button
-        aria-label={t("Increase {label}", { label })}
+        aria-label={`Increase ${label}`}
         disabled={amount >= max}
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => commit(amount + step)}
@@ -131,14 +130,14 @@ export function BackgroundActivity({ controller }: { controller: SettingsControl
   const custom = customized(prefs).length > 0;
   const managed = isDecided(policy, "backgroundProfile");
   const names = {
-    balanced: t("Balanced"),
-    performance: t("Performance"),
-    "battery-saver": t("Battery saver"),
+    balanced: "Balanced",
+    performance: "Performance",
+    "battery-saver": "Battery saver",
   };
   const descriptions = {
-    balanced: t("Pauses probes for idle clients, locked hosts, or low power mode."),
-    performance: t("Allows scoped background probes while any subscribed client remains connected."),
-    "battery-saver": t("Also pauses background probes when the host or client is on battery."),
+    balanced: "Pauses probes for idle clients, locked hosts, or low power mode.",
+    performance: "Allows scoped background probes while any subscribed client remains connected.",
+    "battery-saver": "Also pauses background probes when the host or client is on battery.",
   };
   const reset = () =>
     controller.write(
@@ -148,13 +147,12 @@ export function BackgroundActivity({ controller }: { controller: SettingsControl
   const changed =
     profile !== base.backgroundProfile || backgroundKeys.some((key) => prefs[key] !== base[key]);
   const close = () => setOpen(false);
-  const hint = t(
-    "This shared policy gates background work such as Git refreshes and provider health probes after their individual intervals elapse.",
-  );
+  const hint =
+    "This shared policy gates background work such as Git refreshes and provider health probes after their individual intervals elapse.";
   return (
     <Row
       id="backgroundProfile"
-      title={t("Background activity")}
+      title="Background activity"
       mark={
         <span tabIndex={0} data-tip={hint} aria-label={hint} className="maintenance-hint">
           <Info />
@@ -162,18 +160,16 @@ export function BackgroundActivity({ controller }: { controller: SettingsControl
       }
       description={
         <>
-          {custom
-            ? t("Uses custom intervals. Shared policy: {profile}.", { profile: names[profile] })
-            : descriptions[profile]}
+          {custom ? `Uses custom intervals. Shared policy: ${names[profile]}.` : descriptions[profile]}
           {managed && <ManagedBy policy={policy!} />}
         </>
       }
       reset={changed && !managed ? reset : undefined}
     >
       <Choice
-        title={t("Background activity")}
+        title="Background activity"
         value={custom ? "advanced" : profile}
-        options={{ ...names, advanced: t("Advanced") }}
+        options={{ ...names, advanced: "Advanced" }}
         disabled={managed}
         select={(key) =>
           key === "advanced"
@@ -184,30 +180,28 @@ export function BackgroundActivity({ controller }: { controller: SettingsControl
       {custom && (
         <button
           className="pref-action"
-          aria-label={t("Configure advanced background activity")}
-          data-tip={t("Configure background activity")}
+          aria-label="Configure advanced background activity"
+          data-tip="Configure background activity"
           onClick={() => setOpen(true)}
         >
           <Settings />
         </button>
       )}
       {open && (
-        <Modal label={t("Background Activity")} className="maintenance-advanced" close={close}>
+        <Modal label="Background Activity" className="maintenance-advanced" close={close}>
           <div className="wc-confirm-copy">
-            <h2>{t("Background Activity")}</h2>
-            <p>{t("Tune the shared power policy and the background intervals that feed it.")}</p>
+            <h2>Background Activity</h2>
+            <p>Tune the shared power policy and the background intervals that feed it.</p>
           </div>
           <div className="scroll maintenance-options">
             <div className="pref-group">
               <Row
                 id="sharedPolicy"
-                title={t("Shared policy")}
-                description={t(
-                  "Controls whether background work may run after a subscribed interval fires.",
-                )}
+                title="Shared policy"
+                description="Controls whether background work may run after a subscribed interval fires."
               >
                 <Choice
-                  title={t("Shared background policy")}
+                  title="Shared background policy"
                   value={profile}
                   options={names}
                   disabled={managed}
@@ -221,9 +215,9 @@ export function BackgroundActivity({ controller }: { controller: SettingsControl
                 const value = prefs[id];
                 const save = (n: number) => controller.write("device", { [id]: n });
                 return (
-                  <Row key={id} id={id} title={t(title)} description={t(description)}>
+                  <Row key={id} id={id} title={title} description={description}>
                     <fieldset disabled={isDecided(policy, id)} className="maintenance-seconds">
-                      <Interval label={t(label)} {...{ value, min, max, step, save }} />
+                      <Interval label={label} {...{ value, min, max, step, save }} />
                     </fieldset>
                   </Row>
                 );
@@ -231,9 +225,9 @@ export function BackgroundActivity({ controller }: { controller: SettingsControl
               <div className="maintenance-pauses">
                 {pauses.map(([id, label]) => (
                   <label key={id}>
-                    {t(label)}
+                    {label}
                     <Switch
-                      label={t(label)}
+                      label={label}
                       checked={prefs[id]}
                       disabled={isDecided(policy, id)}
                       onChange={(v) => controller.write("device", { [id]: v })}
@@ -244,9 +238,9 @@ export function BackgroundActivity({ controller }: { controller: SettingsControl
             </div>
           </div>
           <DialogActions>
-            <DialogButton onClick={reset}>{t("Reset all")}</DialogButton>
+            <DialogButton onClick={reset}>Reset all</DialogButton>
             <DialogButton variant="primary" onClick={close}>
-              {t("Done")}
+              Done
             </DialogButton>
           </DialogActions>
         </Modal>

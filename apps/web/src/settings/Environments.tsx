@@ -13,7 +13,6 @@ import { useMachines } from "../connect/Machines";
 import { Switch } from "../ui/Switch";
 import { Segments } from "../ui/Segments";
 import { ConfirmDialog } from "../ui/dialogs";
-import { t } from "../i18n";
 import { canLinkFrom, PeerLinks } from "./PeerLinks";
 import { Group, Row } from "./Controls";
 import { accessLabels, AddEnvironmentDialog, type Adding, type Directory } from "./AddEnvironment";
@@ -24,30 +23,28 @@ import "./environments.css";
 function LocalEnvironment({ enabled }: { enabled: boolean }) {
   const [confirm, ask] = useState(false);
   return (
-    <Group title={t("This app")}>
+    <Group title="This app">
       <Row
         id="local"
-        title={t("Local environment")}
+        title="Local environment"
         description={
           enabled
-            ? t("Run agents on this computer. Turn off to use W Code only with remote environments.")
-            : t("Turned off. Agents only run in remote environments.")
+            ? "Run agents on this computer. Turn off to use W Code only with remote environments."
+            : "Turned off. Agents only run in remote environments."
         }
       >
-        <Switch label={t("Local environment")} checked={enabled} onChange={() => ask(true)} />
+        <Switch label="Local environment" checked={enabled} onChange={() => ask(true)} />
       </Row>
       {confirm && (
         <ConfirmDialog
           close={() => ask(false)}
           dialog={{
-            title: enabled ? t("Turn off local environment?") : t("Turn on local environment?"),
+            title: enabled ? "Turn off local environment?" : "Turn on local environment?",
             description: enabled
-              ? t(
-                  "W Code will restart without running a server on this computer. Any agents and terminals running here will stop, and other devices will no longer be able to connect to this computer. Your projects, history, and remote environments are unaffected.",
-                )
-              : t("W Code will restart and start running a server on this computer again."),
+              ? "W Code will restart without running a server on this computer. Any agents and terminals running here will stop, and other devices will no longer be able to connect to this computer. Your projects, history, and remote environments are unaffected."
+              : "W Code will restart and start running a server on this computer again.",
             destructive: enabled,
-            confirmLabel: enabled ? t("Restart and turn off") : t("Restart and turn on"),
+            confirmLabel: enabled ? "Restart and turn off" : "Restart and turn on",
             onConfirm: () => call("localEnvironment", !enabled),
           }}
         />
@@ -73,7 +70,7 @@ function Routing({
   const [open, toggle] = useState(target === id);
   const { act, busy, data } = directory;
   const rows: (MachinePreferences & { id: string; label: string; detail: string })[] = [
-    ...(local ? [{ ...data?.local, id: "", label: local, detail: t("Local") }] : []),
+    ...(local ? [{ ...data?.local, id: "", label: local, detail: "Local" }] : []),
     ...(data?.machines.filter((m) => !m.disabled).map((m) => ({ ...m, detail: routeName(m) })) ?? []),
   ].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned));
   if (rows.length < 2) return null;
@@ -83,8 +80,8 @@ function Routing({
       if (balance)
         return m.weight === undefined || m.weight === 50
           ? ""
-          : m.label + " " + t(weights[m.weight]).toLowerCase();
-      return !m.pulls || m.pulls === "off" ? "" : m.label + " " + t(permissions[m.pulls]).toLowerCase();
+          : m.label + " " + weights[m.weight].toLowerCase();
+      return !m.pulls || m.pulls === "off" ? "" : m.label + " " + permissions[m.pulls].toLowerCase();
     })
     .filter(Boolean)
     .join(" · ");
@@ -93,12 +90,12 @@ function Routing({
       <div className="wc-row">
         <button aria-expanded={open} onClick={() => toggle(!open)}>
           <ChevronRight className={open ? "env-rotated" : ""} />
-          <strong>{balance ? t("Load balancing") : t("Pull request sharing")}</strong>
-          <small>{balance && enabled ? summary : balance ? t("Off") : summary || t("Off")}</small>
+          <strong>{balance ? "Load balancing" : "Pull request sharing"}</strong>
+          <small>{balance && enabled ? summary : balance ? "Off" : summary || "Off"}</small>
         </button>
         {balance && (
           <Switch
-            label={t("Automatically balance load")}
+            label="Automatically balance load"
             checked={enabled}
             disabled={busy}
             onChange={async (enabled) => {
@@ -112,12 +109,8 @@ function Routing({
         <>
           <p className="wc-hint">
             {balance
-              ? t(
-                  "New threads in shared projects start on the machine with the most free CPU and memory, weighted by each machine's preference.",
-                )
-              : t(
-                  "Machines you trust here can read PR data through each other's source control access. Enable both machines. Read and act may use broader permissions than the machine that owns them. This applies only to this device.",
-                )}
+              ? "New threads in shared projects start on the machine with the most free CPU and memory, weighted by each machine's preference."
+              : "Machines you trust here can read PR data through each other's source control access. Enable both machines. Read and act may use broader permissions than the machine that owns them. This applies only to this device."}
           </p>
           {rows.map((m) => (
             <div key={m.id} className="wc-row">
@@ -139,7 +132,7 @@ function Routing({
                   void act({ type: "settings", id: m.id, patch });
                 }}
                 options={(balance ? Object.entries(weights).reverse() : Object.entries(permissions)).map(
-                  ([key, title]) => [key, t(title)] as const,
+                  ([key, title]) => [key, title] as const,
                 )}
               />
             </div>
@@ -260,10 +253,10 @@ export function EnvironmentsPage({ info, target, access, remoteOnly = false }: P
               {node.label}
             </>
           }
-          detail={t("W Connect · Not added")}
+          detail="W Connect · Not added"
         >
           <button className="wc-action" onClick={() => add({ label: node.label })}>
-            {t("Add environment")}
+            Add environment
           </button>
         </ConnectionRow>
       );
@@ -275,13 +268,13 @@ export function EnvironmentsPage({ info, target, access, remoteOnly = false }: P
       <ConnectionRow
         title={m.label}
         detail={
-          t(accessLabels[m.link as keyof typeof accessLabels]) +
+          accessLabels[m.link as keyof typeof accessLabels] +
           " · " +
-          (m.connected ? t("Reachable") : t("Not connected"))
+          (m.connected ? "Reachable" : "Not connected")
         }
       >
         <button className="wc-danger" disabled={busy} onClick={() => remove(m)}>
-          {t("Forget")}
+          Forget
         </button>
       </ConnectionRow>
       {!m.disabled && <LinkedThreads machine={m} />}
@@ -294,14 +287,14 @@ export function EnvironmentsPage({ info, target, access, remoteOnly = false }: P
       <div className="wc-connect env-page">
         <section id="pref-remote-environments" tabIndex={-1}>
           <h2>
-            {t("Environments")}
+            Environments
             {wide && (!remoteOnly || saved.length > 0) && (
               <Segments
-                label={t("Show environments as")}
+                label="Show environments as"
                 value={view}
                 options={[
-                  ["map", t("Map")],
-                  ["list", t("List")],
+                  ["map", "Map"],
+                  ["list", "List"],
                 ]}
                 onChange={pick}
               />
@@ -309,7 +302,7 @@ export function EnvironmentsPage({ info, target, access, remoteOnly = false }: P
             {available && (
               <button className="wc-add" onClick={() => add({})}>
                 <Plus />
-                {t("Add environment")}
+                Add environment
               </button>
             )}
           </h2>
@@ -345,20 +338,18 @@ export function EnvironmentsPage({ info, target, access, remoteOnly = false }: P
               listed.map((m, i) => (
                 <Fragment key={m.id}>
                   {listed[0].pinned && (!i || (!m.pinned && listed[i - 1].pinned)) && (
-                    <p className="wc-hint env-divider">
-                      {m.pinned ? t("Pinned") : t("Other environments")}
-                    </p>
+                    <p className="wc-hint env-divider">{m.pinned ? "Pinned" : "Other environments"}</p>
                   )}
                   {row(m)}
                 </Fragment>
               ))
             ) : (
               <ConnectionRow
-                title={t("No saved remote environments")}
+                title="No saved remote environments"
                 detail={
                   available
-                    ? t("Add an environment to use projects, threads and agents on another machine.")
-                    : t("Manage environments in the W Code window on this computer.")
+                    ? "Add an environment to use projects, threads and agents on another machine."
+                    : "Manage environments in the W Code window on this computer."
                 }
               />
             )}
@@ -367,11 +358,11 @@ export function EnvironmentsPage({ info, target, access, remoteOnly = false }: P
         {!map && local && available && (
           <section id="pref-linked-environments" tabIndex={-1}>
             <h2>
-              {t("Linked environments")}
+              Linked environments
               {sources.length > 0 && " · " + local}
               <button className="wc-add" onClick={() => addLink()}>
                 <Plus />
-                {t("Link an environment")}
+                Link an environment
               </button>
             </h2>
             <div className="wc-rows">
@@ -379,20 +370,18 @@ export function EnvironmentsPage({ info, target, access, remoteOnly = false }: P
               {links.map(row)}
               {!links.length && !linked.length && (
                 <ConnectionRow
-                  title={t("No linked environments")}
-                  detail={t(
-                    "Link another machine running W Code, such as a VPS, so agents here can launch and drive threads there.",
-                  )}
+                  title="No linked environments"
+                  detail="Link another machine running W Code, such as a VPS, so agents here can launch and drive threads there."
                 />
               )}
               {snapshot.nearby.map((w) => (
                 <ConnectionRow
                   key={w.id}
                   title={w.label}
-                  detail={t("Request read-only access to the active job count.")}
+                  detail="Request read-only access to the active job count."
                 >
                   <button className="wc-action" onClick={() => run({ type: "request", id: w.id })}>
-                    {t("Request access")}
+                    Request access
                   </button>
                 </ConnectionRow>
               ))}
@@ -405,11 +394,10 @@ export function EnvironmentsPage({ info, target, access, remoteOnly = false }: P
           <ConfirmDialog
             close={() => remove(undefined)}
             dialog={{
-              title: t("Forget {name}?", { name: forget.label }),
-              description: t(
+              title: `Forget ${forget.label}?`,
+              description:
                 "Agents here will lose access through this link. The saved environment and its routes will remain.",
-              ),
-              confirmLabel: t("Forget"),
+              confirmLabel: "Forget",
               destructive: true,
               onConfirm: () => act({ type: "settings", id: forget.id, patch: { link: "off" } }),
             }}
@@ -418,9 +406,9 @@ export function EnvironmentsPage({ info, target, access, remoteOnly = false }: P
         {snapshot.routes
           .filter((id) => !runtimes.some((m) => m.route === id))
           .map((id) => (
-            <ConnectionRow key={id} title={id} detail={t("Public runtime status only")}>
+            <ConnectionRow key={id} title={id} detail="Public runtime status only">
               <button className="wc-action" onClick={() => run({ type: "add", id })}>
-                {t("Add")}
+                Add
               </button>
             </ConnectionRow>
           ))}

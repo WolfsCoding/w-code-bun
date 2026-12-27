@@ -150,7 +150,7 @@ function Form({ phone, session, view, id, list, task }: FormProps) {
       )}
       {kind === "weekly" && (
         <Box style={styles.days}>
-          {weekdays().map((name, i) => (
+          {weekdays.map((name, i) => (
             <Button
               key={name}
               kind={draft.days.includes(i) ? "main" : "plain"}

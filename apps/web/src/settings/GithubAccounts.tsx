@@ -3,7 +3,6 @@ import { useRemotes } from "../projects/useRemotes";
 import { useState, useEffect } from "react";
 import type { GitHubHost } from "@w-code/github/accounts";
 import { call } from "../app/api";
-import { t } from "../i18n";
 import { Switch } from "../ui/Switch";
 import { TextField } from "../ui/TextField";
 import { Choice, Row } from "./Controls";
@@ -14,8 +13,8 @@ export function Masked({ value }: { value: string }) {
     <button
       type="button"
       className="sc-mask-value"
-      data-tip={t(visible ? "Click to hide account" : "Click to reveal account")}
-      aria-label={t("Toggle source control account visibility")}
+      data-tip={visible ? "Click to hide account" : "Click to reveal account"}
+      aria-label="Toggle source control account visibility"
       aria-pressed={visible}
       onClick={() => show(!visible)}
     >
@@ -39,7 +38,7 @@ function Host({ item, save }: { item: GitHubHost; save: (work: Promise<GitHubHos
         <strong>{host}</strong>
         {available && (
           <button type="button" className="pref-action" onClick={() => show(!reveal)}>
-            {t(reveal ? "Hide GitHub accounts" : "Reveal GitHub accounts")}
+            {reveal ? "Hide GitHub accounts" : "Reveal GitHub accounts"}
           </button>
         )}
         {saved && (
@@ -49,7 +48,7 @@ function Host({ item, save }: { item: GitHubHost; save: (work: Promise<GitHubHos
             aria-label={"Remove GitHub token for " + host}
             onClick={() => save(call("githubToken", host, null))}
           >
-            {t("Remove")}
+            Remove
           </button>
         )}
         <Switch
@@ -65,14 +64,14 @@ function Host({ item, save }: { item: GitHubHost; save: (work: Promise<GitHubHos
       ) : available ? (
         <>
           <div className="sc-line">
-            <span>{t("Default account")}</span>
+            <span>Default account</span>
             <Choice
               title={"GitHub account for " + host}
               value={chosen ?? ""}
               options={{
-                "": t("Use active login") + (active ? " (" + choices[active] + ")" : ""),
+                "": "Use active login" + (active ? " (" + choices[active] + ")" : ""),
                 ...choices,
-                ...(chosen && !accounts.includes(chosen) ? { [chosen]: t("Signed out") } : {}),
+                ...(chosen && !accounts.includes(chosen) ? { [chosen]: "Signed out" } : {}),
               }}
               select={(login) => save(call("useGithubAccount", host, login || null))}
             />
@@ -92,7 +91,7 @@ function Host({ item, save }: { item: GitHubHost; save: (work: Promise<GitHubHos
                 aria-label={"Remove override for " + repo}
                 onClick={() => save(call("configureGithub", host, !disabled, repo))}
               >
-                {t("Remove")}
+                Remove
               </button>
             </div>
           ))}
@@ -119,12 +118,12 @@ function Host({ item, save }: { item: GitHubHost; save: (work: Promise<GitHubHos
                 }}
               />
               <button type="button" onClick={() => add(false)}>
-                {t("Cancel")}
+                Cancel
               </button>
             </div>
           ) : (
             <button className="pref-action" type="button" onClick={() => add(true)}>
-              {t("Add override")}
+              Add override
             </button>
           )}
         </>
@@ -174,11 +173,11 @@ function AppSignIn({ changed }: { changed: () => void }) {
       {pending ? (
         <div className="sc-line">
           <a href="https://github.com/login/device" target="_blank" rel="noopener noreferrer">
-            {t("Open GitHub and enter this code")} ↗
+            Open GitHub and enter this code ↗
           </a>
           <code>{pending.code}</code>
           <button className="pref-action" type="button" onClick={() => start(undefined)}>
-            {t("Cancel")}
+            Cancel
           </button>
         </div>
       ) : (
@@ -194,7 +193,7 @@ function AppSignIn({ changed }: { changed: () => void }) {
               .finally(() => wait(false));
           }}
         >
-          {t("Sign in with GitHub")}
+          Sign in with GitHub
         </button>
       )}
       {error && <p role="alert">{error}</p>}
@@ -252,13 +251,13 @@ export function GithubAccounts({
               target="_blank"
               rel="noopener noreferrer"
             >
-              {t("Create a token")} ↗
+              Create a token ↗
             </a>
           )}
         </p>
         <div className="sc-inputs">
           <label>
-            {t("Host")}
+            Host
             <TextField
               autoComplete="off"
               spellCheck={false}
@@ -267,7 +266,7 @@ export function GithubAccounts({
             />
           </label>
           <label>
-            {t("Token")}
+            Token
             <TextField
               aria-label="GitHub token"
               type="password"
@@ -289,7 +288,7 @@ export function GithubAccounts({
               : "No token saved; the server uses GH_TOKEN or the gh login."}
           </p>
           <button type="submit" className="pref-action" disabled={!safe || !token.trim()}>
-            {t("Save")}
+            Save
           </button>
         </div>
       </form>
@@ -336,17 +335,17 @@ export function ProjectGithubAccount({ projects }: { projects: readonly Project[
   return (
     <Row
       id="projectGithub"
-      title={t("GitHub account")}
-      description={t("Choose which GitHub account to use for {repository}.", { repository: name })}
+      title="GitHub account"
+      description={`Choose which GitHub account to use for ${name}.`}
       below={error ? <p role="alert">{error}</p> : undefined}
     >
       <button className="pref-action" onClick={() => show(!reveal)}>
-        {t(reveal ? "Hide GitHub accounts" : "Reveal GitHub accounts")}
+        {reveal ? "Hide GitHub accounts" : "Reveal GitHub accounts"}
       </button>
       <Choice
-        title={t("GitHub account")}
+        title="GitHub account"
         disabled={busy}
-        options={{ "": t("Use default"), ...choices }}
+        options={{ "": "Use default", ...choices }}
         value={item.overrides?.[name] ?? ""}
         select={(login) => {
           setBusy(true);

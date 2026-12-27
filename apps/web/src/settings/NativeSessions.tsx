@@ -10,7 +10,6 @@ import { call } from "../app/api";
 import { createThread } from "../app/state";
 import { readCli } from "../agents/probes";
 import { forgetModels } from "../chat/useModels";
-import { t } from "../i18n";
 import { Button } from "../ui/Button";
 import { Select } from "../ui/Select";
 import { TextField } from "../ui/TextField";
@@ -98,7 +97,7 @@ function Management({
     } catch (error) {
       report(
         action.kind === "set"
-          ? t("Could not configure the provider. Check the URL and headers.")
+          ? "Could not configure the provider. Check the URL and headers."
           : (error as Error).message,
       );
       return false;
@@ -111,10 +110,10 @@ function Management({
       title,
       description:
         action.kind === "delete"
-          ? t("This deletes the conversation from the agent. This cannot be undone.")
+          ? "This deletes the conversation from the agent. This cannot be undone."
           : action.kind === "disable"
-            ? t("The agent will stop using this provider.")
-            : t("Sign in again before using this agent."),
+            ? "The agent will stop using this provider."
+            : "Sign in again before using this agent.",
       confirmLabel: label,
       destructive: true,
       onConfirm: async () => {
@@ -123,7 +122,7 @@ function Management({
     });
   const projectMenu = project && workspace.projects.length > 1 && (
     <Select
-      label={t("Project for ACP sessions")}
+      label="Project for ACP sessions"
       value={project.id}
       onChange={select}
       options={workspace.projects.map((item) => [item.id, item.name] as const)}
@@ -132,17 +131,17 @@ function Management({
   return (
     <>
       <Group
-        title={caps.list || caps.logout ? t("Native sessions") : t("Agent providers")}
-        description={caps.list ? t("Resume agent-owned conversations as W Code threads.") : undefined}
+        title={caps.list || caps.logout ? "Native sessions" : "Agent providers"}
+        description={caps.list ? "Resume agent-owned conversations as W Code threads." : undefined}
         action={
           caps.logout && (
             <Button
               variant="outline"
               size="xs"
               disabled={busy}
-              onClick={() => confirm(t("Log out of this agent?"), t("Log out"), { kind: "logout" })}
+              onClick={() => confirm("Log out of this agent?", "Log out", { kind: "logout" })}
             >
-              {t("Log out")}
+              Log out
             </Button>
           )
         }
@@ -153,7 +152,7 @@ function Management({
               <Row
                 id="native-sessions"
                 title={project.name}
-                description={sessions?.length === 0 ? t("No sessions found") : undefined}
+                description={sessions?.length === 0 ? "No sessions found" : undefined}
               >
                 {projectMenu}
                 <Button
@@ -162,7 +161,7 @@ function Management({
                   disabled={busy}
                   onClick={() => run({ kind: "list" })}
                 >
-                  {sessions ? t("Refresh") : t("List sessions")}
+                  {sessions ? "Refresh" : "List sessions"}
                 </Button>
               </Row>
             )}
@@ -195,7 +194,7 @@ function Management({
                         })
                       }
                     >
-                      {imported ? t("Imported") : t("Import")}
+                      {imported ? "Imported" : "Import"}
                     </Button>
                   )}
                   {caps.delete && (
@@ -205,15 +204,13 @@ function Management({
                       disabled={busy || imported}
                       onClick={() =>
                         confirm(
-                          t('Permanently delete native ACP session "{name}"?', {
-                            name: title || sessionId,
-                          }),
-                          t("Delete"),
+                          `Permanently delete native ACP session "${title || sessionId}"?`,
+                          "Delete",
                           { kind: "delete", sessionId },
                         )
                       }
                     >
-                      {t("Delete")}
+                      Delete
                     </Button>
                   )}
                 </Row>
@@ -221,14 +218,14 @@ function Management({
             })}
             {cursor && (
               <Button disabled={busy} onClick={() => run({ kind: "list", cursor })}>
-                {t("Load more")}
+                Load more
               </Button>
             )}
             {caps.providers && (
               <Row
                 id="native-providers"
-                title={t("Agent providers")}
-                description={providers?.length === 0 ? t("No providers found") : undefined}
+                title="Agent providers"
+                description={providers?.length === 0 ? "No providers found" : undefined}
               >
                 {!caps.list && projectMenu}
                 <Button
@@ -237,7 +234,7 @@ function Management({
                   disabled={busy}
                   onClick={() => run({ kind: "providers" })}
                 >
-                  {providers ? t("Refresh") : t("List providers")}
+                  {providers ? "Refresh" : "List providers"}
                 </Button>
               </Row>
             )}
@@ -246,17 +243,16 @@ function Management({
                 key={provider.providerId}
                 {...{ provider, busy, run }}
                 disable={() =>
-                  confirm(
-                    t('Disable ACP provider "{name}"?', { name: provider.providerId }),
-                    t("Disable"),
-                    { kind: "disable", providerId: provider.providerId },
-                  )
+                  confirm(`Disable ACP provider "${provider.providerId}"?`, "Disable", {
+                    kind: "disable",
+                    providerId: provider.providerId,
+                  })
                 }
               />
             ))}
           </>
         ) : (
-          <p>{t("Add a project to manage this agent.")}</p>
+          <p>Add a project to manage this agent.</p>
         )}
         {failure && <p role="alert">{failure}</p>}
       </Group>
@@ -295,7 +291,7 @@ function Configuration({
         )
           throw Error();
       } catch {
-        report(t("Enter headers as a JSON object with string values."));
+        report("Enter headers as a JSON object with string values.");
         return;
       }
     }
@@ -305,37 +301,37 @@ function Configuration({
   return (
     <div className="provider-native">
       <strong>
-        {providerId} · {current ? t("Configured") : t("Not configured")}
-        {required && " · " + t("Required")}
+        {providerId} · {current ? "Configured" : "Not configured"}
+        {required && " · " + "Required"}
       </strong>
       <Select
-        label={t("{name} protocol", { name: providerId })}
+        label={`${providerId} protocol`}
         value={apiType}
         onChange={protocol}
         options={supported.map((item) => [item, item] as const)}
       />
       <TextField
-        aria-label={t("{name} base URL", { name: providerId })}
+        aria-label={`${providerId} base URL`}
         value={baseUrl}
         placeholder="https://api.example.com"
         onChange={(e) => url(e.target.value)}
       />
       <TextField
-        aria-label={t("{name} write-only headers JSON", { name: providerId })}
+        aria-label={`${providerId} write-only headers JSON`}
         value={draft}
         type="password"
         autoComplete="new-password"
-        placeholder={t("Write-only headers JSON")}
+        placeholder="Write-only headers JSON"
         onChange={(e) => headers(e.target.value)}
       />
       {failure && <p role="alert">{failure}</p>}
       <div className="provider-tools">
         <Button disabled={busy || !apiType || !baseUrl.trim()} size="xs" onClick={save}>
-          {t("Save")}
+          Save
         </Button>
         {current && !required && (
           <Button size="xs" variant="outline" disabled={busy} onClick={disable}>
-            {t("Disable")}
+            Disable
           </Button>
         )}
       </div>

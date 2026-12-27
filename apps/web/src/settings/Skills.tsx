@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { Check, Pencil, Plus, Trash2 } from "@w-code/icons";
 import { providerNames } from "@w-code/agents/providers";
 import type { FoundSkill, Skill, SkillDetail } from "@w-code/contracts/skill";
-import { t } from "../i18n";
 import { call } from "../app/api";
 import { Logo } from "../chat/Controls";
 import { ConfirmDialog } from "../ui/dialogs";
@@ -56,10 +55,8 @@ export function Skills({ controller }: { controller: SettingsController }) {
     <>
       {failure && <p role="alert">{failure}</p>}
       <Group
-        title={t("Skills")}
-        description={t(
-          "Instructions for certain kinds of tasks. Codex and Claude Code get every skill in this list, and the ones a project keeps in its own folder.",
-        )}
+        title="Skills"
+        description="Instructions for certain kinds of tasks. Codex and Claude Code get every skill in this list, and the ones a project keeps in its own folder."
         action={
           <button
             id="pref-skill-add"
@@ -68,7 +65,7 @@ export function Skills({ controller }: { controller: SettingsController }) {
             onClick={() => edit({})}
           >
             <Plus />
-            {t("New skill…")}
+            New skill…
           </button>
         }
       >
@@ -76,7 +73,7 @@ export function Skills({ controller }: { controller: SettingsController }) {
           <Row key={name} id={"skill-" + name} title={name} description={about(description)}>
             <button
               data-tip
-              aria-label={t("Edit {name}", { name })}
+              aria-label={`Edit ${name}`}
               onClick={() => {
                 setFailure("");
                 call("readSkill", name).then((skill) => edit({ skill }), fail);
@@ -84,7 +81,7 @@ export function Skills({ controller }: { controller: SettingsController }) {
             >
               <Pencil />
             </button>
-            <button data-tip aria-label={t("Remove {name}", { name })} onClick={() => remove(name)}>
+            <button data-tip aria-label={`Remove ${name}`} onClick={() => remove(name)}>
               <Trash2 />
             </button>
           </Row>
@@ -92,22 +89,20 @@ export function Skills({ controller }: { controller: SettingsController }) {
         {!skills?.length && (
           <Row
             id="skills-empty"
-            title={t("No skills")}
-            description={t("Write one, or add one of those your agents have.")}
+            title="No skills"
+            description="Write one, or add one of those your agents have."
           />
         )}
       </Group>
       {found.length > 0 && (
         <Group
-          title={t("Found in your agents")}
-          description={t(
-            "Skills in your agents' own folders. W Code's agents only get the ones you add. Adding makes a copy, and their files stay as they are.",
-          )}
+          title="Found in your agents"
+          description="Skills in your agents' own folders. W Code's agents only get the ones you add. Adding makes a copy, and their files stay as they are."
           action={
             fresh.length > 1 && (
               <button className="pref-action" disabled={adding} onClick={() => void add(fresh)}>
                 <Plus />
-                {t("Add all")}
+                Add all
               </button>
             )
           }
@@ -134,17 +129,17 @@ export function Skills({ controller }: { controller: SettingsController }) {
                 {names.includes(name) ? (
                   <small className="mcp-added">
                     <Check />
-                    {t("Added")}
+                    Added
                   </small>
                 ) : (
                   <button
                     className="pref-action"
-                    aria-label={t("Add {name}", { name })}
+                    aria-label={`Add ${name}`}
                     disabled={adding}
                     onClick={() => void add([skill])}
                   >
                     <Plus />
-                    {t("Add")}
+                    Add
                   </button>
                 )}
               </Row>
@@ -166,9 +161,9 @@ export function Skills({ controller }: { controller: SettingsController }) {
       {removing && (
         <ConfirmDialog
           dialog={{
-            title: t("Remove {name}?", { name: removing }),
-            description: t("Agents stop getting it, and its files in W Code are deleted."),
-            confirmLabel: t("Remove skill"),
+            title: `Remove ${removing}?`,
+            description: "Agents stop getting it, and its files in W Code are deleted.",
+            confirmLabel: "Remove skill",
             destructive: true,
             onConfirm: async () => setSkills(await call("removeSkill", removing)),
           }}

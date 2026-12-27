@@ -1,6 +1,5 @@
 import { useRef, useState } from "react";
 import { Check } from "@w-code/icons";
-import { t } from "../i18n";
 import { Button } from "./Button";
 import "./controls.css";
 
@@ -31,18 +30,18 @@ export function useSaveMark() {
     <span className="wc-save" data-status={status}>
       <span>
         <span role="status">
-          {status === "saving" && <span aria-hidden="true">{t("Saving…")}</span>}
+          {status === "saving" && <span aria-hidden="true">Saving…</span>}
           {status === "saved" && (
             <>
               <Check />
-              {t("Saved")}
+              Saved
             </>
           )}
-          {status === "failed" && t("Not saved")}
+          {status === "failed" && "Not saved"}
         </span>
         {status === "failed" && last && (
           <Button size="micro" variant="outline" onClick={() => save(last)}>
-            {t("Try again")}
+            Try again
           </Button>
         )}
       </span>

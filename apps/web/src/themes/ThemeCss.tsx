@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { commandOf, shownKey } from "@w-code/preferences/keys";
 import { DialogActions, DialogButton, Modal } from "../ui/dialogs";
-import { rich, t } from "../i18n";
 import { Row } from "../settings/Controls";
 import { Switch } from "../ui/Switch";
 import type { SettingsController } from "../settings/preferences";
@@ -54,17 +53,17 @@ function Trial({ keep, stop }: { keep: () => void; stop: () => void }) {
     return () => clearInterval(timer);
   }, []);
   return (
-    <Modal label={t("Keep this CSS?")} alert className="wc-confirm theme-trial" close={stop}>
+    <Modal label="Keep this CSS?" alert className="wc-confirm theme-trial" close={stop}>
       <div className="wc-confirm-copy">
-        <h2>{t("Keep this CSS?")}</h2>
-        <p>{t("It turns off by itself in {seconds} seconds.", { seconds: left })}</p>
+        <h2>Keep this CSS?</h2>
+        <p>{`It turns off by itself in ${left} seconds.`}</p>
       </div>
       <DialogActions>
         <DialogButton data-initial-focus onClick={stop}>
-          {t("Turn off")}
+          Turn off
         </DialogButton>
         <DialogButton variant="primary" onClick={keep}>
-          {t("Keep")}
+          Keep
         </DialogButton>
       </DialogActions>
     </Modal>
@@ -102,18 +101,19 @@ export function CssRow({ controller }: { controller: SettingsController }) {
     <div className="pref-group">
       <Row
         id="customCss"
-        title={t("Custom CSS")}
+        title="Custom CSS"
         description={
           <>
-            {t("{theme} changes the app with its own CSS.", { theme: theme.name })}{" "}
-            {key &&
-              rich("{shortcut} turns it off from anywhere, even when the app looks broken.", {
-                shortcut: <Keys keys={key} />,
-              })}
+            {`${theme.name} changes the app with its own CSS.`}{" "}
+            {key && (
+              <>
+                <Keys keys={key} /> turns it off from anywhere, even when the app looks broken.
+              </>
+            )}
           </>
         }
       >
-        <Switch label={t("Custom CSS")} checked={on} onChange={(value) => (value ? start() : stop())} />
+        <Switch label="Custom CSS" checked={on} onChange={(value) => (value ? start() : stop())} />
       </Row>
     </div>
   );

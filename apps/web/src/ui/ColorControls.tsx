@@ -1,5 +1,4 @@
 import { useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
-import { t } from "../i18n";
 import { moveThumb, unit, type Hsv } from "./color";
 import "./controls.css";
 
@@ -74,10 +73,7 @@ export function ColorPlane({ label, value, onChange, onEnd }: Props<Hsv>) {
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={saturation}
-      aria-valuetext={t("Saturation {saturation}%, brightness {brightness}%", {
-        saturation,
-        brightness: Math.round(value.v * 100),
-      })}
+      aria-valuetext={`Saturation ${saturation}%, brightness ${Math.round(value.v * 100)}%`}
       style={{ backgroundColor: `hsl(${value.h} 100% 50%)` }}
       onKeyDown={(e) => {
         const next = moveThumb(value, e.key, e.shiftKey);

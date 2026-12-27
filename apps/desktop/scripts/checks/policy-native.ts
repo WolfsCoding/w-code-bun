@@ -33,8 +33,6 @@ const stop = (app: ReturnType<typeof start>) =>
 const policy = {
   schemaVersion: 1,
   organization: "Orbit Labs",
-  // Without this the page follows the language of the computer.
-  settings: { language: { value: "en", locked: true } },
   limits: { updates: false },
 };
 let app: ReturnType<typeof start> | undefined;

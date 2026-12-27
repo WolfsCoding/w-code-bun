@@ -16,7 +16,6 @@ import {
 import type { Project, ProjectAction } from "@w-code/contracts";
 import type { ProjectActions } from "../app/workspace";
 import { useLiveModels } from "../chat/useModels";
-import { counted, t } from "../i18n";
 import { Held, ManagedBy, usePolicy } from "../policy/Managed";
 import { IconPicker } from "../projects/IconPicker";
 import { imageDialog } from "../projects/imageDialog";
@@ -58,12 +57,12 @@ function NewThreads({ controller, places }: { controller: SettingsController; pl
     const stored = controller.storedOf(id);
     return { id, stored, prefs: resolvePreferences(stored) };
   });
-  const starts = { checkout: t("Current checkout"), worktree: t("New worktree") };
+  const starts = { checkout: "Current checkout", worktree: "New worktree" };
   const settings: Setting[] = [
     {
       id: "project-model",
-      title: t("Model"),
-      description: t("Model for new threads in this project."),
+      title: "Model",
+      description: "Model for new threads in this project.",
       keys: modelKeys,
       show: (prefs) => defaultModelName(prefs, live),
       control: (prefs, mixed) => (
@@ -75,18 +74,18 @@ function NewThreads({ controller, places }: { controller: SettingsController; pl
     },
     {
       id: "project-workspace",
-      title: t("Workspace"),
-      description: t("Where new threads in this project start."),
+      title: "Workspace",
+      description: "Where new threads in this project start.",
       keys: startKeys,
       show: (prefs) => starts[prefs.threadStart],
       shared: true,
       control: (prefs, mixed) => (
         <Held when={isDecided(policy, "threadStart")}>
           <Choice
-            title={t("Default workspace")}
+            title="Default workspace"
             options={starts}
             value={mixed ? "" : prefs.threadStart}
-            shown={mixed ? t("Mixed") : undefined}
+            shown={mixed ? "Mixed" : undefined}
             select={(value) => update({ threadStart: value as Preferences["threadStart"] })}
           />
         </Held>
@@ -94,7 +93,7 @@ function NewThreads({ controller, places }: { controller: SettingsController; pl
     },
   ];
   return (
-    <Group title={t("New threads")}>
+    <Group title="New threads">
       {settings.map(({ id, title, description, keys, show, shared, control }) => {
         const [first] = checkouts;
         if (!first) return null;
@@ -129,15 +128,14 @@ function NewThreads({ controller, places }: { controller: SettingsController; pl
                 {description}
                 {mixed &&
                   keys === modelKeys &&
-                  " " +
-                    t("Defaults differ. Select one checkout or choose a shared model to edit effort.")}
+                  " " + "Defaults differ. Select one checkout or choose a shared model to edit effort."}
                 {policy && decided.length > 0 && <ManagedBy policy={policy} />}
               </>
             }
             reset={
               overridden ? () => update(Object.fromEntries(own.map((key) => [key, null]))) : undefined
             }
-            resetTip={t("Reset to inherited value")}
+            resetTip="Reset to inherited value"
             mark={
               own.length > 0 && (
                 <Inheritance
@@ -171,34 +169,30 @@ type CheckoutsProps = {
 };
 function Checkouts({ members, shared, write, remove }: CheckoutsProps) {
   const { projectGrouping, projectGroupingRules } = shared;
-  const usual = t(ruleNames[projectGrouping ? "repository" : "separate"]);
+  const usual = ruleNames[projectGrouping ? "repository" : "separate"];
   return (
-    <Group title={t("Checkouts")}>
+    <Group title="Checkouts">
       <p className="pref-row pj-line">
-        {t(
-          "Grouping rule decides how each checkout joins project groups in the sidebar. Changing it can move a checkout to a different project.",
-        )}
+        Grouping rule decides how each checkout joins project groups in the sidebar. Changing it can move
+        a checkout to a different project.
       </p>
       {members.map(({ id, root }) => {
         const { [id]: rule, ...others } = projectGroupingRules;
         return (
           <div key={id} className="pref-row">
             <div>
-              <h3>{t("Local")}</h3>
+              <h3>Local</h3>
               <p>{root}</p>
             </div>
             <div className="pref-control">
               <Select
                 className="pj-rule"
-                label={t("Grouping rule for {path} on {machine}", {
-                  path: root,
-                  machine: t("Local"),
-                })}
+                label={`Grouping rule for ${root} on ${"Local"}`}
                 value={rule ?? "inherit"}
-                shown={rule ? undefined : t("Default ({mode})", { mode: usual })}
+                shown={rule ? undefined : `Default (${usual})`}
                 options={[
-                  ["inherit", t("Use global default")],
-                  ...groupingRules.map((mode) => [mode, t(ruleNames[mode])] as const),
+                  ["inherit", "Use global default"],
+                  ...groupingRules.map((mode) => [mode, ruleNames[mode]] as const),
                 ]}
                 onChange={(next) =>
                   write("device", {
@@ -209,10 +203,10 @@ function Checkouts({ members, shared, write, remove }: CheckoutsProps) {
               {members.length > 1 && (
                 <button
                   className="pref-action"
-                  aria-label={t("Remove checkout {path}", { path: root })}
+                  aria-label={`Remove checkout ${root}`}
                   onClick={() => remove(id)}
                 >
-                  {t("Remove")}
+                  Remove
                 </button>
               )}
             </div>
@@ -276,41 +270,38 @@ function ProjectPanel({ group, members, lead, projects, controller, shared }: Pa
   }
   const removal = partial
     ? {
-        title: t("Remove checkout"),
-        description: t(
+        title: "Remove checkout",
+        description:
           "Takes the selected checkout and its threads off the list. Other checkouts and files on disk are not touched, and adding the folder again brings its threads back.",
-        ),
-        action: t("Remove checkout"),
+        action: "Remove checkout",
       }
     : several
       ? {
-          title: t("Remove this project everywhere"),
-          description: counted(
-            members.length,
-            "Takes {count} checkout and its threads off the list. Files on disk are not touched, and adding a folder again brings its threads back.",
-            "Takes all {count} checkouts and their threads off the list. Files on disk are not touched, and adding a folder again brings its threads back.",
-          ),
-          action: t("Remove all entries"),
+          title: "Remove this project everywhere",
+          description:
+            members.length === 1
+              ? `Takes ${members.length} checkout and its threads off the list. Files on disk are not touched, and adding a folder again brings its threads back.`
+              : `Takes all ${members.length} checkouts and their threads off the list. Files on disk are not touched, and adding a folder again brings its threads back.`,
+          action: "Remove all entries",
         }
       : {
-          title: t("Remove project"),
-          description: t(
+          title: "Remove project",
+          description:
             "Takes the project and its threads off the list. Files on disk are not touched, and adding the folder again brings the threads back.",
-          ),
-          action: t("Remove project"),
+          action: "Remove project",
         };
   return (
     <>
       {failure && <p role="alert">{failure}</p>}
       <p className="pj-hint" role="note">
         <Info aria-hidden="true" />
-        {t("Can’t find a setting? Keep this project picked above and hop to any other settings page.")}
+        Can’t find a setting? Keep this project picked above and hop to any other settings page.
       </p>
-      <Group title={t("Project")} hideTitle>
+      <Group title="Project" hideTitle>
         <Row
           id="project-name"
-          title={t("Name")}
-          description={t("The shared name for this project group in the sidebar and thread lists.")}
+          title="Name"
+          description="The shared name for this project group in the sidebar and thread lists."
           reset={
             lead.id === scratch && lead.name !== SCRATCH_NAME
               ? () => update({ name: SCRATCH_NAME })
@@ -318,14 +309,14 @@ function ProjectPanel({ group, members, lead, projects, controller, shared }: Pa
           }
         >
           <TextInput
-            label={t("Project name")}
+            label="Project name"
             value={lead.name}
             width={256}
             check={(text) =>
               !text
-                ? t("Project title cannot be empty")
+                ? "Project title cannot be empty"
                 : text.length > 200
-                  ? t("Enter a shorter name.")
+                  ? "Enter a shorter name."
                   : undefined
             }
             save={(name) => update({ name })}
@@ -333,42 +324,38 @@ function ProjectPanel({ group, members, lead, projects, controller, shared }: Pa
         </Row>
         <Row
           id="project-icon"
-          title={t("Project icon")}
+          title="Project icon"
           description={
             lead.icon?.kind === "glyph"
               ? lead.icon.name + " · " + lead.icon.color
               : lead.icon
                 ? iconSummary(lead.icon)
-                : t("Automatic")
+                : "Automatic"
           }
           reset={members.some(({ icon }) => icon) ? () => update({ icon: null }) : undefined}
         >
           <ProjectIcon project={lead} className="pj-large" />
           <button
             className="pref-action"
-            aria-label={t("Choose a project icon")}
+            aria-label="Choose a project icon"
             disabled={busy}
             onClick={() => pick("icon")}
           >
-            {t("Choose icon")}
+            Choose icon
           </button>
           <button
             className="pref-action"
-            aria-label={t("Choose a project icon file")}
+            aria-label="Choose a project icon file"
             // The files of an archived project cannot be listed.
             disabled={busy || lead.archived}
             onClick={() => pick(imageDialog(lead, (path) => update({ icon: { kind: "file", path } })))}
           >
-            {t("Choose file")}
+            Choose file
           </button>
         </Row>
-        <Row
-          id="project-pin"
-          title={t("Pin")}
-          description={t("Pinned projects come first in project pickers.")}
-        >
+        <Row id="project-pin" title="Pin" description="Pinned projects come first in project pickers.">
           <Switch
-            label={t("Pin project")}
+            label="Pin project"
             checked={isPinnedGroup(group)}
             disabled={busy}
             onChange={(pinned) => void updateEach(group, () => ({ pinned }))}
@@ -376,22 +363,22 @@ function ProjectPanel({ group, members, lead, projects, controller, shared }: Pa
         </Row>
         <Row
           id="project-archive"
-          title={t("Archive")}
+          title="Archive"
           description={
             archived
-              ? t("Hidden from project pickers. Threads and files are kept.")
-              : t("Hides the project from project pickers. Threads and files are kept.")
+              ? "Hidden from project pickers. Threads and files are kept."
+              : "Hides the project from project pickers. Threads and files are kept."
           }
         >
           <button className="pref-action" disabled={busy} onClick={() => void toggleArchive()}>
-            {archived ? t("Unarchive") : t("Archive")}
+            {archived ? "Unarchive" : "Archive"}
           </button>
         </Row>
       </Group>
       <NewThreads controller={controller} places={places} />
       <Actions
-        title={t("Actions")}
-        hint={t("Runs in this checkout or its worktree, with an optional shortcut.")}
+        title="Actions"
+        hint="Runs in this checkout or its worktree, with an optional shortcut."
         actions={actions}
         mixed={mixedActions}
         config={config}
@@ -405,7 +392,7 @@ function ProjectPanel({ group, members, lead, projects, controller, shared }: Pa
         reset={members.some((item) => item.actions) ? () => update({ actions: null }) : undefined}
         mark={
           <Inheritance
-            title={t("Actions")}
+            title="Actions"
             mixed={mixedActions}
             sources={members.map((item, i) => ({
               id: item.id,
@@ -432,7 +419,7 @@ function ProjectPanel({ group, members, lead, projects, controller, shared }: Pa
           ),
       )}
       <Checkouts {...{ members, shared }} write={controller.write} remove={projects.remove} />
-      <Group title={t("Danger")}>
+      <Group title="Danger">
         <Row id="project-remove" title={removal.title} description={removal.description}>
           <button
             className="pref-action pj-danger"
@@ -477,22 +464,22 @@ export function ProjectsPage({ controller, projects, group, members, choose, ope
             <FolderOpen />
           </span>
         </span>
-        <h3>{t("Choose a project")}</h3>
-        <p>{t("Choose a project to manage its name, icon, checkouts and actions.")}</p>
+        <h3>Choose a project</h3>
+        <p>Choose a project to manage its name, icon, checkouts and actions.</p>
         <button className="pref-action" onClick={projects.add}>
           <FolderPlus />
-          {t("Add project")}
+          Add project
         </button>
       </div>
-      <Group title={t("Import projects and their threads")} hideTitle>
-        <Row id="project-import" title={t("Import projects and their threads")} description={t("Local")}>
+      <Group title="Import projects and their threads" hideTitle>
+        <Row id="project-import" title="Import projects and their threads" description="Local">
           <button className="pref-action" onClick={openImport}>
-            {t("Open")}
+            Open
           </button>
         </Row>
       </Group>
       {projects.every.length > 0 && (
-        <Group title={t("Your projects")}>
+        <Group title="Your projects">
           {projects.every.map((item) => {
             const [lead] = item;
             return (
@@ -502,15 +489,15 @@ export function ProjectsPage({ controller, projects, group, members, choose, ope
                   <span>
                     <strong className="clip">{lead.name}</strong>
                     <small className="clip">
-                      {item.every(({ archived }) => archived) && t("Archived") + " · "}
+                      {item.every(({ archived }) => archived) && "Archived" + " · "}
                       {lead.root}
                     </small>
                   </span>
                   <ChevronRight />
                 </button>
                 <button
-                  data-tip={t("Remove project")}
-                  aria-label={t("Remove {name}", { name: lead.name })}
+                  data-tip="Remove project"
+                  aria-label={`Remove ${lead.name}`}
                   onClick={() => projects.remove(...item.map(({ id }) => id))}
                 >
                   <Trash2 />
@@ -521,14 +508,14 @@ export function ProjectsPage({ controller, projects, group, members, choose, ope
         </Group>
       )}
       <Actions
-        title={t("Default actions")}
-        description={t("Inherited by every project on this environment unless overridden.")}
-        hint={t("Runs in each project’s checkout or worktree, with an optional shortcut.")}
+        title="Default actions"
+        description="Inherited by every project on this environment unless overridden."
+        hint="Runs in each project’s checkout or worktree, with an optional shortcut."
         actions={defaultActions}
         change={(edit) => controller.write("device", { defaultActions: edit(defaultActions) })}
         mark={
           <Inheritance
-            title={t("Default actions")}
+            title="Default actions"
             sources={[
               {
                 id: "device",

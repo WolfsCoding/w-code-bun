@@ -4,7 +4,6 @@ import type { UpdateState } from "@w-code/contracts/update";
 import { version } from "../../../../package.json";
 import { useAccounts } from "../agents/accounts";
 import { call } from "../app/api";
-import { t } from "../i18n";
 import { ManagedBy, usePolicy } from "../policy/Managed";
 import { ConfirmDialog, DialogActions, DialogButton, Modal } from "../ui/dialogs";
 import { Select } from "../ui/Select";
@@ -12,7 +11,7 @@ import { useUpdate, waiting } from "../update/Update";
 import { Row } from "./Controls";
 
 type Track = NonNullable<UpdateState["track"]>;
-const label = (track: Track) => (track === "nightly" ? t("Nightly") : t("Stable"));
+const label = (track: Track) => (track === "nightly" ? "Nightly" : "Stable");
 
 function SwitchTrack({ track, linked, close }: { track: Track; linked: boolean; close: () => void }) {
   const [machines, setMachines] = useState<string[]>([]);
@@ -43,39 +42,37 @@ function SwitchTrack({ track, linked, close }: { track: Track; linked: boolean; 
     try {
       const result = await call("updateTrack", track, true, offer.version);
       if (result.downloads && !(await call("openLink", result.downloads)))
-        throw Error(t("Could not open the downloads page."));
+        throw Error("Could not open the downloads page.");
       close();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setBusy(false);
     }
   }
-  const action = t("Switch to {track}", { track: label(track) });
-  const title = t("Switch to {track}?", { track: label(track) });
+  const action = `Switch to ${label(track)}`;
+  const title = `Switch to ${label(track)}?`;
   return (
     <Modal alert className="wc-confirm" label={title} close={() => !busy && close()}>
       <div className="wc-confirm-copy">
         <h2>{title}</h2>
         {offer ? (
           <p>
-            {t("W Code {version}", { version: offer.version })} ·{" "}
+            {`W Code ${offer.version}`} ·{" "}
             {offer.downloads
-              ? t("Install this build from the publisher’s downloads page to finish switching tracks.")
-              : t("Resume updates for this build on this computer.")}
+              ? "Install this build from the publisher’s downloads page to finish switching tracks."
+              : "Resume updates for this build on this computer."}
           </p>
         ) : (
-          !error && <p>{t("Checking releases…")}</p>
+          !error && <p>Checking releases…</p>
         )}
         {offer && machines.length > 0 && (
-          <p>
-            {t("Update these connected machines separately. {names}", { names: machines.join(", ") })}
-          </p>
+          <p>{`Update these connected machines separately. ${machines.join(", ")}`}</p>
         )}
         {error && <p role="alert">{error}</p>}
       </div>
       <DialogActions busy={busy}>
         <DialogButton disabled={busy} onClick={close}>
-          {t("Cancel")}
+          Cancel
         </DialogButton>
         {offer && (
           <DialogButton variant="primary" disabled={busy} onClick={change}>
@@ -114,18 +111,18 @@ export function AboutVersion({ info, address }: { info: Info; address?: string }
   const ready = phase === "ready";
   const available = phase === "available";
   const action = ready
-    ? t("Install")
+    ? "Install"
     : available
-      ? t("Download")
+      ? "Download"
       : phase === "checking"
-        ? t("Checking…")
+        ? "Checking…"
         : phase === "downloading"
-          ? t("Downloading…")
+          ? "Downloading…"
           : phase === "installing"
-            ? t("Restarting…")
+            ? "Restarting…"
             : update?.checkedAt && !offTrack && !error
-              ? t("Up to Date")
-              : t("Check for Updates");
+              ? "Up to Date"
+              : "Check for Updates";
   function run() {
     if (ready) return confirm(update?.next);
     if (available) return act("downloadUpdate");
@@ -137,34 +134,34 @@ export function AboutVersion({ info, address }: { info: Info; address?: string }
     denied && desktop ? (
       <ManagedBy policy={policy} />
     ) : desktop && !enabled ? (
-      t("Automatic updates are not available in this build.")
+      "Automatic updates are not available in this build."
     ) : (
       error ||
       (ready && update?.running ? (
         waiting(update.running)
       ) : update?.downloads ? (
         <>
-          {t("Update {version} available.", { version: update.next! })}{" "}
+          {`Update ${update.next!} available.`}{" "}
           <a href={update.downloads} target="_blank" rel="noopener noreferrer">
-            {t("Open downloads")}
+            Open downloads
           </a>
         </>
       ) : ready || available ? (
-        t("Update available.")
+        "Update available."
       ) : (
-        t("Current version of the application.")
+        "Current version of the application."
       ))
     );
   return (
     <>
       <Row
         id={address ? "access-version" : "update"}
-        title={t("Version")}
+        title="Version"
         mark={
           <button
             className="about-version"
-            data-tip={t("Copy version")}
-            aria-label={t("Copy version {version}", { version: current })}
+            data-tip="Copy version"
+            aria-label={`Copy version ${current}`}
             onClick={copy}
           >
             <code>{current}</code>
@@ -173,7 +170,7 @@ export function AboutVersion({ info, address }: { info: Info; address?: string }
         description={
           <>
             {address && !denied && !error && !available && !ready ? address : description}
-            {copyError && <span role="alert">{t("Could not copy version")}</span>}
+            {copyError && <span role="alert">Could not copy version</span>}
           </>
         }
       >
@@ -181,7 +178,7 @@ export function AboutVersion({ info, address }: { info: Info; address?: string }
           <button
             className="pref-action"
             disabled={busy || (ready && !!update.running)}
-            data-tip={update?.next ? t("Version {version}", { version: update.next }) : undefined}
+            data-tip={update?.next ? `Version ${update.next}` : undefined}
             onClick={run}
           >
             {action}
@@ -191,27 +188,27 @@ export function AboutVersion({ info, address }: { info: Info; address?: string }
       {!address && desktop && (
         <Row
           id="update-track"
-          title={t("Update track")}
+          title="Update track"
           description={
             denied ? (
               <ManagedBy policy={policy} />
             ) : policy?.limits.allowNightly === false ? (
-              t("Nightly builds are not available under your organization’s policy.")
+              "Nightly builds are not available under your organization’s policy."
             ) : offTrack ? (
               <>
-                {t("This computer still runs {track}.", { track: label(update.installedTrack!) })}{" "}
+                {`This computer still runs ${label(update.installedTrack!)}.`}{" "}
                 <button className="about-review" disabled={busy} onClick={() => choose(track)}>
-                  {t("Review")}
+                  Review
                 </button>
               </>
             ) : (
-              t("Choose the release track for this app and its local server.")
+              "Choose the release track for this app and its local server."
             )
           }
         >
           <div className="pref-choice">
             <Select<Track>
-              label={t("Update track")}
+              label="Update track"
               value={track}
               options={
                 policy?.limits.allowNightly === false
@@ -241,13 +238,10 @@ export function AboutVersion({ info, address }: { info: Info; address?: string }
         <ConfirmDialog
           close={() => confirm(undefined)}
           dialog={{
-            title: t("Install update?"),
-            description: t(
-              "W Code will restart to install version {version}. Open terminals will close.",
-              { version: install },
-            ),
-            confirmLabel: t("Install"),
-            cancelLabel: t("Cancel"),
+            title: "Install update?",
+            description: `W Code will restart to install version ${install}. Open terminals will close.`,
+            confirmLabel: "Install",
+            cancelLabel: "Cancel",
             onConfirm: () => act("installUpdate"),
           }}
         />

@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { X } from "@w-code/icons";
 import { call } from "../app/api";
-import { t } from "../i18n";
 import { ConnectIcon } from "./ConnectIcon";
 
 export type Review = { page: "Sharing & access" | "Account" };
@@ -64,7 +63,7 @@ export function JoinRequests({
     setRequest(undefined);
     open.current({ page: item.page });
   }
-  const text = request && t("{machine} wants to join.", { machine: request.label });
+  const text = request && `${request.label} wants to join.`;
   useEffect(() => {
     if (
       !request ||
@@ -98,8 +97,8 @@ export function JoinRequests({
         <strong>W Connect</strong>
         <p>{text}</p>
       </div>
-      <button onClick={() => inspect(request)}>{t("Review")}</button>
-      <button className="notice-close" aria-label={t("Dismiss")} data-tip onClick={dismiss}>
+      <button onClick={() => inspect(request)}>Review</button>
+      <button className="notice-close" aria-label="Dismiss" data-tip onClick={dismiss}>
         <X />
       </button>
     </div>

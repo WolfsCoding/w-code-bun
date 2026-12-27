@@ -9,7 +9,6 @@ import {
   type McpValue,
   type McpValueDraft,
 } from "@w-code/mcp";
-import { t } from "../i18n";
 import { Button } from "../ui/Button";
 import { useSaveMark } from "../ui/SaveMark";
 import { TextField } from "../ui/TextField";
@@ -51,7 +50,7 @@ export function ProviderVariables({ saved, save, check }: Props) {
     const filled = next.filter(isFilled);
     const env = inputValues(filled);
     const found = check(env);
-    setProblem(found && { key: filled[found.index ?? 0]?.key ?? "", message: t(found.message) });
+    setProblem(found && { key: filled[found.index ?? 0]?.key ?? "", message: found.message });
     if (!found && JSON.stringify(env) !== JSON.stringify(inputValues(draftValues(saved))))
       run(() => save(env));
   }
@@ -64,9 +63,9 @@ export function ProviderVariables({ saved, save, check }: Props) {
   return (
     <Row
       id="provider-variables"
-      title={t("Environment variables")}
+      title="Environment variables"
       mark={mark}
-      description={t("Set each time this provider starts, for example an API key or a base URL.")}
+      description="Set each time this provider starts, for example an API key or a base URL."
       below={
         rows.length > 0 && (
           <div className="provider-variables">
@@ -76,15 +75,15 @@ export function ProviderVariables({ saved, save, check }: Props) {
               const hint =
                 wrong ??
                 (!row.name.trim()
-                  ? t("Not saved yet. Enter a name.")
-                  : !isFilled(row) && t("Not saved yet. Enter a value."));
+                  ? "Not saved yet. Enter a name."
+                  : !isFilled(row) && "Not saved yet. Enter a value.");
               return (
                 <div key={row.key}>
                   <TextField
                     {...text}
                     size="sm"
                     code
-                    aria-label={t("Environment variable name {number}", { number })}
+                    aria-label={`Environment variable name ${number}`}
                     aria-invalid={!!wrong}
                     placeholder="VARIABLE_NAME"
                     autoFocus={row.key === added}
@@ -100,9 +99,9 @@ export function ProviderVariables({ saved, save, check }: Props) {
                     type={row.sensitive ? "password" : "text"}
                     // Browsers offer saved logins for "off", but not for a new password.
                     autoComplete={row.sensitive ? "new-password" : "off"}
-                    aria-label={t("Environment variable value {number}", { number })}
+                    aria-label={`Environment variable value ${number}`}
                     aria-invalid={!!wrong}
-                    placeholder={isKept(row) ? "••••••••" : t("value")}
+                    placeholder={isKept(row) ? "••••••••" : "value"}
                     value={row.value}
                     onChange={(e) => edit(row.key, { value: e.target.value })}
                     onBlur={() => publish(rows)}
@@ -112,12 +111,12 @@ export function ProviderVariables({ saved, save, check }: Props) {
                     variant="muted"
                     data-tip={
                       isKept(row)
-                        ? t("Saved as a secret. Enter a new value to make it plain text.")
+                        ? "Saved as a secret. Enter a new value to make it plain text."
                         : row.sensitive
-                          ? t("Secret. Click to make it plain text that stays visible.")
-                          : t("Plain text. Click to make it a secret that is hidden once saved.")
+                          ? "Secret. Click to make it plain text that stays visible."
+                          : "Plain text. Click to make it a secret that is hidden once saved."
                     }
-                    aria-label={t("Mark environment variable {number} as sensitive", { number })}
+                    aria-label={`Mark environment variable ${number} as sensitive`}
                     aria-pressed={row.sensitive}
                     // A saved secret becomes plain text only once its value is typed again.
                     disabled={isKept(row)}
@@ -129,7 +128,7 @@ export function ProviderVariables({ saved, save, check }: Props) {
                     size="icon-sm"
                     variant="danger"
                     data-tip
-                    aria-label={t("Remove environment variable {number}", { number })}
+                    aria-label={`Remove environment variable ${number}`}
                     onClick={() => {
                       const next = rows.filter(({ key }) => key !== row.key);
                       setRows(next);
@@ -144,8 +143,8 @@ export function ProviderVariables({ saved, save, check }: Props) {
             })}
             <p>
               {rows.some(isKept) &&
-                t("To rename a saved secret or make it plain text, enter its value again.") + " "}
-              {t("The agent and the commands it runs can read them all.")}
+                "To rename a saved secret or make it plain text, enter its value again." + " "}
+              The agent and the commands it runs can read them all.
             </p>
           </div>
         )
@@ -160,7 +159,7 @@ export function ProviderVariables({ saved, save, check }: Props) {
         }}
       >
         <Plus />
-        {t("Add variable")}
+        Add variable
       </Button>
     </Row>
   );

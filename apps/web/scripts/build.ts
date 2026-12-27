@@ -33,7 +33,6 @@ await Promise.all([
   cp(font, join(outdir, "inter.woff2")),
   cp(join(root, "packages/devices/src/scrcpy/scrcpy-server"), join(outdir, "scrcpy-server")),
   cp(join(app, "src/style.css"), join(outdir, "style.css")),
-  cp(join(app, "src/i18n/translations"), join(outdir, "i18n"), { recursive: true }),
   ...page("account", "main.ts", ["callback.js"]),
   ...page("guest", "main.tsx", []),
   ...page("pair", "main.ts", []),

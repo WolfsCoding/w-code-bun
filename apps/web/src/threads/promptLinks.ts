@@ -57,7 +57,7 @@ export function readPromptLink(link: string): PromptLink {
   const raw = params.get("prompt") ?? "";
   if (raw.length > maxPrompt)
     throw Error(
-      `This prompt is longer than ${maxPrompt.toLocaleString()} characters, so W Code did not open it.`,
+      `This prompt is longer than ${maxPrompt.toLocaleString("en-US")} characters, so W Code did not open it.`,
     );
   const { text, hidden } = visiblePrompt(raw);
   if (!text && hidden)

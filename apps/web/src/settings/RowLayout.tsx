@@ -28,7 +28,6 @@ import {
   type RowLine,
   type RowPlace,
 } from "@w-code/preferences/rowLayout";
-import { t } from "../i18n";
 
 const samePlace = (a: RowPlace | undefined, line: RowLine, index: number) =>
   a?.line === line && a.index === index;
@@ -83,16 +82,11 @@ export function RowLayoutEditor({
     const gone = item === "spacer" && line === "hidden";
     const index = sideways === 2 ? from.index + 1 : to.index;
     moved.current = gone ? from : { line, index };
-    const name = t(rowItems[item]);
+    const name = rowItems[item];
     announce(
       gone
-        ? t("{item} removed.", { item: name })
-        : t("{item} moved to {line}, position {n} of {count}.", {
-            item: name,
-            line: t(rowLineNames[line]),
-            n: index + 1,
-            count: next[line].length,
-          }),
+        ? `${name} removed.`
+        : `${name} moved to ${rowLineNames[line]}, position ${index + 1} of ${next[line].length}.`,
     );
     save(next);
   }
@@ -102,14 +96,14 @@ export function RowLayoutEditor({
         {announcement}
       </div>
       <div className="layout-bar">
-        <span>{t("Layout · drag items to move them")}</span>
+        <span>Layout · drag items to move them</span>
         <button
           className="pref-action"
           disabled={!canAddSpacer(layout)}
           onClick={() => save({ ...layout, bottom: [...layout.bottom, "spacer"] })}
         >
           <Plus />
-          {t("Spacer")}
+          Spacer
         </button>
       </div>
       {rowLines.map((line) => {
@@ -119,7 +113,7 @@ export function RowLayoutEditor({
           <div
             key={line}
             role="group"
-            aria-label={t(rowLineNames[line])}
+            aria-label={rowLineNames[line]}
             data-line={line}
             data-over={target?.line === line}
             onDragOver={(e) => {
@@ -138,7 +132,7 @@ export function RowLayoutEditor({
               endDrag();
             }}
           >
-            <small>{t(rowLineNames[line])}</small>
+            <small>{rowLineNames[line]}</small>
             <div>
               {layout[line].map((item, index) => (
                 <Fragment key={item + index}>
@@ -150,18 +144,18 @@ export function RowLayoutEditor({
                       undefined
                     }
                     data-dragged={samePlace(dragged, line, index) || undefined}
-                    aria-label={t("Move {item}", { item: t(rowItems[item]) })}
+                    aria-label={`Move ${rowItems[item]}`}
                     draggable
                     onDragStart={(e) => {
                       e.dataTransfer.effectAllowed = "move";
-                      e.dataTransfer.setData("text/plain", t(rowItems[item]));
+                      e.dataTransfer.setData("text/plain", rowItems[item]);
                       drag({ line, index });
                     }}
                     onDragEnd={endDrag}
                     onKeyDown={(e) => moveByKey(e, { line, index })}
                   >
                     {item !== "spacer" && <GripVertical />}
-                    {t(rowItems[item])}
+                    {rowItems[item]}
                   </button>
                   {(item === "title" || item === "environment" || item === "branch") && (
                     <ItemForm {...{ item, layout, save }} />
@@ -169,19 +163,18 @@ export function RowLayoutEditor({
                 </Fragment>
               ))}
               {line === "hidden" && !layout.hidden.length && (
-                <small>{t("Drop an item here to hide it.")}</small>
+                <small>Drop an item here to hide it.</small>
               )}
             </div>
           </div>
         );
       })}
       <small>
-        {t(
-          "A thread's status, such as Working or Done, shows in place of its time. With the time hidden, the status stays at the end of the top line.",
-        )}
+        A thread's status, such as Working or Done, shows in place of its time. With the time hidden, the
+        status stays at the end of the top line.
       </small>
-      <span>{t("Row height")}</span>
-      <div className="layout-height" role="radiogroup" aria-label={t("Row height")}>
+      <span>Row height</span>
+      <div className="layout-height" role="radiogroup" aria-label="Row height">
         {[false, true].map((fixed) => (
           <label key={String(fixed)}>
             <span className="layout-sketch" data-fixed={fixed}>
@@ -194,7 +187,7 @@ export function RowLayoutEditor({
               checked={!!layout.fixed === fixed}
               onChange={() => save(option(layout, "fixed", fixed))}
             />
-            {fixed ? t("Same height") : t("Fit each thread")}
+            {fixed ? "Same height" : "Fit each thread"}
           </label>
         ))}
       </div>
@@ -218,17 +211,17 @@ function ItemForm({ item, layout, save }: EditorProps & { item: "title" | "branc
     item === "title" ? "wrapTitle" : item === "branch" ? "compactBranch" : "compactEnvironment";
   return (
     <Select
-      label={t("Show {item} as", { item: t(rowItems[item]) })}
+      label={`Show ${rowItems[item]} as`}
       value={layout[key] ? "on" : "off"}
       options={
         item === "title"
           ? [
-              ["off", t("One line")],
-              ["on", t("Wrap to two lines")],
+              ["off", "One line"],
+              ["on", "Wrap to two lines"],
             ]
           : [
-              ["off", t("Icon and name")],
-              ["on", t("Icon only")],
+              ["off", "Icon and name"],
+              ["on", "Icon only"],
             ]
       }
       onChange={(value) => save(option(layout, key, value === "on"))}
@@ -250,10 +243,10 @@ function RowPreview({ layout }: { layout: RowLayout }) {
   return (
     <>
       <div className="layout-bar">
-        <span>{t("Preview")}</span>
+        <span>Preview</span>
         {[false, true].map((value) => (
           <button key={String(value)} aria-pressed={several === value} onClick={() => setSeveral(value)}>
-            {value ? t("Multiple environments") : t("One environment")}
+            {value ? "Multiple environments" : "One environment"}
           </button>
         ))}
         <button
@@ -267,7 +260,7 @@ function RowPreview({ layout }: { layout: RowLayout }) {
           }
         >
           <RotateCw />
-          {t("Randomize")}
+          Randomize
         </button>
       </div>
       <div className="layout-stage scroll">
@@ -279,11 +272,11 @@ function RowPreview({ layout }: { layout: RowLayout }) {
               projectName: project,
               spacer: <span className="fill" />,
               title: <strong className={layout.wrapTitle ? "tb-wrap" : "clip"}>{title}</strong>,
-              time: index === 0 ? t("Working") : index * 4 + "m",
+              time: index === 0 ? "Working" : index * 4 + "m",
               environment: (
                 <>
                   <Server />
-                  {!layout.compactEnvironment && (remote ? "Studio PC" : t("Local"))}
+                  {!layout.compactEnvironment && (remote ? "Studio PC" : "Local")}
                 </>
               ),
               branch: (
@@ -328,7 +321,7 @@ function RowPreview({ layout }: { layout: RowLayout }) {
           <span
             className="layout-resize"
             role="slider"
-            aria-label={t("Preview width")}
+            aria-label="Preview width"
             aria-valuenow={width}
             aria-valuemin={220}
             aria-valuemax={560}
@@ -360,13 +353,13 @@ export function RowLayoutDialog({ layout, save, reset }: EditorProps & { reset?:
   return (
     <>
       <button className="pref-action" aria-haspopup="dialog" onClick={() => show(true)}>
-        {t("Customize")}
+        Customize
       </button>
       {open && (
-        <Modal className="layout-dialog" label={t("Sidebar thread rows")} close={close}>
+        <Modal className="layout-dialog" label="Sidebar thread rows" close={close}>
           <header>
-            <h2>{t("Sidebar thread rows")}</h2>
-            <p>{t("Choose what each thread row shows, and where.")}</p>
+            <h2>Sidebar thread rows</h2>
+            <p>Choose what each thread row shows, and where.</p>
           </header>
           <div className="scroll layout-content">
             <RowPreview layout={completeRowLayout(layout)} />
@@ -374,10 +367,10 @@ export function RowLayoutDialog({ layout, save, reset }: EditorProps & { reset?:
           </div>
           <DialogActions>
             <DialogButton disabled={!reset} onClick={reset}>
-              {t("Reset to default")}
+              Reset to default
             </DialogButton>
             <DialogButton data-initial-focus variant="primary" onClick={close}>
-              {t("Done")}
+              Done
             </DialogButton>
           </DialogActions>
         </Modal>

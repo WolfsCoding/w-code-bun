@@ -6,7 +6,6 @@ import type { FolderListing, Project } from "@w-code/contracts";
 import { maxTracked, type ProjectFolder, type ProjectFolders } from "@w-code/contracts/project";
 import { call } from "../app/api";
 import type { ProjectActions } from "../app/workspace";
-import { t } from "../i18n";
 import { Group } from "../settings/Controls";
 import { DialogActions, DialogButton, Modal } from "../ui/dialogs";
 import { TextField } from "../ui/TextField";
@@ -64,13 +63,13 @@ function AddFolder({
     if (path && !busy) add(path);
   }
   return (
-    <Modal label={t("Add folder")} descriptionId={id} className="wc-confirm" close={close}>
+    <Modal label="Add folder" descriptionId={id} className="wc-confirm" close={close}>
       <form className="pj-track" onSubmit={submit}>
         <div className="wc-confirm-copy">
-          <h2>{t("Add folder")}</h2>
-          <p id={id}>{t("Track a repository or folder anywhere on this project’s machine.")}</p>
+          <h2>Add folder</h2>
+          <p id={id}>Track a repository or folder anywhere on this project’s machine.</p>
           <label>
-            {t("Folder path")}
+            Folder path
             <TextField
               code
               data-initial-focus
@@ -98,15 +97,15 @@ function AddFolder({
           {current?.error ? (
             <p role="alert">{current.error}</p>
           ) : browsing && !current ? (
-            <p role="status">{t("Loading folders…")}</p>
+            <p role="status">Loading folders…</p>
           ) : (
-            more > 0 && <p>{t("{count} more. Keep typing to narrow the list.", { count: more })}</p>
+            more > 0 && <p>{`${more} more. Keep typing to narrow the list.`}</p>
           )}
         </div>
         <DialogActions>
-          <DialogButton onClick={close}>{t("Cancel")}</DialogButton>
+          <DialogButton onClick={close}>Cancel</DialogButton>
           <DialogButton type="submit" variant="primary" disabled={!path || busy}>
-            {t("Add folder")}
+            Add folder
           </DialogButton>
         </DialogActions>
       </form>
@@ -156,7 +155,7 @@ function Checkout({ project, update }: CheckoutProps) {
           <span className="clip">{name}</span>
           {(offered || state) && (
             <small className="pj-tag" data-tone={state === "missing" ? "warning" : undefined}>
-              {state ? t(states[state]) : t("In workspace file")}
+              {state ? states[state] : "In workspace file"}
             </small>
           )}
         </h3>
@@ -169,14 +168,10 @@ function Checkout({ project, update }: CheckoutProps) {
           <button
             className="pj-quiet"
             disabled={disabled}
-            aria-label={
-              offered
-                ? t("Add {name} to the project", { name })
-                : t("Remove {name} from the project", { name })
-            }
+            aria-label={offered ? `Add ${name} to the project` : `Remove ${name} from the project`}
             onClick={() => void save(offered ? { track: path } : { untrack: path })}
           >
-            {offered ? t("Add") : t("Remove")}
+            {offered ? "Add" : "Remove"}
           </button>
         </div>
       )}
@@ -186,7 +181,7 @@ function Checkout({ project, update }: CheckoutProps) {
     <>
       <div className="pref-row">
         <div>
-          <h3>{t("Local")}</h3>
+          <h3>Local</h3>
           <p>{root}</p>
         </div>
         <div className="pref-control">
@@ -196,15 +191,14 @@ function Checkout({ project, update }: CheckoutProps) {
             onClick={() => setAdding(true)}
           >
             <Plus />
-            {t("Add folder")}
+            Add folder
           </button>
         </div>
       </div>
       {listed && !folders.length && (
         <p className="pref-row pj-line">
-          {t(
-            "Repositories inside this folder are part of the project as soon as they are there. Add a folder to bring in one from somewhere else.",
-          )}
+          Repositories inside this folder are part of the project as soon as they are there. Add a folder
+          to bring in one from somewhere else.
         </p>
       )}
       {folders.map((folder) => row(folder))}
@@ -232,7 +226,7 @@ export function Repositories({
 }: { members: Project[] } & Omit<CheckoutProps, "project">) {
   if (!members.length) return null;
   return (
-    <Group title={t("Repositories")}>
+    <Group title="Repositories">
       {members.map((project) => (
         <Checkout key={project.id} {...{ project, update }} />
       ))}

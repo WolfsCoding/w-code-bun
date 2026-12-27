@@ -11,7 +11,6 @@ import {
   type SourceIdentity,
 } from "@w-code/devices";
 import { applyTo, matches, request, type Environment } from "./deviceRequests";
-import { t } from "../i18n";
 import { Button } from "../ui/Button";
 import { Modal, DialogActions, DialogButton } from "../ui/dialogs";
 import { Select } from "../ui/Select";
@@ -35,22 +34,18 @@ export function DeviceEditor(props: Props) {
     expo = editing.kind === "expo";
   const original = editing.source;
   const removed = original && !(ssh ? machines : sources).some((item) => item.id === original.id);
-  const title = t(
-    ssh
+  const title = ssh
+    ? original
+      ? "Edit device host"
+      : "Add device host"
+    : expo
       ? original
-        ? "Edit device host"
-        : "Add device host"
-      : expo
-        ? original
-          ? "Edit Expo host"
-          : "Add Expo host"
-        : original
-          ? "Edit Simlock host"
-          : "Add Simlock host",
-  );
-  const [name, rename] = useState(
-    original?.name ?? (ssh ? "" : expo ? t("Expo Simulators") : "Simlock"),
-  );
+        ? "Edit Expo host"
+        : "Add Expo host"
+      : original
+        ? "Edit Simlock host"
+        : "Add Simlock host";
+  const [name, rename] = useState(original?.name ?? (ssh ? "" : expo ? "Expo Simulators" : "Simlock"));
   const [host, port] = ssh ? (original?.id.split(":") ?? []) : [];
   const [target, setTarget] = useState(host ?? "");
   const [number, setNumber] = useState(port ?? "");
@@ -82,9 +77,9 @@ export function DeviceEditor(props: Props) {
   const address = next.kind === "simlock" ? next.gatewayUrl.trim() : "";
   const invalid = ssh
     ? !validMachineTarget(id) || !validIdentity(identityFile) || (target.includes(":") && !!number)
-      ? t("Type an SSH address, such as ada@studio.")
+      ? "Type an SSH address, such as ada@studio."
       : machines.some((m) => m.id === id && id !== original?.id)
-        ? t("This machine is in the list already.")
+        ? "This machine is in the list already."
         : undefined
     : sourceProblem(next);
   const valid = !invalid && (ssh ? validMachineName(name.trim()) : true);
@@ -113,18 +108,15 @@ export function DeviceEditor(props: Props) {
         if (run !== latest.current) return;
         setApps(account.apps ?? []);
         show(
-          t(
-            expo
-              ? account.via === "env"
-                ? "Signed in as {account} with EXPO_TOKEN on the server."
-                : account.via === "eas-login"
-                  ? "Signed in as {account} with the server's eas login."
-                  : "Signed in as {account} with the access token saved here."
-              : account.via === "env"
-                ? "Using this machine's agent-device token ({account})."
-                : "Accepted as {account}.",
-            { account: account.signedInAs },
-          ),
+          expo
+            ? account.via === "env"
+              ? `Signed in as ${account.signedInAs} with EXPO_TOKEN on the server.`
+              : account.via === "eas-login"
+                ? `Signed in as ${account.signedInAs} with the server's eas login.`
+                : `Signed in as ${account.signedInAs} with the access token saved here.`
+            : account.via === "env"
+              ? `Using this machine's agent-device token (${account.signedInAs}).`
+              : `Accepted as ${account.signedInAs}.`,
         );
       }
     } catch (error) {
@@ -149,12 +141,9 @@ export function DeviceEditor(props: Props) {
         void request(member.id, "checkDeviceSource", next, holder(member)?.id, tokens[member.id])
           .then(
             (account) =>
-              t(
-                account.via === "env"
-                  ? "Using this machine's agent-device token ({account})."
-                  : "Accepted as {account}.",
-                { account: account.signedInAs },
-              ),
+              account.via === "env"
+                ? `Using this machine's agent-device token (${account.signedInAs}).`
+                : `Accepted as ${account.signedInAs}.`,
             (error) => message(error),
           )
           .then((text) => {
@@ -211,7 +200,7 @@ export function DeviceEditor(props: Props) {
   ) {
     return (
       <label>
-        {t(label)}
+        {label}
         <TextField
           type="number"
           value={Number.isNaN(value) ? "" : value}
@@ -229,40 +218,40 @@ export function DeviceEditor(props: Props) {
         <p className="fill" role="status">
           {ssh
             ? checking
-              ? t("Checking environments…")
+              ? "Checking environments…"
               : failure
-                ? t("1 of 1 failed")
+                ? "1 of 1 failed"
                 : result
-                  ? t("Connection checks passed")
-                  : t("Check access before saving")
+                  ? "Connection checks passed"
+                  : "Check access before saving"
             : checking
-              ? t("Checking the Expo account…")
-              : failure || result || t("Check the Expo account before choosing a project.")}
+              ? "Checking the Expo account…"
+              : failure || result || "Check the Expo account before choosing a project."}
         </p>
         <Button
           variant="outline"
           disabled={checking || (ssh ? !!invalid : !!sourceProblem(next))}
           onClick={() => void check()}
         >
-          {ssh ? t("Test connection") : t("Check account")}
+          {ssh ? "Test connection" : "Check account"}
         </Button>
       </div>
       {ssh && (failure || result || checking) && (
         <div>
           <p className="row">
-            {members.length === 1 ? primary.label : t("Environments")}
+            {members.length === 1 ? primary.label : "Environments"}
             <span className="fill" />
             {checking
-              ? t("Checking…")
+              ? "Checking…"
               : failure
-                ? t("Failed")
+                ? "Failed"
                 : result === "Already available locally"
-                  ? t(result)
-                  : t("Connected")}
+                  ? result
+                  : "Connected"}
           </p>
           {failure ? (
             <details>
-              <summary>{t("Show error")}</summary>
+              <summary>Show error</summary>
               <p>{failure}</p>
             </details>
           ) : (
@@ -280,8 +269,8 @@ export function DeviceEditor(props: Props) {
       setTokens((old) => ({ ...old, [member.id]: value }));
     };
     const tokenLabel = expo
-      ? t("Expo access token")
-      : t("Agent token") + (members.length > 1 ? " · " + member.label : "");
+      ? "Expo access token"
+      : "Agent token" + (members.length > 1 ? " · " + member.label : "");
     const key = "device-token-" + member.id;
     return (
       <div key={member.id} className="device-token">
@@ -293,12 +282,12 @@ export function DeviceEditor(props: Props) {
             autoComplete="new-password"
             value={token ?? ""}
             maxLength={4096}
-            placeholder={stored ? t("Configured") : t("Optional")}
+            placeholder={stored ? "Configured" : "Optional"}
             onChange={(e) => enter(e.target.value || undefined)}
           />
           {(stored || token) && (
             <Button
-              aria-label={expo ? t("Clear access token") : t("Clear agent token")}
+              aria-label={expo ? "Clear access token" : "Clear agent token"}
               variant="ghost"
               size="icon-sm"
               onClick={() => enter("")}
@@ -307,7 +296,7 @@ export function DeviceEditor(props: Props) {
             </Button>
           )}
         </div>
-        {!expo && !invalid && <p role="status">{identities[member.id] ?? t("Checking…")}</p>}
+        {!expo && !invalid && <p role="status">{identities[member.id] ?? "Checking…"}</p>}
       </div>
     );
   }
@@ -328,31 +317,23 @@ export function DeviceEditor(props: Props) {
         <header>
           <div className="row">
             <h2 className="fill">{title}</h2>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label={t("Close")}
-              disabled={busy}
-              onClick={close}
-            >
+            <Button variant="ghost" size="icon-sm" aria-label="Close" disabled={busy} onClick={close}>
               <X />
             </Button>
           </div>
           <p>
-            {t(
-              ssh
-                ? "Connect from " +
-                    members.map((m) => m.label).join(", ") +
-                    ". Hosts on the same machine are skipped."
-                : expo
-                  ? "The environment's server signs in to Expo and starts the sessions. Without a token here it uses EXPO_TOKEN, then its eas login."
-                  : "The environment's server leases devices from your Simlock gateway and releases them when they close.",
-            )}
+            {ssh
+              ? "Connect from " +
+                members.map((m) => m.label).join(", ") +
+                ". Hosts on the same machine are skipped."
+              : expo
+                ? "The environment's server signs in to Expo and starts the sessions. Without a token here it uses EXPO_TOKEN, then its eas login."
+                : "The environment's server leases devices from your Simlock gateway and releases them when they close."}
           </p>
         </header>
         <fieldset disabled={busy} className="scroll">
           <label>
-            {t("Name")}
+            Name
             <TextField
               data-initial-focus
               required
@@ -365,12 +346,12 @@ export function DeviceEditor(props: Props) {
           {ssh ? (
             <>
               <label>
-                {t("SSH target")}
+                SSH target
                 <TextField
                   required
                   dir="ltr"
                   value={target}
-                  placeholder={t("user@host or SSH alias")}
+                  placeholder="user@host or SSH alias"
                   onChange={(e) => {
                     reset();
                     setTarget(e.target.value);
@@ -378,14 +359,14 @@ export function DeviceEditor(props: Props) {
                 />
               </label>
               <details open={!!port || !!editing.source?.identityFile || undefined}>
-                <summary>{t("SSH options")}</summary>
+                <summary>SSH options</summary>
                 <div className="device-grid ssh">
                   <label>
-                    {t("Identity file")}
+                    Identity file
                     <TextField
                       dir="ltr"
                       value={file}
-                      placeholder={t("SSH config default")}
+                      placeholder="SSH config default"
                       onChange={(e) => {
                         reset();
                         setFile(e.target.value);
@@ -393,13 +374,13 @@ export function DeviceEditor(props: Props) {
                     />
                   </label>
                   <label>
-                    {t("Port")}
+                    Port
                     <TextField
                       type="number"
                       min={1}
                       max={65535}
                       value={number}
-                      placeholder={t("Default")}
+                      placeholder="Default"
                       onChange={(e) => {
                         reset();
                         setNumber(e.target.value);
@@ -407,7 +388,7 @@ export function DeviceEditor(props: Props) {
                     />
                   </label>
                 </div>
-                <p>{t("Optional. Resolved separately on each environment.")}</p>
+                <p>Optional. Resolved separately on each environment.</p>
               </details>
               {accessCheck}
             </>
@@ -415,7 +396,7 @@ export function DeviceEditor(props: Props) {
             <>
               {draft.kind === "simlock" && (
                 <label>
-                  {t("Gateway URL")}
+                  Gateway URL
                   <TextField
                     type="url"
                     required
@@ -433,12 +414,12 @@ export function DeviceEditor(props: Props) {
                 <>
                   {accessCheck}
                   <div className="device-project">
-                    <span>{t("Expo project")}</span>
+                    <span>Expo project</span>
                     <Select
-                      label={t("Expo project")}
+                      label="Expo project"
                       value={draft.appId ?? ""}
                       options={[
-                        ["", t("From the thread's project")],
+                        ["", "From the thread's project"],
                         ...(draft.appId && !apps?.some((app) => app.id === draft.appId)
                           ? [[draft.appId, draft.appId] as const]
                           : []),
@@ -447,9 +428,8 @@ export function DeviceEditor(props: Props) {
                       onChange={(value) => setDraft({ ...draft, appId: value || undefined })}
                     />
                     <p>
-                      {t(
-                        "Sessions bill the project's Expo account. \"From the thread's project\" reads extra.eas.projectId from the project's app config.",
-                      )}
+                      Sessions bill the project's Expo account. "From the thread's project" reads
+                      extra.eas.projectId from the project's app config.
                     </p>
                   </div>
                   <div className="device-grid">
@@ -464,45 +444,45 @@ export function DeviceEditor(props: Props) {
                     {limit("Idle minutes", "idleMinutes", 1, 60, draft.idleMinutes)}
                   </div>
                   <p>
-                    {t(
-                      "Expo Simulators needs a paid Expo account. A session runs for up to 115 minutes and stops early when it is idle for the idle minutes, so idle minutes must be less than session minutes.",
-                    )}{" "}
-                    {original && t("Saving restarts this host and stops its running sessions.")}
+                    Expo Simulators needs a paid Expo account. A session runs for up to 115 minutes and
+                    stops early when it is idle for the idle minutes, so idle minutes must be less than
+                    session minutes.{" "}
+                    {original && "Saving restarts this host and stops its running sessions."}
                   </p>
                 </>
               ) : (
                 <>
                   <p>
-                    {t(
-                      "Leases, drives, and streams devices. Create one with simlock --gateway token create --role agent, or leave it blank to add it later. A blank token uses the machine's AGENT_DEVICE_DAEMON_AUTH_TOKEN when its AGENT_DEVICE_DAEMON_BASE_URL is this gateway.",
-                    )}
+                    Leases, drives, and streams devices. Create one with simlock --gateway token create
+                    --role agent, or leave it blank to add it later. A blank token uses the machine's
+                    AGENT_DEVICE_DAEMON_AUTH_TOKEN when its AGENT_DEVICE_DAEMON_BASE_URL is this gateway.
                   </p>
                   <div className="device-grid">
                     {limit("Devices at once", "maxLeases", 1, 20, draft.maxLeases)}
                     {limit("Lease minutes", "maxLeaseMinutes", 5, 240, draft.maxLeaseMinutes)}
                   </div>
                   <p>
-                    {t("A lease ends after the lease minutes even while in use.")}{" "}
-                    {original && t("Saving restarts this host, which releases its devices.")}
+                    A lease ends after the lease minutes even while in use.{" "}
+                    {original && "Saving restarts this host, which releases its devices."}
                   </p>
                 </>
               )}
             </>
           )}
-          {invalid && (ssh ? target : expo || address) && <p role="alert">{t(invalid)}</p>}
-          {removed && <p role="alert">{t("This device host no longer exists.")}</p>}
+          {invalid && (ssh ? target : expo || address) && <p role="alert">{invalid}</p>}
+          {removed && <p role="alert">This device host no longer exists.</p>}
           {problem && <p role="alert">{problem}</p>}
         </fieldset>
         <DialogActions busy={busy}>
           <DialogButton variant="ghost" disabled={busy} onClick={close}>
-            {t("Cancel")}
+            Cancel
           </DialogButton>
           <DialogButton
             type="submit"
             variant="primary"
             disabled={!valid || busy || !!removed || (ssh && checking)}
           >
-            {t("Save host")}
+            Save host
           </DialogButton>
         </DialogActions>
       </form>

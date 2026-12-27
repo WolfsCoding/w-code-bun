@@ -16,7 +16,6 @@ import type { ScheduledTask, TaskList } from "@w-code/tasks";
 import { onOpened } from "@w-code/tasks/schedule";
 import { onMachine } from "./taskMachines";
 import type { TimeFormat } from "../app/time";
-import { t } from "../i18n";
 import { Button } from "../ui/Button";
 import { MenuButton } from "../ui/MenuButton";
 import type { MenuItem } from "../ui/popover";
@@ -65,32 +64,32 @@ function TaskRow({ task, page }: { task: ScheduledTask; page: TaskSection }) {
   const active = task.runs.some((run) => run.outcome === "waiting" || run.outcome === "running");
   const status =
     last?.outcome === "waiting"
-      ? t("Queued")
+      ? "Queued"
       : last?.outcome === "completed"
-        ? t("Succeeded")
+        ? "Succeeded"
         : last?.outcome === "running"
-          ? t("Running")
+          ? "Running"
           : last?.outcome === "failed"
-            ? t("Failed")
-            : last && t(last.outcome[0].toUpperCase() + last.outcome.slice(1));
-  const actions = t("Actions for {name}", { name });
-  const items: MenuItem[] = [{ label: t("Edit"), icon: <Pencil />, action: () => edit(task) }];
+            ? "Failed"
+            : last && last.outcome[0].toUpperCase() + last.outcome.slice(1);
+  const actions = `Actions for ${name}`;
+  const items: MenuItem[] = [{ label: "Edit", icon: <Pencil />, action: () => edit(task) }];
   if (schedule.kind === "webhook")
-    items.push({ label: t("Deliveries"), icon: <Inbox />, action: () => inspect(task) });
+    items.push({ label: "Deliveries", icon: <Inbox />, action: () => inspect(task) });
   else if (!onOpened(schedule) && !active)
     items.push({
-      label: t("Run now"),
+      label: "Run now",
       icon: <Play />,
       action: () => act(() => apply(call("runTask", id))),
     });
   if (active)
     items.push({
-      label: t("Stop the run"),
+      label: "Stop the run",
       icon: <Square />,
       action: () => act(() => apply(call("stopTask", id))),
     });
   items.push({
-    label: t("Delete"),
+    label: "Delete",
     icon: <Trash2 />,
     separatorBefore: true,
     destructive: true,
@@ -101,15 +100,15 @@ function TaskRow({ task, page }: { task: ScheduledTask; page: TaskSection }) {
     return (
       <button className="st-link clip" disabled={!open} onClick={open}>
         <MessageSquare />
-        {titles.get(thread) || t("Thread removed")}
+        {titles.get(thread) || "Thread removed"}
       </button>
     );
   }
   const label =
     schedule.kind === "interval"
       ? Number.isInteger(schedule.minutes)
-        ? t("Every {minutes} min", { minutes: schedule.minutes })
-        : t("Every {seconds} sec", { seconds: Math.round(schedule.minutes * 60) })
+        ? `Every ${schedule.minutes} min`
+        : `Every ${Math.round(schedule.minutes * 60)} sec`
       : scheduleLabel(
           schedule,
           schedule.kind === "once" ? Intl.DateTimeFormat().resolvedOptions().timeZone : list.zone,
@@ -129,17 +128,15 @@ function TaskRow({ task, page }: { task: ScheduledTask; page: TaskSection }) {
               " " + zoneLabel(list.zone, next)}{" "}
             ·{" "}
             {!task.enabled || list.paused ? (
-              t("Paused")
+              "Paused"
             ) : schedule.kind === "webhook" ? (
-              t("Listening")
+              "Listening"
             ) : onOpened(schedule) ? (
-              t("Looks every minute")
+              "Looks every minute"
             ) : next !== null ? (
-              <span data-tip={when(next)}>
-                {t("Next run {relative}", { relative: relativeLabel(next, now) })}
-              </span>
+              <span data-tip={when(next)}>{`Next run ${relativeLabel(next, now)}`}</span>
             ) : (
-              t("Not scheduled")
+              "Not scheduled"
             )}
           </span>
           {last && (
@@ -149,24 +146,16 @@ function TaskRow({ task, page }: { task: ScheduledTask; page: TaskSection }) {
           )}
           {task.thread && link(task.thread)}
           {task.createdFrom && task.createdFrom !== task.thread && (
-            <span className="st-source">
-              {t("Scheduled by")} {link(task.createdFrom)}
-            </span>
+            <span className="st-source">Scheduled by {link(task.createdFrom)}</span>
           )}
-          {task.problem && (
-            <span className="st-error">
-              {t("Could not look: {problem}", { problem: t(task.problem) })}
-            </span>
-          )}
-          {last?.reason && last.outcome !== "waiting" && (
-            <span className="st-error">{t(last.reason)}</span>
-          )}
+          {task.problem && <span className="st-error">{`Could not look: ${task.problem}`}</span>}
+          {last?.reason && last.outcome !== "waiting" && <span className="st-error">{last.reason}</span>}
         </div>
       </div>
       <aside>
         {schedule.kind !== "manual" && (
           <Switch
-            label={t("Enable {name}", { name })}
+            label={`Enable ${name}`}
             checked={task.enabled}
             disabled={busy || !page.writable}
             onChange={(enabled) => act(() => toggle(task, enabled))}
@@ -191,11 +180,11 @@ function TaskRow({ task, page }: { task: ScheduledTask; page: TaskSection }) {
 function Pause({ page }: { page: TaskSection }) {
   const { list, apply, writable, machine } = page;
   return (
-    <span id={"pref-tasks-pause" + machine} tabIndex={-1} data-tip={t("Pause all scheduled tasks")}>
-      {list.paused ? t("Paused") : t("Pause all")}
+    <span id={"pref-tasks-pause" + machine} tabIndex={-1} data-tip="Pause all scheduled tasks">
+      {list.paused ? "Paused" : "Pause all"}
       <Switch
         disabled={!writable}
-        label={t("Pause all scheduled tasks")}
+        label="Pause all scheduled tasks"
         checked={list.paused}
         onChange={(value) => apply(onMachine(machine)("pauseTasks", value))}
       />
@@ -223,12 +212,12 @@ export function TaskPage({
     <>
       <section id="pref-tasks" tabIndex={-1}>
         <div className="pref-heading">
-          <h2>{t("Scheduled tasks")}</h2>
+          <h2>Scheduled tasks</h2>
           <div className="st-actions">
             {single && (single.list.paused || !empty) && <Pause page={single} />}
             <Button size="xs" variant="muted" disabled={!create} onClick={() => create?.()}>
               <Plus />
-              {t("New task")}
+              New task
             </Button>
           </div>
         </div>
@@ -236,10 +225,8 @@ export function TaskPage({
           {sections.some((page) => page.unavailable) && (
             <Row
               id="task-unavailable"
-              title={t("Task unavailable")}
-              description={t(
-                "This task was deleted or belongs to a different project. Check your project filter.",
-              )}
+              title="Task unavailable"
+              description="This task was deleted or belongs to a different project. Check your project filter."
             />
           )}
           {errors.map((error) => (
@@ -248,7 +235,7 @@ export function TaskPage({
             </div>
           ))}
           {loading && !populated && (
-            <div className="st-loading" role="status" aria-label={t("Loading scheduled tasks…")}>
+            <div className="st-loading" role="status" aria-label="Loading scheduled tasks…">
               <div />
               <div />
             </div>
@@ -259,19 +246,18 @@ export function TaskPage({
                 <CalendarClock />
               </span>
               <div>
-                <h3>{t("No scheduled tasks yet")}</h3>
+                <h3>No scheduled tasks yet</h3>
                 <p>
-                  {t(
-                    "A task runs a prompt on a schedule, in a project checkout or a new worktree, and shows up in the sidebar as a thread when it runs.",
-                  )}
+                  A task runs a prompt on a schedule, in a project checkout or a new worktree, and shows
+                  up in the sidebar as a thread when it runs.
                 </p>
               </div>
             </div>
           ) : !loading && !populated && sections.length ? (
             <Row
               id="tasks-none"
-              title={t("No scheduled tasks")}
-              description={t("No tasks match this environment and project selection.")}
+              title="No scheduled tasks"
+              description="No tasks match this environment and project selection."
             />
           ) : (
             sections.flatMap((page) => [
@@ -279,7 +265,7 @@ export function TaskPage({
                 ? [
                     <div key={page.machine} className="pref-row st-actions">
                       <h3>
-                        {page.label} · {page.tasks.length ? t("Connected") : t("No scheduled tasks")}
+                        {page.label} · {page.tasks.length ? "Connected" : "No scheduled tasks"}
                       </h3>
                       <Pause page={page} />
                     </div>,
@@ -296,22 +282,22 @@ export function TaskPage({
         <>
           {create && (
             <section className="st-tiles">
-              <h3>{t("Start from an example")}</h3>
+              <h3>Start from an example</h3>
               <div>
                 {examples.map(({ icon: Icon, badge, title, prompt, schedule }) => (
                   <article key={title}>
                     <div>
                       <Icon />
-                      <span className="st-badge">{t(badge)}</span>
+                      <span className="st-badge">{badge}</span>
                     </div>
-                    <strong>{t(title)}</strong>
-                    <p>{t(prompt)}</p>
+                    <strong>{title}</strong>
+                    <p>{prompt}</p>
                     <Button
                       variant="ghost"
                       size="xs"
-                      onClick={() => create({ ...schedule, name: t(title), prompt })}
+                      onClick={() => create({ ...schedule, name: title, prompt })}
                     >
-                      {t("Use template")} <ArrowRight />
+                      Use template <ArrowRight />
                     </Button>
                   </article>
                 ))}
@@ -319,15 +305,15 @@ export function TaskPage({
             </section>
           )}
           <section className="st-tiles">
-            <h3>{t("How a run works")}</h3>
+            <h3>How a run works</h3>
             <div>
               {hints.map(({ icon: Icon, title, description }) => (
                 <article key={title}>
                   <strong>
                     <Icon />
-                    {t(title)}
+                    {title}
                   </strong>
-                  <p>{t(description)}</p>
+                  <p>{description}</p>
                 </article>
               ))}
             </div>

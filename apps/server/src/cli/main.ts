@@ -150,7 +150,7 @@ const main = Effect.gen(function* () {
         [
           device.id.slice(0, 8),
           device.name.padEnd(28),
-          device.online ? "connected" : "last used " + new Date(device.seen).toLocaleString(),
+          device.online ? "connected" : "last used " + new Date(device.seen).toLocaleString("en-US"),
         ].join("  "),
       );
   }
