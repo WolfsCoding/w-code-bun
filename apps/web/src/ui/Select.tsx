@@ -1,4 +1,5 @@
 import {
+  Fragment,
   useId,
   useLayoutEffect,
   useRef,
@@ -17,13 +18,20 @@ const TYPING_WINDOW = 500;
 const PAGE = 10;
 
 /** An icon, when given, shows before the label in the list and on the trigger. */
-type Option<Value> = readonly [value: Value, label: string, icon?: ReactNode];
+type Option<Value> = readonly [
+  value: Value,
+  label: string,
+  icon?: ReactNode,
+  extra?: { heading?: string; detail?: string },
+];
 type List = {
   id: string;
   anchor: HTMLElement;
   label: string;
   options: readonly Option<string>[];
   value?: string;
+  hideIndicator?: boolean;
+  align?: "start" | "end";
   index: number;
   move: (index: number) => void;
   pick: (index: number) => void;
@@ -31,7 +39,19 @@ type List = {
 };
 
 // Focus stays on the trigger, which names the active option with aria-activedescendant.
-function Options({ id, anchor, label, options, value, index, move, pick, close }: List) {
+function Options({
+  id,
+  anchor,
+  label,
+  options,
+  value,
+  index,
+  move,
+  pick,
+  close,
+  hideIndicator,
+  align,
+}: List) {
   useLayoutEffect(() => {
     document.getElementById(id + index)?.scrollIntoView({ block: "nearest" });
   }, [id, index]);
@@ -39,34 +59,37 @@ function Options({ id, anchor, label, options, value, index, move, pick, close }
     <Popover
       id={id}
       anchor={anchor}
-      align="start"
+      align={align ?? "start"}
       role="listbox"
       label={label}
       className="wc-options-list"
       initialFocus="none"
       onClose={close}
     >
-      {options.map(([key, text, icon], i) => (
-        <div
-          key={key}
-          id={id + i}
-          role="option"
-          aria-selected={key === value}
-          data-active={i === index || undefined}
-          data-value={key}
-          onPointerMove={() => i !== index && move(i)}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={(e) => {
-            // A wrapping label would pass the click on to the trigger.
-            e.preventDefault();
-            e.stopPropagation();
-            pick(i);
-          }}
-        >
-          {key === value ? <Check /> : <span className="wc-check-space" />}
-          {icon}
-          <span>{text}</span>
-        </div>
+      {options.map(([key, text, icon, extra], i) => (
+        <Fragment key={key}>
+          {extra?.heading && <div className="wc-option-heading">{extra.heading}</div>}
+          <div
+            id={id + i}
+            role="option"
+            aria-selected={key === value}
+            data-active={i === index || undefined}
+            data-value={key}
+            onPointerMove={() => i !== index && move(i)}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={(e) => {
+              // A wrapping label would pass the click on to the trigger.
+              e.preventDefault();
+              e.stopPropagation();
+              pick(i);
+            }}
+          >
+            {!hideIndicator && (key === value ? <Check /> : <span className="wc-check-space" />)}
+            {icon}
+            <span>{text}</span>
+            {extra?.detail && <small className="wc-option-detail">{extra.detail}</small>}
+          </div>
+        </Fragment>
       ))}
     </Popover>
   );
@@ -98,9 +121,13 @@ export function Select<Value extends string>({
   disabled,
   className = "",
   shown,
+  hideIndicator,
+  align,
 }: {
   label: string;
   value: Value;
+  hideIndicator?: boolean;
+  align?: "start" | "end";
   /** What the trigger says in place of the selected option's label. */
   shown?: string;
   options: readonly Option<Value>[];
@@ -176,7 +203,7 @@ export function Select<Value extends string>({
       </button>
       {anchor && (
         <Options
-          {...{ id, anchor, label, options, value, index, move, pick }}
+          {...{ id, anchor, label, options, value, index, move, pick, hideIndicator, align }}
           close={() => open(null)}
         />
       )}

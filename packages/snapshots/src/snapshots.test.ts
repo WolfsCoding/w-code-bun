@@ -17,6 +17,7 @@ test("a shortcut other apps need cannot be global", () => {
 test("a global shortcut names the commands that lose it", () => {
   expect(taken({}, "Ctrl+Shift+E")).toEqual(["File explorer"]);
   expect(taken({ explorer: "" }, "Ctrl+Shift+E")).toEqual([]);
+  expect(taken({ explorer: [{ key: "Ctrl+Shift+E", when: "false" }] }, "Ctrl+Shift+E")).toEqual([]);
   expect(taken({}, "Shift+Shift")).toEqual([]);
 });
 

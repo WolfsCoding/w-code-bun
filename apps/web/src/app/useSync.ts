@@ -10,12 +10,15 @@ export function useSync(info: Info, apply: Apply) {
   const latest = useRef(apply);
   latest.current = apply;
   const [writer] = useState(() => stateWriter(info, (...args) => latest.current(...args)));
+  const canRead = !info.remote?.scopes || info.remote.scopes.includes("threads");
   useEffect(
     () =>
-      runtime.runCallback(
-        onChanges(listen, writer.refresh.pipe(Effect.catch((error) => Effect.logWarning(error)))),
-      ),
-    [writer],
+      !canRead
+        ? undefined
+        : runtime.runCallback(
+            onChanges(listen, writer.refresh.pipe(Effect.catch((error) => Effect.logWarning(error)))),
+          ),
+    [writer, canRead],
   );
   return writer;
 }

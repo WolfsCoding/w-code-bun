@@ -28,7 +28,7 @@ function download(text: string) {
 }
 
 /** What the report says is in English, as whoever gets it has to read it. */
-export function AppHealth({ desktop, format }: { desktop: boolean; format: TimeFormat }) {
+export function AppHealth({ desktop, format, machine }: { desktop: boolean; format: TimeFormat; machine?: string }) {
   const [report, setReport] = useState<Diagnostics>();
   const [busy, setBusy] = useState(true);
   const [message, setMessage] = useState("");
@@ -36,7 +36,7 @@ export function AppHealth({ desktop, format }: { desktop: boolean; format: TimeF
   useEffect(() => {
     if (!busy) return;
     let active = true;
-    call("diagnostics")
+    (machine ? call("linkedMaintenance", machine, "diagnostics", []) as Promise<Diagnostics> : call("diagnostics"))
       .then((next) => active && setReport(next))
       .catch((error: Error) => active && setMessage(error.message))
       .finally(() => active && setBusy(false));
@@ -119,7 +119,7 @@ export function AppHealth({ desktop, format }: { desktop: boolean; format: TimeF
             : wait
         }
       />
-      <ResourceHistory read={report} format={format} />
+      <ResourceHistory machine={machine} read={report} format={format} />
       <Row
         id="processes"
         title={t("Processes")}
@@ -153,7 +153,7 @@ export function AppHealth({ desktop, format }: { desktop: boolean; format: TimeF
                       <td>{process.cpu.toFixed(1)}%</td>
                       <td>{formatBytes(process.memory)}</td>
                       <td>
-                        {process.stoppable && (
+                        {!machine && process.stoppable && (
                           <button
                             data-tip={t("Stop")}
                             aria-label={t("Stop {name} ({pid})", {

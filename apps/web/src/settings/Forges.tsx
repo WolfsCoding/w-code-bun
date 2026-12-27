@@ -1,79 +1,225 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { LogOut } from "@w-code/icons";
-import {
-  hostOf,
-  serviceIds,
-  services,
-  trackers,
-  type ForgeAccount,
-  type ServiceId,
-  type SignIn,
-} from "@w-code/forges/services";
+import { Checkbox } from "../ui/Checkbox";
+import { useEffect, useState } from "react";
+import type { Project } from "@w-code/contracts";
+import { hostOf, services, trackers, type ForgeAccount, type ServiceId } from "@w-code/forges/services";
+import { sameScope, type IssueSource } from "@w-code/issues/types";
+import { resolvePreferences } from "@w-code/preferences";
 import { t } from "../i18n";
 import { call } from "../app/api";
-import { ConfirmDialog, DialogActions, DialogButton, Modal } from "../ui/dialogs";
+import { ConfirmDialog } from "../ui/dialogs";
 import { TextField } from "../ui/TextField";
-import { Row } from "./Controls";
-import "./forges.css";
+import { Masked } from "./GithubAccounts";
+import type { SettingsController } from "./preferences";
 
-function SignInDialog({
-  service,
-  signedIn,
-  save,
-  close,
-}: {
+type Props = {
   service: ServiceId;
-  signedIn: ForgeAccount[];
-  save: (input: SignIn) => Promise<void>;
-  close: () => void;
-}) {
-  const { name, site, address: field, email: needsEmail, token: secret, hostLabels } = services[service];
-  const [address, setAddress] = useState(
-    site && !signedIn.some((account) => account.site === site) ? site : "",
+  accounts: ForgeAccount[];
+  update: (accounts: ForgeAccount[]) => void;
+  projects: Project[];
+  controller: SettingsController;
+};
+function Bindings({
+  account,
+  projects,
+  controller,
+}: { account: ForgeAccount } & Pick<Props, "projects" | "controller">) {
+  const [sources, loaded] = useState<IssueSource[]>();
+  const [failure, fail] = useState("");
+  const [attempt, retry] = useState(0);
+  useEffect(() => {
+    let active = true;
+    call("trackerSources", account.id).then(
+      (result) => active && loaded(result),
+      (error) => active && fail(error.message),
+    );
+    return () => {
+      active = false;
+    };
+  }, [account.id, attempt]);
+  const name = services[account.service].name;
+  const noun = account.service === "linear" ? "team" : "project";
+  const { issueBindings } = resolvePreferences(controller.stored, "device");
+  if (failure)
+    return (
+      <div role="alert">
+        {failure}{" "}
+        <button
+          type="button"
+          className="pref-action"
+          onClick={() => {
+            fail("");
+            retry(attempt + 1);
+          }}
+        >
+          {t("Retry")}
+        </button>
+      </div>
+    );
+  if (!sources) return <p>{t("Loading…")}</p>;
+  return (
+    <>
+      <strong>{t("Projects")}</strong>
+      <p>
+        Pick one or more {name} {noun}s for each project. Their issues list beside the repository's own,
+        and agents file new issues in the first one unless asked for another.
+      </p>
+      {projects.map(({ name: project, id }) => {
+        const linked = issueBindings[id] ?? [];
+        const selected = sources.filter((src) => linked.some((item) => sameScope(src, item)));
+        return (
+          <div key={id} className="sc-line">
+            <span>{project}</span>
+            <details className="sc-bind">
+              <summary aria-label={name + " " + noun + " for " + project}>
+                {selected.map((src) => src.name).join(", ") || t("Not bound")}
+              </summary>
+              {!sources.length && <p>No {noun}s available.</p>}
+              {sources.map((src) => (
+                <label key={src.repository}>
+                  <Checkbox
+                    checked={selected.includes(src)}
+                    onChange={(event) => {
+                      const list = event.target.checked
+                        ? [
+                            ...linked,
+                            {
+                              host: hostOf(account.site),
+                              repository: src.repository,
+                              ...(src.account && { account: src.account }),
+                            },
+                          ]
+                        : linked.filter((item) => !sameScope(src, item));
+                      controller.write("device", { issueBindings: { ...issueBindings, [id]: list } });
+                    }}
+                  />
+                  {src.name}
+                </label>
+              ))}
+            </details>
+          </div>
+        );
+      })}
+    </>
   );
+}
+export function ForgeDetails({ service, accounts, update, projects, controller }: Props) {
+  const { name, site, address: field, email: needsEmail, token: secret, hostLabels } = services[service];
+  const tracker = trackers.includes(service);
+  const [adding, add] = useState(false);
+  const [address, setAddress] = useState(site ?? "");
   const [sshHost, setSshHost] = useState("");
   const [email, setEmail] = useState("");
   const [token, setToken] = useState("");
+  const [access, setAccess] = useState("");
   const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState("");
-  const text = { type: "text", autoComplete: "off", spellCheck: false };
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    if (busy) return;
+  const [failure, fail] = useState("");
+  const [leaving, leave] = useState<ForgeAccount>();
+  async function save(work: Promise<ForgeAccount[]>) {
     setBusy(true);
-    setFailure("");
+    fail("");
     try {
-      await save({
-        service,
-        token,
-        ...(field && { address }),
-        ...(sshHost && { sshHost }),
-        ...(needsEmail && { email }),
-      });
-      close();
-    } catch (error) {
-      setFailure(error instanceof Error ? error.message : String(error));
+      const next = await work;
+      update(next);
+      setToken("");
+      setAccess("");
+      setEmail("");
+      setAddress(site ?? "");
+      setSshHost("");
+      add(false);
+      if (leaving && tracker) {
+        const { issueBindings } = resolvePreferences(controller.stored, "device");
+        controller.write("device", {
+          issueBindings: Object.fromEntries(
+            Object.entries(issueBindings).map(([id, list]) => [
+              id,
+              list.filter(
+                (binding) =>
+                  binding.host !== hostOf(leaving.site) || binding.account !== leaving.trackerAccount,
+              ),
+            ]),
+          ),
+        });
+      }
+    } catch (e) {
+      fail(e instanceof Error ? e.message : String(e));
+    } finally {
       setBusy(false);
     }
   }
-  const title = "Sign in to " + name;
+  const common = { autoComplete: "off", spellCheck: false };
+  const valid =
+    !!access.trim() ||
+    (!!token.trim() && (!field || !!address.trim()) && (!needsEmail || !!email.trim()));
   return (
-    <Modal label={title} className="wc-confirm pj-action mcp-dialog" dismissable={false} close={close}>
-      <form onSubmit={submit} noValidate>
-        <div className="wc-confirm-copy">
-          <h2>{title}</h2>
-          <p>
-            The token stays in this computer's credential store. It is only sent to{" "}
-            {field ? "the address you enter here" : name}.
-          </p>
+    <fieldset className="sc-form" disabled={busy}>
+      {accounts.map((account) => (
+        <div key={account.id} className="sc-host">
+          <div className="sc-line">
+            <span>
+              <Masked value={account.login} /> · {hostOf(account.site)}
+            </span>
+            {account.source ? (
+              <code>{account.source}</code>
+            ) : (
+              <button
+                className="pref-action"
+                type="button"
+                aria-label={(tracker ? "Disconnect " : "Remove ") + name}
+                onClick={() => leave(account)}
+              >
+                {t(tracker ? "Disconnect" : "Remove")}
+              </button>
+            )}
+          </div>
+          {tracker && <Bindings {...{ account, projects, controller }} />}
         </div>
-        <div className="pj-picker-body">
-          {field && (
-            <label className="pj-picker-field">
-              <span className="pj-picker-label">{field.label}</span>
+      ))}
+      {!!accounts.length && tracker && !adding ? (
+        <div className="sc-line">
+          <span>
+            {t("Another account")}
+            <p>Connect a second {name} workspace or user.</p>
+          </span>
+          <button type="button" className="pref-action" onClick={() => add(true)}>
+            + {t("Add account")}
+          </button>
+        </div>
+      ) : (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (valid)
+              void save(
+                call("signInForge", {
+                  service,
+                  token: access.trim() || token,
+                  ...(access.trim() && { accessToken: true }),
+                  ...(field && { address }),
+                  ...(sshHost && { sshHost }),
+                  ...(needsEmail && !access.trim() && { email }),
+                }),
+              );
+          }}
+        >
+          {service === "bitbucket" && (
+            <label>
+              Access token
               <TextField
-                {...text}
-                data-initial-focus
+                type="password"
+                autoComplete="new-password"
+                value={access}
+                onChange={(e) => setAccess(e.target.value)}
+              />
+              <small>
+                A repository, project or workspace access token takes precedence over the API token.
+              </small>
+            </label>
+          )}
+          {field && (
+            <label>
+              {t(field.label)}
+              <TextField
+                {...common}
                 inputMode="url"
                 placeholder={field.placeholder}
                 value={address}
@@ -82,10 +228,10 @@ function SignInDialog({
             </label>
           )}
           {hostLabels && address.trim().replace(/\/+$/, "") !== site && (
-            <label className="pj-picker-field">
-              <span className="pj-picker-label">SSH host, if it differs</span>
+            <label>
+              SSH host, if it differs
               <TextField
-                {...text}
+                {...common}
                 placeholder="ssh.example.com"
                 value={sshHost}
                 onChange={(e) => setSshHost(e.target.value)}
@@ -93,119 +239,54 @@ function SignInDialog({
             </label>
           )}
           {needsEmail && (
-            <label className="pj-picker-field">
-              <span className="pj-picker-label">Email</span>
+            <label>
+              {service === "bitbucket" ? "Atlassian email" : t("Email")}
               <TextField
-                {...text}
-                data-initial-focus={field ? undefined : true}
+                {...common}
                 inputMode="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
               />
             </label>
           )}
-          <label className="pj-picker-field">
-            <span className="pj-picker-label">{secret.label}</span>
+          <label>
+            {t(secret.label)}
             <TextField
-              {...text}
+              aria-label={secret.label}
               type="password"
-              // Browsers offer saved logins for "off", but not for a new password.
               autoComplete="new-password"
-              data-initial-focus={field || needsEmail ? undefined : true}
               value={token}
               onChange={(e) => setToken(e.target.value)}
             />
-            <small>
-              {secret.hint}{" "}
+          </label>
+          <div className="sc-line">
+            <p>
+              {tracker ? t("Stored on the server.") : t(secret.hint)}{" "}
               {secret.page && (
                 <a href={secret.page} target="_blank" rel="noopener noreferrer">
-                  Create one
+                  {t(service === "bitbucket" ? "Create an API token" : "Create one")} ↗
                 </a>
               )}
-            </small>
-          </label>
-          {failure && <p role="alert">{failure}</p>}
-        </div>
-        <DialogActions busy={busy}>
-          <DialogButton onClick={close}>Cancel</DialogButton>
-          <DialogButton type="submit" variant="primary" aria-disabled={busy}>
-            {busy ? "Signing in…" : "Sign in"}
-          </DialogButton>
-        </DialogActions>
-      </form>
-    </Modal>
-  );
-}
-
-/** Signing in to the services besides GitHub, which has the GitHub CLI for that. */
-export function Forges({ group }: { group: "code" | "issues" }) {
-  const [accounts, setAccounts] = useState<ForgeAccount[]>();
-  const [failure, setFailure] = useState("");
-  const [signingIn, signIn] = useState<ServiceId>();
-  const [leaving, leave] = useState<ForgeAccount>();
-  useEffect(() => {
-    let active = true;
-    call("forgeAccounts")
-      .then((next) => active && setAccounts(next))
-      .catch((error: Error) => active && setFailure(error.message));
-    return () => {
-      active = false;
-    };
-  }, []);
-  const rows = serviceIds.filter((id) => trackers.includes(id) === (group === "issues"));
-  return (
-    <>
-      {rows.map((id) => {
-        const { name, offers, address } = services[id];
-        const mine = accounts?.filter((account) => account.service === id) ?? [];
-        return (
-          <Row
-            key={id}
-            id={"forge-" + id}
-            title={name}
-            description={
-              mine.length ? (
-                <span className="forge-accounts">
-                  {mine.map((account) => (
-                    <span key={account.id}>
-                      <span className="pref-found">
-                        {t("Signed in as {account}", { account: account.login })} ·{" "}
-                        {hostOf(account.site)}
-                      </span>
-                      <button
-                        data-tip
-                        aria-label={t("Sign out of {name}", { name: hostOf(account.site) })}
-                        onClick={() => leave(account)}
-                      >
-                        <LogOut />
-                      </button>
-                    </span>
-                  ))}
-                </span>
-              ) : (
-                t(offers)
-              )
-            }
-          >
-            <button className="pref-action" disabled={!accounts} onClick={() => signIn(id)}>
-              {!mine.length
-                ? t("Sign in…")
-                : address || id === "linear"
-                  ? t("Add account…")
-                  : t("Change token…")}
+            </p>
+            {adding && (
+              <button
+                type="button"
+                className="pref-action"
+                onClick={() => {
+                  add(false);
+                  setToken("");
+                }}
+              >
+                {t("Cancel")}
+              </button>
+            )}
+            <button type="submit" className="pref-action" disabled={!valid}>
+              {t(tracker ? "Connect" : "Save")}
             </button>
-          </Row>
-        );
-      })}
-      {failure && <p role="alert">{failure}</p>}
-      {signingIn && accounts && (
-        <SignInDialog
-          service={signingIn}
-          signedIn={accounts}
-          save={async (input) => setAccounts(await call("signInForge", input))}
-          close={() => signIn(undefined)}
-        />
+          </div>
+        </form>
       )}
+      {failure && <p role="alert">{failure}</p>}
       {leaving && (
         <ConfirmDialog
           dialog={{
@@ -215,14 +296,11 @@ export function Forges({ group }: { group: "code" | "issues" }) {
             ),
             confirmLabel: t("Sign out"),
             destructive: true,
-            onConfirm: () =>
-              call("signOutForge", leaving.id)
-                .then(setAccounts)
-                .catch((error: Error) => setFailure(error.message)),
+            onConfirm: () => save(call("signOutForge", leaving.id)),
           }}
           close={() => leave(undefined)}
         />
       )}
-    </>
+    </fieldset>
   );
 }

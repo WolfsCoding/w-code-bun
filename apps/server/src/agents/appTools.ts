@@ -36,7 +36,7 @@ const linkOf = ({ repository, host, number, key, title, url }: IssueLink): Issue
 const shared: (keyof Preferences)[] = [
   ...[...projectKeys].filter((key) => key !== "bindings"),
   ...(["followUpBehavior", "continueAfterRestart", "resumeAfterLimits", "snoozeAfterLimits"] as const),
-  ...(["keepAwake", "gitFetchSeconds", "worktreeFolder"] as const),
+  ...(["keepAwake", "agentFeedback", "gitFetchSeconds", "worktreeFolder"] as const),
 ];
 
 export function appTools({ edits, issues, servers, preferences }: Deps): AgentTool[] {

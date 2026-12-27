@@ -24,7 +24,9 @@ export const rowItems = {
 } as const;
 export type RowItem = keyof typeof rowItems;
 /** The items of each line from left to right. Only spacers can repeat. */
-export type RowLayout = Record<RowLine, RowItem[]>;
+export const rowOptions = ["fixed", "wrapTitle", "compactEnvironment", "compactBranch"] as const;
+export type RowLayout = Record<RowLine, RowItem[]> &
+  Partial<Record<(typeof rowOptions)[number], boolean>>;
 
 export const defaultRowLayout: RowLayout = {
   top: ["projectIcon", "projectName", "spacer", "time"],
@@ -40,7 +42,14 @@ const isItem = (value: unknown): value is RowItem =>
 export function validRowLayout(value: unknown): value is RowLayout {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const layout = value as Record<string, unknown>;
-  if (Object.keys(layout).length !== rowLines.length) return false;
+  if (
+    Object.keys(layout).some(
+      (key) =>
+        !rowLines.some((line) => line === key) &&
+        !(rowOptions.some((option) => option === key) && typeof layout[key] === "boolean"),
+    )
+  )
+    return false;
   const placed = rowLines.flatMap((line) => (Array.isArray(layout[line]) ? layout[line] : [null]));
   const items = placed.filter((item) => item !== "spacer");
   return (
@@ -58,6 +67,7 @@ export function completeRowLayout(saved: RowLayout): RowLayout {
   const missing = (line: RowLine) =>
     defaultRowLayout[line].filter((item) => item !== "spacer" && !placed.has(item));
   return {
+    ...saved,
     top: [...saved.top, ...missing("top")],
     middle: [...saved.middle, ...missing("middle")],
     bottom: [...saved.bottom, ...missing("bottom")],
@@ -90,6 +100,7 @@ export type ShownLine = Exclude<RowLine, "hidden">;
 export function shownRowLines(layout: RowLayout, filled: (item: RowItem) => boolean) {
   const lines = (["top", "middle", "bottom"] as const).map((line) => ({ line, items: layout[line] }));
   const folds = ({ line, items }: (typeof lines)[number]) =>
+    (!layout.fixed || !items.length) &&
     (line !== "top" || !items.length) &&
     !items.includes("title") &&
     !items.some((item) => item !== "agent" && item !== "spacer" && filled(item));

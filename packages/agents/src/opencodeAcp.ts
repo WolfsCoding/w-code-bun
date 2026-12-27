@@ -35,13 +35,14 @@ const supervised = {
 };
 
 /** Adds the agent to the configuration that OpenCode takes from its environment. */
-export function openCodeEnv({ OPENCODE_CONFIG_CONTENT: own }: Env): Env {
+export function openCodeEnv({ OPENCODE_CONFIG_CONTENT: own }: Env, disableBackground = false): Env {
   let config;
   try {
-    config = own?.trim() ? (Bun.JSONC.parse(own) as { agent?: object }) : {};
+    config = own?.trim() ? (Bun.JSONC.parse(own) as { agent?: object; compaction?: object }) : {};
   } catch {
     throw Error("OPENCODE_CONFIG_CONTENT is not valid JSON. Correct it under Settings → Providers.");
   }
+  if (disableBackground) config.compaction = { ...config.compaction, background: false };
   const agent = { ...config.agent, [SUPERVISED]: supervised };
   return { OPENCODE_CONFIG_CONTENT: JSON.stringify({ ...config, agent }) };
 }

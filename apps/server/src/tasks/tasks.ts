@@ -3,6 +3,7 @@ import { alarm, clockLayer, systemClock, type TaskClock } from "@w-code/tasks/cl
 import { taskError, taskIO, taskScope } from "./runtime";
 import { providerNames, type Found } from "@w-code/agents/providers";
 import type { Database } from "bun:sqlite";
+import { resolveWorktree } from "@w-code/workspace/worktrees";
 import { statSync } from "node:fs";
 import type { ActiveTurn, Job, Project, Thread, WireEvent } from "@w-code/contracts";
 import { promptFor } from "@w-code/contracts/handoff";
@@ -26,6 +27,7 @@ import {
   type OpenedSchedule,
 } from "@w-code/tasks/schedule";
 import {
+  retainedRequest,
   failedFilter,
   fillPrompt,
   maxFilledPrompt,
@@ -38,12 +40,15 @@ import type { RunPlace } from "./runPlace";
 import { script } from "./scripts";
 import { taskSteps } from "./taskSteps";
 import { webhookLog } from "./webhookLog";
+import { workflowFiles } from "./workflowFiles";
 import { stepOf, workflowRuns, type StepEnd } from "./workflows";
-import { webhooks, type Answer } from "./webhooks";
+import { maxWebhookBody, webhooks, type Answer } from "./webhooks";
 
 export { systemClock, type TaskClock } from "@w-code/tasks/clock";
 type Ending = Extract<WireEvent, { type: "error" | "end" }> & { result?: string };
 type Deps = {
+  workflowFolder?: string;
+  workflows?: { workflowsEnabled: boolean; workflowSkippedRunsKept: number };
   /** Names a custom frontend. Only the built-in workbench schedules tasks. */
   frontend?: string;
   clock?: TaskClock;
@@ -58,6 +63,7 @@ type Deps = {
   thread: (id: string) => Promise<{ thread: Thread; workspace: string } | undefined>;
   /** Whether a turn runs in this thread. */
   busy: (thread: string) => boolean;
+  steer?: (thread: string, prompt: string) => Promise<boolean>;
   /** Stops the turn that runs in this thread. */
   stop: (thread: string) => void;
   /** Whether a turn in this thread that a restart cut short can go on by itself. */
@@ -69,7 +75,7 @@ type Deps = {
   /** Makes a worktree for a run of `task` and sets it up. `day` goes into the name of its branch. */
   place: (
     project: Project,
-    options: { base?: string; task: string; day: string },
+    options: { base?: string; fromRemote?: boolean; task: string; day: string },
     signal: AbortSignal,
   ) => Promise<RunPlace>;
 };
@@ -164,6 +170,7 @@ const unavailable = {
   continued: (): ActiveTurn[] => [],
   holds: (_: string) => false,
   delivered() {},
+  configureWorkflows(_settings: NonNullable<Deps["workflows"]>) {},
   resume() {},
   forget() {},
   close: () => alreadyClosed,
@@ -188,6 +195,13 @@ export function scheduledTasks(db: Database, deps: Deps) {
       UNIQUE(task,slot));
     CREATE TABLE IF NOT EXISTS scheduledThreads(
       thread TEXT PRIMARY KEY, project TEXT NOT NULL, data TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS webhookWindows(
+      run INTEGER PRIMARY KEY, task TEXT NOT NULL, key TEXT NOT NULL, due INTEGER NOT NULL, payload TEXT NOT NULL);
+    CREATE TRIGGER IF NOT EXISTS closeWebhookWindow AFTER UPDATE OF outcome ON scheduledRuns
+      WHEN OLD.outcome='waiting' AND NEW.outcome<>'waiting'
+      BEGIN
+        DELETE FROM webhookWindows WHERE run=NEW.id;
+      END;
     CREATE TABLE IF NOT EXISTS scheduledPause(
       id INTEGER PRIMARY KEY CHECK(id=1), paused INTEGER NOT NULL);
   `);
@@ -198,7 +212,11 @@ export function scheduledTasks(db: Database, deps: Deps) {
     if (!db.query("SELECT 1 FROM pragma_table_info('scheduledRuns') WHERE name=?").get(name))
       db.exec(`ALTER TABLE scheduledRuns ADD COLUMN ${name} ${type}`);
   const steps = taskSteps(db);
+  let enabled = deps.workflows?.workflowsEnabled ?? true;
+  let kept = deps.workflows?.workflowSkippedRunsKept ?? 500;
+  const blocked = (task: TaskSettings) => !enabled && task.steps !== undefined;
   const flows = workflowRuns(db, {
+    enabled: () => enabled,
     jobs,
     now: clock.now,
     steps,
@@ -228,7 +246,7 @@ export function scheduledTasks(db: Database, deps: Deps) {
     },
     task(id) {
       const task = paused() ? undefined : read(id);
-      return task?.enabled ? lookingFor(task) : undefined;
+      return task?.enabled && !blocked(task) ? lookingFor(task) : undefined;
     },
     room: ({ id, schedule }) =>
       hookRuns.get(id, clock.now() - HOUR)!.runs < schedule.perHour &&
@@ -248,9 +266,10 @@ export function scheduledTasks(db: Database, deps: Deps) {
         AND ${id} NOT IN (SELECT run FROM workflowRuns)`,
       [interrupted],
     );
-  db.run("UPDATE scheduledRuns SET outcome='skipped',reason=? WHERE outcome='waiting'", [
-    "W Code closed before this run started.",
-  ]);
+  db.run(
+    "UPDATE scheduledRuns SET outcome='skipped',reason=? WHERE outcome='waiting' AND id NOT IN (SELECT run FROM webhookWindows)",
+    ["W Code closed before this run started."],
+  );
   const rows = db.query<TaskRow, []>("SELECT id,data,cursor FROM scheduledTasks ORDER BY rowid");
   const row = db.query<TaskRow, [string]>("SELECT id,data,cursor FROM scheduledTasks WHERE id=?");
   const saveRow = db.query(
@@ -269,6 +288,14 @@ export function scheduledTasks(db: Database, deps: Deps) {
       AND (hook IS NULL OR outcome='skipped' OR started<?2) AND id NOT IN
       (SELECT id FROM scheduledRuns WHERE task=?1 ORDER BY id DESC LIMIT ${KEPT_RUNS})`,
   );
+  const trimSkipped = db.query(
+    `DELETE FROM scheduledRuns WHERE task=?1 AND outcome='skipped' AND id NOT IN
+      (SELECT id FROM scheduledRuns WHERE task=?1 AND outcome='skipped' ORDER BY id DESC LIMIT ?2)`,
+  );
+  function trimHistory(id: string) {
+    if (read(id)?.steps !== undefined) trimSkipped.run(id, kept);
+    else trimRuns.run(id, clock.now() - HOUR);
+  }
   const hookRuns = db.query<{ runs: number; first: number | null }, [string, number]>(
     `SELECT count(*) AS runs,min(started) AS first FROM scheduledRuns
       WHERE task=? AND hook=1 AND outcome<>'skipped' AND started>?`,
@@ -334,6 +361,7 @@ export function scheduledTasks(db: Database, deps: Deps) {
       const now = clock.now();
       if (run !== undefined) {
         setRun.run(now, outcome, reason, thread, run);
+        if (outcome === "skipped") trimHistory(task);
         return run;
       }
       const at = slotOf(cause);
@@ -342,14 +370,27 @@ export function scheduledTasks(db: Database, deps: Deps) {
       const item = cause && "request" in cause ? cause.request.about : undefined;
       const about = item ? `${item.name} ${item.title}`.slice(0, MAX_ABOUT) : null;
       const added = addRun.run(task, at?.slot ?? null, now, outcome, reason, thread, hook, about);
-      trimRuns.run(task, now - HOUR);
+      trimHistory(task);
       steps.prune();
       flows.prune();
       return Number(added.lastInsertRowid);
     },
   );
   const log = webhookLog(db, clock.now);
+  // A window owns one waiting run. Its deadline is fixed by the first delivery.
+  const windows = db.query<{ run: number; task: string; due: number; payload: string }, [number]>(
+    "SELECT run,task,due,payload FROM webhookWindows WHERE due>0 AND due<=? ORDER BY run",
+  );
+  db.run("UPDATE webhookWindows SET due=1 WHERE due=0");
+  const deadline = db.query<{ due: number | null }, []>(
+    "SELECT min(due) AS due FROM webhookWindows WHERE due>0",
+  );
+  const pending = db.query<{ run: number }, [string, string, number]>(
+    "SELECT run FROM webhookWindows WHERE task=? AND key=? AND due>?",
+  );
   const remove = db.transaction((task: string) => {
+    db.run("DELETE FROM webhookWindows WHERE task=?", [task]);
+    for (const [run, item] of waiting) if (item.task === task) waiting.delete(run);
     dropRow.run(task);
     dropRuns.run(task);
     log.forget(task);
@@ -409,9 +450,11 @@ export function scheduledTasks(db: Database, deps: Deps) {
     if (closed) return;
     const zone = clock.zone();
     // The pause holds back new runs, not the steps of those that have started.
-    const times = flows.next();
+    const times = enabled ? flows.next() : [];
+    const nextWindow = deadline.get()?.due;
+    if (nextWindow != null) times.push(nextWindow);
     for (const task of paused() ? [] : all()) {
-      if (!task.enabled || firing.has(task.id)) continue;
+      if (!task.enabled || blocked(task) || firing.has(task.id)) continue;
       const next = onOpened(task.schedule)
         ? opened.next(task.id)
         : nextRun(task.schedule, task.cursor, zone);
@@ -447,6 +490,14 @@ export function scheduledTasks(db: Database, deps: Deps) {
     if (found?.thread.archivedAt) return "The thread is archived.";
     if (found?.thread.access === "full-access" && task.access !== "full-access")
       return "The thread was switched to Full access. Save the task again to allow that.";
+    if (!found && !worktree && task.start?.kind === "existing") {
+      const { path } = task.start;
+      const verified = yield* Effect.result(
+        taskIO("checkout", () => resolveWorktree(project.root, { kind: "open", path })),
+      );
+      if (Result.isFailure(verified)) return verified.failure.message;
+      if (verified.success !== project.root) worktree = verified.success;
+    }
     const workspace = worktree ?? found?.workspace ?? project.root;
     try {
       if (!statSync(workspace).isDirectory()) throw Error();
@@ -492,8 +543,12 @@ export function scheduledTasks(db: Database, deps: Deps) {
       provider: part.provider,
       account: part.account,
       model: part.model,
+      effort: part.effort,
+      speed: part.speed,
+      ultracode: part.ultracode,
       access: part.access,
       scheduled: task.name,
+      ...("id" in task && typeof task.id === "string" && !task.steps && { scheduledTaskId: task.id }),
       messages: [],
       tabs: [],
       active: "",
@@ -525,7 +580,12 @@ export function scheduledTasks(db: Database, deps: Deps) {
             resumeSessionAt: sessionId && thread.resumeSessionAt,
             folders: thread.folders,
           }
-        : { prepareWorkspace: true }),
+        : {
+            prepareWorkspace: true,
+            effort: thread.effort,
+            speed: thread.speed,
+            ultracode: thread.ultracode,
+          }),
     };
     const active: ActiveTurn = {
       ...{ id: turnId, thread: id, workspace, provider, account, access },
@@ -605,8 +665,22 @@ export function scheduledTasks(db: Database, deps: Deps) {
         const run = waited ?? record(task.id, cause, undefined, "waiting", reason);
         waiting.set(run, { task: task.id, cause });
       };
+      if (blocked(task)) return wait();
+      if (bound && task.sendMode === "auto" && !task.fresh && deps.steer && deps.busy(bound.id)) {
+        const request = cause && "request" in cause ? cause.request : undefined;
+        const prompt = fillPrompt(task.prompt, { request }, request?.frameId);
+        const steered = yield* taskIO("steer", () => deps.steer!(bound.id, prompt)).pipe(
+          Effect.orElseSucceed(() => false),
+        );
+        if (closed || !read(task.id)) return;
+        if (steered) {
+          const run = record(task.id, cause, waited, "completed", null, bound.id);
+          if (request?.frameId) log.sent(run, prompt);
+          return;
+        }
+      }
       if (bound && (deps.busy(bound.id) || bound.queue?.length)) return wait();
-      if (task.start && !bound) {
+      if (task.start?.kind === "worktree" && !bound) {
         // The slot is settled before the worktree is made, so a restart does not make another.
         const run = (waited ??= record(
           task.id,
@@ -620,12 +694,12 @@ export function scheduledTasks(db: Database, deps: Deps) {
         changed();
         const { year, month, day } = wallClock(clock.now(), clock.zone());
         const date = [year, month, day].map((part) => String(part).padStart(2, "0")).join("-");
-        const { base } = task.start;
+        const { base, fromRemote } = task.start;
         const { project } = target;
         // The host may finish creating a worktree after shutdown was requested. Wait for
         // ownership before interrupting so the finalizer can still discard it.
         const prepared = yield* taskIO("worktree", () =>
-          deps.place(project, { base, task: task.name, day: date }, stop.signal),
+          deps.place(project, { base, fromRemote, task: task.name, day: date }, stop.signal),
         ).pipe(
           Effect.tap((made) =>
             Effect.sync(() => {
@@ -659,9 +733,10 @@ export function scheduledTasks(db: Database, deps: Deps) {
         return yield* flows.advance(run);
       }
       let run = 0;
-      const prompt = fillPrompt(task.prompt, { request });
+      const prompt = fillPrompt(task.prompt, { request }, request?.frameId);
       const started = (thread: Thread) => {
         run = record(task.id, cause, waited, "running", null, thread.id);
+        if (request?.frameId) log.sent(run, prompt);
         if (place) places.set(run, place);
         place = undefined;
         if (current.thread === null) {
@@ -704,8 +779,12 @@ export function scheduledTasks(db: Database, deps: Deps) {
     for (const [run, { task: id, cause }] of [...waiting].sort(([a], [b]) => a - b)) {
       const task = read(id);
       if (!task) waiting.delete(run);
-      else if (firing.has(id) || working(id)) continue;
-      else if (task.thread && (deps.busy(task.thread) || (free && !free.has(task.thread)))) continue;
+      else if (blocked(task) || firing.has(id) || working(id)) continue;
+      else if (
+        task.thread &&
+        ((deps.busy(task.thread) && task.sendMode !== "auto") || (free && !free.has(task.thread)))
+      )
+        continue;
       else {
         waiting.delete(run);
         jobs.fork(fire(task, cause, run));
@@ -725,18 +804,30 @@ export function scheduledTasks(db: Database, deps: Deps) {
     pump();
   }
   /** Turns a request to a task's webhook into a run, one at a time and in order. */
-  function deliver(id: string, request: WebhookRequest, unsigned?: string): Answer {
+  function deliver(id: string, request: WebhookRequest, received: number, unsigned?: string): Answer {
     const task = read(id);
     if (closed || task?.schedule.kind !== "webhook") return { status: 404, message: "Not found." };
-    const { perHour, filters = [], duplicateKey } = task.schedule;
+    const {
+      perHour,
+      filters = [],
+      duplicateKey,
+      coalesceKey,
+      coalesceWindowSeconds = 120,
+      maxDeliveryAgeMinutes,
+    } = task.schedule;
+    request.frameId = crypto.randomUUID().slice(0, 8);
+    const header = task.schedule.signature?.header;
     function ignore(outcome: WebhookOutcome, answer: Answer) {
-      log.note(id, request, outcome, answer.message);
+      log.note(id, request, outcome, answer.message, header);
       changed();
       return answer;
     }
     if (unsigned) return ignore("unsigned", { status: 401, message: unsigned });
+    if (blocked(task)) return ignore("off", { status: 409, message: "Workflows are off in Labs." });
     if (!task.enabled || paused())
       return ignore("off", { status: 409, message: "This task is off or scheduled tasks are paused." });
+    if (maxDeliveryAgeMinutes && clock.now() - received > maxDeliveryAgeMinutes * 60000)
+      return ignore("expired", { status: 200, message: "Ignored. The request is too old." });
     const failed = failedFilter(filters, request);
     if (failed) {
       const message = `Ignored. Filter ${failed} (${filters[failed - 1].path}) did not match.`;
@@ -753,21 +844,50 @@ export function scheduledTasks(db: Database, deps: Deps) {
         record(id, { request }, undefined, "skipped", message);
       return ignore("refused", { status, message, retryAfter });
     };
+    const key = log.hash(coalesceKey, request);
+    const previous = key ? pending.get(id, key, clock.now()) : null;
     const { runs, first } = hookRuns.get(id, clock.now() - HOUR)!;
-    if (runs >= perHour) {
+    if (!previous && runs >= perHour) {
       const limit = `The limit of ${perHour} ${perHour === 1 ? "run" : "runs"} an hour was reached.`;
       return refuse(429, limit, Math.ceil((first! + HOUR - clock.now()) / 1000));
     }
-    if (waitingRuns.get(id)!.runs >= MAX_WAITING)
+    if (!previous && waitingRuns.get(id)!.runs >= MAX_WAITING)
       return refuse(429, `${MAX_WAITING} runs were already waiting.`, 60);
-    const prompt = fillPrompt(task.prompt, { request });
+    const prompt = fillPrompt(task.prompt, { request }, request?.frameId);
     if (prompt.length > maxFilledPrompt)
       return refuse(413, "The request makes the prompt longer than 100,000 characters.");
     if (!prompt.trim()) return refuse(422, "The request leaves the prompt empty.");
+    if (key) {
+      const templates = [
+        task.prompt,
+        ...(task.steps ?? []).map((step) => ("ask" in step ? step.ask : step.prompt)),
+      ];
+      const payload = JSON.stringify(retainedRequest(request, templates));
+      if (payload.length > maxWebhookBody) return refuse(413, "The request is too large to coalesce.");
+      const message = previous
+        ? "Coalesced with an earlier request."
+        : "Waiting for the coalesce window to close.";
+      db.transaction(() => {
+        const run = previous?.run ?? record(id, { request }, undefined, "waiting", message);
+        if (previous) db.run("UPDATE webhookWindows SET payload=? WHERE run=?", [payload, run]);
+        else
+          db.run("INSERT INTO webhookWindows VALUES(?,?,?,?,?)", [
+            run,
+            id,
+            key,
+            clock.now() + coalesceWindowSeconds * 1000,
+            payload,
+          ]);
+        log.remember(id, duplicateKey, request, run);
+        log.note(id, request, previous ? "coalesced" : "pending", message, header, run, task.prompt);
+      })();
+      changed();
+      return { status: 202, message };
+    }
     const message = "Accepted.";
     enqueue(id, request, (run) => {
       log.remember(id, duplicateKey, request, run);
-      log.note(id, request, "accepted", message, run);
+      log.note(id, request, "accepted", message, header, run, task.prompt);
     });
     return { status: 202, message };
   }
@@ -782,14 +902,50 @@ export function scheduledTasks(db: Database, deps: Deps) {
       if (!cancel) wakeAt(clock.now() + HEARTBEAT);
     }
   }
+  function cancelWindows(task?: string) {
+    const runs = db
+      .query<{ run: number; task: string }, [string | null]>(
+        "SELECT run,task FROM webhookWindows WHERE (?1 IS NULL OR task=?1)",
+      )
+      .all(task ?? null);
+    for (const { run, task } of runs) {
+      if (
+        !waiting.delete(run) &&
+        !db.query("SELECT 1 FROM webhookWindows WHERE run=? AND due>0").get(run)
+      )
+        continue;
+      setRun.run(clock.now(), "skipped", lapsed, null, run);
+      trimHistory(task);
+    }
+  }
+  function dispatchWindows() {
+    let ready = false;
+    for (const { run, task, payload } of windows.all(clock.now())) {
+      if (waiting.has(run)) continue;
+      ready = true;
+      db.run("UPDATE webhookWindows SET due=0 WHERE run=?", [run]);
+      const current = read(task);
+      if (!current?.enabled || current.schedule.kind !== "webhook" || paused()) {
+        setRun.run(clock.now(), "skipped", lapsed, null, run);
+        trimHistory(task);
+        continue;
+      }
+      waiting.set(run, { task, cause: { request: JSON.parse(payload) } });
+    }
+    if (ready) {
+      changed();
+      pump();
+    }
+  }
   function lookForWork() {
-    flows.retry();
+    dispatchWindows();
+    if (enabled) flows.retry();
     let moved = false;
     if (!paused()) {
       const now = clock.now();
       const zone = clock.zone();
       for (const task of all()) {
-        if (!task.enabled || firing.has(task.id)) continue;
+        if (!task.enabled || blocked(task) || firing.has(task.id)) continue;
         const looks = lookingFor(task);
         if (looks) jobs.fork(opened.look(looks));
         // The clock was ahead when this was settled. Runs that are repeated by going back are `taken`.
@@ -830,7 +986,7 @@ export function scheduledTasks(db: Database, deps: Deps) {
       zone,
       tasks: all().map(({ cursor, ...task }) => ({
         ...task,
-        next: task.enabled ? nextRun(task.schedule, cursor, zone) : null,
+        next: task.enabled && !blocked(task) ? nextRun(task.schedule, cursor, zone) : null,
         ...(task.enabled && { problem: opened.problem(task.id) }),
         runs: runsOf.all(task.id).map(run),
       })),
@@ -845,11 +1001,19 @@ export function scheduledTasks(db: Database, deps: Deps) {
       try: () => parseTask(input),
       catch: (cause) => taskError("validate", cause),
     });
+    if (blocked(settings))
+      return yield* Effect.fail(taskError("validate", "Turn on Workflows in Labs first."));
     const previous = read(id);
     if (id != null && !previous)
       return yield* Effect.fail(taskError("validate", "This task no longer exists."));
-    if (!deps.projects().some((project) => project.id === settings.project))
-      return yield* Effect.fail(taskError("validate", "Choose a project."));
+    const project = deps.projects().find((item) => item.id === settings.project);
+    if (!project) return yield* Effect.fail(taskError("validate", "Choose a project."));
+    if (settings.start?.kind === "existing" && settings.enabled && !settings.thread) {
+      const { path } = settings.start;
+      settings.start.path = yield* taskIO("checkout", () =>
+        resolveWorktree(project.root, { kind: "open", path }),
+      );
+    }
     // A thread that was fine when it was chosen is not checked again, so its task stays editable.
     if (settings.thread && settings.thread !== previous?.thread) {
       const found = yield* taskIO("thread", () => deps.thread(settings.thread!));
@@ -884,23 +1048,58 @@ export function scheduledTasks(db: Database, deps: Deps) {
       signature && (signingSecret || !hooks.signs(task)) && (yield* hooks.keep(signingSecret));
     if (closed) return yield* Effect.fail(taskError("save", "The scheduler is closed."));
     saveRow.run(task, JSON.stringify(settings), restart ? now : previous.cursor);
+    if (!settings.enabled || schedule.kind !== "webhook") cancelWindows(task);
     if (newest !== undefined) opened.mark(task, newest);
     syncHooks();
     if (signing || !signature) hooks.sign(task, signing || null);
     changed();
     return list();
   }, Effect.scoped);
+  const refresh = deps.workflowFolder && workflowFiles(db, deps.workflowFolder, clock.now);
+  function refreshFiles() {
+    if (!closed && enabled && refresh && refresh()) {
+      syncHooks();
+      changed();
+    }
+  }
+  let watch: ReturnType<typeof setInterval> | undefined;
+  function watchFiles() {
+    clearInterval(watch);
+    if (!enabled || !refresh) return;
+    refreshFiles();
+    watch = setInterval(refreshFiles, 5000);
+    watch.unref();
+  }
+  watchFiles();
   syncHooks();
   arm();
   // The rest of the host is not there yet.
-  queueMicrotask(() => {
-    if (!closed) jobs.fork(flows.recover);
-  });
+  let recovered = false;
+  function recover() {
+    if (!closed && enabled && !recovered) {
+      recovered = true;
+      jobs.fork(flows.recover);
+    }
+  }
+  queueMicrotask(recover);
   return {
+    configureWorkflows(settings: NonNullable<Deps["workflows"]>) {
+      enabled = settings.workflowsEnabled;
+      kept = settings.workflowSkippedRunsKept;
+      watchFiles();
+      for (const task of all()) if (task.steps) trimSkipped.run(task.id, kept);
+      if (enabled) {
+        if (recovered) flows.retry();
+        else recover();
+        pump();
+      }
+      changed();
+    },
     /** Answers a request to a webhook address, from the loopback listener or any other way in. */
     webhook: hooks.handle,
     methods: {
       async tasks() {
+        refreshFiles();
         return list();
       },
       async saveTask(...args: Parameters<typeof saveTask>) {
@@ -928,6 +1127,7 @@ export function scheduledTasks(db: Database, deps: Deps) {
         requireOpen();
         const task = read(id);
         if (!task) throw Error("This task no longer exists.");
+        if (blocked(task)) throw Error("Turn on Workflows in Labs first.");
         if (task.schedule.kind === "webhook")
           throw Error("This task runs when its webhook gets a request.");
         if (onOpened(task.schedule)) throw Error("This task runs when something new is opened.");
@@ -938,8 +1138,13 @@ export function scheduledTasks(db: Database, deps: Deps) {
       async stopTask(id: string) {
         requireOpen();
         for (const { id: run, outcome, thread } of open.all(id)) {
-          if (outcome === "waiting" && waiting.delete(run)) {
+          if (
+            outcome === "waiting" &&
+            (waiting.delete(run) ||
+              db.query("SELECT 1 FROM webhookWindows WHERE run=? AND due>0").get(run))
+          ) {
             setRun.run(clock.now(), "skipped", unstarted, null, run);
+            trimHistory(id);
             continue;
           }
           const prepared = preparing.get(run);
@@ -964,12 +1169,14 @@ export function scheduledTasks(db: Database, deps: Deps) {
       },
       async resumeRun(run: number) {
         requireOpen();
+        if (!enabled) throw Error("Turn on Workflows in Labs first.");
         await flows.resume(run);
         requireOpen();
         return list();
       },
       async answerRun(run: number, step: number, answer: unknown) {
         requireOpen();
+        if (!enabled) throw Error("Turn on Workflows in Labs first.");
         await flows.answer(run, step, answer);
         requireOpen();
         return list();
@@ -980,6 +1187,7 @@ export function scheduledTasks(db: Database, deps: Deps) {
       async pauseTasks(pause: boolean) {
         requireOpen();
         if (typeof pause !== "boolean") throw Error("Invalid request");
+        if (pause) cancelWindows();
         db.run("INSERT OR REPLACE INTO scheduledPause VALUES(1,?)", [Number(pause)]);
         changed();
         return list();
@@ -1032,6 +1240,7 @@ export function scheduledTasks(db: Database, deps: Deps) {
       const done = Promise.withResolvers<void>();
       shutdown = done.promise;
       closed = true;
+      clearInterval(watch);
       flows.close();
       opened.close();
       const listener = hooks.close();

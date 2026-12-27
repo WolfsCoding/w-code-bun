@@ -12,7 +12,7 @@ import { ArrowDown, ArrowUp, Columns2, Search } from "@w-code/icons";
 import type { Destination } from "@w-code/editor/goto";
 import { Button } from "./Button";
 import { ActionMenu, type MenuItem } from "./popover";
-import { shortcutText } from "./shortcut";
+import { Keys } from "./Keys";
 import "./dialogs.css";
 
 export { ActionMenu, Popover, type MenuItem } from "./popover";
@@ -165,7 +165,7 @@ export const DialogButton = (props: ComponentProps<typeof Button>) => (
   <Button variant="outline" size="dialog" {...props} />
 );
 
-export function ConfirmDialog({ dialog: d, close }: Close & { dialog: Confirmation }) {
+export function ConfirmDialog({ dialog: d, close, children }: Close & { dialog: Confirmation; children?: ReactNode }) {
   const descriptionId = useId();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -202,6 +202,7 @@ export function ConfirmDialog({ dialog: d, close }: Close & { dialog: Confirmati
       <div className="wc-confirm-copy">
         <h2>{d.title}</h2>
         <p id={descriptionId}>{d.description}</p>
+        {children}
         {error && <p role="alert">{error}</p>}
       </div>
       <DialogActions busy={busy}>
@@ -233,7 +234,7 @@ export function ConfirmDialog({ dialog: d, close }: Close & { dialog: Confirmati
 }
 
 const shownHint = (hint?: string) =>
-  hint && (hint.includes("+") ? <kbd>{shortcutText(hint)}</kbd> : <small>{hint}</small>);
+  hint && (/\+|^(F\d+|Escape)$/.test(hint) ? <Keys keys={hint} /> : <small>{hint}</small>);
 
 export function marked(text: string, spans: Span[] = []) {
   const parts: ReactNode[] = [];

@@ -375,7 +375,7 @@ try {
   await page.keyboard.press("Control+z");
   await page.setViewportSize({ width: 830, height: 660 });
   await bar.waitFor({ state: "hidden" });
-  await page.getByRole("button", { name: "Toggle thread sidebar", exact: true }).click();
+  await page.keyboard.press("Control+b");
   await search.fill("orbit");
   await shot("narrow-search");
   assert(await bar.evaluate((node) => node.scrollWidth === node.clientWidth));
@@ -405,6 +405,7 @@ try {
   const settings = page.getByRole("dialog", { name: "Settings" });
   const setActivity = async (visible: boolean) => {
     await page.keyboard.press("Control+,");
+    await settings.getByRole("button", { name: "Appearance", exact: true }).click();
     const toggle = settings.locator("#pref-showActivity").getByRole("switch");
     await toggle.waitFor();
     assert.equal(await toggle.getAttribute("aria-checked"), String(!visible));
@@ -486,8 +487,9 @@ try {
   const timestamp = bar.locator(".current .tb-time:not([data-status])");
   await send(commandPrompt);
   await page.locator(".chat-tool-group > summary").filter({ hasText: "Thinking" }).click();
-  const failedTool = page.locator(".chat-step > summary").filter({ hasText: "Exit 1" });
-  await failedTool.waitFor();
+  const command = page.locator('.chat-step[data-status="failed"]');
+  const failedTool = command.locator("> summary");
+  await failedTool.getByRole("img", { name: "Tool call failed" }).waitFor();
   await badge("Working").waitFor();
   await shot("failed-tool-waiting");
   const savedFailure = page.waitForResponse(
@@ -503,14 +505,11 @@ try {
   fail.resolve();
   await page.locator(".chat-error.failed").getByText(assertion, { exact: true }).waitFor();
   await failedTool.click();
-  const command = page.locator('.chat-step[data-status="failed"]');
-  assert.deepEqual(await command.locator("pre").allInnerTexts(), ["bun test"]);
+  await command.locator("pre").filter({ hasText: assertion }).waitFor();
+  assert.equal(await command.locator("pre").first().innerText(), "bun test");
   await badge("Failed").waitFor();
   await page.mouse.move(600, 150);
   await shot("single-failed-detail");
-  await command.getByRole("button", { name: "Show command output" }).click();
-  await command.locator("pre").filter({ hasText: assertion }).waitFor();
-  await badge("Failed").waitFor();
   assert((await savedFailure).ok());
   scenario = "saved";
   await restart();

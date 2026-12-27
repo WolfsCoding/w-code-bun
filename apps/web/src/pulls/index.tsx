@@ -72,6 +72,51 @@ const sorts = [
   ["comments", "Most comments", MessageSquare],
 ] as const;
 
+/** Beside a conversation, show only its linked requests. A single link goes
+ * straight to the same review tools as the Pull Requests page. */
+export function LinkedPullRequests(props: PullProps) {
+  const links = props.thread.pullRequests ?? [];
+  const [chosen, select] = useState<PullLink>();
+  const target = links.length === 1 ? links[0] : links.find((link) => chosen && samePull(link, chosen));
+  const close = () => props.choose(undefined);
+  return (
+    <section className="pulls pane fill" aria-label="Linked pull requests">
+      {target ? (
+        <PullInspector
+          key={target.url}
+          {...props}
+          target={target}
+          elsewhere={false}
+          revision={0}
+          loaded={() => {}}
+          proactive
+          back={links.length === 1 ? close : () => select(undefined)}
+        />
+      ) : (
+        <div className="pr-list">
+          <div className="pr-bar">
+            <h1 className="fill">Pull requests</h1>
+            <button data-tip aria-label="Close pull requests" onClick={close}>
+              <X />
+            </button>
+          </div>
+          <div className="scroll fill">
+            {links.map((link) => (
+              <button className="pr-row" key={link.url} onClick={() => select(link)}>
+                <Glyph item={link} />
+                <span className="clip fill">{link.title}</span>
+                <code>
+                  {link.repository}#{link.number}
+                </code>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function PullRequests(props: PullProps) {
   const ws = useWorkspace();
   const { projects, target, choose, thread, state, change, sidebar } = props;

@@ -53,6 +53,7 @@ try {
     await page.locator('[aria-label="Source Control"], [data-tip="Source Control"]').first().click();
     await page.getByRole("button", { name: "Git Actions" }).click();
     await page.getByText("Review Unstaged Changes", { exact: true }).click();
+    await button("Expand all files").click();
     await article("src/list/rows.ts").getByText("item0").waitFor();
   };
   await page.goto(host.url);

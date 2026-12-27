@@ -12,10 +12,12 @@ export function ThemeImport({
   custom,
   preview,
   add,
+  addMany,
   close,
 }: {
   custom: CustomThemes;
   preview: (look: Look | null) => void;
+  addMany: (themes: ImportedTheme[], selected?: ImportedTheme) => void;
   add: (theme: ImportedTheme, id?: string) => void;
   close: () => void;
 }) {
@@ -41,6 +43,23 @@ export function ThemeImport({
     setSource(text);
     setError("");
     setConflict(undefined);
+  }
+  async function readFiles(files: FileList | null) {
+    if (!files?.length) return;
+    const batch = Array.from(files);
+    if (batch.length === 1) return read(batch[0]);
+    edit("");
+    try {
+      const items = await Promise.all(
+        batch.map(async (file) => {
+          if (file.size > maxThemeFile) throw Error(t("Theme files can be at most 256 KB."));
+          return parseTheme(await file.text(), file.name);
+        }),
+      );
+      addMany(items);
+    } catch (error) {
+      setError(error instanceof Error ? t(error.message) : String(error));
+    }
   }
   async function read(file?: File) {
     if (!file) return;
@@ -108,6 +127,19 @@ export function ThemeImport({
           <button type="button" className="pref-action" onClick={back}>
             {t("Back")}
           </button>
+          {!conflict && tried.themes.length > 1 && (
+            <button
+              type="button"
+              className="pref-action"
+              onClick={() => {
+                const collection = { id: tried.extension.id, name: tried.extension.name.slice(0, 200) };
+                const variants = tried.themes.map((theme) => ({ ...theme, collection }));
+                addMany(variants, variants[tried.themes.indexOf(tried.selected)]);
+              }}
+            >
+              {t("Add all ({count})", { count: tried.themes.length })}
+            </button>
+          )}
           {choices || (
             <button type="button" className="pref-action primary" onClick={() => submit(tried.selected)}>
               {t("Add theme")}
@@ -141,7 +173,7 @@ export function ThemeImport({
             onDrop={(e) => {
               e.preventDefault();
               setDropping(false);
-              void read(e.dataTransfer.files[0]);
+              void readFiles(e.dataTransfer.files);
             }}
           >
             <button type="button" className="pref-action" onClick={() => picker.current!.click()}>
@@ -152,11 +184,12 @@ export function ThemeImport({
             <input
               ref={picker}
               type="file"
+              multiple
               hidden
               aria-label={t("Theme file")}
               accept=".json,.jsonc,application/json"
               onChange={(e) => {
-                void read(e.target.files?.[0]);
+                void readFiles(e.target.files);
                 e.target.value = "";
               }}
             />

@@ -75,6 +75,9 @@ const headed = (section: string, picks: Pick[]) =>
 function settingEntries({ settings, info }: Options): Entry[] {
   const context: Context = {
     desktop: info.desktop,
+    popouts: !!info.popouts,
+    windows: info.windows,
+    fastCheckout: info.fastWorktreeCheckout,
     snapShots: !!info.snapShots,
     mac: navigator.platform.startsWith("Mac"),
     scope: "device",
@@ -86,7 +89,7 @@ function settingEntries({ settings, info }: Options): Entry[] {
       const Icon = sections[page];
       const shown = numbered(title);
       // A hotkey is named like the command it runs, which is listed on its own.
-      const weight = page === "Hotkeys" ? 0.6 : 1;
+      const weight = page === "Keybindings" ? 0.6 : 1;
       return {
         fields: [
           { text: shown, weight },

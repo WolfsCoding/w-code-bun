@@ -145,6 +145,8 @@ export type MenuItem =
   | {
       label: string;
       action?: () => void;
+      /** A middle click or platform modifier selects the alternate destination. */
+      alternate?: () => void;
       hint?: ReactNode;
       icon?: ReactNode;
       children?: MenuItem[];
@@ -267,11 +269,19 @@ function MenuLevel({
                 e.currentTarget.focus({ preventScroll: true });
                 open(hasChildren ? { index, anchor: e.currentTarget, keyboard: false } : undefined);
               }}
+              onAuxClick={(e) => {
+                if (e.button !== 1 || !item.alternate) return;
+                e.preventDefault();
+                flushSync(dismiss);
+                item.alternate();
+              }}
               onClick={(e) => {
                 if (hasChildren) open({ index, anchor: e.currentTarget, keyboard: true });
                 else {
                   flushSync(dismiss);
-                  item.action?.();
+                  const alternate = navigator.platform.startsWith("Mac") ? e.metaKey : e.ctrlKey;
+                  if (alternate && item.alternate) item.alternate();
+                  else item.action?.();
                 }
               }}
             >

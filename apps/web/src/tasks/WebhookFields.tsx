@@ -3,6 +3,7 @@ import { Plus, X } from "@w-code/icons";
 import { maxFilters } from "@w-code/tasks/template";
 import type { WebhookSignature } from "@w-code/tasks/schedule";
 import { t } from "../i18n";
+import { Switch } from "../ui/Switch";
 import { Select } from "../ui/Select";
 import { TextField } from "../ui/TextField";
 import type { Draft, FilterDraft } from "./model";
@@ -14,12 +15,6 @@ const tests = () =>
     ["in", t("is one of")],
     ["startsWith", t("starts with")],
     ["exists", t("exists")],
-  ] as const;
-const checks = () =>
-  [
-    ["none", t("Not checked")],
-    ["hex", t("HMAC-SHA256 as hex")],
-    ["base64", t("HMAC-SHA256 as base64")],
   ] as const;
 // What GitHub and many others send.
 const usual: WebhookSignature = { header: "x-hub-signature-256", encoding: "hex", prefix: "sha256=" };
@@ -102,6 +97,25 @@ export function WebhookFields({ draft, signed, change }: Props) {
   const sign = (patch: Partial<WebhookSignature>) => change({ signature: { ...signature!, ...patch } });
   return (
     <>
+      <p className="st-note">
+        {t(
+          "Each request runs the prompt. Use {{body.path}}, {{headers.name}}, {{query.name}}, {{body}} or {{request}} in the prompt. Only what it names reaches the agent.",
+        )}
+      </p>
+      <label className="st-field">
+        <span className="pj-picker-label">
+          {t("Skip requests older than")} <small>{t("minutes, optional")}</small>
+        </span>
+        <TextField
+          type="number"
+          min={1}
+          max={1440}
+          aria-label={t("Skip requests older than")}
+          placeholder={t("Run every request")}
+          value={draft.maxDeliveryAgeMinutes}
+          onChange={(e) => change({ maxDeliveryAgeMinutes: e.target.value })}
+        />
+      </label>
       <FilterFields
         filters={filters}
         hint={{
@@ -113,11 +127,11 @@ export function WebhookFields({ draft, signed, change }: Props) {
       />
       <div className="st-field">
         <label className="st-field">
-          <span className="pj-picker-label">{t("Duplicate key (optional)")}</span>
+          <span className="pj-picker-label">{t("Duplicate request key")}</span>
           <TextField
             {...text}
             code
-            placeholder="{{headers.x-github-delivery}}"
+            placeholder="{{headers.delivery-id}}"
             maxLength={500}
             value={duplicateKey}
             onChange={(e) => change({ duplicateKey: e.target.value })}
@@ -125,18 +139,55 @@ export function WebhookFields({ draft, signed, change }: Props) {
         </label>
         <p className="st-note">{t("Requests with the same key start only one run within 7 days.")}</p>
       </div>
-      <div className="st-field" role="group" aria-label={t("Signature")}>
-        <span className="pj-picker-label">{t("Signature")}</span>
-        <Select
-          label={t("Signature check")}
-          value={signature?.encoding ?? "none"}
-          options={checks()}
-          onChange={(encoding) =>
-            change({
-              signature: encoding === "none" ? undefined : { ...(signature ?? usual), encoding },
-            })
-          }
+      <label className="st-field">
+        <span className="pj-picker-label">
+          {t("Coalesce key")} <small>{t("template, optional")}</small>
+        </span>
+        <TextField
+          {...text}
+          code
+          placeholder="{{body.id}}"
+          aria-label={t("Coalesce key")}
+          maxLength={500}
+          value={draft.coalesceKey}
+          onChange={(e) => change({ coalesceKey: e.target.value })}
         />
+      </label>
+      <div className="st-field">
+        <label className="st-field">
+          <span className="pj-picker-label">
+            {t("Coalesce window")} <small>{t("seconds, 10–3600")}</small>
+          </span>
+          <TextField
+            type="number"
+            min={10}
+            max={3600}
+            placeholder="120"
+            aria-label={t("Coalesce window")}
+            value={draft.coalesceWindowSeconds}
+            onChange={(e) => change({ coalesceWindowSeconds: e.target.value })}
+          />
+        </label>
+        <p className="st-note">
+          {t(
+            "Coalescing runs the latest payload once when the window from the first delivery closes. Empty keys run normally.",
+          )}
+        </p>
+      </div>
+      <div className="st-field" role="group" aria-label={t("Signature")}>
+        <div className="st-line">
+          <div>
+            <span className="pj-picker-label">{t("Require signature")}</span>
+            <p className="st-note">
+              {t("Reject requests without a valid HMAC-SHA256 signature of the body.")}
+            </p>
+          </div>
+          <Switch
+            label={t("Require signature")}
+            checked={!!signature}
+            onChange={(enabled) => change({ signature: enabled ? usual : undefined })}
+          />
+        </div>
         {signature && (
           <>
             <div className="st-pair">
@@ -160,19 +211,35 @@ export function WebhookFields({ draft, signed, change }: Props) {
                 />
               </label>
             </div>
-            <label className="st-field">
-              <span className="st-note">{t("Signing secret")}</span>
-              <TextField
-                type="password"
-                autoComplete="new-password"
-                maxLength={1000}
-                placeholder={
-                  signed ? t("Saved. Type to replace it.") : t("The one its sender signs with")
-                }
-                value={secret}
-                onChange={(e) => change({ secret: e.target.value })}
-              />
-            </label>
+            <div className="st-pair">
+              <div className="st-field">
+                <span className="pj-picker-label">{t("Encoding")}</span>
+                <Select
+                  label={t("Encoding")}
+                  options={
+                    [
+                      ["hex", "hex"],
+                      ["base64", "base64"],
+                    ] as const
+                  }
+                  value={signature.encoding}
+                  onChange={(encoding) => sign({ encoding })}
+                />
+              </div>
+              <label className="st-field">
+                <span className="pj-picker-label">{t("Secret")}</span>
+                <TextField
+                  type="password"
+                  autoComplete="new-password"
+                  maxLength={1000}
+                  placeholder={
+                    signed ? t("Saved. Type to replace it.") : t("The one its sender signs with")
+                  }
+                  value={secret}
+                  onChange={(e) => change({ secret: e.target.value })}
+                />
+              </label>
+            </div>
           </>
         )}
         <p className="st-note">

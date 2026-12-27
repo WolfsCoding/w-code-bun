@@ -470,15 +470,23 @@ function joinShort(lines: string[], input: Diff[]) {
 }
 
 // The changed line ranges of a whole file as W Code's diff editor shows them.
-// Lines are aligned by their trimmed text. With `trim` an edit of leading or
-// trailing whitespace is no change.
+// Align by trimmed text when showing whitespace. Otherwise match Git's
+// --ignore-all-space, including changes between words on the same line.
 export function lineMappings(original: string[], modified: string[], trim: boolean, work = allWork()) {
   if (original.length <= 1 && original.join() === modified.join() && modified.length <= 1) return [];
+  if (
+    trim &&
+    original.length === 1 &&
+    modified.length === 1 &&
+    !original[0].trim() &&
+    !modified[0].trim()
+  )
+    return [];
   if (original.join("\n") === "" || modified.join("\n") === "")
     return [diff(0, original.length, 0, modified.length)];
   const hashes = new Map<string, number>();
   const hash = (line: string) => {
-    const key = line.trim();
+    const key = trim ? line.replace(/\s+/g, "") : line.trim();
     return hashes.get(key) ?? (hashes.set(key, hashes.size), hashes.size - 1);
   };
   const h1 = original.map(hash),

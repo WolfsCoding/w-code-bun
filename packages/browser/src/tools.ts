@@ -179,6 +179,10 @@ export function browserTools({ agent }: BrowserService): BrowserTool[] {
       {
         url: { type: "string", description: "Full address, like http://localhost:3000/." },
         new_tab: { type: "boolean", description: "Open a tab of its own." },
+        open: {
+          type: "boolean",
+          description: "Show a floating preview. Omit to use the user's preference.",
+        },
         tab,
       },
       ["url"],
@@ -194,6 +198,7 @@ export function browserTools({ agent }: BrowserService): BrowserTool[] {
               args.url as string,
               args.new_tab ? undefined : current,
               signal,
+              args.open as boolean | undefined,
             );
             await settle(tab, signal);
             return text(fromPage(`Tab ${tab.state.id}\n${status(tab)}`));

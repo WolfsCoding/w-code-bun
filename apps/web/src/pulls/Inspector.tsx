@@ -1,3 +1,4 @@
+import { usePreferences } from "../settings/context";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowLeft,
@@ -16,6 +17,7 @@ import {
   RefreshCw,
   Tag,
   Users,
+  X,
 } from "@w-code/icons";
 import { linkOf, pullRef, samePull, type PullDetail, type PullRef } from "@w-code/pulls/model";
 import type { PullProps } from ".";
@@ -327,6 +329,7 @@ type Props = PullProps & {
   revision: number;
   loaded: (item: PullDetail) => void;
   back: () => void;
+  proactive?: boolean;
 };
 export function PullInspector(props: Props) {
   const ws = useWorkspace();
@@ -335,14 +338,18 @@ export function PullInspector(props: Props) {
   const [error, fail] = useState("");
   const [loading, busy] = useState(true);
   const [retry, refresh] = useState(0);
+  const { reviewGuidesEnabled } = usePreferences();
   const [tab, go] = useState("Summary");
+  if (tab === "Guide" && !reviewGuidesEnabled) go("Summary");
   /** The file the guide sent the reader to. */
   const [file, aim] = useState<string>();
   const [copy, setCopy] = useState("");
   const close = useRef<HTMLButtonElement>(null);
   // Set once the user merged or closed it here. A watching thread need not tell them.
   const ended = useRef(false);
-  useEffect(() => close.current?.focus(), []);
+  useEffect(() => {
+    if (!props.proactive) close.current?.focus();
+  }, []);
   useEffect(() => {
     if (!item) return;
     for (const t of props.state.threads) {
@@ -402,11 +409,17 @@ export function PullInspector(props: Props) {
     },
     [ws, target.repository, target.number],
   );
+  const standalone = props.proactive && props.thread.pullRequests?.length === 1;
   const page = (
     <section className="pr-detail fill" aria-label="Pull request detail" aria-busy={loading}>
       <div className="pr-bar">
-        <button data-tip aria-label="Back to List" ref={close} onClick={back}>
-          <ArrowLeft />
+        <button
+          data-tip
+          aria-label={standalone ? "Close pull request" : "Back to List"}
+          ref={close}
+          onClick={back}
+        >
+          {standalone ? <X /> : <ArrowLeft />}
         </button>
         <span className="clip">{target.repository}</span>
         {item && (
@@ -483,19 +496,21 @@ export function PullInspector(props: Props) {
             <PullActions item={item} act={act} />
             <div className="pr-tabs">
               <div role="group" aria-label="Pull request tabs">
-                {["Summary", "Timeline", "Code", "Guide"].map((name) => (
-                  <button
-                    key={name}
-                    aria-pressed={name === tab}
-                    disabled={["Code", "Guide"].includes(name) && !item.changedFiles}
-                    onClick={() => {
-                      aim(undefined);
-                      go(name);
-                    }}
-                  >
-                    {name}
-                  </button>
-                ))}
+                {["Summary", "Timeline", "Code", ...(reviewGuidesEnabled ? ["Guide"] : [])].map(
+                  (name) => (
+                    <button
+                      key={name}
+                      aria-pressed={name === tab}
+                      disabled={["Code", "Guide"].includes(name) && !item.changedFiles}
+                      onClick={() => {
+                        aim(undefined);
+                        go(name);
+                      }}
+                    >
+                      {name}
+                    </button>
+                  ),
+                )}
               </div>
               {item.conflicts && <Signal value="CONFLICTING" />}
               {item.checks && <Signal value={item.checks} />}
@@ -504,7 +519,7 @@ export function PullInspector(props: Props) {
               <Summary item={item} act={act} />
             ) : tab === "Timeline" ? (
               <Timeline item={item} act={act} save={props.save} />
-            ) : tab === "Guide" ? (
+            ) : tab === "Guide" && reviewGuidesEnabled ? (
               <Guide
                 item={item}
                 act={act}

@@ -88,7 +88,7 @@ try {
   const start = await input.inputValue();
   await input.press("End");
   assert.deepEqual(await active(), ["nova"]);
-  assert.match(await submit.innerText(), /^Add\s+Ctrl Enter$/);
+  assert.match(await submit.innerText(), /^Add\s+Ctrl\s+Enter$/);
   await input.fill(start + "c");
   await input.press("Tab");
   assert.equal(await input.inputValue(), start + "co");
@@ -142,7 +142,7 @@ try {
 
   // The project in the heading takes the unsent message along, to a new project too.
   const hero = page.locator(".chat-intro h1 button");
-  await page.getByText("What should we build in Star Map?").waitFor();
+  await page.getByRole("heading", { name: /What should we build.*Star Map/ }).waitFor();
   await composer.fill("draw the stars");
   await hero.click();
   const picker = page.getByRole("dialog", { name: "Choose a project" });
@@ -151,7 +151,7 @@ try {
   assert.equal(listed.at(-1)!.trim(), "Add project");
   await shot("heading-picker");
   await picker.getByRole("option", { name: "picked" }).click();
-  await page.getByText("What should we build in picked?").waitFor();
+  await page.getByRole("heading", { name: /What should we build.*picked/ }).waitFor();
   assert.equal(await draftOf(composer), "draw the stars");
   assert.equal(await page.locator('.threadbar [data-section="Draft"]').count(), 0);
   await hero.click();

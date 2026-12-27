@@ -9,7 +9,6 @@ import { chromium } from "playwright";
 import type { Thread } from "@w-code/contracts";
 import type { PullLink } from "@w-code/pulls/model";
 import { startHost } from "@w-code/server";
-import { tip } from "@w-code/testing/ui";
 import { worktreeFixture } from "@w-code/testing/worktreeFixture";
 import { repoPath } from "@w-code/testing/repo";
 
@@ -127,7 +126,8 @@ try {
   // Move the branch from Hidden to the bottom line with the keyboard, and the time by dragging.
   await page.keyboard.press("Control+,");
   const dialog = page.getByRole("dialog", { name: "Settings" });
-  await dialog.getByRole("button", { name: "General", exact: true }).click();
+  await dialog.getByRole("button", { name: "Appearance", exact: true }).click();
+  await dialog.getByRole("button", { name: "Customize", exact: true }).click();
   const line = (name: string) => dialog.getByRole("group", { name, exact: true });
   const items = (name: string) =>
     line(name)
@@ -152,6 +152,7 @@ try {
   assert.deepEqual(await items("Hidden"), ["environment"]);
   await line("Hidden").scrollIntoViewIfNeeded();
   await shot("settings");
+  await dialog.getByRole("button", { name: "Done", exact: true }).click();
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
   await row(feed).locator(".tb-branch", { hasText: "feature/activity-feed" }).waitFor();
   await row(search).locator(".tb-branch", { hasText: "main" }).waitFor();
@@ -169,19 +170,24 @@ try {
   await page.keyboard.press("Control+,");
   await dialog.getByRole("button", { name: "Appearance", exact: true }).click();
   await dialog.getByRole("button", { name: "Light", exact: true }).click();
-  await dialog.getByRole("button", { name: "General", exact: true }).click();
+  await dialog.getByRole("button", { name: "Appearance", exact: true }).click();
+  await dialog.getByRole("button", { name: "Customize", exact: true }).click();
   await line("Hidden").scrollIntoViewIfNeeded();
   await shot("settings-light");
-  await tip(dialog, "Reset to default").and(dialog.getByLabel("Reset Thread rows")).click();
+  await dialog.getByRole("button", { name: "Reset to default", exact: true }).click();
   assert.deepEqual(await items("Hidden"), ["branch"]);
+  await dialog.getByRole("button", { name: "Done", exact: true }).click();
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
   await row(feed).locator(".tb-title").hover();
   await card.getByText("feature/activity-feed", { exact: true }).waitFor();
   await shot("card-light");
   await page.setViewportSize({ width: 830, height: 660 });
   await page.keyboard.press("Control+,");
+  await dialog.getByRole("button", { name: "Appearance", exact: true }).click();
+  await dialog.getByRole("button", { name: "Customize", exact: true }).click();
   await line("Hidden").scrollIntoViewIfNeeded();
   await shot("settings-narrow");
+  await dialog.getByRole("button", { name: "Done", exact: true }).click();
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
   assert(await bar.evaluate((node) => node.scrollWidth === node.clientWidth));
   await shot("narrow");

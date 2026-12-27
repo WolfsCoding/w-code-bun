@@ -12,7 +12,9 @@ import { openExternal, showItemInFolder } from "electrobun/main/utils";
 import { GlobalShortcut } from "electrobun/main/native";
 import { join } from "node:path";
 import { homedir } from "node:os";
-import { existsSync, realpathSync } from "node:fs";
+import { remoteOnly } from "./remoteOnly";
+import type { RemoteOptions } from "@w-code/remote";
+import { existsSync, readFileSync, realpathSync, writeFileSync, rmSync } from "node:fs";
 import { startHost } from "@w-code/server";
 import { agentConfigs } from "@w-code/server/agents/agentConfigs";
 import type { desktopAccount } from "@w-code/server/system/desktopAccount";
@@ -25,6 +27,7 @@ import { memorySecrets, osSecrets, type SecretStore } from "@w-code/connect/secr
 import { promptLinks } from "@w-code/connect/promptLinks";
 import { windowsSnapShots } from "@w-code/snapshots/windows";
 import { EditorLauncher, launcherAdapter } from "@w-code/launch";
+import { desktopCommand } from "./desktopCommand";
 import { closeQuestion } from "./closeQuestion";
 import { copyFile } from "./copyFile";
 import { openFolderDialog, showMessageBox } from "./dialogs";
@@ -257,8 +260,10 @@ export const openWorkbench = Effect.fn("desktop.openWorkbench")(function* ({
     const tray = trayIcon(join(bundled, "code.ico"), bringBack);
     /** The windows of single threads. They show what the page in the main window tells them. */
     const popouts = new Map<string, BrowserWindow>();
+    const flag = join(profile, "remote-only");
+    const pickerOnly = builtin && existsSync(flag);
     const snapShots =
-      windows && builtin
+      windows && builtin && !pickerOnly
         ? windowsSnapShots({
             folder: join(bundled, "../snapshots"),
             shortcuts: GlobalShortcut,
@@ -266,111 +271,145 @@ export const openWorkbench = Effect.fn("desktop.openWorkbench")(function* ({
               process.env.WCB_VERIFY === "1" ? undefined : (views.get(key)?.ptr ?? undefined),
           })
         : undefined;
+    const remote: RemoteOptions | undefined = builtin
+      ? {
+          profile,
+          show: bringBack,
+          // A verify run leaves nothing in the system's credential store.
+          machineSecrets:
+            process.env.WCB_VERIFY === "1"
+              ? (id) => {
+                  const kept = verifySecrets.get(id) ?? memorySecrets();
+                  verifySecrets.set(id, kept);
+                  return kept;
+                }
+              : undefined,
+          openMachine(url, title) {
+            const win = openRemoteWindow(url, title, bundled);
+            machines.add(win);
+            win.on("close", () => machines.delete(win));
+          },
+        }
+      : undefined;
+
+    let restarting = false;
+    function restart(enabled: boolean, wsl?: string) {
+      if (restarting || enabled === !pickerOnly) return;
+      if (enabled) rmSync(flag, { force: true });
+      else writeFileSync(flag, wsl ? "wsl:" + wsl : "1");
+      restarting = true;
+      // Let the acknowledgement reach the renderer before draining this window's host.
+      setTimeout(async () => {
+        const old = views.get(key);
+        if (!old) return;
+        try {
+          await Effect.runPromise(session.close);
+          views.delete(key);
+          if (enabled) await frontend.start();
+          openWindow();
+          old.close();
+        } catch (error) {
+          console.error(error);
+          await showMessageBox({
+            type: "error",
+            title: "W Code",
+            message: "Restart W Code to finish changing the local environment.",
+            buttons: ["OK"],
+          });
+          shutdown();
+        }
+      }, 150);
+    }
     const session = Effect.runSync(
       hosts
         .open(
           () =>
-            startHost({
-              connect: builtin
-                ? { directory, ports: process.env.WCB_CONNECT_PORTS, account }
-                : undefined,
-              root,
-              assets,
-              frontend: builtin ? undefined : assets,
-              terminal: builtin,
-              browser: builtin ? join(profile, "browser") : undefined,
-              openExternal,
-              updates: builtin ? updates : undefined,
-              policy,
-              remote: builtin
-                ? {
-                    profile,
-                    show: bringBack,
-                    // A verify run leaves nothing in the system's credential store.
-                    machineSecrets:
-                      process.env.WCB_VERIFY === "1"
-                        ? (id) => {
-                            const kept = verifySecrets.get(id) ?? memorySecrets();
-                            verifySecrets.set(id, kept);
-                            return kept;
-                          }
-                        : undefined,
-                    openMachine(url, title) {
-                      const win = openRemoteWindow(url, title, bundled);
-                      machines.add(win);
-                      win.on("close", () => machines.delete(win));
-                    },
-                  }
-                : undefined,
-              mcpSecrets: (key) => osSecrets(profile, "mcp-" + key),
-              agentConfigs: agentConfigs(),
-              snapShots,
-              forges: { secrets: (key) => osSecrets(profile, "forge-" + key) },
-              get windows() {
-                return chrome;
-              },
-              customFrontend: builtin
-                ? {
-                    get saved() {
-                      return frontend.saved;
-                    },
-                    get current() {
-                      return frontend.current;
-                    },
-                    choose: chooseFrontend,
-                    restore: restoreFrontend,
-                  }
-                : undefined,
-              revealEntry: showItemInFolder,
-              copyFile: windows ? copyFile : undefined,
-              quit: () => void quit(),
-              launcher: apps,
-              database,
-              chooseFolder(startIn) {
-                const folder = startIn.replace(/^~(?=$|[\\/])/, () => homedir());
-                return chooseFolder(folder && existsSync(folder) ? folder : undefined);
-              },
-              setTitle: (title) => views.get(key)?.setTitle(title),
-              setBadge(count, png) {
-                const win = views.get(key);
-                if (win) windows?.setBadge(win, count, png);
-              },
-              popouts: builtin
-                ? {
-                    open(thread, path) {
-                      const existing = popouts.get(thread);
-                      if (existing) return existing.activate();
-                      const win = new BrowserWindow({
-                        title: "W Code Bun",
-                        hidden: process.env.WCB_VERIFY === "1",
-                        renderer: "native",
-                        frame: { width: 760, height: 900 },
-                        sandbox: true,
-                        preload: bridgePreload,
-                        navigationRules: JSON.stringify(["^*", host.origin + "/*"]),
-                        url: host.origin + path,
-                      });
-                      popouts.set(thread, win);
-                      windows?.setWindowIcon(win, join(bundled, "code.ico"));
-                      win.on("close", () => popouts.delete(thread));
-                    },
-                    close: (thread) => popouts.get(thread)?.close(),
-                    setTitle: (thread, title) => popouts.get(thread)?.setTitle(title),
-                    showMain: bringBack,
-                  }
-                : undefined,
-              promptLinks: builtin ? links.take : undefined,
-              openBuiltin() {
-                openWindow();
-                return true;
-              },
-              async openFrontend(project) {
-                const dir = await chooseBuild(project);
-                if (!dir) return false;
-                openWindow(project, dir);
-                return true;
-              },
-            }),
+            pickerOnly && remote
+              ? remoteOnly(database, bundled, remote, restart, readFileSync(flag, "utf8"))
+              : startHost({
+                  connect: builtin
+                    ? { directory, ports: process.env.WCB_CONNECT_PORTS, account }
+                    : undefined,
+                  root,
+                  assets,
+                  frontend: builtin ? undefined : assets,
+                  terminal: builtin,
+                  browser: builtin ? join(profile, "browser") : undefined,
+                  openExternal,
+                  cliCommand: builtin ? desktopCommand(join(bundled, "cli/main.js")) : undefined,
+                  updates: builtin ? updates : undefined,
+                  policy,
+                  remote,
+                  localEnvironment: builtin ? restart : undefined,
+                  mcpSecrets: (key) => osSecrets(profile, "mcp-" + key),
+                  agentConfigs: agentConfigs(),
+                  snapShots,
+                  forges: { secrets: (key) => osSecrets(profile, "forge-" + key) },
+                  get windows() {
+                    return chrome;
+                  },
+                  customFrontend: builtin
+                    ? {
+                        get saved() {
+                          return frontend.saved;
+                        },
+                        get current() {
+                          return frontend.current;
+                        },
+                        choose: chooseFrontend,
+                        restore: restoreFrontend,
+                      }
+                    : undefined,
+                  revealEntry: showItemInFolder,
+                  copyFile: windows ? copyFile : undefined,
+                  quit: () => void quit(),
+                  launcher: apps,
+                  database,
+                  chooseFolder(startIn) {
+                    const folder = startIn.replace(/^~(?=$|[\\/])/, () => homedir());
+                    return chooseFolder(folder && existsSync(folder) ? folder : undefined);
+                  },
+                  setTitle: (title) => views.get(key)?.setTitle(title),
+                  setBadge(count, png) {
+                    const win = views.get(key);
+                    if (win) windows?.setBadge(win, count, png);
+                  },
+                  popouts: builtin
+                    ? {
+                        open(thread, path) {
+                          const existing = popouts.get(thread);
+                          if (existing) return existing.activate();
+                          const win = new BrowserWindow({
+                            title: "W Code Bun",
+                            hidden: process.env.WCB_VERIFY === "1",
+                            renderer: "native",
+                            frame: { width: 760, height: 900 },
+                            sandbox: true,
+                            preload: bridgePreload,
+                            navigationRules: JSON.stringify(["^*", host.origin + "/*"]),
+                            url: host.origin + path,
+                          });
+                          popouts.set(thread, win);
+                          windows?.setWindowIcon(win, join(bundled, "code.ico"));
+                          win.on("close", () => popouts.delete(thread));
+                        },
+                        close: (thread) => popouts.get(thread)?.close(),
+                        setTitle: (thread, title) => popouts.get(thread)?.setTitle(title),
+                        showMain: bringBack,
+                      }
+                    : undefined,
+                  promptLinks: builtin ? links.take : undefined,
+                  openBuiltin() {
+                    openWindow();
+                    return true;
+                  },
+                  async openFrontend(project) {
+                    const dir = await chooseBuild(project);
+                    if (!dir) return false;
+                    openWindow(project, dir);
+                    return true;
+                  },
+                }),
           () => {
             tray.remove();
             if (builtin) {
@@ -397,7 +436,7 @@ export const openWorkbench = Effect.fn("desktop.openWorkbench")(function* ({
     };
     function show(framed = false) {
       const custom = !builtin || !!frontend.current;
-      chrome = !!windows && builtin && !framed;
+      chrome = !!windows && builtin && !framed && !pickerOnly;
       if (builtin)
         setApplicationMenu(
           custom && !chrome
@@ -454,6 +493,8 @@ export const openWorkbench = Effect.fn("desktop.openWorkbench")(function* ({
       if (chrome)
         windows?.installWindowControls(win, host.origin, lost, custom ? () => show(true) : undefined);
       win.on("will-close", (event) => {
+        // A restart or frontend change has already put another window in its place.
+        if (views.get(key) !== win) return;
         (event as { response: { allow: boolean } }).response = { allow: false };
         let hidden = false;
         try {

@@ -102,7 +102,11 @@ export function groupSteps(steps: WorkItem[], separateFailures: boolean) {
   return groups;
 }
 
+/** The tool of W Code itself in a step's name. Each agent joins the server and the tool its own way. */
+const ownTool = ({ name }: ToolStep) => name.match(/(?:^|[@_ ])w-code(?:_{1,3}|\/)(\w+)/)?.[1];
+
 export function toolKind(step: ToolStep) {
+  if (ownTool(step)) return "app";
   if (["Command", "Bash", "PowerShell"].includes(step.name)) return "command";
   if (step.changes?.length || ["Edit", "Write", "MultiEdit", "NotebookEdit"].includes(step.name))
     return "edit";
@@ -125,25 +129,29 @@ export function toolLabel(step: ToolStep, live = false) {
   if (step.asked) return { icon: "tool", verb: "Answered", detail: step.detail ?? "" } as const;
   const icon = toolKind(step);
   const failed = step.status === "failed";
+  const about = step.detail === step.name ? undefined : step.detail;
+  if (icon === "app") {
+    const [first, ...rest] = ownTool(step)!.split(/_+/);
+    const verb = failed ? "Failed to " + first : first.charAt(0).toUpperCase() + first.slice(1);
+    return { icon, verb, detail: [...rest, about].filter(Boolean).join(" ") } as const;
+  }
   // The tools of an MCP server are named mcp__server__some_tool.
   const name = step.name.startsWith("mcp__") ? step.name.slice(5).replace(/_+/g, " ") : step.name;
   const detail =
-    icon === "tool" || (failed && icon === "read")
-      ? [name, step.detail].filter(Boolean).join(" ")
+    icon === "tool"
+      ? [name, about].filter(Boolean).join(" ")
       : step.detail || step.changes?.map((c) => c.path).join(", ") || step.name;
-  return failed
-    ? ({ icon: "failed", verb: "Failed", detail } as const)
-    : ({ icon, verb: verbs[icon][live ? 0 : 1], detail } as const);
+  return { icon, verb: verbs[icon][failed ? 2 : live ? 0 : 1], detail } as const;
 }
 
 type Kind = ReturnType<typeof toolKind>;
-const verbs: Record<Kind, [string, string]> = {
-  command: ["Running", "Ran"],
-  edit: ["Editing", "Edited"],
-  read: ["Reading", "Read"],
-  search: ["Searching", "Searched"],
-  web: ["Searching", "Searched"],
-  tool: ["Using", "Used"],
+const verbs: Record<Exclude<Kind, "app">, [live: string, done: string, failed: string]> = {
+  command: ["Running", "Ran", "Failed to run"],
+  edit: ["Editing", "Edited", "Failed to edit"],
+  read: ["Reading", "Read", "Failed to read"],
+  search: ["Searching", "Searched", "Failed to search"],
+  web: ["Searching", "Searched", "Failed to search"],
+  tool: ["Using", "Used", "Failed to use"],
 };
 const formats: Record<Kind | "other", [string, string]> = {
   command: ["ran 1 command", "ran # commands"],
@@ -151,6 +159,7 @@ const formats: Record<Kind | "other", [string, string]> = {
   read: ["read 1 file", "read # files"],
   search: ["searched code 1 time", "searched code # times"],
   web: ["searched the web 1 time", "searched the web # times"],
+  app: ["used W Code 1 time", "used W Code # times"],
   tool: ["used 1 tool", "used # tools"],
   other: ["performed 1 other action", "performed # other actions"],
 };

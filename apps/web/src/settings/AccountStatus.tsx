@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect } from "react";
 import type { CliInfo } from "@w-code/agents/clis";
 import { allowsProvider, type Policy } from "@w-code/policy";
 import type { ShownAccount } from "../agents/accounts";
-import { call } from "../app/api";
+import { readCli, useHealthSnapshot } from "../agents/probes";
 import { counted, t } from "../i18n";
 import { notAllowed, usePolicy } from "../policy/Managed";
 
@@ -45,28 +45,31 @@ export function summary(
 }
 export const versionLabel = (version: string) => (/^\d/.test(version) ? "v" + version : version);
 
-/** Asks the CLI of every account that is on for its version and sign-in, again when `asks` rises. */
-export function useCliInfos(accounts: ShownAccount[], asks: number) {
-  const [infos, setInfos] = useState<Record<string, CliInfo>>({});
-  const live = useRef(true);
-  const show = (id: string, info: CliInfo) =>
-    live.current && setInfos((all) => ({ ...all, [id]: info }));
-  const load = (id: string) =>
-    call("cliInfo", id).then(
-      (info) => show(id, info),
-      () => show(id, { actions: [] }), // The list still says whether the CLI was found.
-    );
+/** Share probes with the composer and background refresh. */
+export function useCliInfos(accounts: ShownAccount[]) {
+  const health = useHealthSnapshot();
+  const enabled = accounts.filter((account) => account.enabled);
   const asked = JSON.stringify(
-    accounts
-      .filter(({ enabled }) => enabled)
-      .map(({ id, installed, binary, home }) => [id, installed, binary, home]),
+    enabled.map(({ id, installed, binary, home, args, env, managedCodex }) => [
+      id,
+      installed,
+      binary,
+      home,
+      args,
+      env,
+      managedCodex,
+    ]),
   );
   useEffect(() => {
-    live.current = true;
-    for (const [id] of JSON.parse(asked) as [string][]) void load(id);
-    return () => {
-      live.current = false;
-    };
-  }, [asked, asks]);
-  return { infos, load };
+    for (const account of enabled) void readCli(account.id);
+  }, [asked]);
+  const infos: Record<string, CliInfo | undefined> = {};
+  let checked = 0;
+  for (const { id } of enabled) {
+    const status = health.get(id);
+    if (!status) continue;
+    infos[id] = status.info ?? { actions: [] };
+    checked = Math.max(checked, status.at);
+  }
+  return { infos, checked, load: readCli };
 }

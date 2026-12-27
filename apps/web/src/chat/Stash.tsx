@@ -4,6 +4,7 @@ import type { Stashed } from "@w-code/contracts";
 import { plainMentions } from "@w-code/contracts/mentions";
 import { shownKey } from "@w-code/preferences/keys";
 import { age } from "../app/state";
+import { Keys } from "../ui/Keys";
 
 export const stashLimit = 100;
 
@@ -62,8 +63,12 @@ export function StashMenu({
         {!entries.length && (
           <p>
             Nothing stashed yet.
-            {shownKey("stash") &&
-              ` Press ${shownKey("stash")} with a prompt in the composer to stash it.`}
+            {shownKey("stash") && (
+              <>
+                {" "}
+                Press <Keys keys={shownKey("stash")} /> with a prompt in the composer to stash it.
+              </>
+            )}
           </p>
         )}
         {entries.map((entry, i) => {

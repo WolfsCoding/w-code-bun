@@ -276,6 +276,18 @@ function prepareProjects(
     }),
     /** The saved threads of one project. They are shared and never to be changed in place. */
     threads: ({ id }: Project) => threadsOf(id),
+    /** A hidden project's recovery and the workbench state stay untouched by Archive. */
+    writeArchived: Effect.fn("ProjectStore.writeArchived")(function* (id: string, threads: Thread[]) {
+      const key = keyOf(id);
+      const data = yield* loadProject(id);
+      yield* rows.write(key, id, threads);
+      if (data?.current && !threads.some((thread) => thread.id === data.current)) {
+        const json = JSON.stringify({ ...data, threads: [], current: null });
+        yield* persist("projects.clearSelection", () => saveRow.run(key, json));
+        written.set(key, json);
+        selectedIn.delete(key);
+      }
+    }),
     /** The tool calls of a finished turn that are kept apart from its thread. */
     steps: (turn: string) => persist("projects.steps", () => steps.read(turn)),
     /** The thread with all its tool calls. */
@@ -285,8 +297,8 @@ function prepareProjects(
         messages: thread.messages.map((message) => withSteps(message, steps.read)),
       })),
     /** Drops the tool calls of a deleted thread. */
-    forgetSteps: Effect.fn("ProjectStore.forgetSteps")(function* (id: string) {
-      const others: Thread[] = [];
+    forgetSteps: Effect.fn("ProjectStore.forgetSteps")(function* (id: string, retained: Thread[] = []) {
+      const others = [...retained];
       for (const item of yield* opened())
         others.push(...(yield* threadsOf(item.id)).filter((thread) => thread.id !== id));
       yield* persist("projects.forgetSteps", () => steps.forget(id, others));

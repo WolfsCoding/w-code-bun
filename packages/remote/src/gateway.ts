@@ -185,6 +185,12 @@ const makeGateway = Effect.fn("Gateway.make")(function* (
       const accept: Upgrade = (request, data, headers) =>
         server.upgrade(request, { data: { ...data, device: device.id }, headers });
       const port = tunnelPort(path);
+      if (
+        device.scopes &&
+        ((path === "/api/terminal" && !device.scopes.includes("terminal")) ||
+          ((port || path === "/api/browser") && !device.scopes.includes("preview")))
+      )
+        return yield* Effect.fail(new Refused(403, "This session does not have permission."));
       if (port) return yield* openPort(request, port, accept);
       if (deps.upgrade(request, path, device, accept)) return;
       return new Response(null, { status: 404 });
@@ -199,7 +205,8 @@ const makeGateway = Effect.fn("Gateway.make")(function* (
       return yield* Effect.fail(new Refused(403, "Wrong origin"));
     if (path === "/pair") {
       const body = yield* waitFor(() => smallJson(request));
-      const reply = yield* devices.pair(body, peer);
+      server.timeout(request, 0);
+      const reply = yield* devices.pair(body, peer, request.signal);
       return Response.json({
         ...reply,
         host: { id: store.id, label: store.label },

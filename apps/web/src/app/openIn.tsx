@@ -6,7 +6,7 @@ import { head, normalize, type ViewState } from "@w-code/editor/model";
 import type { Preferences } from "@w-code/preferences";
 import { shownKey } from "@w-code/preferences/keys";
 import { ActionMenu, type MenuItem } from "../ui/popover";
-import { shortcutText } from "../ui/shortcut";
+import { Keys } from "../ui/Keys";
 import { call } from "./api";
 import type { Workspace } from "./workspace";
 
@@ -81,7 +81,7 @@ export function openItems(openIn: OpenIn, opened: () => Opened): MenuItem[] {
     return {
       label,
       icon: <Icon />,
-      hint: i ? undefined : shortcutText(shownKey("openIn")),
+      hint: i ? undefined : <Keys keys={shownKey("openIn")} />,
       separatorBefore: id === "default",
       action: () => openIn.open(opened(), id, true),
     };

@@ -1,4 +1,5 @@
 import {
+  applies,
   match,
   normalKey,
   pressed,
@@ -28,10 +29,19 @@ function contextOf(target: EventTarget | null): KeyContext {
   const composer = target instanceof Element && target.closest(".composer .cm-content");
   const terminalFocus = within(".xterm");
   const { terminalSelection, ...rest } = state();
+  const previewFocus = within(".wb-browser");
+  const inputFocus = within("input, textarea, select, [contenteditable=true]");
   return {
     ...rest,
+    isWeb: !rest.isDesktop,
     isMac: mac,
-    inputFocus: within("input, textarea, select, [contenteditable=true]"),
+    inputFocus,
+    editableFocus: inputFocus && !terminalFocus,
+    turnRunning: rest.threadRunning,
+    previewFocus,
+    get previewOpen() {
+      return previewFocus || !!document.querySelector(".wb-browser");
+    },
     editorTextFocus: within(".we-input"),
     editorFocus: within(".we-editor"),
     editorPaneFocus: within(".editor-pane"),
@@ -42,11 +52,17 @@ function contextOf(target: EventTarget | null): KeyContext {
   };
 }
 
+/** Project actions are resolved only against the actions of the selected project. */
+export function matchesAction(event: KeyboardEvent, shortcut: string, when?: string) {
+  const key = normalKey(shortcut);
+  return !!key && pressed(event).includes(key) && applies(when, contextOf(event.target));
+}
+
 function find(event: KeyboardEvent, saved: Bindings, prefix?: string) {
   const { target } = event;
   if (
     event.isComposing ||
-    event.getModifierState("AltGraph") ||
+    (!mac && event.getModifierState("AltGraph")) ||
     (target instanceof Element && target.closest("[data-recording]"))
   )
     return;
@@ -119,6 +135,7 @@ export function installKeymap() {
 }
 
 /** The shortcut to show for a command, or "" when it has none. */
-export const shownKey = (id: Command, saved = bindings) => rulesOf(saved, id)[0]?.key ?? "";
+export const shownKey = (id: Command, saved = bindings) =>
+  rulesOf(saved, id).find((rule) => rule.when !== "false")?.key ?? "";
 /** The same shortcut as `aria-keyshortcuts` writes it. */
 export const ariaKey = (id: Command) => shownKey(id).replaceAll("Ctrl", "Control") || undefined;

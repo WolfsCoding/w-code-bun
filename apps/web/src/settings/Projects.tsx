@@ -30,13 +30,12 @@ import { Palette, type WorkbenchDialog } from "../ui/dialogs";
 import { Select } from "../ui/Select";
 import { Switch } from "../ui/Switch";
 import { Choice, Group, Row, TextInput } from "./Controls";
-import { DefaultModel, defaultModelName } from "./DefaultModel";
+import { DefaultModel, defaultModelName, defaultModelKeys as modelKeys } from "./DefaultModel";
 import { Inheritance } from "./Inheritance";
 import type { SettingsController } from "./preferences";
 import { Actions, actionCount } from "./ProjectActions";
 
 const SCRATCH_NAME = "No project";
-const modelKeys = ["defaultProvider", "codexModel", "claudeModel", "effort"] as const;
 const startKeys = ["threadStart"] as const;
 
 type Setting = {

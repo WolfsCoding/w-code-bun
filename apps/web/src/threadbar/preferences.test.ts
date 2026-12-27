@@ -70,7 +70,7 @@ test("sidebar responds to device preferences, local overrides and modal shortcut
     await menu("Sort by Last Activity");
     expect(await active()).toEqual(["Latest", "Newest"]);
     await button("Pinned").click({ button: "right" });
-    expect(await page.getByText("Unpin", { exact: true }).getAttribute("aria-keyshortcuts")).toBe(
+    expect(await page.getByRole("menuitem", { name: "Unpin", exact: true }).getAttribute("aria-keyshortcuts")).toBe(
       "Control+Alt+Shift+P",
     );
     await page.keyboard.press("Escape");

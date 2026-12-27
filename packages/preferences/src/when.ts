@@ -59,7 +59,7 @@ export function whenText(node: When): string {
 export function holds(node: When, context: Readonly<Record<string, boolean>>): boolean {
   switch (node.type) {
     case "identifier":
-      return node.name === "true" || !!context[node.name];
+      return node.name === "true" || (Object.hasOwn(context, node.name) && !!context[node.name]);
     case "not":
       return !holds(node.node, context);
     case "and":

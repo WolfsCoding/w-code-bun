@@ -1,0 +1,86 @@
+.pref-modal #pref-update .pref-marked {
+  align-items: baseline;
+  gap: 8px;
+}
+.pref-modal .about-version,
+.pref-modal .about-review {
+  padding: 0;
+  display: inline;
+  min-height: 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.pref-modal .about-version:hover,
+.pref-modal .about-review {
+  text-decoration: underline;
+  color: var(--fg);
+}
+.pref-modal #pref-update-track .wc-select {
+  min-width: 0;
+  width: 160px;
+}
+.pref-modal #pref-mobile-app .pref-control {
+  flex-wrap: wrap;
+}
+.pref-modal .wc-popover.about-store {
+  padding: 16px;
+  width: min(226px, 100vw - 12px);
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 12px;
+  text-align: center;
+}
+.about-store img {
+  background: white;
+  padding: 6px;
+  border-radius: 8px;
+}
+.pref-modal [data-page="About"] a.pref-action {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+  font-weight: 500;
+}
+.pref-modal [data-page="About"] .pref-action:hover:not(:disabled),
+.pref-licenses summary:hover {
+  background: var(--hover);
+}
+.pref-modal [data-page="About"] .pref-heading {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pref-modal [data-page="About"] .pref-heading h2 {
+  margin-right: auto;
+}
+.pref-licenses {
+  position: relative;
+}
+.pref-licenses summary {
+  padding: 8px 48px 8px 16px;
+}
+.pref-licenses summary small {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+}
+.pref-licenses a {
+  position: absolute;
+  right: 14px;
+  top: 10px;
+  color: var(--muted);
+}
+.pref-licenses a svg {
+  width: 14px;
+  height: 14px;
+}
+.pref-licenses pre {
+  margin: 0 16px 12px;
+  overflow-wrap: anywhere;
+}
+@container (width < 570px) {
+  .pref-modal #pref-update-track .wc-select {
+    width: 100%;
+  }
+}

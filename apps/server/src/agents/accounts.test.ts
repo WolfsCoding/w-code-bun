@@ -49,6 +49,40 @@ const work = (extra: Partial<AccountInput> = {}): AccountInput => ({
 });
 const added = (entries: AccountEntry[]) => entries.find((entry) => entry.id !== entry.provider)!;
 
+test("instance IDs are validated, unique, immutable and never reused by a different account", async () => {
+  const store = open();
+  for (const requestedId of ["../work", "CON", "codex", "a/b", "constructor", ""]) {
+    await expect(store.save(work({ requestedId }))).rejects.toThrow();
+  }
+  const input = work({ requestedId: "work-1", usageAccess: false });
+  const entry = added(await store.save(input));
+  expect(entry.id).toBe("work-1");
+  expect(open().byId(entry.id).usageAccess).toBe(false);
+  await expect(store.save({ ...entry, requestedId: "new-id" })).rejects.toThrow();
+  await expect(store.save({ ...input, name: "Other" })).rejects.toThrow();
+  await store.remove(entry.id);
+  await expect(store.save(input)).rejects.toThrow("already been used");
+});
+
+test("project enablement overrides the device for a turn but never bypasses policy", async () => {
+  const store = open();
+  const entry = added(await store.save(work({ enabled: false })));
+  const ref = { provider: "claude", account: entry.id } as const;
+  expect(() => store.find(ref)).toThrow("turned off");
+  expect((await store.launch(ref, true)).command).toEqual([program]);
+  const denied = accountStore(
+    db,
+    secrets,
+    folder,
+    () => false,
+    () => false,
+  );
+  expect(() => denied.find(ref, true)).toThrow("not allowed");
+  await store.save({ ...entry, enabled: true });
+  await expect(store.launch(ref, false)).rejects.toThrow("turned off");
+  expect(store.find(ref).enabled).toBe(true);
+});
+
 test("a secret stays in the credential store and reaches the CLI only", async () => {
   const store = open();
   const entry = added(await store.save(work()));

@@ -4,7 +4,7 @@ import remarkGfm from "remark-gfm";
 import type { Parents, RootContent } from "mdast";
 import { ChevronRight, FileCode } from "@w-code/icons";
 import { findMentions } from "@w-code/contracts/mentions";
-import { pullReference } from "@w-code/pulls/model";
+import { usePullLink } from "../../pulls/usePullLink";
 import { Checkbox } from "../../ui/Checkbox";
 import { ActionMenu } from "../../ui/popover";
 import { nameOf } from "../../app/state";
@@ -52,8 +52,9 @@ function Pre({ node, children }: Tag<"pre">) {
   const { runCommand } = use(ActionsContext);
   const text = String(content ?? "");
   const closed = isClosed(source, node?.position?.start.column ?? 1);
-  if (/^(?:mermaid|math)$/i.test(language) && closed)
-    return language === "math" ? <Formula tex={text} display /> : <Diagram source={text} />;
+  const renderMath = usePreferences().mathRenderingEnabled && !use(WrittenContext);
+  if (closed && language.toLowerCase() === "mermaid") return <Diagram source={text} />;
+  if (closed && renderMath && language.toLowerCase() === "math") return <Formula tex={text} display />;
   const [code] = node?.children ?? [];
   const meta = code?.type === "element" ? (code.data as { meta?: string } | undefined)?.meta : undefined;
   const command = runCommand && closed ? shellCommand(language, text) : undefined;
@@ -150,20 +151,10 @@ function Link(props: Tag<"a">) {
 
 function LinkTarget({ children, href = "", id }: Tag<"a">) {
   const { root } = use(ActionsContext);
-  const { openPullsInApp } = usePreferences();
+  const openPull = usePullLink();
   if (/^https?:\/\//i.test(href)) {
-    const pull = openPullsInApp && pullReference(href);
     return (
-      <a
-        target="_blank"
-        rel="noopener noreferrer"
-        href={webAddress(href)}
-        onClick={(e) => {
-          if (!pull || e.ctrlKey || e.metaKey || e.shiftKey) return;
-          e.preventDefault();
-          window.dispatchEvent(new CustomEvent("wcb:open-pulls", { detail: pull }));
-        }}
-      >
+      <a target="_blank" rel="noopener noreferrer" href={webAddress(href)} onClick={openPull}>
         {children}
       </a>
     );
@@ -238,7 +229,9 @@ function remarkBreaks() {
   };
 }
 export const plugins = [remarkGfm, remarkMath, remarkDetails, remarkBreaks];
-const writtenPlugins = [remarkGfm, remarkMath, remarkWritten];
+const plainPlugins = plugins.filter((plugin) => plugin !== remarkMath);
+const writtenPlugins = [remarkGfm, remarkWritten];
+const WrittenContext = createContext(false);
 
 /** Mentions are links in the text of a sent message. */
 function WrittenLink(props: Tag<"a">) {
@@ -251,17 +244,20 @@ const writtenComponents: Components = { ...components, a: WrittenLink };
 const keepUrl = (url: string) => url;
 
 const Block = memo(function Block({ source, written }: { source: string; written?: boolean }) {
+  const { mathRenderingEnabled } = usePreferences();
   return (
-    <SourceContext value={source}>
-      <Markdown
-        skipHtml
-        remarkPlugins={written ? writtenPlugins : plugins}
-        urlTransform={keepUrl}
-        components={written ? writtenComponents : components}
-      >
-        {source}
-      </Markdown>
-    </SourceContext>
+    <WrittenContext value={!!written}>
+      <SourceContext value={source}>
+        <Markdown
+          skipHtml
+          remarkPlugins={written ? writtenPlugins : mathRenderingEnabled ? plugins : plainPlugins}
+          urlTransform={keepUrl}
+          components={written ? writtenComponents : components}
+        >
+          {source}
+        </Markdown>
+      </SourceContext>
+    </WrittenContext>
   );
 });
 

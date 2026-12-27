@@ -61,6 +61,7 @@ export type Machine = {
   forward: (port: number) => Promise<{ port: number; stop: () => void }>;
   /** Where a file of this computer is over there. */
   place: (file: string) => Promise<string>;
+  isLocal?: () => Promise<boolean>;
   probe: () => Promise<{ platform: NodeJS.Platform; tools: Tools }>;
   /** Whether an adb server runs over there already. */
   adbRuns: () => Promise<boolean>;

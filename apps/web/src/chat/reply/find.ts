@@ -120,6 +120,8 @@ export function reveal(log: Element, match: StaticRange) {
     if (at instanceof HTMLDetailsElement) at.open = true;
   from.closest(".folded")?.parentElement?.querySelector<HTMLElement>(":scope > button")?.click();
   const range = rangeOf(match);
+  const sent = from.closest(".chat-from > .scroll");
+  if (sent) sent.scrollTop += range.getBoundingClientRect().top - sent.getBoundingClientRect().top;
   const view = log.getBoundingClientRect();
   // A wide table or line of code scrolls sideways in a box of its own.
   for (let at: Element | null = from; at && at !== log; at = at.parentElement) {

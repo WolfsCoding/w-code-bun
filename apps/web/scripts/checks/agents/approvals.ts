@@ -20,11 +20,22 @@ const start = () =>
   startHost({
     ...project,
     assets: repoPath("dist"),
-    run: (input, emit) =>
+    run: async (input, emit) => {
+      if (input.prompt.endsWith("Review two commands")) {
+        const reviews = ["first", "second"].map((id) =>
+          input.ask!({ id, name: "Command", detail: id + " command" }),
+        );
+        emit({ type: "status", value: "reasoning" });
+        emit({ type: "tool", value: { id: "other", name: "Read", status: "completed" } });
+        emit({ type: "text", value: "Other work finished." });
+        await Promise.all(reviews);
+        return agent.run({ ...input, prompt: "HOLD reviewed" }, emit);
+      }
       // A new session gets the earlier messages too.
-      input.prompt.endsWith("Run the tests")
+      return input.prompt.endsWith("Run the tests")
         ? runAgentWith(input, emit, [process.execPath, fake, input.provider, "command"])
-        : agent.run(input, emit),
+        : agent.run(input, emit);
+    },
   });
 let host = start();
 const browser = await chromium.launch();
@@ -71,6 +82,20 @@ try {
       .getByText("First second", { exact: true })
       .nth(count - 1)
       .waitFor();
+
+  // Progress from another tool and answering just one card must not hide a pending request.
+  const review = rows("Add keyboard shortcuts");
+  await review.locator(".tb-open").click();
+  await send("Review two commands");
+  await chat.getByText("Other work finished.", { exact: true }).waitFor();
+  for (const command of ["first command", "second command"]) {
+    await card.getByText(command, { exact: true }).waitFor();
+    assert.equal(await review.getAttribute("data-section"), "Active");
+    await button("Approve").click();
+  }
+  await review.and(page.locator('[data-section="Working"]')).waitFor();
+  agent.release("reviewed");
+  await idle();
 
   // The card says what a lasting answer covers. A command is that command and nothing else.
   await rows("Improve project search").locator(".tb-open").click();

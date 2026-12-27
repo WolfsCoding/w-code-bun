@@ -32,6 +32,11 @@ try {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(host.url);
+  await page.getByRole("complementary", {name: "Threads"}).waitFor();
+  await page.keyboard.press("Control+,");
+  await page.getByRole("button", {name:"Labs",exact:true}).click();
+  await page.getByRole("switch", {name:"Thread groups",exact:true}).click();
+  await page.keyboard.press("Escape");
   const bar = page.getByRole("complementary", { name: "Threads" });
   const row = (title: string) => bar.locator(".tb-row", { hasText: title });
   const group = (name: string) =>

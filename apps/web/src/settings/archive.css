@@ -1,0 +1,123 @@
+.pref-page[data-page="Archive"] {
+  min-height: 100%;
+}
+.pref-page[data-page="Archive"] .pref-heading h2 {
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.archive-list > div > * + * {
+  border-top: 1px solid var(--line);
+}
+.workbench .archive-list .pref-row .wc-button svg {
+  width: 14px;
+  height: 14px;
+}
+.workbench .archive-list .pref-row .archive-delete,
+.workbench .archive-list .pref-row .archive-delete svg.lunicon {
+  color: var(--negative);
+}
+.workbench .archive-list .pref-row .archive-delete:enabled:hover {
+  border-color: color-mix(in srgb, var(--negative) 32%, transparent);
+  background: color-mix(in srgb, var(--negative) 4%, transparent);
+}
+.archive-blank {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding-top: 80px;
+}
+.archive-empty {
+  width: 100%;
+  max-width: 600px;
+  margin-inline: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 28px;
+}
+.archive-empty[role="status"] {
+  padding-block: 48px;
+}
+.pref-modal .archive-empty h2 {
+  justify-content: center;
+  font-size: 14px;
+  line-height: 20px;
+}
+.pref-modal .archive-empty h2 + p {
+  margin-top: 6px;
+  font-size: 14px;
+  line-height: 20px;
+  text-wrap: balance;
+  max-width: 480px;
+}
+.archive-media {
+  position: relative;
+}
+.archive-media > span,
+.archive-media::before,
+.archive-media::after {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--card);
+}
+.archive-media::before,
+.archive-media::after {
+  content: "";
+  position: absolute;
+  bottom: 1px;
+  transform-origin: bottom left;
+  transform: translateX(-2px) rotate(-10deg) scale(0.84);
+}
+.archive-media::after {
+  transform-origin: bottom right;
+  transform: translateX(2px) rotate(10deg) scale(0.84);
+}
+.archive-media > span {
+  position: relative;
+  z-index: 1;
+  box-shadow: 0 1px 3px #0000000d;
+}
+.workbench .archive-media > span svg {
+  width: 18px;
+  height: 18px;
+}
+.archive-tiles {
+  display: grid;
+  gap: 12px;
+  text-align: start;
+  width: min(420px, 100%);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.archive-tiles > div {
+  padding: 12px;
+  background: color-mix(in srgb, var(--card) 40%, transparent);
+  border: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
+  border-radius: 12px;
+  box-shadow: 0 1px 2px #0000000d;
+}
+.archive-tiles span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.archive-tiles span svg {
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+  flex: none;
+}
+.pref-modal .archive-tiles p {
+  line-height: 16px;
+}
+@container (max-width: 450px) {
+  .archive-tiles {
+    grid-template-columns: 1fr;
+  }
+}

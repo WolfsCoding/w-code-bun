@@ -1,6 +1,6 @@
 import { Context, Effect, Layer } from "effect";
 import type { Launch, TokenUsage } from "@w-code/agents";
-import type { AccountRef } from "@w-code/agents/accounts";
+import { accountId, type AccountRef } from "@w-code/agents/accounts";
 import { isProvider, providerNames } from "@w-code/agents/providers";
 import { TextError, type generateText } from "@w-code/agents/textGeneration";
 import {
@@ -14,7 +14,23 @@ import type { UsageRecord } from "@w-code/contracts";
 import type { textApis } from "./textApis";
 
 export type TextKind = NonNullable<UsageRecord["kind"]>;
-type Settings = Pick<Preferences, "textProvider" | "codexTextModel" | "claudeTextModel">;
+type Settings = Pick<Preferences, "textProvider" | "codexTextModel" | "claudeTextModel" | "textAccount" | "textEffort"> & Partial<Pick<Preferences, "providerOverrides">>;
+
+export function writerSettings(settings: Preferences): Preferences {
+  const choice = settings.sourceControlModel;
+  if (!choice) return settings;
+  if (isTextApi(choice)) return { ...settings, textProvider: choice };
+  const { provider, account, model, effort } = choice;
+  if (provider !== "codex" && provider !== "claude") return settings;
+  const key = provider === "codex" ? "codexTextModel" : "claudeTextModel";
+  return {
+    ...settings,
+    textProvider: provider,
+    textAccount: account ?? "",
+    textEffort: effort,
+    [key]: model || settings[key],
+  };
+}
 /** Names the account the thread uses. Settings can name another provider. */
 type Job<Key extends string> = AccountRef & {
   kind: TextKind;
@@ -42,7 +58,7 @@ type Spent = { kind: TextKind; thread: string; provider: TextProvider; model: st
 function makeWriter(
   generate: typeof generateText,
   spent: (call: Spent, usage: TokenUsage) => void,
-  launch?: (account: AccountRef) => Promise<Launch>,
+  launch?: (account: AccountRef, override?: boolean) => Promise<Launch>,
   apis?: Pick<ReturnType<typeof textApis>, "has" | "write">,
 ) {
   const running = new Map<string, AbortController>();
@@ -68,13 +84,24 @@ function makeWriter(
       const { textProvider: chosen } = settings;
       const what = { keys, schemas, timeout: timeouts[kind] };
       const api = kind !== "guide" && isTextApi(chosen) && apis?.has(chosen) ? chosen : undefined;
-      const own = chosen === "thread" || isTextApi(chosen);
-      const provider = own ? job.provider : chosen;
+      const useThread = chosen === "thread" || isTextApi(chosen);
+      const fallback = kind === "guide" && useThread && !isTextProvider(job.provider);
+      const own = useThread && !fallback;
+      const provider = fallback
+        ? settings.providerOverrides?.codex === false
+          ? "claude"
+          : "codex"
+        : useThread
+          ? job.provider
+          : chosen;
       if (!api && !isTextProvider(provider))
-        return yield* Effect.fail(
-          new TextError(
-            `${providerNames[provider]} can't write this. Choose Codex or Claude Code under Settings → Threads.`,
-          ),
+        return (
+          yield *
+          Effect.fail(
+            new TextError(
+              `${providerNames[provider]} can't write this. Choose Codex or Claude Code under Settings → Threads.`,
+            ),
+          )
         );
 
       // Register before the first suspension. A newer request may cancel even a pending prompt.
@@ -97,7 +124,11 @@ function makeWriter(
         if (!isTextProvider(provider)) return yield* Effect.fail(new TextError("Unknown provider"));
         const model =
           settings[provider === "codex" ? "codexTextModel" : "claudeTextModel"] || textModels[provider];
-        const how = yield* attempt(() => launch?.({ provider, account: own ? job.account : undefined }));
+        const ref = {
+          provider,
+          account: fallback ? undefined : own ? job.account : settings.textAccount || undefined,
+        };
+        const how = yield* attempt(() => launch?.(ref, settings.providerOverrides?.[accountId(ref)]));
         const text = yield* attempt(prompt);
         return yield* attempt(() =>
           generate(
@@ -105,6 +136,7 @@ function makeWriter(
               ...what,
               provider,
               model,
+              effort: settings.textEffort || undefined,
               prompt: text,
               signal,
               spent: (usage) => spent({ kind, thread, provider, model: usage.model ?? model }, usage),

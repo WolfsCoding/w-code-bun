@@ -9,6 +9,7 @@ import { basename, dirname, isAbsolute, join, normalize, relative } from "node:p
 import type { Worktree, WorktreeCatalog, WorktreeRequest } from "@w-code/contracts";
 import type { WorktreeStart } from "@w-code/contracts/worktree";
 import type { Preferences } from "@w-code/preferences";
+import { cloneCheckout } from "./checkoutCache";
 import { mainBranch } from "./branches";
 import { gitProgram } from "./gitProgram";
 
@@ -32,11 +33,10 @@ function run(root: string, args: string[], protocols = "", input?: string) {
     (command === "worktree" && part === "list");
   const work = io("worktree.git", async (signal) => {
     // A launch from another checkout or a Git hook must not redirect this operation.
-    const env = Object.fromEntries(
-      Object.entries(process.env).filter(
-        ([key]) => !/^GIT_/i.test(key) || (protocols && /^GIT_SSH/i.test(key)),
-      ),
-    );
+    const env = { ...process.env };
+    for (const key of Object.keys(env)) {
+      if (/^GIT_/i.test(key) && !(protocols && /^GIT_SSH/i.test(key))) delete env[key];
+    }
     const work = execute(
       gitProgram(),
       [
@@ -61,6 +61,7 @@ function run(root: string, args: string[], protocols = "", input?: string) {
           ...env,
           LC_ALL: "C",
           GIT_TERMINAL_PROMPT: "0",
+          ...(command === "fetch" && { GCM_INTERACTIVE: "never" }),
           GIT_NO_LAZY_FETCH: "1",
           GIT_ALLOW_PROTOCOL: protocols,
           GIT_LFS_SKIP_SMUDGE: "1",
@@ -238,6 +239,79 @@ export const fetchRemote = workspaceMethod((root: string) =>
   ),
 );
 
+/** Only advance a clean checkout tracking origin's default branch. Never rebase or stash. */
+export async function fastForwardDefault(root: string, busy: () => boolean) {
+  const ref = (
+    await git(root, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD").catch(() => "")
+  ).trim();
+  if (!ref.startsWith("refs/remotes/origin/") || busy()) return false;
+  const branch = ref.slice("refs/remotes/origin/".length);
+  const target = (await git(root, "rev-parse", "--verify", ref + "^{commit}")).trim();
+  const head = (await git(root, "rev-parse", "--verify", "HEAD")).trim();
+  if (head === target || !/^[a-f0-9]{40,64}$/.test(target)) return false;
+  const behind = await git(root, "merge-base", "--is-ancestor", head, target).then(
+    () => true,
+    () => false,
+  );
+  if (!behind) return false;
+  const clean = (
+    await git(
+      root,
+      "status",
+      "--porcelain=v2",
+      "--branch",
+      "--untracked-files=normal",
+      "--ignore-submodules=none",
+    )
+  )
+    .trimEnd()
+    .split(/\r?\n/);
+  if (
+    busy() ||
+    clean.some((line) => !line.startsWith("# ")) ||
+    !clean.includes("# branch.head " + branch) ||
+    !clean.includes("# branch.oid " + head) ||
+    !clean.includes("# branch.upstream origin/" + branch)
+  )
+    return false;
+  await git(
+    root,
+    "-c",
+    "merge.autoStash=false",
+    "merge",
+    "--ff-only",
+    "--no-edit",
+    "--no-autostash",
+    target,
+  );
+  return true;
+}
+
+// Identify the commit without a shared FETCH_HEAD, which a second fetch can replace.
+const fetchCommit = Effect.fn("Worktrees.fetchCommit")(function* (
+  root: string,
+  name: string,
+  ref: string,
+) {
+  const rows = yield* remote(root, "ls-remote", "--", name, ref);
+  const commit = rows
+    .split(/\r?\n/)
+    .find((row) => row.endsWith("\t" + ref))
+    ?.split("\t")[0];
+  if (!commit) return;
+  yield* remote(
+    root,
+    "fetch",
+    "--quiet",
+    "--no-recurse-submodules",
+    "--no-write-fetch-head",
+    "--",
+    name,
+    ref,
+  );
+  return (yield* local(root, "rev-parse", "--verify", commit + "^{commit}")).trim();
+});
+
 // The tracked branch, else the same name on origin. Undefined when the remote has neither.
 const remoteCommit = Effect.fn("Worktrees.remoteCommit")(function* (root: string, branch: string) {
   const fields = "%(upstream:remotename)%00%(upstream:remoteref)";
@@ -252,26 +326,7 @@ const remoteCommit = Effect.fn("Worktrees.remoteCommit")(function* (root: string
   const remote = holder ?? (tracked || "origin");
   const ref = trackedRef || "refs/heads/" + (holder ? branch.slice(holder.length + 1) : branch);
   if (remote !== "." && !known.includes(remote)) return;
-  return yield* Effect.gen(function* () {
-    // ls-remote names the commit without a shared FETCH_HEAD, which a second fetch can replace.
-    const rows = yield* network(root, remotes + ":file", "ls-remote", remote, ref);
-    const commit = rows
-      .split(/\r?\n/)
-      .find((row) => row.endsWith("\t" + ref))
-      ?.split("\t")[0];
-    if (!commit) return;
-    yield* network(
-      root,
-      remotes + ":file",
-      "fetch",
-      "--quiet",
-      "--no-recurse-submodules",
-      "--no-write-fetch-head",
-      remote,
-      ref,
-    );
-    return (yield* local(root, "rev-parse", "--verify", commit + "^{commit}")).trim();
-  }).pipe(
+  return yield* fetchCommit(root, remote, ref).pipe(
     Effect.catch(() =>
       refused(
         "worktree.fetch",
@@ -307,6 +362,7 @@ export type WorktreeOptions = Pick<
 > & {
   /** Which files a new worktree gets, in the syntax of .gitignore. */
   sparsePatterns?: string;
+  checkoutCache?: string;
 };
 const resolveWorktreeEffect = Effect.fn("Worktrees.resolveWorktree")(function* (
   root: string,
@@ -402,11 +458,17 @@ const add = Effect.fn("Worktrees.add")(function* (
   created?: (root: string) => void,
 ) {
   const sparse = options?.sparsePatterns;
-  if (sparse !== undefined) flags = [...flags, "--no-checkout"];
+  const cache = process.platform === "darwin" && sparse === undefined ? options?.checkoutCache : undefined;
+  if (sparse !== undefined || cache) flags = [...flags, "--no-checkout"];
   // Do not lose ownership between Git publishing a checkout and recording it.
   yield* Effect.uninterruptible(
     Effect.gen(function* () {
       yield* checkout(root, "worktree", "add", ...flags, "--", folder, start);
+      if (cache) {
+        yield* io("worktree.clone", () => cloneCheckout(cache, root, folder, git)).pipe(
+          Effect.catch(() => checkout(folder, "reset", "--hard", "HEAD")),
+        );
+      }
       if (created) {
         const branch = flags[0] === "-b" ? flags[1] : undefined;
         yield* canonical(folder).pipe(
@@ -431,7 +493,7 @@ const add = Effect.fn("Worktrees.add")(function* (
       ),
     );
   const submodules = options?.worktreeSubmodules ?? "none";
-  if (submodules !== "none") {
+  if (submodules !== "none" && existsSync(join(folder, ".gitmodules"))) {
     const depth = submodules === "recursive" ? ["--recursive"] : [];
     yield* network(folder, remotes, "submodule", "update", "--init", ...depth).pipe(
       Effect.catch(() =>
@@ -560,6 +622,7 @@ const dropWorktreeEffect = Effect.fn("Worktrees.dropWorktree")(function* (
 export const dropWorktree = workspaceMethod(dropWorktreeEffect);
 
 const operations = {
+  fetchCommit,
   git: local,
   remoteGit: remote,
   checkout,

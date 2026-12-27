@@ -14,6 +14,7 @@ import {
 import type { ProjectAction } from "@w-code/contracts";
 import type { ActionIcon } from "@w-code/contracts/project";
 import { ActionMenu, type MenuItem } from "../ui/dialogs";
+import { Keys } from "../ui/Keys";
 import { openPreview } from "./useActionRuns";
 
 export const actionGlyphs = {
@@ -36,7 +37,7 @@ export const actionItems = ({ actions, run, edit }: RunnableActions): MenuItem[]
   ...actions.map((action) => ({
     label: action.name,
     icon: createElement(actionGlyphs[action.icon]),
-    hint: action.shortcut,
+    hint: action.shortcut && <Keys keys={action.shortcut} />,
     action: () => run(action),
   })),
   ...actions.flatMap(({ name, previewUrl }, index) =>

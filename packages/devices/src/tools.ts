@@ -8,7 +8,7 @@ type Field = { description?: string } & (
   | { type: "boolean" }
 );
 type Args = Record<string, unknown>;
-type Caller = { thread: string };
+type Caller = { thread: string; project?: string };
 /**
  * A tool for the MCP server W Code gives to agents. The server asks the user before a call with
  * the effect `app` or `outside` where the thread's permission mode wants it.
@@ -19,7 +19,7 @@ export type DeviceTool = {
   fields: Record<string, Field>;
   required: readonly string[];
   effect: "read" | "app" | "outside" | ((args: Args) => "app" | "outside");
-  offered: () => boolean;
+  offered: (caller?: Caller) => boolean;
   run: (args: Args, caller: Caller, signal: AbortSignal) => Promise<unknown>;
 };
 
@@ -74,7 +74,7 @@ function toAction(args: Args): DeviceAction {
 }
 
 /** Lets agents use the devices. Each works on the devices its own thread has open. */
-export function deviceTools(devices: Devices): DeviceTool[] {
+export function deviceTools(devices: Devices, allowed?: (project?: string) => boolean): DeviceTool[] {
   function opened(args: Args, { thread }: Caller) {
     const id = String(args.device ?? "");
     if (!devices.state().open[thread]?.tabs.some((tab) => tab.id === id))
@@ -84,9 +84,9 @@ export function deviceTools(devices: Devices): DeviceTool[] {
   // A phone holds someone's own data and accounts, so only Full access uses one unasked.
   const effect = (args: Args) => {
     const id = String(args.device ?? "");
-    return id.startsWith("phone:") ? "outside" : "app";
+    return id.startsWith("phone:") || id.startsWith("cloud:") ? "outside" : "app";
   };
-  const offered = devices.forAgents;
+  const offered = (caller?: Caller) => devices.forAgents(allowed?.(caller?.project));
   return [
     {
       name: "device_list",
@@ -113,13 +113,19 @@ export function deviceTools(devices: Devices): DeviceTool[] {
       name: "device_open",
       description:
         "Show a device in your thread, beside the chat, so that you and the user see it. Starts an emulator that is off, which can take a minute. Needed before the other device tools. Several devices can be open, each in its own tab; the one opened last is shown.",
-      fields: { device },
+      fields: {
+        device,
+        open: {
+          type: "boolean",
+          description: "Show a floating preview. Omit to use the user's preference.",
+        },
+      },
       required: ["device"],
       effect,
       offered,
       async run(args, { thread }) {
         const id = String(args.device ?? "");
-        await devices.openDevice(thread, id, true);
+        await devices.openDevice(thread, id, true, args.open as boolean | undefined);
         return { opened: devices.find(id) };
       },
     },

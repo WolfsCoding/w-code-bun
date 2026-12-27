@@ -101,12 +101,23 @@ type Config = {
 /** What the thread changes in the user's configuration. */
 export function threadConfig(
   config: Config,
-  { access, mcp, skills }: Pick<RunInput, "access" | "mcp" | "skills">,
+  { access, mcp, skills, backgroundCompactionEnabled }: Pick<RunInput, "access" | "mcp" | "skills" | "backgroundCompactionEnabled">,
   platform = process.platform,
+  userAgent = "",
 ) {
   // W Code's own server asks the user itself.
   const asks = (name: string) => mcp?.servers.some((server) => server.app && server.name === name);
   const changes: Json = { mcp_optional_startup_grace_ms: 10000 };
+  if (backgroundCompactionEnabled) {
+    // Older versions, including early 0.163 prereleases, only take a boolean.
+    const version = /\/(\d+)\.(\d+)\.\d+(-[^\s]+)?(?=\s|$)/.exec(userAgent);
+    const threshold = version && (+version[1] > 0 || +version[2] > 163 ||
+      (+version[2] === 163 && !version[3]));
+    changes["features.async_compaction"] = threshold
+      ? { enabled: true, model_async_compact_threshold_percent: 85 }
+      : true;
+    changes.suppress_unstable_features_warning = true;
+  }
   // The user may have let a server's tools run unasked in Codex. The thread's mode decides here.
   if (access !== "full-access")
     for (const [name, server] of Object.entries(config.mcp_servers ?? {})) {
@@ -515,7 +526,20 @@ async function run(input: RunInput, emitFirst: Emit, launch: Launch) {
               String(network.host ?? params.reason ?? ""),
               network.host ? networkTo(network.host, network) : undefined,
             );
-          return decide("Command", String(params.command ?? ""), commandGrant(params));
+          // Codex still reviews destructive commands under the granular Full access policy.
+          // Accept this execution only. Terminal input and extra permissions need their own answer.
+          const command = typeof params.command === "string" ? params.command : "";
+          if (
+            access === "full-access" &&
+            now?.started &&
+            ask &&
+            !signal.aborted &&
+            (params.kind ?? "command") === "command" &&
+            params.additionalPermissions == null &&
+            command.trim()
+          )
+            return { decision: "accept" };
+          return decide("Command", command, commandGrant(params));
         }
         case "item/fileChange/requestApproval": {
           const changes = edits.get(String(params.itemId))?.changes ?? [];
@@ -695,7 +719,7 @@ async function run(input: RunInput, emitFirst: Emit, launch: Launch) {
 
   /** Opens the session. True when a goal was at work in it, which is paused for now. */
   const load = Effect.fn("Codex.load")(function* () {
-    yield* server.initialize;
+    const { userAgent } = yield* server.initialize;
     const { config, layers } = (yield* server.request("config/read", {
       cwd: input.cwd,
       includeLayers: true,
@@ -714,7 +738,7 @@ async function run(input: RunInput, emitFirst: Emit, launch: Launch) {
       approvalPolicy: permissions.approvalPolicy,
       approvalsReviewer: permissions.approvalsReviewer,
       config: {
-        ...threadConfig(config ?? {}, input),
+        ...threadConfig(config ?? {}, input, process.platform, String(userAgent ?? "")),
         ...(hidden.length && {
           "skills.config": hidden.map(({ path }) => ({ path, enabled: false })),
         }),

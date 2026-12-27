@@ -31,6 +31,7 @@ export type NativeUpdater = {
 };
 export type UpdaterOptions = {
   installed: Installed;
+  allowNightly?: boolean;
   /** The folder on the web that holds the releases, without a slash at its end. */
   feed: string;
   publicKey: string;
@@ -74,10 +75,26 @@ export function makeUpdater(options: UpdaterOptions) {
   let state: Omit<UpdateState, "running"> = { version: installed.version, phase: "idle" };
   let looking: Deferred.Deferred<void, UpdateError> | undefined;
   const save = (saved: Saved) => attempt(() => writeFileSync(record, JSON.stringify(saved)));
-  const verify = (signed: SignedRelease) => attempt(() => readRelease(signed, publicKey, installed));
+  type Track = NonNullable<UpdateState["track"]>;
+  const installedTrack: Track = installed.channel === "canary" ? "nightly" : "stable";
+  const trackFile = record + ".track";
+  let selected = installedTrack;
+  try {
+    const saved = readFileSync(trackFile, "utf8");
+    if (saved === "nightly" || saved === "stable") selected = saved;
+  } catch {
+    /* No track preference yet. */
+  }
+  if (options.allowNightly === false) selected = "stable";
+  // Electrobun publishes pre-release builds under the canary channel.
+  const target = (track: Track) =>
+    track === installedTrack
+      ? installed
+      : { ...installed, channel: track === "nightly" ? "canary" : "stable" };
 
   /** Recheck both the signed release and the native staging area on every install. */
   const ready = Effect.gen(function* () {
+    if (selected !== installedTrack) return;
     const saved = yield* attempt(() => JSON.parse(readFileSync(record, "utf8")) as Saved).pipe(
       Effect.catch(() => Effect.succeed(undefined)),
     );
@@ -90,17 +107,25 @@ export function makeUpdater(options: UpdaterOptions) {
     return valid;
   });
 
-  const published = Effect.tryPromise({
-    try: async (signal) => {
-      const response = await (options.request ?? request)(
-        `${feed}/${releaseFile(installed)}`,
-        AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
-      );
-      if (!response.ok) throw Error(`The update server answered with ${response.status}.`);
-      return (await response.json()) as SignedRelease;
-    },
-    catch: failed,
-  });
+  const published = (track: Track) =>
+    Effect.tryPromise({
+      try: async (signal) => {
+        const response = await (options.request ?? request)(
+          `${feed}/${releaseFile(target(track))}`,
+          AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
+        );
+        if (!response.ok) throw Error(`The update server answered with ${response.status}.`);
+        const signed = (await response.json()) as SignedRelease;
+        const release = readRelease(signed, publicKey, target(track));
+        if (
+          track !== installedTrack &&
+          (!release.downloads || new URL(release.downloads).protocol !== "https:")
+        )
+          throw Error("The publisher has not provided an installer for this track.");
+        return { signed, release };
+      },
+      catch: failed,
+    });
 
   const download = Effect.fn("update.download")(function* (release: Release, signed: SignedRelease) {
     const offered = yield* Effect.tryPromise({ try: () => native.check(), catch: failed });
@@ -119,54 +144,103 @@ export function makeUpdater(options: UpdaterOptions) {
     yield* save({ signed });
   });
 
-  const look = Effect.gen(function* () {
-    state = { ...state, phase: "checking", error: undefined };
-    const signed = yield* published;
-    const release = yield* verify(signed);
-    if (!(yield* attempt(() => isNewer(release, installed)))) {
+  // Electrobun can only apply releases from the running app's own channel.
+  // Never pass a cross-channel archive to the native updater.
+  const track = (channel: Track, confirm: boolean, reviewedVersion?: string) =>
+    Effect.gen(function* () {
+      if (channel === "nightly" && options.allowNightly === false)
+        return yield* new UpdateError({ message: "Nightly builds are disabled by policy." });
+      const { release } = yield* published(channel);
+      if (confirm) {
+        if (reviewedVersion !== release.version)
+          return yield* new UpdateError({
+            message: "The release changed. Reopen this dialog to review the new version.",
+          });
+        if (looking || state.phase === "installing")
+          return yield* new UpdateError({ message: "An update is in progress." });
+        yield* attempt(() => writeFileSync(trackFile, channel));
+        selected = channel;
+        state = {
+          version: installed.version,
+          phase: "idle",
+          ...(channel !== installedTrack && { downloads: release.downloads, next: release.version }),
+        };
+      }
+      return {
+        version: release.version,
+        downloads: channel !== installedTrack ? release.downloads : undefined,
+      };
+    });
+  const look = (fetchUpdate: boolean) =>
+    Effect.gen(function* () {
+      state = { ...state, phase: "checking", error: undefined };
+      const { signed, release } = yield* published(selected);
+      if (selected !== installedTrack) {
+        state = {
+          version: installed.version,
+          phase: "idle",
+          downloads: release.downloads,
+          next: release.version,
+        };
+        return;
+      }
+      if (!(yield* attempt(() => isNewer(release, installed)))) {
+        state = {
+          version: installed.version,
+          phase: "idle",
+          checkedAt: yield* Clock.currentTimeMillis,
+          error: undefined,
+        };
+        return;
+      }
+      if ((yield* ready)?.release.hash !== release.hash) {
+        if (!fetchUpdate) {
+          state = {
+            version: installed.version,
+            phase: "available",
+            next: release.version,
+            checkedAt: yield* Clock.currentTimeMillis,
+          };
+          return;
+        }
+        yield* download(release, signed);
+      }
       state = {
-        version: installed.version,
-        phase: "idle",
+        ...state,
+        phase: "ready",
+        next: release.version,
         checkedAt: yield* Clock.currentTimeMillis,
         error: undefined,
       };
-      return;
-    }
-    if ((yield* ready)?.release.hash !== release.hash) yield* download(release, signed);
-    state = {
-      ...state,
-      phase: "ready",
-      next: release.version,
-      checkedAt: yield* Clock.currentTimeMillis,
-      error: undefined,
-    };
-  });
+    });
 
-  const check = Effect.gen(function* () {
-    if (state.phase === "installing") return;
-    if (looking) return yield* Deferred.await(looking);
-    const pending = (looking = Deferred.makeUnsafe<void, UpdateError>());
-    const previous = state;
-    yield* look.pipe(
-      Effect.catch((error) =>
-        Effect.gen(function* () {
-          const kept = yield* ready.pipe(Effect.catch(() => Effect.succeed(undefined)));
-          state = {
-            ...state,
-            phase: kept ? "ready" : "idle",
-            next: kept?.release.version,
-            error: error.message,
-          };
+  const runCheck = (fetchUpdate: boolean) =>
+    Effect.gen(function* () {
+      if (state.phase === "installing") return;
+      if (looking) return yield* Deferred.await(looking);
+      const pending = (looking = Deferred.makeUnsafe<void, UpdateError>());
+      const previous = state;
+      yield* look(fetchUpdate).pipe(
+        Effect.catch((error) =>
+          Effect.gen(function* () {
+            const kept = yield* ready.pipe(Effect.catch(() => Effect.succeed(undefined)));
+            state = {
+              ...state,
+              phase: kept ? "ready" : previous.phase === "available" ? "available" : "idle",
+              next: kept?.release.version ?? previous.next,
+              error: error.message,
+            };
+          }),
+        ),
+        Effect.onExit((exit) => {
+          if (Exit.isFailure(exit)) state = previous;
+          looking = undefined;
+          return Deferred.done(pending, exit);
         }),
-      ),
-      Effect.onExit((exit) => {
-        if (Exit.isFailure(exit)) state = previous;
-        looking = undefined;
-        return Deferred.done(pending, exit);
-      }),
-    );
-  });
+      );
+    });
 
+  const check = runCheck(true);
   const install = Effect.gen(function* () {
     if (looking) return yield* new UpdateError({ message: "The update is still being checked." });
     if (state.phase === "installing") return;
@@ -217,7 +291,14 @@ export function makeUpdater(options: UpdaterOptions) {
       { startImmediately: true },
     );
   return {
-    state: Effect.sync((): UpdateState => ({ ...state, running: running() })),
+    state: Effect.sync((): UpdateState => ({
+      ...state,
+      track: selected,
+      installedTrack,
+      running: running(),
+    })),
+    track,
+    inspect: runCheck(false),
     check,
     install,
     installAtStart,
@@ -236,6 +317,9 @@ export type Updater = ReturnType<typeof updaterAdapter>;
 export function updaterAdapter(service: Updates["Service"]) {
   return {
     state: () => Effect.runSync(service.state),
+    track: (channel: "nightly" | "stable", confirm: boolean, reviewedVersion?: string) =>
+      Effect.runPromise(service.track(channel, confirm, reviewedVersion)),
+    inspect: () => Effect.runPromise(service.inspect),
     check: () => Effect.runPromise(service.check),
     install: () => Effect.runPromise(service.install),
     holds: () => Effect.runSync(service.holds),

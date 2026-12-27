@@ -164,6 +164,53 @@ test("a stopped command ends its process", async () => {
   expect(await finished()).toMatchObject({ status: "failed", problem: "Stopped." });
 });
 
+test("background maintenance skips unmanaged programs and waits for idle agents", async () => {
+  await fakeProgram(join(folder, ".local", "bin"), "claude", "claude", "account");
+  await clis.maintain();
+  expect(await clis.watch(0)).toBeNull();
+  await clis.start("codex", await commandOf("codex", "install"));
+  expect((await finished()).status).toBe("done");
+  const release = useCli({ provider: "claude" });
+  try {
+    await clis.maintain();
+    expect(changed).toEqual(["codex"]);
+  } finally {
+    release();
+  }
+  expect((await clis.info("codex")).actions.some((action) => action.kind === "reinstall")).toBe(true);
+  await clis.maintain();
+  expect(changed).toEqual(["codex", "codex"]);
+  expect((await clis.info("codex")).version).toBe("2.0.0");
+});
+
+test("turning off provider update checks keeps local health information without checking releases", async () => {
+  await fakeProgram(join(folder, ".local", "bin"), "claude", "claude", "account");
+  await clis.close();
+  let enabled = false;
+  clis = cliTools({ accounts, source: source.redirect, changed: () => {}, updateChecks: () => enabled });
+  const local = await clis.info("claude");
+  expect(local.version).toBeDefined();
+  expect(local.latest).toBeUndefined();
+  expect(source.asked).toHaveLength(0);
+  enabled = true;
+  await clis.info("claude");
+  expect(source.asked.length).toBeGreaterThan(0);
+  enabled = false;
+  expect((await clis.info("claude")).latest).toBeUndefined();
+});
+
+test("manual refresh invalidates the release cache and shared accounts reuse the new result", async () => {
+  await fakeProgram(join(folder, ".local", "bin"), "claude", "claude", "account");
+  const count = () =>
+    source.asked.filter((url) => url.includes("claude") && url.endsWith("/latest")).length;
+  await clis.info("claude");
+  await clis.info("claude");
+  expect(count()).toBe(1);
+  await clis.refresh();
+  await clis.info("claude");
+  expect(count()).toBe(2);
+});
+
 test("reads progress bars, colors and versions", () => {
   expect(plainOutput("\x1b[32m10%\r50%\r100%\x1b[0m\r\nDone\r")).toBe("100%\nDone");
   expect(isNewer("1.9.0", "1.10.0")).toBeTrue();

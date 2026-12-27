@@ -30,6 +30,7 @@ import { notDelegate, reach, type Reach } from "./reach";
 type Deps = Reach & {
   /** Delayed edits outlive their tool connection, but belong to the host. */
   scope?: Scope.Scope;
+  groupsEnabled?: () => boolean;
   providers: () => Promise<Found>;
   models: (provider: Provider, account?: string) => Promise<Model[]>;
   cancel: (thread: string) => void;
@@ -229,7 +230,7 @@ export function threadTools(deps: Deps): AgentTool[] {
         icon: { type: "string", description: "For a new group: an emoji, or one or two letters." },
         color: { type: "string", enum: projectColors, description: "The color of the letters." },
       },
-      offered: notDelegate,
+      offered: (caller) => notDelegate(caller) && (deps.groupsEnabled?.() ?? true),
       *check({ threads, icon, color = "blue" }, caller) {
         for (const id of threads ?? [caller.thread]) yield* resolveThread(id, caller);
         if (icon !== undefined) yield* attempt("validate the group icon", () => iconOf(icon, color));

@@ -82,10 +82,14 @@ async function open(name: string, forges?: ForgeOptions) {
   async function tasksPage() {
     if (!(await settings.isVisible())) await page.keyboard.press("Control+,");
     await button("Scheduled tasks").click();
-    await settings.getByText("Pause all scheduled tasks", { exact: true }).first().waitFor();
+    await button("New task").waitFor();
   }
   return {
     tasksPage,
+    async taskAction(name: string, action: string) {
+      await button("Actions for " + name).click();
+      await page.getByRole("menuitem", { name: action, exact: true }).click();
+    },
     /** Switches to the light theme, from the page of tasks and back to it. */
     async light() {
       await button("Appearance").click();

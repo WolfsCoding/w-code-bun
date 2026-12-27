@@ -157,7 +157,7 @@ try {
   // Turned off, only the app's own turns count.
   await page.keyboard.press("Control+,");
   const settings = page.getByRole("dialog", { name: "Settings" });
-  await settings.getByRole("button", { name: "Maintenance", exact: true }).click();
+  await settings.getByRole("button", { name: "Providers", exact: true }).click();
   const toggle = settings.getByLabel("Usage outside W Code", { exact: true });
   await toggle.scrollIntoViewIfNeeded();
   await shot("03-setting");

@@ -2,13 +2,13 @@
 
 Open a repository root and choose **Worktrees** in the footer or **Manage Worktrees** in the command palette. **Ctrl+Shift+L** (Cmd on macOS) opens the picker outside the editor and terminals. Search by branch, folder or commit, move with the arrow keys, and press Enter. Escape backs out of creation and then closes the picker.
 
-**New Worktree** creates a new local branch at the displayed commit. Refresh if the base changed. Git writes a checkout under a sibling `<main project>.wc-worktrees/<random id>` directory. The original checkout, uncommitted changes and threads stay in place. Use a trusted local repository. Git checkout can use locally configured file filters.
+**New Worktree** creates a new local branch. By default, W Code uses the latest commit on the tracked remote branch or the same branch on origin, falling back to the local branch if the remote branch is missing. **Settings → Worktrees → Creation** lets you turn off remote starts, change the location for future worktrees, and configure submodules under **Advanced**. New worktrees default to `worktrees/<project>/<random id>` in the W Code profile, with recursive submodules. The original checkout, uncommitted changes and threads stay in place. Use a trusted local repository. Git checkout can use locally configured file filters.
 
 A new thread can also get one from the message box. The line under it picks the current checkout, a new worktree, or the worktree another thread used last, and the branch a new one starts from. `Thread.start` holds that choice until the first message is sent. **Settings → Threads → Workspace** decides without one, for all projects or for one. On sending, `useWorktreeStarts` keeps the message in the box, asks a small model for a branch name (`generateBranchName`), makes the worktree and then sends. If no name comes back in 15 seconds, the message itself gives one. A project without Git or without a commit uses its folder.
 
 The files are written earlier, while you type. `prepareWorktree` makes a worktree without a branch in the usual place and locks it with a reason of ours, which hides it from every list. `openWorktree` takes it if the start commit and the worktree settings are still the same, and only adds the branch. One that is not sent is deleted five minutes after the last edit that asked for it, or at the next start.
 
-**Settings → Worktrees → Worktree branch naming** picks who adds the prefix: the setting below it, the model (`feat/`, `fix/`), or your own instructions.
+**Settings → Worktrees → Worktree branch naming** lets you set a static prefix (initially `w`), let the model choose a semantic prefix like `feat/` or `fix/`, or give the model instructions for the complete name. Clear the static prefix to use no prefix.
 
 Other repositories inside the project can come along, all of them unless there are more than eight. `openWorktree` takes their paths as `repositories`, and `packages/workspace/src/worktreeRepositories.ts` adds a worktree of each at the same path inside the new one, on a branch of the same name. It starts from the thread's base branch where the repository has it, otherwise from its own default branch. When one fails, all of them and the project's worktree go again. Submodules follow **Settings → Worktrees → Submodules**, and repositories without a commit are left out. The project's own folder has to be a repository: a plain folder has no worktree that could hold the others.
 
@@ -26,7 +26,13 @@ The review carries a fingerprint of every name, size and time in the folder. Rem
 
 Other repositories that came along go with the worktree. The review names those with files no commit has, commits on no branch, or a merge or rebase in progress, and the cleanup rules keep such a worktree. Their branches always stay, also when the project's branch is deleted, and restoring the worktree brings back each repository that still has the branch.
 
-**Settings → Worktrees → Cleanup** can do this on its own. It is off by default. Once an hour it takes the worktrees its rules pick, and only those with nothing to lose: an ignored file such as `.env` keeps a worktree too, and branches always stay. Ignored `node_modules` folders do not count, since they can be installed again. From a worktree that stays for something else they are deleted, if that frees 50 MB and nothing happened there for a day. Files that share their space with a package manager's store free nothing, and a folder with a Git repository in it stays. The open thread, pinned threads and threads with an unsent message keep theirs.
+**Settings → Worktrees → Cleanup** starts with all rules off. Each project can inherit the machine’s rules, turn off cleanup or keep a custom set. W Code checks after rule changes, after eligible thread deletions and hourly. Branches stay. Open or pinned threads, unsent messages and unsaved editor changes protect their worktrees.
+
+Enable the rules you want for deleted threads, merged pull requests or inactivity. **Advanced** also offers settled and unchanged worktrees. Zero settled days means the next cleanup. The unchanged rule only considers finished or archived threads. Both the merged and unchanged rules check that the default branch contains the worktree’s commits.
+
+**Keep worktrees with local changes** controls which files prevent removal. **Any local files** protects ignored files except installed `node_modules`. **Uncommitted changes** is the default for new profiles and can delete ignored files including `.env`. **Edited tracked files** can also delete untracked files. Existing cleanup settings retain the stricter protection. Eligible worktrees kept for local changes can lose ignored `node_modules` and, with the less restrictive options, tagged build caches if they free at least 50 MB after a day of inactivity.
+
+Run `bun apps/web/scripts/checks/settings/worktrees.ts` after the web build to verify the settings in a disposable profile.
 
 ## Integration and verification
 

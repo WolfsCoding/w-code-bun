@@ -33,6 +33,7 @@ export async function inBrowserPane(
   name: string,
   serve: Site,
   check: (at: Awaited<ReturnType<typeof open>>) => Promise<void>,
+  options: { desktop?: boolean } = {},
 ) {
   const shots = resolve(process.env.WCB_SHOTS || "artifacts/browser", name);
   await mkdir(shots, { recursive: true });
@@ -47,6 +48,7 @@ export async function inBrowserPane(
     ...project,
     assets: repoPath("dist"),
     browser: join(project.profile, "browser"),
+    chooseFolder: options.desktop ? async () => undefined : undefined,
     // Pages stand in for the desktop's windows.
     popouts: {
       async open(name, path) {

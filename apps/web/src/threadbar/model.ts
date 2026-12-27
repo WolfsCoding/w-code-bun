@@ -27,6 +27,9 @@ export type SidebarPreferences = {
   timeFormat?: TimeFormat;
   autoSettleMerged?: boolean;
   autoSettleInactive?: boolean;
+  boringSidebarEnabled?: boolean;
+  threadGroupsEnabled?: boolean;
+  sidebarThreadGroupTint?: boolean;
   twoLineFolderRows?: boolean;
   sidebarRowLayout?: RowLayout;
 };
@@ -87,10 +90,12 @@ export function activityLabel(thread: Thread, status: string) {
   return "Done";
 }
 
+const needsAttention = (label: string) => label === "Input" || label === "Approval";
+
 function describe(thread: Thread, status: string, separateWorking: boolean, now: number) {
   const { settled, pinned, snoozedUntil, updated } = thread;
   const activity = activityLabel(thread, status);
-  const attention = activity === "Input" || activity === "Approval";
+  const attention = needsAttention(activity);
   const sleeping = !attention && snoozedUntil && snoozedUntil > now;
   let section: Section = "Active";
   if (sleeping) section = "Snoozed";
@@ -227,15 +232,23 @@ function nestDelegates(
     const parent = agent === "delegate" && !placed(row) ? rows.get(id) : undefined;
     return sameProject && parent?.thread.project !== project ? undefined : parent;
   };
-  const putAway = (row: Row): boolean => {
+  const canNest = (row: Row, section: Section) => {
+    if (!status[row.thread.id]) return true;
+    if (section === "Working") return !needsAttention(row.label);
+    return section === "Active" || section === "Pinned";
+  };
+  // A delegate's parent may itself be nested under a working or sleeping thread.
+  const sectionOf = (row: Row): Section => {
     const parent = parentOf(row);
-    return parent ? putAway(parent) : placed(row) && row.section !== "Pinned";
+    if (!parent) return row.section;
+    const section = sectionOf(parent);
+    return canNest(row, section) ? section : row.section;
   };
   const children = new Map<Row, Row[]>();
   const nested = new Set<Row>();
   for (const row of rows.values()) {
     const parent = parentOf(row);
-    if (!parent || (status[row.thread.id] && putAway(row))) continue;
+    if (!parent || (status[row.thread.id] && !canNest(row, sectionOf(parent)))) continue;
     children.set(parent, [...(children.get(parent) ?? []), row]);
     nested.add(row);
   }

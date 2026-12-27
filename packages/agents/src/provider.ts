@@ -110,6 +110,7 @@ export type Background = {
 /** Resolves to false when the turn no longer reads messages. */
 export type Steer = (prompt: string, images?: string[]) => boolean | Promise<boolean>;
 export type RunInput = {
+  backgroundCompactionEnabled?: boolean;
   provider: Provider;
   cwd: string;
   prompt: string;

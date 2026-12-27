@@ -9,6 +9,7 @@ import type { IssueProvider } from "@w-code/issues/provider";
 import type { IssueScope, IssueSource } from "@w-code/issues/types";
 import { azurePulls } from "./azure";
 import { azureIssues } from "./azureIssues";
+import { dataCenterPulls } from "./bitbucketDataCenter";
 import { bitbucketPulls } from "./bitbucket";
 import { forgejoIssues, forgejoPulls } from "./forgejo";
 import { gitcafeIssues, gitcafePulls } from "./gitcafe";
@@ -48,6 +49,7 @@ export type ServiceContext = {
 const pullServices: Partial<Record<ServiceId, (context: ServiceContext) => PullService>> = {
   gitlab: gitlabPulls,
   bitbucket: bitbucketPulls,
+  bitbucketdc: dataCenterPulls,
   azure: azurePulls,
   forgejo: forgejoPulls,
   gitcafe: gitcafePulls,
@@ -92,12 +94,19 @@ export function forges(
     const { site, login, user } = account;
     return { api: await accounts.open(account), site, host: hostOf(site), repository, login, user };
   }
+  async function trackerSources(item: SavedAccount) {
+    const sources = await sourcesOf(item.service, item.site, await accounts.open(item));
+    return item.trackerAccount
+      ? sources.map((src) => ({ ...src, account: item.trackerAccount }))
+      : sources;
+  }
   /** What a checkout's origin names, or undefined when it is on GitHub. */
   async function origin(root: string) {
     const url = await originUrl(root);
     if (githubRepository(url)) return;
-    const saved = accounts.list();
     const remote = parseRemote(url);
+    if (remote) await accounts.discover(remote.host);
+    const saved = accounts.list();
     // A server that nobody signed in to here can be a GitHub Enterprise one that gh knows.
     if (remote && !accountFor(remote, saved) && !serviceAt(remote.host) && (await github(remote.host)))
       return;
@@ -120,7 +129,13 @@ export function forges(
     async issues(root: string, scope?: IssueScope): Promise<IssueProvider | undefined> {
       const tracker = accounts
         .list()
-        .find((item) => trackers.includes(item.service) && hostOf(item.site) === scope?.host);
+        .find(
+          (item) =>
+            trackers.includes(item.service) &&
+            hostOf(item.site) === scope?.host &&
+            item.trackerAccount === scope?.account,
+        );
+      if (scope?.account && !tracker) throw Error("Reconnect this account in Source control & issues.");
       const found = tracker
         ? { account: tracker, repository: scope!.repository }
         : await origin(root).catch((error) => {
@@ -131,16 +146,28 @@ export function forges(
       if (!found) return;
       const service = issueServices[found.account.service];
       if (!service) throw Error(services[found.account.service].name + " has no issues here.");
-      return issuesOf(service(await contextOf(found.account, found.repository)));
+      return issuesOf(
+        service(await contextOf(found.account, found.repository)),
+        tracker?.trackerAccount,
+      );
+    },
+    async sourcesFor(id: string) {
+      const account = accounts.list().find((item) => item.id === id && trackers.includes(item.service));
+      if (!account) throw Error("Connect this issue tracker first.");
+      return trackerSources(account);
     },
     async sources(): Promise<IssueSource[]> {
       const signedIn = accounts.list().filter((account) => trackers.includes(account.service));
-      const found = await Promise.allSettled(
-        signedIn.map(async (item) => sourcesOf(item.service, item.site, await accounts.open(item))),
-      );
+      const found = await Promise.allSettled(signedIn.map(trackerSources));
       const failed = found.find((result) => result.status === "rejected");
       if (failed && !found.some((result) => result.status === "fulfilled")) throw failed.reason;
-      return found.flatMap((result) => (result.status === "fulfilled" ? result.value : []));
+      return found.flatMap((result, index) => {
+        if (result.status !== "fulfilled") return [];
+        const peers = signedIn.filter((account) => account.site === signedIn[index].site);
+        if (peers.length < 2) return result.value;
+        const number = peers.indexOf(signedIn[index]) + 1;
+        return result.value.map((source) => ({ ...source, name: source.name + " · Account " + number }));
+      });
     },
   };
 }

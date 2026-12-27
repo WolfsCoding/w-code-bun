@@ -6,6 +6,8 @@ import * as Effect from "effect/Effect";
 import { runtime } from "../app/api";
 import { followTurnEffect } from "../app/turns";
 import { useWorkspace } from "../app/workspace";
+import { sideTarget } from "../threads/sideChats";
+import { usePreferences } from "../settings/context";
 import { sentHere } from "./rewind";
 import { SubagentHeading } from "./Subagents";
 import { isSubagentEvent, subagentMessages, type SubagentEvent } from "./subagentTimeline";
@@ -42,10 +44,20 @@ function useSubagentEvents(id: string, turnId?: string) {
 /** Which subagent of the thread is open: the calls that lead to it. The next message closes it. */
 export function useOpenSubagent({ messages }: Thread) {
   const prompts = messages.filter((message) => message.role === "user").length;
-  const [open, setOpen] = useState<{ path: string[]; prompts: number }>();
+  const { sideThreadOpenTarget } = usePreferences();
+  const [open, setOpen] = useState<{ path: string[]; prompts: number; panel: boolean }>();
   return {
     path: open?.prompts === prompts ? open.path : [],
-    show: (path: string[]) => setOpen({ path, prompts }),
+    panel: open?.panel,
+    show: (path: string[], alternate?: boolean) =>
+      setOpen({
+        path,
+        prompts,
+        panel:
+          alternate === undefined && open
+            ? open.panel
+            : sideTarget(sideThreadOpenTarget, alternate) === "panel",
+      }),
   };
 }
 
@@ -60,7 +72,7 @@ export function SubagentView({
 }: {
   thread: Thread;
   path: string[];
-  show: (path: string[]) => void;
+  show: (path: string[], alternate?: boolean) => void;
   actions: ComponentProps<typeof Timeline>["actions"];
   reuse: (text: string) => void;
   openDiff?: (turnId: string, step: string) => void;
@@ -102,7 +114,7 @@ export function SubagentView({
         busy={call.status === "running" ? "Working…" : ""}
         actions={actions}
         reuse={(text) => reuse(text || view.thread.messages[0].text)}
-        openSubagent={(step) => show([...path, step])}
+        openSubagent={(step, alternate) => show([...path, step], alternate)}
         openDiff={turn?.finishedAt ? openDiff : undefined}
       />
     </section>

@@ -48,6 +48,15 @@ process.exit(spawnSync(${JSON.stringify(process.execPath)}, args, { stdio: "inhe
     },
     { compress: "gzip" },
   ).bytes();
+  const codex = { name: "@openai/codex", version: "2.0.0", bin: { codex: "cli.js" } };
+  const privateCli = new Bun.Archive(
+    {
+      "package/package.json": JSON.stringify(codex),
+      "package/cli.js": heron.replace('"acp", "registry"', '"codex", "account"'),
+      "package/bunfig.toml": "",
+    },
+    { compress: "gzip" },
+  ).bytes();
   const state = { version: "1.0.0" };
   const agent = (id: string, description: string, distribution: object, more: object = {}) => ({
     ...{ id, name: id[0].toUpperCase() + id.slice(1), version: "1.0.0", description, distribution },
@@ -82,6 +91,17 @@ process.exit(spawnSync(${JSON.stringify(process.execPath)}, args, { stdio: "inhe
         });
       }
       if (pathname.startsWith("/agents.example/")) return new Response(parrot);
+      if (pathname.endsWith("/private-codex.tgz")) return new Response(await privateCli);
+      if (pathname === "/registry.npmjs.org/@openai/codex") {
+        const integrity =
+          "sha512-" + new Bun.CryptoHasher("sha512").update(await privateCli).digest("base64");
+        const tarball = origin + "/registry.npmjs.org/private-codex.tgz";
+        return Response.json({
+          name: codex.name,
+          "dist-tags": { latest: codex.version },
+          versions: { [codex.version]: { ...codex, dist: { tarball, integrity } } },
+        });
+      }
       if (pathname.endsWith(".tgz")) return new Response(await packed);
       if (pathname.startsWith("/registry.npmjs.org/@fake")) {
         const integrity =

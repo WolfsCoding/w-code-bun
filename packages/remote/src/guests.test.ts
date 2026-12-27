@@ -116,6 +116,7 @@ beforeEach(async () => {
   await Bun.write(join(folder, "web/index.html"), "<title>W</title>");
   await Bun.write(join(folder, "web/guest/index.html"), "<title>Guest</title>");
   host = start();
+  await local("preferences", "device", {guestSharingEnabled:true});
   const access: AccessReply = await local("access", { type: "network", mode: "lan" });
   gateway = access.endpoints[0].url;
   project = ((await local("init")) as Info).projects[0].id;
@@ -125,6 +126,16 @@ afterEach(async () => {
   finish();
   await host.close();
   await rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+});
+
+test("disabling Labs guest links revokes all sessions and blocks new links", async () => {
+  const token = await join_((await share()).secret);
+  await local("preferences", "device", {guestSharingEnabled:false});
+  expect((await post("/guest/thread", {}, token)).status).toBe(401);
+  await expect(share()).rejects.toThrow("Labs");
+  await local("preferences", "device", {guestSharingEnabled:true});
+  expect((await guests({type:"list"})).links).toEqual([]);
+  expect((await post("/guest/thread", {}, token)).status).toBe(401);
 });
 
 test("a guest reads one conversation and nothing else of it", async () => {

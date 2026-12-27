@@ -1,6 +1,8 @@
 // Runs the tools for devices on another machine through the user's own ssh. Where it looks for them
 // is adapted from T3 Code's sshDeviceScript.ts. See NOTICE.md.
 import { readFile } from "node:fs/promises";
+import { networkInterfaces } from "node:os";
+import { lookup } from "node:dns/promises";
 import { basename } from "node:path";
 import { sshArgs, sshProblem } from "@w-code/remote/reach";
 import { shellLine } from "./android";
@@ -40,12 +42,13 @@ function limit(free: number) {
 }
 
 /** `ssh` is the start of the command, which tests replace. */
-export function sshMachine(target: string, ssh = ["ssh"]): Machine {
+export function sshMachine(target: string, ssh = ["ssh"], identityFile?: string): Machine {
+  const identity = identityFile ? ["-i", identityFile] : [];
   const turn = limit(5);
   const placed = new Map<string, Promise<string>>();
   const login = (command: string, options: string[] = []) => [
     ...ssh,
-    ...sshArgs(target, options, command),
+    ...sshArgs(target, [...identity, ...options], command),
   ];
   const script = (text: string) => new TextEncoder().encode(setup + text + "\n");
 
@@ -114,6 +117,30 @@ export function sshMachine(target: string, ssh = ["ssh"]): Machine {
         place.catch(() => placed.delete(file));
       }
       return place;
+    },
+    async isLocal() {
+      const result = await run([...ssh, ...sshArgs(target, ["-G", ...identity])], { timeout: 5000 });
+      if (result.code) return false;
+      const config = result.stdout.toString();
+      if (!/^port 22\s*$/m.test(config) || /^proxy(command|jump) (?!none\s*$)/m.test(config))
+        return false;
+      const host = /^hostname (\S+)/m.exec(config)?.[1];
+      if (!host) return false;
+      const own = new Set(
+        Object.values(networkInterfaces()).flatMap(
+          (entries) => entries?.map((entry) => entry.address) ?? [],
+        ),
+      );
+      const addresses = await Promise.race([
+        lookup(host, { all: true }),
+        Bun.sleep(2000).then(() => []),
+      ]);
+      return (
+        addresses.length > 0 &&
+        addresses.every(
+          ({ address }) => own.has(address) || address === "::1" || address.startsWith("127."),
+        )
+      );
     },
     async probe() {
       const { stdout } = await shell(

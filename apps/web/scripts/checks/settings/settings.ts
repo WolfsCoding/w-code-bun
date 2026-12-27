@@ -109,6 +109,8 @@ await withCleanup(async (defer) => {
   await dialog.waitFor({ state: "hidden" });
   await press("Control+,");
   assert.equal(await button("Navigation entries").innerText(), "2 of 3 on");
+  await button("Maintenance").click();
+  await button("View diagnostics").click();
   await Promise.all([
     page.waitForResponse((r) => r.url().endsWith("/api/openFrontend")),
     button("Open in new window…").click(),
@@ -165,11 +167,13 @@ await withCleanup(async (defer) => {
   assert.equal(await label("Codex default model").inputValue(), "");
   await scope("orbit");
   assert.equal(await label("Codex default model").inputValue(), "demo-model");
-  await button("Hotkeys").click();
+  await button("Keybindings").click();
+  assert.ok(await button("Add keybinding").isDisabled());
+  await scope("All projects");
   await button("Edit shortcut for New thread: Ctrl+N").click();
   await press("Control+b");
-  await dialog.getByText(/Also used by Toggle thread sidebar\./).waitFor();
-  await label("Shortcut for New thread").click();
+  await dialog.getByLabel(/Conflicts with Toggle thread sidebar\./).waitFor();
+  await label("Keybinding for New thread").click();
   await press("Control+Shift+j");
   await button("Save").click();
   await button("Edit shortcut for New thread: Ctrl+Shift+J").waitFor();
@@ -214,12 +218,13 @@ await withCleanup(async (defer) => {
   await button("Providers").click();
   await scope("orbit");
   assert.equal(await label("Codex default model").inputValue(), "demo-model");
-  await button("Reset Codex").click();
+  await dialog.locator("#pref-codexModel").getByRole("button", { name: /^Reset / }).click();
   assert.equal(await label("Codex default model").inputValue(), "");
-  await button("Hotkeys").click();
+  await button("Keybindings").click();
+  await scope("All projects");
   await button("Edit shortcut for New thread: Ctrl+Shift+J").waitFor();
   await button("Actions for New thread").first().click();
-  await dialog.getByRole("menuitem", { name: "Reset to all projects" }).click();
+  await dialog.getByRole("menuitem", { name: "Reset to default" }).click();
   await button("Edit shortcut for New thread: Ctrl+N").waitFor();
   assert.equal(await button("Edit shortcut for New thread: Ctrl+Shift+J").count(), 0);
   await button("Appearance").click();

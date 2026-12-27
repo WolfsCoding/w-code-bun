@@ -203,6 +203,8 @@ try {
   // With the switch the sounds also play in front.
   await start(feed, "Ask again");
   await page.keyboard.press("Control+Comma");
+  await page.getByRole("button", { name: "Maintenance", exact: true }).click();
+  await page.getByRole("button", { name: "View diagnostics", exact: true }).click();
   const setting = page.getByRole("switch", { name: "Sounds while you use W Code" });
   await setting.scrollIntoViewIfNeeded();
   const look = (name: string) => page.screenshot({ path: join(shots, name + ".png") });

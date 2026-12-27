@@ -1,4 +1,5 @@
 // Follows T3 Code's ThreadPopoutHost.
+import { useBroadcastMode, broadcastTitle } from "../settings/broadcast";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppWindow, PictureInPicture2 } from "@w-code/icons";
 import { setKeymap } from "@w-code/preferences/keys";
@@ -84,7 +85,8 @@ export function Popout({ id }: { id: string }) {
       window.removeEventListener("blur", focus);
     };
   }, [id]);
-  const title = view?.thread.title;
+  useBroadcastMode(!!view?.preferences.broadcastMode);
+  const title = view?.preferences.broadcastMode ? broadcastTitle(view.thread.title) : view?.thread.title;
   useEffect(() => {
     if (title === undefined) return;
     document.title = title;

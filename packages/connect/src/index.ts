@@ -95,6 +95,11 @@ function makeConnect(db: Database, key: string, options: Options) {
       viewed = reader;
     });
     const allow = routes(options.ports);
+    db.run("CREATE TABLE IF NOT EXISTS connect_mute (workspace TEXT PRIMARY KEY, until_ms INTEGER NOT NULL)");
+    const mute = db.query<{until_ms: number}, [string]>("SELECT until_ms FROM connect_mute WHERE workspace=?");
+    function muteRequests() {
+      db.run("INSERT OR REPLACE INTO connect_mute VALUES(?,?)", [key, now() + 86400000]);
+    }
     db.run(
       "CREATE TABLE IF NOT EXISTS connect_routes (workspace TEXT, route TEXT, data TEXT NOT NULL, PRIMARY KEY(workspace,route))",
     );
@@ -224,7 +229,9 @@ function makeConnect(db: Database, key: string, options: Options) {
         });
       }
       const signIn = options.account?.signIn?.();
+      const until = mute.get(key)?.until_ms;
       return {
+        ...(until && until > now() ? { requestsMutedUntil: until } : {}),
         account,
         ...(signIn ? { signIn } : {}),
         desktop: !!local,
@@ -256,6 +263,11 @@ function makeConnect(db: Database, key: string, options: Options) {
       const outgoing = all.find((link) => link.source === local && link.target.id === id);
       switch (action.type) {
         case "snapshot":
+          break;
+        case "refreshAccount":
+          return refreshAccount;
+        case "muteRequests":
+          muteRequests();
           break;
         case "refresh":
           return Effect.all(
@@ -326,6 +338,7 @@ function makeConnect(db: Database, key: string, options: Options) {
             link.state !== (action.type === "revoke" ? "online" : "pending")
           )
             throw stale();
+          if (action.type === "deny") muteRequests();
           link.state =
             action.type === "approve" ? "online" : action.type === "deny" ? "denied" : "revoked";
           break;

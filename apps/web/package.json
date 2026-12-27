@@ -71,7 +71,8 @@
     "react-markdown": "catalog:",
     "remark-gfm": "^4.0.1",
     "remark-parse": "^11.0.0",
-    "unified": "^11.0.5"
+    "unified": "^11.0.5",
+    "uqr": "catalog:"
   },
   "devDependencies": {
     "@types/bun": "catalog:",

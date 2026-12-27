@@ -5,7 +5,7 @@ import { rich, t } from "../i18n";
 import { Row } from "../settings/Controls";
 import { Switch } from "../ui/Switch";
 import type { SettingsController } from "../settings/preferences";
-import { shortcutText } from "../ui/shortcut";
+import { Keys } from "../ui/Keys";
 
 const TRIAL = 15;
 let sheet: CSSStyleSheet | undefined;
@@ -108,7 +108,7 @@ export function CssRow({ controller }: { controller: SettingsController }) {
             {t("{theme} changes the app with its own CSS.", { theme: theme.name })}{" "}
             {key &&
               rich("{shortcut} turns it off from anywhere, even when the app looks broken.", {
-                shortcut: <kbd>{shortcutText(key)}</kbd>,
+                shortcut: <Keys keys={key} />,
               })}
           </>
         }

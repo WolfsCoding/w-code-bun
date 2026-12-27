@@ -16,6 +16,21 @@ const request = (body: unknown, patch: Partial<WebhookRequest> = {}): WebhookReq
   ...patch,
 });
 
+test("aggregate webhook placeholders exclude credentials", () => {
+  const read = webhookValues(
+    request("content", {
+      headers: { authorization: "hidden", "x-event": "ping" },
+      query: "key=hidden&at=3",
+    }),
+  );
+  for (const name of ["request", "query", "headers"]) {
+    expect(read(name)).not.toContain("hidden");
+    expect(read(name)).toContain("redacted");
+  }
+  expect(read("request")).toContain("content");
+  expect(read("request")).toContain("x-event: ping");
+});
+
 test("placeholders read the body, its fields, headers and the query", () => {
   const value = webhookValues(
     request('{"action":"opened","count":0,"id":12345678901234567890,"commits":[{"by":"Ada"}]}'),

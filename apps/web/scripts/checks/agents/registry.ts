@@ -97,9 +97,28 @@ try {
   await cli.getByText("Done.").waitFor();
   await cli.getByRole("link", { name: "https://agents.example/login" }).waitFor();
   await shot("sign-in");
+  await cli.getByRole("button", { name: "List sessions" }).click();
+  await cli.getByText("A native conversation", { exact: true }).waitFor();
+  await cli.getByRole("button", { name: "Import", exact: true }).click();
+  await cli.getByRole("button", { name: "Imported", exact: true }).waitFor();
+  await cli.getByRole("button", { name: "List providers" }).click();
+  await cli.getByLabel("Example base URL").fill("https://api.example.com");
+  await cli.getByLabel("Example write-only headers JSON").fill('{"Authorization":"Bearer test"}');
+  await cli.getByRole("button", { name: "Save", exact: true }).click();
+  await page.waitForFunction(
+    () =>
+      document.querySelector<HTMLInputElement>('[aria-label="Example write-only headers JSON"]')
+        ?.value === "",
+  );
+  await shot("native-sessions");
   await cli.getByText("The ACP Registry installed it").scrollIntoViewIfNeeded();
   await shot("edit");
   await page.keyboard.press("Escape");
+
+  await page.getByText("A native conversation", { exact: true }).first().click();
+  await send("Continue that conversation");
+  await log.getByText("load with model").waitFor();
+  await shot("native-resumed");
 
   async function ask() {
     await tip(page, "New Thread").first().click();

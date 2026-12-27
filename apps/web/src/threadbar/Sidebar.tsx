@@ -1,3 +1,4 @@
+import { Stage } from "./Stage";
 import {
   createElement,
   useEffect,
@@ -96,14 +97,17 @@ import { useSweep } from "./useSweep";
 import "./sidebar.css";
 
 type Props = {
+  customTheme?: boolean;
   closeDrawer?: () => void;
   info: Info;
   state: State;
   projects: ProjectActions;
   preferences?: SidebarPreferences;
+  setFolders?: (enabled: boolean) => void;
   status: Record<string, string>;
   update: Dispatch<SetStateAction<State>>;
   select: (id: string) => void;
+  openRelated?: (id: string, alternate: boolean) => void;
   /** Opens a thread at a message the search found. */
   openMatch: (id: string, hit: MessageHit) => void;
   /** Gets the threads that can be worked on, in the order the list shows them. */
@@ -122,6 +126,7 @@ type Props = {
   copies: (thread: Thread) => Copy[];
   copy: (copy: Copy) => void;
   canPopOut: (thread: Thread) => boolean;
+  returnPopout?: (id: string) => (() => void) | undefined;
   /** Shows a thread in a window of its own, or raises that window. */
   popOut: (id: string) => void;
   /** Opens the settings of the snooze menu. */
@@ -150,14 +155,17 @@ const initialLimit = 10;
 const rootOf = (project: Project) => project.root;
 
 export function Sidebar({
+  customTheme,
   closeDrawer,
   info,
   state,
   projects,
   preferences = {},
+  setFolders,
   status,
   update,
   select,
+  openRelated,
   openMatch,
   order,
   fork,
@@ -170,6 +178,7 @@ export function Sidebar({
   copies,
   copy,
   canPopOut,
+  returnPopout,
   popOut,
   editSnoozes,
   titles,
@@ -183,7 +192,9 @@ export function Sidebar({
   const { current, threadbar: local = {} } = state;
   const { scope } = projects;
   const kept = useMemo(() => inScope(state.threads, scope).filter(isListed), [state.threads, scope]);
-  const threads = useMemo(() => kept.filter((t) => !t.archivedAt && !isUnsent(t)), [kept]);
+  const threads = useMemo(() => kept.filter((t) => !t.archivedAt && !isUnsent(t))
+    .map(t => t.group && !preferences.threadGroupsEnabled ? {...t,group:undefined} : t),
+    [kept, preferences.threadGroupsEnabled]);
   // The title bar already names the only project. Preserve saved row layouts verbatim.
   const simpleRows =
     preferences.sidebarRowLayout === defaults.sidebarRowLayout &&
@@ -215,6 +226,7 @@ export function Sidebar({
   const prefs = {
     ...local,
     sort: local.sort ?? ("updated_at" as const),
+    folders: preferences.boringSidebarEnabled ?? local.folders,
     workingSection: preferences.workingSection,
   };
   const [query, filter] = useState("");
@@ -374,6 +386,12 @@ export function Sidebar({
   }
   function open(e: MouseEvent, { thread: t, hit }: Row) {
     const multi = e.ctrlKey || e.metaKey;
+    if (openRelated && !hit && !e.shiftKey && t.agent === "delegate" && t.parent) {
+      mark([]);
+      openRelated(t.id, e.button === 1 || (navigator.platform.startsWith("Mac") ? e.metaKey : e.ctrlKey));
+      return;
+    }
+    if (e.button === 1) return;
     if (multi || e.shiftKey) {
       const start = visible.indexOf(anchor.current ?? "");
       const end = visible.indexOf(t.id);
@@ -523,7 +541,10 @@ export function Sidebar({
             icon: <CornerLeftUp />,
             run: () => select(t.parent!),
           });
-        if (canPopOut(t))
+        const bringBack = returnPopout?.(t.id);
+        if (bringBack)
+          go.push({ label: "Return to Main Window", icon: <PictureInPicture2 />, run: bringBack });
+        else if (canPopOut(t))
           go.push({
             label: "Pop Out into Window",
             icon: <PictureInPicture2 />,
@@ -549,7 +570,7 @@ export function Sidebar({
             ),
         });
       const inGroup = ids.some((id) => byId.get(id)?.group);
-      change.push({
+      if (preferences.threadGroupsEnabled) change.push({
         label: inGroup ? "Move to Group…" : "Add to Group…",
         icon: <ListTree />,
         run: () => joinGroup({ ids, moving: inGroup }),
@@ -632,7 +653,7 @@ export function Sidebar({
         label: "Project Folders",
         divider: true,
         checked: !!prefs.folders,
-        run: () => configure({ folders: !prefs.folders }),
+        run: () => setFolders ? setFolders(!prefs.folders) : configure({ folders: !prefs.folders }),
       },
       {
         label: "Sort by Last Activity",
@@ -852,7 +873,7 @@ export function Sidebar({
       const edits: Map<string, Edit> = reorder(all, dragging, section, remaining[index]?.thread.id);
       // A thread belongs to the group it is dropped into. A dragged group stays one.
       const group = heading ?? (id === undefined ? undefined : byId.get(id)?.group);
-      if (!carried) for (const moved of dragging) edits.set(moved, { ...edits.get(moved), group });
+      if (preferences.threadGroupsEnabled && !carried) for (const moved of dragging) edits.set(moved, { ...edits.get(moved), group });
       apply(edits, "Moved");
     }
     endDrag();
@@ -918,6 +939,10 @@ export function Sidebar({
         open={(e) => open(e, row)}
         options={(e, snooze) => options(e, t, snooze)}
         action={(section) => move(targets(t.id), section)}
+        confirmArchive={preferences.confirmArchive}
+        archive={t.settled && t.id !== current && !selection.includes(t.id)
+          ? () => commit(new Map([[t.id, placement("Archived", Date.now())]]), verbs.Archived)
+          : undefined}
         discard={() => discard(t)}
         drag={(e) => {
           const ids = targets(t.id);
@@ -1029,7 +1054,7 @@ export function Sidebar({
     const count = rows(section).filter(({ thread }) => thread.group?.id === group.id).length;
     const label = isOpen(key) ? "" : groupLabel(held);
     return (
-      <div key={key} className="tb-section tb-group">
+      <div key={key} className="tb-section tb-group" data-color={preferences.sidebarThreadGroupTint && group.icon && "color" in group.icon ? group.icon.color : undefined}>
         <div className="row" onContextMenu={(e) => groupOptions(e, section, group)}>
           <button
             className="tb-toggle"
@@ -1158,6 +1183,7 @@ export function Sidebar({
       }}
     >
       <div className="tb-header row">
+        <Stage custom={!!customTheme} />
         <div className="tb-search row fill">
           <button
             data-tip

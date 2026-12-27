@@ -113,8 +113,8 @@ try {
   await page.keyboard.press("Escape");
 
   await open("Scheduled tasks");
-  await settings.getByRole("button", { name: "Add task", exact: true }).click();
-  const task = page.getByRole("dialog", { name: "Add scheduled task" });
+  await settings.getByRole("button", { name: "New task", exact: true }).click();
+  const task = page.getByRole("dialog", { name: "New task" });
   await task.getByLabel("Permission mode", { exact: true }).click();
   assert.deepEqual(await page.getByRole("option").allTextContents(), [
     "Supervised",

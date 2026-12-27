@@ -171,7 +171,7 @@ try {
   assert.equal(await strip.locator(".chat-subagent-steps li").count(), 2);
   await capture("native-working");
 
-  // Its whole timeline lies over the conversation while it works, and nobody can rewind it.
+  // Its whole timeline opens beside the conversation while it works, and nobody can rewind it.
   await chat.evaluate((log) => (log.scrollTop = 40));
   await strip.getByRole("button", { name: "Open timeline" }).click();
   const view = page.getByRole("region", { name: "Subagent: Find every search call" });
@@ -180,6 +180,9 @@ try {
   await theirsLog.getByText("Reading src/search.ts").first().waitFor();
   await theirsLog.getByRole("timer").waitFor();
   assert.equal(await view.getByRole("button", { name: /Rewind|Edit from|Fork|Review/ }).count(), 0);
+  const pane = page.getByRole("complementary", { name: "Subagent timeline" });
+  assert(await pane.isVisible());
+  assert((await view.boundingBox())!.width <= (await pane.boundingBox())!.width);
   await capture("timeline-working");
   await Bun.write(go, "");
   await theirsLog.getByText("Search is called in two places.", { exact: true }).waitFor();
@@ -210,12 +213,12 @@ try {
   await rows("Refine dark mode").locator(".tb-open").first().click();
   await strip.getByRole("button", { name: "Subagents" }).click();
   await strip.getByText("Find every search call").click();
-  await strip.getByRole("button", { name: "Open timeline" }).click();
+  await strip.getByRole("button", { name: "Open timeline" }).click({ button: "middle" });
   await theirsLog.getByText("Search is called in two places.", { exact: true }).waitFor();
+  assert(!(await pane.isVisible()));
   await theirsLog.getByText(/^Worked/).click();
   await capture("timeline-light");
   await page.setViewportSize({ width: 480, height: 800 });
-  await page.keyboard.press("Control+b");
   assert.ok(await view.evaluate((el) => el.scrollWidth <= el.clientWidth));
   await capture("timeline-narrow");
   await send("SAY Thanks.");

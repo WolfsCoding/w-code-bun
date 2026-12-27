@@ -84,7 +84,7 @@ try {
     await input.waitFor();
     await page.keyboard.press("Control+,");
     const dialog = page.getByRole("dialog", { name: "Settings" });
-    await dialog.getByRole("button", { name: "Maintenance", exact: true }).click();
+    await dialog.getByRole("button", { name: name === "Continue threads after restarts" ? "Maintenance" : "Threads", exact: true }).click();
     const written = page.waitForResponse((response) => response.url().endsWith("/api/preferences"));
     await dialog.getByLabel(name, { exact: true }).click();
     await written;
@@ -124,6 +124,9 @@ try {
   await thread("Improve project search");
   await answer("On it: going on").waitFor();
   assert.equal(runs.length, 3);
+
+  await flip("Resume after usage limits");
+  await flip("Snooze until limits reset");
 
   // A usage limit: the thread is snoozed until the reset and then goes on by itself.
   await send("Limit with a time");

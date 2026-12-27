@@ -7,7 +7,7 @@ import { chromium } from "playwright";
 import { startHost } from "@w-code/server";
 import type { RunInput } from "@w-code/agents";
 import { fixture } from "@w-code/testing/fixture";
-import { draftOf } from "@w-code/testing/ui";
+import { choose, draftOf } from "@w-code/testing/ui";
 import { repoPath } from "@w-code/testing/repo";
 
 const shots = resolve(process.argv[2] ?? "artifacts/side-chats");
@@ -104,6 +104,50 @@ try {
   const used = runs.at(-1)!;
   assert.equal(used.sessionId, "main");
   assert(used.prompt.includes("Question:\nWhat is a tag?") && used.prompt.includes("A tag is a short"));
+
+  // A modified click moves this conversation into the main view without changing the preference.
+  const openSide = async (how: { button?: "middle"; modifiers?: ["Control"] } = {}) => {
+    await page.getByRole("button", { name: "Side chats" }).click();
+    await page.getByRole("menuitemradio", { name: /What is a tag/ }).click(how);
+  };
+  await openSide({ modifiers: ["Control"] });
+  await page.locator(".right").getByText("And where is it used?").waitFor();
+  await main.waitFor({ state: "detached" });
+  await side.getByRole("button", { name: "Close side chat" }).click();
+  await main.waitFor();
+
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  await page.keyboard.press("Control+,");
+  await dialog.getByRole("button", { name: "Chat", exact: true }).click();
+  assert.deepEqual(await dialog.locator(".pref-page h2").allTextContents(), [
+    "Composer",
+    "Follow-ups",
+    "Subagents and side chats",
+    "File links",
+    "Opening threads",
+    "Activity",
+    "Screen reader",
+  ]);
+  await dialog.getByRole("button", { name: "Advanced", exact: true }).click();
+  assert.equal(await dialog.locator(".pref-row").count(), 11);
+  const target = dialog.getByLabel("Open subagents and side chats in");
+  assert.equal(await target.getAttribute("value"), "panel");
+  await choose(target, "main");
+  await dialog.getByText(/middle-click opens it in the side panel instead/).waitFor();
+  const shortcut = dialog.getByLabel("Send shortcut", { exact: true });
+  await choose(shortcut, "mod-enter-multiline");
+  await dialog.getByText(/Enter for single-line prompts/).waitFor();
+  await choose(shortcut, "mod-enter");
+  await dialog.getByText(/Press Ctrl \+ Shift \+ Enter to do the opposite/).waitFor();
+  await dialog.locator("#pref-sendShortcut h3 button").click();
+  await dialog.getByText(/Press Ctrl \+ Enter to do the opposite/).waitFor();
+  await page.screenshot({ path: join(shots, "chat-settings.png") });
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await openSide();
+  await page.locator(".right").getByText("And where is it used?").waitFor();
+  await side.getByRole("button", { name: "Close side chat" }).click();
+  await openSide({ button: "middle" });
+  await page.locator(".side-chat").getByText("And where is it used?").waitFor();
 
   // A small window has no room for both, so the side chat covers the thread.
   await page.setViewportSize({ width: 900, height: 700 });

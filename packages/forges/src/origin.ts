@@ -75,6 +75,7 @@ const throughCli =
     });
   };
 
+export const originApi = (cli: OriginCli = originCli) => createApi(NAME, base, {}, throughCli(cli));
 export async function openOrigin(repository: string, cli: OriginCli = originCli) {
   const status = await originStatus(cli);
   if (!status)

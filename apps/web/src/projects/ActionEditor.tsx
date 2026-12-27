@@ -1,14 +1,14 @@
 // Follows T3 Code's projectScriptEditor.
 import { createElement, useId, useState, type FormEvent, type KeyboardEvent } from "react";
 import { X } from "@w-code/icons";
-import { chord, commandIds, commands, normalKey, rulesOf } from "@w-code/preferences/keymap";
+import { chord, commands, conflicts } from "@w-code/preferences/keymap";
 import type { ProjectAction } from "@w-code/contracts";
 import { actionIcons, type ActionIcon } from "@w-code/contracts/project";
 import { rich, t } from "../i18n";
 import { Button } from "../ui/Button";
 import { DialogButton, Modal, Popover } from "../ui/dialogs";
 import { usePreferences } from "../settings/context";
-import { shortcutText } from "../ui/shortcut";
+import { KeyField } from "../ui/Keys";
 import { Switch } from "../ui/Switch";
 import { TextField } from "../ui/TextField";
 import { actionGlyphs } from "./ActionButtons";
@@ -100,10 +100,9 @@ export function ActionEditor({
   }
   function submit(e: FormEvent) {
     e.preventDefault();
-    const key = draft.shortcut && normalKey(draft.shortcut);
-    const command = commandIds.find((id) =>
-      rulesOf(preferences.bindings, id).some((rule) => normalKey(rule.key) === key),
-    );
+    const command = draft.shortcut
+      ? conflicts(preferences.bindings, undefined, { key: draft.shortcut, when: draft.shortcutWhen })[0]
+      : undefined;
     const found =
       actionProblem(draft, saved, command && commands[command].title) ??
       (removed ? t("Script not found.") : undefined);
@@ -155,19 +154,18 @@ export function ActionEditor({
           </div>
           <div className="pj-field">
             <label htmlFor={id + "shortcut"}>{t("Keybinding")}</label>
-            <TextField
+            <KeyField
               id={id + "shortcut"}
-              readOnly
               data-recording
               aria-describedby={id + "shortcut-hint"}
               placeholder={t("Press shortcut")}
-              value={draft.shortcut ? shortcutText(draft.shortcut) : ""}
+              keys={draft.shortcut ?? ""}
               onKeyDown={record}
             />
             <p id={id + "shortcut-hint"}>
               {rich(
                 "Press a shortcut. Use {key} to clear. Projects using the same action share its shortcut.",
-                { key: <code>Backspace</code> },
+                { key: <kbd>Backspace</kbd> },
               )}
             </p>
           </div>

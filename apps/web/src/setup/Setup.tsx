@@ -1,6 +1,6 @@
 // Follows the Welcome page of T3 Code: agents first, then a project. One ready agent is enough.
 import { useEffect, useRef, useState } from "react";
-import { Check, Copy, FolderPlus, RefreshCw } from "@w-code/icons";
+import { Check, Copy, FolderPlus, RefreshCw, Smartphone } from "@w-code/icons";
 import type { CliAction, CliInfo, CliRun } from "@w-code/agents/clis";
 import { providerInfo } from "@w-code/agents/providers";
 import type { AgentStatus, Project } from "@w-code/contracts";
@@ -136,10 +136,21 @@ type Props = {
   setLanguage: (language: "system" | Language) => void;
   projects: Project[];
   addProject: () => void;
+  openImport: () => void;
+  connect?: () => void;
   close: () => void;
   report: (error: unknown) => void;
 };
-export function Setup({ language, setLanguage, projects, addProject, close, report }: Props) {
+export function Setup({
+  language,
+  setLanguage,
+  projects,
+  addProject,
+  openImport,
+  connect,
+  close,
+  report,
+}: Props) {
   const policy = usePolicy();
   const accounts = useAccounts();
   const agents = known.filter((id) => allowsProvider(policy, id));
@@ -274,6 +285,9 @@ export function Setup({ language, setLanguage, projects, addProject, close, repo
         <section aria-label={t("Projects")}>
           <div className="setup-title">
             <h2>{t("Projects")}</h2>
+            <button disabled={running} onClick={openImport}>
+              {t("Import projects")}
+            </button>
           </div>
           <ul>
             {projects.map((project) => (
@@ -297,6 +311,20 @@ export function Setup({ language, setLanguage, projects, addProject, close, repo
             </li>
           </ul>
         </section>
+        {connect && (
+          <section aria-label={t("Mobile app")}>
+            <div className="setup-row">
+              <Smartphone />
+              <div>
+                <h3>{t("Mobile app")}</h3>
+                <p>{t("Connect to your server from your phone or tablet.")}</p>
+              </div>
+              <button className="setup-action" disabled={running} onClick={connect}>
+                {t("Set up your phone")}
+              </button>
+            </div>
+          </section>
+        )}
         <footer>
           <p>{t("You can open this page again under Settings → About.")}</p>
           <button className={count ? "setup-action setup-primary" : "setup-action"} onClick={start}>

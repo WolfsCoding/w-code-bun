@@ -7,6 +7,10 @@ export type WebhookRequest = {
   /** Without the leading question mark. */
   query: string;
   body: string;
+  /** Per-delivery framing tag used by the preview and the actual prompt. */
+  frameId?: string;
+  /** A delayed delivery retains just the values explicitly named by the task. */
+  values?: Record<string, string>;
   /** Set when W Code found something new in the project itself, rather than a webhook sending it. */
   about?: { kind: "issue" | "pull request"; name: string; title: string };
 };
@@ -35,7 +39,21 @@ export function parseFilter(input: unknown): WebhookFilter | undefined {
   return values.every(short) ? { path: at, op, values } : undefined;
 }
 const placeholders = /\{\{([^{}]*)\}\}/g;
-const ofRequest = /^(body|headers|query)(\.|$)/;
+const ofRequest = /^(?:request$|(?:body|headers|query)(?:\.|$))/;
+export const credential =
+  /^(authorization|proxy-authorization|cookie|set-cookie)$|token|secret|signature|key|password|auth|credential|hmac|jwt|assertion/i;
+export const redact = (name: string, value: string) => (credential.test(name) ? "[redacted]" : value);
+
+export function retainedRequest(request: WebhookRequest, templates: string[]): WebhookRequest {
+  const read = webhookValues(request);
+  const values: Record<string, string> = {};
+  for (const template of templates)
+    for (const [, inside] of template.matchAll(placeholders)) {
+      const name = inside.trim();
+      if (ofRequest.test(name)) values[name] ??= read(name) ?? "";
+    }
+  return { headers: {}, query: "", body: "", values, frameId: request.frameId };
+}
 /** Whether a template names a part of the request, so that requests can differ in it. */
 export function isKey(template: string) {
   const names = [...template.matchAll(placeholders)].map(([, inside]) => inside.trim());
@@ -64,13 +82,26 @@ function parsed(body: string): unknown {
   }
 }
 /** What placeholders such as `body.action` stand for in a request. */
-export function webhookValues({ headers, query, body }: WebhookRequest) {
+export function webhookValues({ headers, query, body, values }: WebhookRequest) {
+  if (values) return (name: string) => (Object.hasOwn(values, name) ? values[name] : undefined);
   let json: { value: unknown } | undefined;
   return (expression: string): string | undefined => {
     const [root, ...keys] = expression.split(".");
     const name = keys.join(".");
     let value: unknown;
-    if (root === "headers") value = new Map(Object.entries(headers)).get(name.toLowerCase());
+    if (expression === "request" || expression === "headers" || expression === "query") {
+      const fields = Object.entries(headers).map(([k, v]) => [k, redact(k, v)] as const);
+      const params = new URLSearchParams();
+      for (const [k, v] of new URLSearchParams("?" + query)) params.append(k, redact(k, v));
+      if (expression === "request")
+        return [
+          "POST /" + (params.size ? "?" + params : ""),
+          ...fields.map(([k, v]) => k + ": " + v),
+          "",
+          body,
+        ].join("\n");
+      value = Object.fromEntries(expression === "headers" ? fields : params);
+    } else if (root === "headers") value = new Map(Object.entries(headers)).get(name.toLowerCase());
     else if (root === "query") value = new URLSearchParams("?" + query).get(name);
     else if (root === "body" && !name) value = body;
     else if (root === "body" && /^application\/x-www-form-urlencoded\b/i.test(headers["content-type"]))

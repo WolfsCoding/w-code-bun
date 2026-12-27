@@ -201,7 +201,34 @@ export function callIn<M extends keyof WorkspaceMethods>(
   name: M,
   ...args: Parameters<WorkspaceMethods[M]>
 ): Promise<ReturnType<WorkspaceMethods[M]>> {
-  return runtime.runPromise(callInEffect(root, name, ...args));
+  const local = runtime.runPromise(callInEffect(root, name, ...args));
+  if (
+    ![
+      "pulls",
+      "pull",
+      "pullLinks",
+      "pullFiles",
+      "pullCommits",
+      "pullViewed",
+      "pullOptions",
+      "pullReactions",
+      "pullAction",
+    ].includes(name)
+  )
+    return local;
+  return local.catch(async (error) => {
+    if (
+      !/unauthorized|forbidden|permission denied|access denied|not authenticated|sign in|not logged in|\b(401|403)\b/i.test(
+        error.message,
+      )
+    )
+      throw error;
+    try {
+      return (await call("sharedPull", root, name, args)) as ReturnType<WorkspaceMethods[M]>;
+    } catch {
+      throw error;
+    }
+  });
 }
 export function run(job: Job, emit: (event: WireEvent) => void, reconnect: boolean, again: () => void) {
   return runtime.runPromise(runTurn(job, emit, reconnect, again));

@@ -205,6 +205,7 @@ await withCleanup(async (defer) => {
 
   // Without nesting every file is a row of its own.
   await page.keyboard.press("Control+,");
+  await page.locator(".pref-nav").getByRole("button", {name: "Tools", exact: true}).click();
   await page.getByRole("switch", { name: "File nesting" }).scrollIntoViewIfNeeded();
   const patterns = page.getByRole("table", { name: "Nesting patterns" });
   const files = (name: string) => patterns.getByLabel("Files nested under " + name, { exact: true });
@@ -241,6 +242,7 @@ await withCleanup(async (defer) => {
   await row("main.rs/").waitFor();
   assert.equal(await row("tsconfig.json").count(), 0);
   await page.keyboard.press("Control+,");
+  await page.locator(".pref-nav").getByRole("button", {name: "Tools", exact: true}).click();
   saved = savesSetting();
   await patterns.getByRole("button", { name: "Remove main.rs" }).click();
   await saved;

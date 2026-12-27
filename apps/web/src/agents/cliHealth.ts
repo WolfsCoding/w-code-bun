@@ -1,35 +1,18 @@
-import { useEffect, useSyncExternalStore } from "react";
-import type { CliInfo } from "@w-code/agents/clis";
-import { call } from "../app/api";
+import { useEffect } from "react";
 import { checkAccounts, type ShownAccount } from "./accounts";
+import { lastProbe, readCli, useHealthSnapshot } from "./probes";
+export { readCli } from "./probes";
 
 const FRESH = 10 * 60_000;
-const read = new Map<string, { at: number; info?: CliInfo }>();
-const listeners = new Set<() => void>();
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => void listeners.delete(listener);
-}
-
-/** Asks the account's CLI for its version and sign-in. No model is called. */
-export async function readCli(id: string) {
-  const at = Date.now();
-  read.set(id, { ...read.get(id), at });
-  // A host with its own agents has no CLIs to ask.
-  const info = await call("cliInfo", id).catch(() => undefined);
-  if (read.get(id)?.at !== at) return;
-  read.set(id, { at, info });
-  for (const listener of listeners) listener();
-}
-
 /** What the account's CLI last said. It is asked again after a failed turn and when it is old. */
 export function useCliInfo(account: ShownAccount | undefined, failed: number | undefined) {
   const id = account?.enabled ? account.id : undefined;
   const ready = !!account?.ready;
-  const info = useSyncExternalStore(subscribe, () => (id ? read.get(id)?.info : undefined));
+  const snapshot = useHealthSnapshot();
+  const info = id ? snapshot.get(id)?.info : undefined;
   useEffect(() => {
     if (!id) return;
-    const { at = 0 } = read.get(id) ?? {};
+    const { at = 0 } = lastProbe(id) ?? {};
     if (at < Date.now() - FRESH || at < (failed ?? 0)) void readCli(id);
   }, [id, ready, failed]);
   const stuck = !!id && (!ready || info?.signedIn === false);

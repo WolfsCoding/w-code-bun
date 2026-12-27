@@ -1,20 +1,207 @@
-.forge-accounts {
-  display: grid;
-  gap: 2px;
+.sc-mark {
+  display: inline-grid;
+  place-items: center;
+  position: relative;
+  width: 20px;
+  height: 20px;
+  flex: none;
 }
-.forge-accounts > span {
-  display: flex;
-  align-items: center;
-  gap: 4px;
+.sc-mark :is(img, svg),
+.sc-mask {
+  width: 18px;
+  height: 18px;
 }
-.workbench .pref-modal .forge-accounts button {
-  display: inline-flex;
-  width: 24px;
-  min-height: 24px;
-  padding: 5px;
-  color: var(--muted);
+.sc-mask {
+  display: inline-block;
+  background: currentColor;
+  mask-size: contain;
+  mask-repeat: no-repeat;
+  mask-position: center;
+  opacity: 0.82;
 }
-.forge-accounts svg {
-  width: 14px;
-  height: 14px;
+.sc-mark::after {
+  content: "";
+  position: absolute;
+  top: -2px;
+  left: -2px;
+  border-radius: 50%;
+  width: 8px;
+  height: 8px;
+  box-shadow: 0 0 0 2px var(--card);
+  background: color-mix(in srgb, var(--muted) 40%, var(--card));
+}
+.sc-mark[data-status="ready"]::after {
+  background: var(--green, #26a269);
+}
+.sc-mark[data-status="missing"]::after {
+  background: var(--yellow, #dc9638);
+}
+.pref-modal [data-page="Source control & issues"] {
+  .pref-row p {
+    font-size: 12px;
+    line-height: 18px;
+    color: color-mix(in srgb, var(--muted) 85%, transparent);
+  }
+  .pref-row:hover {
+    background: color-mix(in srgb, var(--muted) 5%, transparent);
+    border-radius: 11px;
+  }
+  .pref-marked,
+  .pref-marked h3 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .pref-row .pref-control {
+    flex-basis: auto;
+    flex-shrink: 0;
+    gap: 8px;
+  }
+  .pref-tall > div:first-child {
+    flex: 1;
+  }
+  .pref-row .wc-switch[role] {
+    width: 36px;
+    height: 20px;
+    padding: 2px;
+  }
+  .pref-row .wc-switch[role] > span {
+    width: 16px;
+    height: 16px;
+  }
+  .pref-row .wc-switch[aria-checked="true"] > span {
+    translate: 16px;
+  }
+  .pref-control > span:has(.wc-switch) {
+    display: flex;
+  }
+  .pref-control .sc-toggle {
+    width: 28px;
+    height: 28px;
+    padding: 6px;
+    color: var(--muted);
+  }
+  .sc-toggle[aria-expanded="true"] svg {
+    transform: rotate(180deg);
+  }
+  .sc-toggle svg {
+    transition: transform 0.15s;
+  }
+  .sc-mark svg {
+    width: 18px;
+    height: 18px;
+  }
+  .sc-mask-value {
+    display: inline;
+    min-height: 0;
+    padding: 0 3px;
+    color: inherit;
+    font-size: inherit;
+    vertical-align: baseline;
+  }
+  .sc-details {
+    min-width: 0;
+    padding: 4px 0;
+  }
+  .sc-details [role="alert"] {
+    color: var(--error);
+  }
+  .sc-details a {
+    color: var(--accent);
+  }
+  .sc-details .wc-field {
+    width: 100%;
+    min-width: 0;
+  }
+  .sc-details label {
+    display: grid;
+    gap: 6px;
+    font-size: 12px;
+  }
+  .sc-details fieldset {
+    border: none;
+    margin: 0;
+    padding: 0;
+    min-width: 0;
+  }
+  .sc-details .sc-form,
+  .sc-form form,
+  .sc-host {
+    display: grid;
+    gap: 12px;
+  }
+  .sc-line {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+  }
+  .sc-line > :first-child {
+    flex: 1;
+    min-width: 125px;
+    overflow-wrap: anywhere;
+  }
+  .sc-host {
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+  }
+  .sc-inputs {
+    display: grid;
+    grid-template-columns: minmax(120px, 12rem) minmax(0, 1fr);
+    gap: 12px;
+  }
+  .sc-version {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .sc-badge {
+    font-size: 11px;
+    line-height: 17px;
+    font-weight: 500;
+    border-radius: 6px;
+    padding: 0 6px;
+    background: color-mix(in srgb, var(--muted) 14%, transparent);
+  }
+  .sc-soon {
+    color: var(--yellow, #d69527);
+    background: color-mix(in srgb, currentColor 12%, transparent);
+  }
+  .sc-bind {
+    width: min(224px, 100%);
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    padding: 6px 10px;
+  }
+  .sc-bind summary {
+    cursor: pointer;
+  }
+  .sc-bind label {
+    display: flex;
+    padding-top: 6px;
+  }
+  .sc-loading {
+    height: 66px;
+    padding: 14px 16px;
+  }
+  .sc-loading::before,
+  .sc-loading::after {
+    content: "";
+    display: block;
+    width: 150px;
+    height: 15px;
+    background: var(--line);
+    border-radius: 8px;
+  }
+  .sc-loading::after {
+    width: 50%;
+    height: 11px;
+    margin-top: 8px;
+  }
+}
+@media (max-width: 640px) {
+  .pref-modal [data-page="Source control & issues"] .sc-inputs {
+    grid-template-columns: 1fr;
+  }
 }

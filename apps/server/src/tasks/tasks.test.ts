@@ -29,13 +29,22 @@ beforeEach(async () => {
   comet = { id: join(folder, "comet"), root: join(folder, "comet"), name: "comet" };
 });
 afterEach(async () => {
-  for (const item of open) item.close();
+  for (const item of open) await item.close();
   open = [];
-  await rm(folder, { recursive: true, force: true });
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await rm(folder, { recursive: true, force: true });
+      break;
+    } catch (error) {
+      // Windows can hold the checkout briefly after the last Git process exits.
+      if ((error as NodeJS.ErrnoException).code !== "EBUSY" || attempt >= 5) throw error;
+      await Bun.sleep(100);
+    }
+  }
 });
 
 // One scheduler on a database, with a clock the test moves and turns the test ends.
-function session(db = new Database(":memory:"), time = start) {
+function session(db = new Database(":memory:"), time = start, workflowFolder?: string) {
   const world = {
     time,
     zone: "UTC",
@@ -57,6 +66,7 @@ function session(db = new Database(":memory:"), time = start) {
     /** The threads the workbench saved, and the ones with a turn the user started. */
     threads: [] as Thread[],
     busy: new Set<string>(),
+    steer: async (_id: string, _prompt: string) => false,
     /** The threads whose turn can go on after a restart. */
     resumable: new Set<string>(),
     /** Turns that are asked for hang before anything is saved, as when the app dies there. */
@@ -75,6 +85,8 @@ function session(db = new Database(":memory:"), time = start) {
   let armed = Promise.withResolvers<void>();
   const endings = new Map<string, (event: Ending) => void>();
   const tasks = scheduledTasks(db, {
+    workflowFolder,
+    workflows: { workflowsEnabled: !workflowFolder, workflowSkippedRunsKept: 500 },
     clock: {
       now: () => world.time,
       zone: () => world.zone,
@@ -105,6 +117,7 @@ function session(db = new Database(":memory:"), time = start) {
       return thread && project && { thread, workspace: thread.worktree ?? project.root };
     },
     busy: (thread) => world.busy.has(thread),
+    steer: (id, prompt) => world.steer(id, prompt),
     goesOn: (thread) => world.resumable.has(thread.id),
     secrets: noSecrets,
     async place(project, options, signal) {
@@ -888,6 +901,46 @@ test("a gate script decides about runs on the schedule only, and leaves one line
   expect(s.world.started.length).toBe(2);
 });
 
+test("workflow files are loaded only while Labs permits them and keep a stable identity", async () => {
+  const home = join(folder, "workflows");
+  const s = session(new Database(":memory:"), start, home);
+  await mkdir(home);
+  const file = join(home, "review.json");
+  await Bun.write(file, JSON.stringify(workflow()));
+  expect((await s.tasks()).tasks).toEqual([]);
+  s.scheduler.configureWorkflows({ workflowsEnabled: true, workflowSkippedRunsKept: 500 });
+  const first = await s.only();
+  await Bun.write(file, JSON.stringify(workflow({ name: "Review file changes" })));
+  expect(await s.only()).toMatchObject({ name: "Review file changes", id: first.id });
+  await rm(file);
+  expect(await s.only()).toMatchObject({ enabled: false, id: first.id });
+});
+
+test("Labs holds a workflow between steps and only trims skipped runs", async () => {
+  const db = new Database(":memory:");
+  const s = session(db);
+  const { id } = (await s.saveTask(workflow({ schedule: { kind: "manual" } }))).tasks[0];
+  const configure = (workflowsEnabled: boolean, workflowSkippedRunsKept: number) =>
+    s.scheduler.configureWorkflows({ workflowsEnabled, workflowSkippedRunsKept });
+  await s.runTask(id);
+  configure(false, 2);
+  await s.finish(s.world.started[0]);
+  expect(s.world.started).toHaveLength(1);
+  await expect(s.runTask(id)).rejects.toThrow("Labs");
+  for (const outcome of ["skipped", "completed", "skipped", "skipped"])
+    db.run("INSERT INTO scheduledRuns(task,started,outcome) VALUES(?,?,?)", [id, start, outcome]);
+  configure(true, 2);
+  await s.settled(() => s.world.started.length === 2);
+  expect((await s.only()).runs.map((run) => run.outcome)).toEqual([
+    "skipped",
+    "skipped",
+    "completed",
+    "running",
+  ]);
+  configure(true, 0);
+  expect((await s.only()).runs.map((run) => run.outcome)).toEqual(["completed", "running"]);
+});
+
 test("a workflow runs its steps in order, each with its own agent and the results before it", async () => {
   const s = session();
   const { id } = (await s.saveTask(workflow({ schedule: { kind: "manual" } }))).tasks[0];
@@ -1486,4 +1539,44 @@ test("a custom frontend has no scheduled tasks", async () => {
   expect(tasks.methods.tasks()).rejects.toThrow("Scheduled tasks need the built-in workbench.");
   expect(tasks.unsaved([orbit])).toEqual([]);
   expect(db.query("SELECT name FROM sqlite_master").all()).toEqual([]);
+});
+
+test("scheduled model options reach the new thread and job, and auto delivery falls back to queue", async () => {
+  const s = session();
+  const saved = await s.saveTask(
+    task({ thread: null, sendMode: "auto", effort: "high", speed: "fast" }),
+  );
+  const { id } = saved.tasks[0];
+  await s.runTask(id);
+  const job = s.world.started[0];
+  expect(job).toMatchObject({ effort: "high", speed: "fast" });
+  expect(s.scheduler.unsaved([orbit])[0]).toMatchObject({
+    effort: "high",
+    speed: "fast",
+    scheduledTaskId: id,
+  });
+  await s.finish(job);
+  s.world.busy.add(job.id);
+  const sent: string[] = [];
+  s.world.steer = async (thread, prompt) => {
+    sent.push(thread, prompt);
+    return true;
+  };
+  await s.runTask(id);
+  expect(sent).toEqual([job.id, task().prompt]);
+  expect((await s.only()).runs[0]).toMatchObject({ thread: job.id, outcome: "completed" });
+  expect(s.world.started).toHaveLength(1);
+  s.world.steer = async () => false;
+  await s.runTask(id);
+  expect((await s.only()).runs[0].outcome).toBe("waiting");
+  s.world.busy.clear();
+  s.scheduler.resume([job.id]);
+  await s.settled(() => s.world.started.length === 2);
+  await s.finish(s.world.started[1]);
+});
+
+test("a specific checkout must belong to the selected repository", async () => {
+  const s = session();
+  await expect(s.saveTask(task({ start: { kind: "existing", path: comet.root } }))).rejects.toThrow();
+  expect(s.world.started).toBeEmpty();
 });

@@ -72,7 +72,8 @@ try {
   await settings.getByRole("button", { name: "Providers", exact: true }).click();
 
   // A hub needs its key, and a wrong one is named without repeating it.
-  await settings.getByRole("button", { name: "Add hub…", exact: true }).click();
+  await settings.getByRole("button", { name: "Add source", exact: true }).click();
+  await page.getByRole("menuitem", {name: "CLIProxyAPI hub"}).click();
   const hub = page.getByRole("dialog", { name: "Add a CLIProxyAPI hub", exact: true });
   await hub.getByLabel("Hub URL", { exact: true }).fill(fake.hub);
   await hub.getByRole("button", { name: "Add hub", exact: true }).click();
@@ -82,7 +83,8 @@ try {
   await shot("01-add-hub");
   await hub.getByRole("button", { name: "Add hub", exact: true }).click();
   await settings.getByText("CLIProxyAPI hub · 3 accounts, 1 could not be read").waitFor();
-  await settings.getByRole("button", { name: "Add HTTP source…", exact: true }).click();
+  await settings.getByRole("button", { name: "Add source", exact: true }).click();
+  await page.getByRole("menuitem", {name: "HTTP source"}).click();
   const http = page.getByRole("dialog", { name: "Add an HTTP quota source", exact: true });
   await http.getByLabel("Endpoint URL", { exact: true }).fill(fake.origin + "/page");
   await http.getByLabel("Bearer token (optional)", { exact: true }).fill(fake.token);

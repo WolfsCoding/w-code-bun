@@ -29,10 +29,32 @@
     0 8px 10px -6px rgb(0 0 0 / 25%);
 }
 /* A flex box here would turn a long tip's text into one shrinking item beside its keys. */
-.wc-tooltip kbd {
+.wc-tooltip .wc-keys {
   margin-left: 8px;
-  font-size: 11px;
-  white-space: nowrap;
+}
+.wc-keys {
+  display: inline-flex;
+  flex: none;
+  gap: 8px;
+  vertical-align: middle;
+}
+.wc-keys > span {
+  display: inline-flex;
+  gap: 4px;
+}
+.wc-key-field {
+  position: relative;
+  display: block;
+}
+.wc-key-field > .wc-keys {
+  position: absolute;
+  inset: 0 auto 0 8px;
+  align-items: center;
+  pointer-events: none;
+}
+/* The badges are drawn over the same shortcut as text. */
+.workbench .wc-key-field > .wc-field:not(:last-child) {
+  color: transparent;
 }
 /* W Code desktop's threadGit.css checkbox: the tick is drawn, so it stays centered. */
 .wc-check {
@@ -365,10 +387,23 @@ textarea.wc-field {
   cursor: default;
   overflow-wrap: anywhere;
 }
+.wc-options-list .wc-option-heading,
+.wc-options-list .wc-option-detail {
+  color: var(--muted);
+  font-size: 12px;
+}
+.wc-options-list .wc-option-heading {
+  padding: 6px 8px;
+}
+.wc-options-list .wc-option-detail {
+  margin-left: auto;
+  padding-left: 12px;
+  font-variant-numeric: tabular-nums;
+}
 .wc-options-list > [data-active] {
   background: var(--active);
 }
-.workbench .wc-options-list > [role="option"] > :first-child {
+.workbench .wc-options-list > [role="option"] > :first-child:not(:only-child) {
   flex: none;
   width: 16px;
 }

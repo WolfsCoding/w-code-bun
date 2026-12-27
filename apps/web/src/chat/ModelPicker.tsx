@@ -7,7 +7,7 @@ import { heldAccess } from "@w-code/agents/providers";
 import { allowsProvider } from "@w-code/policy";
 import type { Thread } from "@w-code/contracts";
 import { AccountInitial } from "../agents/AccountInitial";
-import { useAccounts } from "../agents/accounts";
+import { useProjectAccounts } from "../agents/accounts";
 import { notAllowed, usePolicy } from "../policy/Managed";
 import { AgentOptions } from "./AgentOptions";
 import { Logo, Permissions } from "./Controls";
@@ -58,7 +58,7 @@ export function ModelPicker(props: {
   const { t, patch } = props;
   const policy = usePolicy();
   // An account that is off is only listed while a thread still uses it.
-  const accounts = useAccounts().filter((account) => account.enabled || account.id === accountId(t));
+  const accounts = useProjectAccounts().filter((account) => account.enabled || account.id === accountId(t));
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);

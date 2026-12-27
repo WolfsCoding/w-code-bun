@@ -117,7 +117,8 @@ export function taskTools(deps: Deps): AgentTool[] {
     return task;
   }
   /** Whether the runs of a task work in the caller's own checkout. */
-  async function effect(task: Pick<TaskSettings, "project" | "thread">, caller: Caller) {
+  async function effect(task: Pick<TaskSettings, "project" | "thread" | "start">, caller: Caller) {
+    if (!task.thread && task.start) return "outside" as const;
     const root = task.thread
       ? deps.rootOf(await at.find(task.thread))
       : at.project(task.project, caller).root;
@@ -156,6 +157,15 @@ export function taskTools(deps: Deps): AgentTool[] {
     const { retries, fresh, start, gate, steps }: Partial<TaskSettings> = before ?? {};
     return {
       ...{ retries, fresh, gate, steps, start: continueThread ? undefined : start },
+      createdFrom: before ? before.createdFrom : caller.thread,
+      sendMode: before?.sendMode,
+      ...(before &&
+        provider === before.provider &&
+        (args.model ?? before.model) === before.model && {
+          effort: before.effort,
+          speed: before.speed,
+          ultracode: before.ultracode,
+        }),
       name: args.name?.trim() || before?.name || prompt.trim().split("\n")[0].slice(0, 60),
       project: at.project(project, caller).id,
       prompt,

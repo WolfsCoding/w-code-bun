@@ -744,12 +744,9 @@
 .tb-menu button > svg {
   margin-left: auto;
 }
-.tb-menu button[data-shortcut]::after {
-  content: attr(data-shortcut);
+.tb-menu button .wc-keys {
   margin-left: auto;
   padding-left: 12px;
-  color: var(--muted);
-  font-size: 11px;
 }
 /* Sizes follow T3 Code's project scope menu and its "New thread in..." palette view. */
 .tb-scope-pair {
@@ -890,10 +887,8 @@
 .tb-pick-list > [role="option"] > .tb-pick-action + .tb-pick-action {
   margin-left: -6px;
 }
-.tb-pick-list kbd {
-  flex: none;
-  color: var(--muted);
-  line-height: 24px;
+.tb-pick-list .wc-keys {
+  margin-top: 2px;
 }
 .wc-popover.tb-thread-picker {
   width: min(352px, 100vw - 8px);
@@ -945,19 +940,6 @@
   align-items: center;
   gap: 4px;
 }
-.tb-pick-footer kbd {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 4px;
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--fg) 8%, transparent);
-  color: var(--fg);
-  font-size: 12px;
-  font-weight: 500;
-}
 .workbench .tb-pick-footer svg.lunicon {
   width: 12px;
   height: 12px;
@@ -984,4 +966,9 @@
   to {
     transform: rotate(360deg);
   }
+}
+
+.tb-group[data-color] {
+  border-radius: 9px;
+  background: color-mix(in srgb, light-dark(var(--pj-light), var(--pj-dark)) 10%, transparent);
 }

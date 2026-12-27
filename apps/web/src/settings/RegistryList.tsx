@@ -11,12 +11,13 @@ import { SearchField } from "../ui/TextField";
 import "./registry.css";
 
 type Props = {
+  onAgents?: (agents: RegistryAgent[]) => void;
   choose: (agent: RegistryAgent) => void;
   /** Opens the form for a program that is already installed, or for the ID of an agent. */
   manual: (kind: "command" | "agentId") => void;
 };
 /** Finds agents in the ACP Registry, after T3 Code's AcpRegistrySearchStep. */
-export function RegistryList({ choose, manual }: Props) {
+export function RegistryList({ choose, manual, onAgents }: Props) {
   const [agents, setAgents] = useState<RegistryAgent[]>();
   const [query, setQuery] = useState("");
   const [failure, setFailure] = useState("");
@@ -54,6 +55,9 @@ export function RegistryList({ choose, manual }: Props) {
       live.current = false;
     };
   }, []);
+  useEffect(() => {
+    if (agents) onAgents?.(agents);
+  }, [agents, onAgents]);
   const shown = agents && searchRegistry(agents, query);
   return (
     <section className="registry" aria-label={t("ACP Registry")}>

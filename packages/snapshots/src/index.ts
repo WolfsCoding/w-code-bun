@@ -97,7 +97,11 @@ export function taken(bindings: Bindings, key: string) {
   const normal = normalKey(key);
   if (!normal || Object.hasOwn(keyPairs, key)) return [];
   return commandIds
-    .filter((id) => rulesOf(bindings, id).some((rule) => normalKey(rule.key)?.split(" ")[0] === normal))
+    .filter((id) =>
+      rulesOf(bindings, id).some(
+        (rule) => rule.when !== "false" && normalKey(rule.key)?.split(" ")[0] === normal,
+      ),
+    )
     .map((id) => commands[id].title);
 }
 

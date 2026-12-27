@@ -10,16 +10,18 @@ import { approvals } from "./agents/approvals";
 import { lastLists } from "./projects/lastLists";
 import { createConnect, type WindowDirectory } from "@w-code/connect";
 import { existsSync, realpathSync, statSync } from "node:fs";
-import { stat } from "node:fs/promises";
+import { rm, stat } from "node:fs/promises";
 import { basename, dirname, join, resolve, isAbsolute } from "node:path";
 import { Workspace } from "@w-code/workspace";
 import { Git } from "@w-code/workspace/git";
+import { largeTurnDiff } from "@w-code/workspace/textPatch";
 import { runWorkspace } from "@w-code/workspace/effects";
 import { WorktreeRemovalService } from "@w-code/workspace/worktreeRemoval";
 import { checkedOutBranch } from "@w-code/workspace/branch";
 import {
   Worktrees,
   fetchRemote,
+  fastForwardDefault,
   git,
   resolveWorktree,
   worktreeBranches,
@@ -44,8 +46,9 @@ import { ChromiumLauncherLive } from "@w-code/browser/chromium";
 import { localServers } from "@w-code/browser/servers";
 import { presetSize, webAddress } from "@w-code/browser/types";
 import { keepAwake } from "./system/awake";
+import { keybindingsFile } from "./system/keybindings";
 import { PreviewProbe, PreviewProbeLive, waitForPreview } from "./pages/preview";
-import { resolvePreferences } from "@w-code/preferences";
+import { resolvePreferences, serverLabs, worktreeRules, type Preferences } from "@w-code/preferences";
 import { existingFolder } from "./projects/projects";
 import { scratchFolders } from "./projects/scratchFolders";
 import {
@@ -68,11 +71,11 @@ import {
   findRepository,
   github,
   originRepository,
-  publishRepository,
   sourceControl,
 } from "@w-code/github";
 import { signedUpload } from "@w-code/github/media";
 import { githubChoices, githubHosts } from "@w-code/github/accounts";
+import { writerSettings } from "./texts/texts";
 import { githubPulls } from "@w-code/pulls";
 import { publishState } from "@w-code/workspace/publish";
 import {
@@ -91,6 +94,7 @@ import {
 } from "@w-code/agents";
 import { allStopped, stopAtOnce } from "@w-code/agents/process";
 import type { ToolCall } from "@w-code/agents/toolCalls";
+import { manageAcp } from "@w-code/agents/acp";
 import { accountId, type AccountRef } from "@w-code/agents/accounts";
 import { cachedLimits, isLimitProvider, type ProviderLimits } from "@w-code/agents/limits";
 import { accountLimits, accountReset, accountStore } from "./agents/accounts";
@@ -115,7 +119,7 @@ import {
 import { readStatus } from "@w-code/agents/status";
 import { textApis } from "./texts/textApis";
 import { TextWriter, textWriterLayer } from "./texts/texts";
-import { allowsAccess, allowsProvider, refusal, type Policy } from "@w-code/policy";
+import { allowsAccess, allowsProvider, isDecided, refusal, type Policy } from "@w-code/policy";
 import type { Updater } from "@w-code/update";
 import { linkOf, type PullPage } from "@w-code/pulls/model";
 import { pullGuides } from "./texts/guides";
@@ -123,16 +127,18 @@ import { SessionLogs, sessionLogsLayer } from "./usage/sessionLogs";
 import { logFolders, type LogFolders } from "@w-code/agents/sessionLogs";
 import { limitSources } from "./usage/limitSources";
 import { openDiagnostics } from "./system/diagnostics";
+import { telemetry } from "./system/telemetry";
 import { endProcess } from "./system/processes";
 import type { Machine } from "./system/resources";
 import { storage } from "./system/storage";
-import { describeError } from "@w-code/diagnostics";
+import { checkedProblem, describeError } from "@w-code/diagnostics";
 import { mcpStore, noSecrets, type McpSecrets } from "./mcp/mcp";
 import { mcpRelay, relayPath } from "./mcp/relay";
 import type { AgentConfigs } from "./agents/agentConfigs";
 import { findServers } from "./mcp/mcpImport";
 import { skillPublicError, skillStore } from "./agents/skills";
 import { forges as forgeStore, type ForgeOptions } from "@w-code/forges";
+import { publish } from "@w-code/forges/publish";
 import { parseRemote } from "@w-code/forges/remote";
 import { threadBusy } from "@w-code/tasks";
 import { issueSource, pullSource } from "./tasks/opened";
@@ -157,14 +163,21 @@ import {
 } from "./agents/background";
 import type { Outcome } from "./agents/delegatedTasks";
 import { WorktreesAhead } from "./projects/worktreeAhead";
-import { within, WorktreeCleanup } from "./projects/worktreeCleanup";
+import { maintenanceKeys } from "@w-code/preferences/background";
+import { hostPower } from "./system/power";
+import { claudeCompactions } from "./agents/compaction";
+import { maintenance } from "./system/maintenance";
+import { agentFeedback } from "./agents/feedback";
+import { enabled as worktreeRulesEnabled, within, WorktreeCleanup } from "./projects/worktreeCleanup";
 import { isRunAccess, savedAccess } from "@w-code/agents/access";
 import { createDevices, type Devices } from "@w-code/devices/host";
+import { deviceSources } from "./deviceSources";
 import { deviceTools } from "@w-code/devices/tools";
 import { themeTools } from "./agents/themeTools";
 import type {
   ActiveTurn,
   AddedProject,
+  Methods,
   AgentStatus,
   Job,
   Project,
@@ -204,6 +217,7 @@ import {
   type HostCalls,
 } from "./host/dispatch";
 import { triagePrompt } from "@w-code/contracts/triage";
+import { archiveMethods } from "./threads/archive";
 import { StateSync } from "./threads/sync";
 import { ProjectStore } from "./projects/projects";
 import { originalError } from "./threads/threadEffects";
@@ -211,6 +225,7 @@ import { syncResult } from "./threads/persistence";
 import { threadEdits } from "./threads/threadEdits";
 import { changeThread } from "./threads/changeThread";
 import { threadCommands, type Sender } from "./threads/threadCommands";
+import { routing, linkTool, linkedThread } from "./host/environments";
 import { threadMoves } from "@w-code/remote/move";
 import { RemoteAccess, type RemoteOptions } from "@w-code/remote";
 import { HostRelay } from "@w-code/remote/viaRelay";
@@ -220,6 +235,7 @@ import { announceHost } from "@w-code/remote/control";
 import { protocolHeader, socketToken, type SocketData } from "@w-code/remote/gateway";
 
 export type HostOptions = {
+  localEnvironment?: (enabled: boolean, wsl?: string) => void;
   connect?: {
     directory?: WindowDirectory;
     ports?: string;
@@ -270,6 +286,7 @@ export type HostOptions = {
   setBadge?: (count: number, png?: Uint8Array) => void;
   /** Installs new versions of the app. Without it the app never looks for one. */
   updates?: Updater;
+  cliCommand?: (action: Parameters<Methods["cliCommand"]>[0]) => Promise<ReturnType<Methods["cliCommand"]>>;
   /** What the administrator of this computer decided. The shell reads it before it starts a host. */
   policy?: Policy;
   /** Asks the CLIs whether they are signed in. A host with its own `run` asks none unless it passes this. */
@@ -398,6 +415,7 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
   const { db, assets } = yield* HostProfile;
   const { setup, store, configs, preferences, themes, ledger, frames } = yield* HostStores;
   const { policy } = options;
+  const updates = policy?.limits.updates === false ? undefined : options.updates;
   const allows = (provider: Thread["provider"]) => allowsProvider(policy, provider);
   let stopping: Promise<void> | undefined;
   function requireOpen() {
@@ -472,12 +490,13 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
     (agent) => installedAgent(agentsFolder, agent),
   );
   // Each read starts the CLIs. A minute covers the app start, the dialog and its tabs.
-  const limits = cachedLimits(
+  const makeLimits = () => cachedLimits(
     () =>
       options.limits?.(limitsStop.signal) ??
       (options.run ? Promise.resolve([]) : accountLimits(accounts, limitsStop.signal)),
     60000,
   );
+  let limits = makeLimits();
   const noReset = async () => {
     throw Error("This window cannot use a reset.");
   };
@@ -575,6 +594,7 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
   const clis =
     builtin && !options.run
       ? cliTools({
+          updateChecks: () => resolvePreferences(preferences.read(),"device").providerUpdateChecks,
           accounts,
           registry,
           source: options.cliSource,
@@ -599,9 +619,9 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
     if (!forgeAccess) throw Error("Services besides GitHub require the built-in workbench.");
     return forgeAccess;
   }
-  const githubAccounts = githubChoices(db);
+  const githubAccounts = githubChoices(db, builtin ? options.forges : undefined);
   /** The service that hosts this checkout's origin. */
-  const pullProvider = async (root: string) => (await forgeAccess?.pulls(root)) ?? githubPulls(root);
+  const pullProvider = async (root: string) => (await forgeAccess?.pulls(root)) ?? githubPulls(root, resolvePreferences(preferences.read(homeOf(root))).removeAgentCreditsOnMerge);
   const issueProvider = async (root: string, scope?: IssueScope) =>
     (await forgeAccess?.issues(root, scope)) ?? githubIssues(await github(root));
   function skillFiles() {
@@ -621,6 +641,9 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
     if (!quotas) throw Error("Quota sources require the built-in workbench.");
     return quotas;
   }
+  const feedback = builtin ? agentFeedback(db, () => resolvePreferences(preferences.read(), "device").agentFeedback) : undefined;
+  const metrics = telemetry(() => resolvePreferences(preferences.read(), "device").telemetryTier);
+  yield* onClose(metrics.reset);
   const health =
     options.frontend === undefined
       ? yield* openDiagnostics(options.database, {
@@ -917,7 +940,19 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
     createDevices({
       log: join(dirname(options.database), "emulator.log"),
       scrcpy: join(assets, "scrcpy-server"),
+      manageTools: true,
     });
+  const sourceMethods = deviceSources(
+    db,
+    devices,
+    options.mcpSecrets ?? noSecrets,
+    (token) => vault.reveal(token),
+    (id) => {
+      const thread = sync ? savedThread(id) : store.read().threads.find((item) => item.id === id);
+      return thread && rootOf(thread);
+    },
+    () => !builtin || isDecided(policy, "deviceMachines"),
+  );
   yield* onClose(() => devices.close());
   yield* onClose(() => options.snapShots?.close());
   function configureCapture() {
@@ -994,7 +1029,18 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
             defaults() {
               const settings = resolvePreferences(preferences.read(), "device");
               const { browserSize, browserZoom, browserScheme: scheme } = settings;
-              return { viewport: presetSize(browserSize), zoom: browserZoom / 100, scheme };
+              return {
+                viewport: presetSize(browserSize),
+                zoom: browserZoom / 100,
+                scheme,
+                profile: settings.browserDefaultProfile,
+              };
+            },
+            profileRemoved(id) {
+              if (!isDecided(policy, "browserDefaultProfile") && preferences.read().device.browserDefaultProfile === id) {
+                preferences.update("device", { browserDefaultProfile: null });
+                changed();
+              }
             },
             reveal: options.revealEntry,
           }).pipe(Layer.provide(ChromiumLauncherLive)),
@@ -1021,7 +1067,14 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
     if (sync) syncResult(sync.changed());
   };
   const savedThread = (id: string) => sync && syncResult(sync.thread(id));
+  const keybindings = options.frontend === undefined && options.database !== ":memory:"
+    ? keybindingsFile(options.database, preferences, changed) : undefined;
+  if (keybindings) {
+    yield* onClose(keybindings.close);
+    keybindings.start();
+  }
   const preferenceSnapshot = () => ({
+    keybindingsProblem: keybindings?.problem,
     device: preferences.read().device,
     projects: Object.fromEntries(
       store.list().map((project) => [project.id, preferences.read(project.root).project]),
@@ -1031,11 +1084,16 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
     ),
   });
   const settingsAt = (at: Checkout) => resolvePreferences(preferences.read(homeOf(at.root)));
+  const location = (settings: Preferences) =>
+    settings.worktreeFolder || resolve(dirname(options.database), "worktrees");
   /** What new worktrees of a checkout's project follow. */
+  const checkoutCache = resolve(dirname(options.database), ".w-code-checkout-cache");
   function worktreeSettings(at: Checkout, fromRemote?: boolean) {
     const settings = settingsAt(at);
     return {
       ...settings,
+      worktreeFolder: location(settings),
+      checkoutCache: settings.fastWorktreeCheckout ? checkoutCache : undefined,
       worktreeFromRemote: fromRemote ?? settings.worktreeFromRemote,
       sparsePatterns: configs.sparsePatterns(homeOf(at.root) ?? at.root),
     };
@@ -1045,6 +1103,7 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
     ? Context.get(
         yield* Layer.buildWithScope(
           WorktreeCleanup.layer(db, {
+            onResult: (report) => cleanup?.worktreeResult(report),
             clock: options.clock,
             find: store.find,
             open: store.open,
@@ -1090,6 +1149,17 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
     if (!created) throw Error("Worktrees require the built-in workbench.");
     return created;
   }
+  const cleanup: ReturnType<typeof maintenance> | undefined = builtin ? maintenance({
+    db,
+    database: options.database,
+    browser: options.browser,
+    recording: path => !!browser?.recording(path),
+    settings: () => resolvePreferences(preferences.read(), "device"),
+    worktreesEnabled: () => !!created && (worktreeRulesEnabled(resolvePreferences(preferences.read())) ||
+      store.list().some(({root}) => worktreeRulesEnabled(resolvePreferences(preferences.read(root))))),
+    worktrees: () => runRequest(createdWorktrees().run()),
+  }) : undefined;
+  yield* onClose(() => cleanup?.close());
   const scoped = {
     issueList(at, filters, after, scope) {
       return Effect.gen(function* () {
@@ -1111,6 +1181,8 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
     turns: (at, thread) => at.journalEffects.turns(thread),
     turnEvents: (at, thread, turn, after) => at.journalEffects.turnEvents(thread, turn, after),
     turnChanges: (at, thread, turn) => at.journalEffects.turnChanges(thread, turn),
+    largeTurnDiff: (at, thread, turn) =>
+      Effect.map(at.journalEffects.turnChanges(thread, turn), largeTurnDiff),
     turnPatches: (at, thread, turn) => at.journalEffects.turnPatches(thread, turn),
     previewCheckpoint(at, ...args) {
       at.validate();
@@ -1146,7 +1218,9 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
         };
         if (options.commands) return yield* rpc(() => options.commands!(provider, scope));
         if (options.run) return [];
-        const launch = yield* rpc(() => accounts.launch({ provider, account }));
+        const ref = { provider, account };
+        const override = settingsAt(at).providerOverrides[accountId(ref)];
+        const launch = yield* rpc(() => accounts.launch(ref, override));
         return yield* rpc(() => agentCommands(provider, scope, launch));
       });
     },
@@ -1336,7 +1410,7 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
     generateBranchName(at, { thread, provider, account, message }) {
       return Effect.gen(function* () {
         if (typeof message !== "string" || !message.trim()) throw Error("Nothing to name it after");
-        const settings = settingsAt(at);
+        const settings = writerSettings(settingsAt(at));
         const { branchNaming: naming, branchInstructions, branchPrefix } = settings;
         const { branch } = yield* texts.write({
           ...{ kind: "branch", thread, provider, account, settings },
@@ -1367,7 +1441,7 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
     },
     generateCommitMessage(at, thread, provider, account) {
       return Effect.gen(function* () {
-        const settings = settingsAt(at);
+        const settings = writerSettings(settingsAt(at));
         const style = settings.commitStyle;
         let skipped: string[] = [];
         const answer = yield* texts.write({
@@ -1402,7 +1476,7 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
     cancelCommitMessage: (_, thread) => texts.cancel("commit", thread),
     generatePullText(at, thread, provider, base, account) {
       return Effect.gen(function* () {
-        const settings = settingsAt(at);
+        const settings = writerSettings(settingsAt(at));
         let skipped: string[] = [];
         const answer = yield* texts.write({
           kind: "pull",
@@ -1414,7 +1488,18 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
             const changes = await at.workspace.branchChanges(base, PATCH_LIMIT);
             skipped = changes.skipped;
             if (!changes.commits.length) throw Error("There are no commits to describe.");
-            return pullPrompt({ ...changes, base, instructions: settings.pullInstructions });
+            return pullPrompt({
+              ...changes,
+              base,
+              template: settings.followChangeRequestTemplates ? changes.template : undefined,
+              instructions:
+                settings.commitStyle === "custom"
+                  ? settings.commitInstructions || settings.pullInstructions
+                  : settings.pullInstructions ||
+                    (settings.commitStyle === "conventional"
+                      ? "Use a Conventional Commit prefix and keep the title and description short."
+                      : "Follow the repository's writing conventions as shown in the commits."),
+            });
           },
           keys: ["title", "body"],
         });
@@ -1524,20 +1609,24 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
         return true;
       });
     },
-    publishRepository(at, name, visibility) {
+    publishRepository(at, name, visibility, account = "github") {
       return Effect.gen(function* () {
         requireBuiltin();
         if (typeof name !== "string") throw Error("Enter the repository as owner/name.");
         if ((yield* rpc(() => publishState(at.root))).origin)
           throw Error("This repository has a remote named origin already.");
-        return yield* rpc(() => publishRepository(at.root, name.trim(), visibility));
+        return yield* rpc(() =>
+          publish(at.root, name.trim(), visibility, account, forges().accounts, options.forges?.origin),
+        );
       });
     },
     pullDraft: async (at, base) => (await pullProvider(at.root)).draft(at.workspace, base),
     createPull: async (at, input) => (await pullProvider(at.root)).create(at.workspace, input),
-    fetchRemote(at) {
+    fetchRemote(at, allowAutoPull) {
       return Effect.gen(function* () {
         yield* rpc(() => fetchRemote(at.root));
+        if (allowAutoPull === true && builtin && settingsAt(at).defaultAutoPull)
+          yield* rpc(() => fastForwardDefault(at.root, () => working(at.root)));
         return yield* at.workspace.checkout.status();
       });
     },
@@ -1592,7 +1681,13 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
     if (!project || project.archived) throw Error("Unknown project");
     return project.root;
   }
+  const labs = () => resolvePreferences(preferences.read(), "device");
+  const compactions = claudeCompactions();
+  yield* onClose(() => compactions.close());
+  const guestLinksEnabled = () => policy?.limits.connect !== false && labs().guestSharingEnabled;
   const tasks = scheduledTasks(db, {
+    workflows: labs(),
+    workflowFolder: resolve(dirname(options.database), "workflows"),
     frontend: options.frontend,
     clock: options.clock,
     projects: store.list,
@@ -1621,6 +1716,7 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
       };
     },
     busy: (thread) => jobs.has(thread),
+    steer: (thread, prompt) => methods.steer(thread, { text: prompt, prompt }),
     stop: stopThread,
     goesOn: (thread) => !!cutShort([thread])?.length,
     secrets: options.mcpSecrets ?? noSecrets,
@@ -1693,11 +1789,28 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
     running: (thread: string) => jobs.has(thread),
     edits,
   };
+  const environments = {
+    projects:store.open,
+    origin:(root:string)=>git(root,"remote","get-url","origin"),
+    machines:()=>policy?.limits.connect===false?[]:remote?.listed()??[],
+    local:()=>remote?.preferences("")??{},
+    ask:(id:string,method:string,args:unknown[])=>{
+      if(!remote) throw Error("Other machines are unavailable.");
+      return runRemote(remote.askMachine(id,method,args));
+    }
+  };
   const agents = agentApp(
     db,
     {
       ...forThreads,
       ownFolder,
+      async groupForChild(id) {
+        if (!labs().threadGroupsEnabled) return;
+        const parent = await edits.edit(id, (thread) => thread.group ? {} : {
+          group: { id: crypto.randomUUID(), name: thread.title.trim().slice(0, 80) || "Threads" },
+        });
+        return parent.group;
+      },
       run,
       rootOf,
       secrets: secrets.values,
@@ -1708,15 +1821,26 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
       workspace: async (root) => (await checkout(root)).workspace,
       pulls: pullProvider,
       issues: issueProvider,
+      issueBindings: root => resolvePreferences(preferences.read()).issueBindings[owner(root) ?? ""] ?? [],
     },
     [
       ...themeTools({ ...preferences, changed }),
       agentTool(htmlRender(frames)),
+      linkTool(environments,turn=>!!agents.senderOf(turn)?.startsWith("Linked environment · ")),
       waitTool(left),
-      ...(browser ? browserAgentTools(browser) : []),
-      ...deviceTools(devices),
+      ...(browser
+        ? browserAgentTools(browser, (project) =>
+            resolvePreferences(preferences.read(store.find(project ?? "")?.root)).agentBrowser,
+          )
+        : []),
+      ...deviceTools(
+        devices,
+        (project) =>
+          resolvePreferences(preferences.read(store.find(project ?? "")?.root)).agentDevices,
+      ),
       ...pullTools({ ...forTools, pulls: pullProvider }),
       ...threadTools({
+        groupsEnabled: () => labs().threadGroupsEnabled,
         ...forTools,
         scope,
         providers: found,
@@ -1728,6 +1852,7 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
         },
       }),
       ...taskTools({ ...forTools, providers: found, tasks: tasks.methods }),
+      ...(feedback ? [feedback.tool] : []),
       ...appTools({
         edits,
         issues: issueProvider,
@@ -1749,6 +1874,7 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
     threadCommands(
       {
         ...forThreads,
+        limits,
         projects: store.list,
         start: agents.start,
         steer: agents.steer,
@@ -1775,20 +1901,201 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
     rootOf,
     scratch: async () => (await methods.openScratch()).project,
     ownFolder,
-    worktreeOptions: (project) => resolvePreferences(preferences.read(project.root)),
+    worktreeOptions: (project) => {
+      const settings = resolvePreferences(preferences.read(project.root));
+      return { ...settings, worktreeFolder: location(settings) };
+    },
     async ask(...request) {
       if (!remote) throw Error("Other machines are unavailable in this window.");
       return runRemote(remote.askMachine(...request));
     },
     label: (machine) => remote!.machineLabel(machine),
   });
+  // The thread's folder can be gone, so this never opens the checkout.
+  function forgetThread(root: string, id: string, retained: Thread[] = []) {
+    if (typeof root !== "string" || typeof id !== "string") throw Error("Unknown workspace");
+    if (jobs.has(id)) throw Error("Stop this thread before deleting it.");
+    left.close(id);
+    texts.cancel("title", id);
+    forgetTurns(db, store.scope(root), id);
+    frames.forget(id, [...store.read().threads.filter((thread) => thread.id !== id), ...retained]);
+    store.forgetSteps(id, retained);
+    tasks.forget(id);
+    agents.forget(id);
+    remembered.forget(id);
+    browser?.forget(id);
+    void devices.closeDevice(id);
+    endKept(id);
+  }
   const methods = {
     ...tasks.methods,
+    async taskWebhook(id, replace) {
+      const hook = await tasks.methods.taskWebhook(id, replace);
+      const url = remote?.webhookUrl(hook.url);
+      return url
+        ? {
+            url,
+            note: "The relay can read this webhook. It keeps requests in memory for up to 24 hours.",
+          }
+        : hook;
+    },
+    async taskIndex(): Promise<import("@w-code/contracts").TaskIndex> {
+      const list = await tasks.methods.tasks();
+      const projects = store
+        .list()
+        .map(({ id, root, name, pinned, archived }) => ({ id, root, name, pinned, archived }));
+      const threads = [...store.read().threads, ...tasks.unsaved(store.open())]
+        .filter((t) => t.messages.length || t.scheduled)
+        .map(
+          ({
+            id,
+            title,
+            updated,
+            project,
+            provider,
+            account,
+            model,
+            access,
+            effort,
+            speed,
+            ultracode,
+            side,
+            archivedAt,
+          }) => ({
+            id,
+            title,
+            updated,
+            project,
+            provider,
+            account,
+            model,
+            access,
+            effort,
+            speed,
+            ultracode,
+            side,
+            archivedAt,
+          }),
+        );
+      const writable = !this.device?.scopes || this.device.scopes.includes("settings");
+      const entries = writable
+        ? shownAccounts().map((entry) => ({ ...entry, binary: "", args: [], env: [], home: "" }))
+        : [];
+      return { list, projects, threads, writable, accounts: entries, policy };
+    },
+    async linkedTask(machine, method, args): Promise<unknown> {
+      if (this.device || !remote || policy?.limits.connect === false)
+        throw Error("Linked tasks are unavailable.");
+      const target = environments.machines().find((item) => item.id === machine);
+      if (!target?.link || target.link === "off" || target.disabled)
+        throw Error("Link this environment before viewing its scheduled tasks.");
+      if (method !== "taskIndex") {
+        if (target.link !== "full") throw Error("This environment is read-only for scheduled tasks.");
+        if (
+          ![
+            "runTask",
+            "saveTask",
+            "stopTask",
+            "removeTask",
+            "pauseTasks",
+            "taskWebhook",
+            "webhookDeliveries",
+            "webhookDelivery",
+            "worktreeStart",
+            "models",
+          ].includes(method)
+        )
+          throw Error("Unknown scheduled task operation.");
+      }
+      if (!Array.isArray(args)) throw Error("Invalid task request.");
+      const result = await environments.ask(machine, method, args);
+      if (method === "taskIndex" && target.link !== "full")
+        return { ...(result as import("@w-code/contracts").TaskIndex), writable: false, accounts: [] };
+      return result;
+    },
+    async linkedDevice(machine, method, args): Promise<unknown> {
+      if (this.device || !remote || policy?.limits.connect === false)
+        throw Error("Linked devices are unavailable.");
+      const target = environments.machines().find((item) => item.id === machine);
+      if (!target?.link || target.link === "off" || target.disabled)
+        throw Error("Link this environment before viewing its devices.");
+      if (
+        !Array.isArray(args) ||
+        ![
+          "deviceSettings",
+          "deviceSources",
+          "checkDeviceMachine",
+          "checkDeviceSource",
+          "saveDeviceSource",
+          "removeDeviceSource",
+          "refreshDevices",
+          "deviceVersions",
+        ].includes(method)
+      )
+        throw Error("Unknown device settings operation.");
+      if (
+        target.link !== "full" &&
+        !(["deviceSources", "deviceSettings", "deviceVersions"].includes(method) && !args.length)
+      )
+        throw Error("This environment is read-only.");
+      return environments.ask(machine, method, args);
+    },
+    async deviceSettings(patch, project, reset) {
+      const keys = ["devices", "agentDevices", "deviceMachines"] as const;
+      if (patch) {
+        if (
+          !builtin ||
+          typeof patch !== "object" ||
+          Object.keys(patch).some(
+            (k) => !keys.some((key) => key === k) || (project && k !== "agentDevices"),
+          )
+        )
+          throw Error("Invalid device settings.");
+        const root = project ? store.find(project)?.root : undefined;
+        if (project && !root) throw Error("Unknown project.");
+        preferences.update(
+          root ? "project" : "device",
+          root && reset ? { agentDevices: null } : patch,
+          root,
+        );
+        configureCapture();
+      }
+      const {
+        devices: enabled,
+        agentDevices,
+        deviceMachines,
+      } = resolvePreferences(preferences.read(), "device");
+      const state = devices.state();
+      return {
+        settings: { devices: enabled, agentDevices, deviceMachines },
+        state: { ...state, devices: [], open: {} },
+        sources: await sourceMethods.deviceSources(),
+        locked: keys.filter((key) => isDecided(policy, key)),
+        projects: store.list().map(({ id, name, root }) => ({
+          id,
+          name,
+          agentDevices: preferences.read(root).project.agentDevices,
+        })),
+      };
+    },
     ...devices.methods,
+    ...sourceMethods,
     ...moves.methods,
     sync() {
       if (!sync || !this.page) throw Error("This page cannot follow others.");
       return sync.changes(this.page);
+    },
+    sharing(action, machine) {
+      if (!remote) throw Error("Remote access is unavailable in this window.");
+      if (machine !== undefined) {
+        if (this.device) throw Error("Only this computer can contact its other machines.");
+        return remoteRequest(
+          remote
+            .askMachine(machine, "sharing", [action])
+            .pipe(Effect.map((reply) => reply as import("@w-code/remote/types").AccessReply)),
+        );
+      }
+      return remoteRequest(remote.access(action, this.device));
     },
     access(action) {
       if (!remote) throw Error("Remote access is unavailable in this window.");
@@ -1807,6 +2114,88 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
       if (action?.type === "turn" && action.on && policy?.limits.connect === false)
         throw Error(policy.organization + " does not allow connections to W Code.");
       return remoteRequest(remote.outside(action));
+    },
+    linkedThreads(id, machine) {
+      if (!remote || policy?.limits.connect === false) throw Error("Linked threads are unavailable.");
+      if (machine !== undefined) {
+        if (this.device) throw Error("Only this computer can contact its other machines.");
+        const target = environments.machines().find((item) => item.id === machine);
+        if (!target?.link || target.link === "off" || target.disabled)
+          throw Error("Link this environment before opening its threads.");
+        return remoteRequest(
+          remote
+            .askMachine(machine, "linkedThreads", [id ?? null])
+            .pipe(Effect.map((reply) => reply as import("@w-code/contracts").LinkedThread[])),
+        );
+      }
+      if (
+        this.device?.kind !== "machine" ||
+        (this.device.scopes && !this.device.scopes.includes("threads"))
+      )
+        throw Error("This device cannot read threads.");
+      if (id == null)
+        return store
+          .read()
+          .threads.filter((thread) => !thread.archivedAt && !thread.side && thread.messages.length)
+          .sort((a, b) => b.updated - a.updated)
+          .map(({ id, title, updated }) => ({ id, title, updated }));
+      const saved = savedThread(id);
+      if (!saved || saved.archivedAt || saved.side) return [];
+      const journal = checkouts.get(rootOf(saved) ?? "")?.journal;
+      const thread = journal?.recover([saved], saved).find((item) => item.id === id) ?? saved;
+      return [
+        {
+          id,
+          title: thread.title,
+          updated: thread.updated,
+          running: jobs.has(id),
+          messages: thread.messages.map(({ role, text }) => ({ role, text })),
+        },
+      ];
+    },
+    ...routing(environments),
+    async peerLinks(source, change) {
+      if (!remote || policy?.limits.connect === false)
+        throw Error("Linked environments are unavailable.");
+      if (source) {
+        if (this.device) throw Error("A link stops at one machine.");
+        return (await environments.ask(source, "peerLinks", [
+          null,
+          change,
+        ])) as import("@w-code/remote/types").Peer[];
+      }
+      // This method is deliberately absent from the restricted-client allowlist.
+      // No new address or credential may be supplied by another machine.
+      if (this.device?.kind !== "machine" || !this.device.scopes?.includes("manageAccess"))
+        throw Error("Only a machine paired with full administration can manage links.");
+      if (change) {
+        const { id, access } = change;
+        if (!id || !access || !remote.listed().some((m) => m.id === id && !m.disabled))
+          throw Error("Pair that environment on this machine first.");
+        await runRemote(remote.machines({ type: "settings", id, patch: { link: access } }));
+      }
+      return remote
+        .listed()
+        .filter((m) => !m.disabled)
+        .map(({ id, label, connected, link }) => ({ id, label, connected, access: link ?? "off" }));
+    },
+    linkedThread(request): Promise<unknown> {
+      if (policy?.limits.connect === false) throw Error("Linked environments are unavailable.");
+      return linkedThread(request, this.device, store.open(), threadsFor);
+    },
+    localEnvironment(enabled, wsl) {
+      if (!options.localEnvironment || typeof enabled !== "boolean")
+        throw Error("The desktop app manages this setting.");
+      if (
+        wsl !== undefined &&
+        (enabled ||
+          !remote
+            ?.listed()
+            .some((item) => item.id === wsl && item.kind === "wsl" && item.connected && !item.disabled))
+      )
+        throw Error("Connect the WSL environment before restarting.");
+      options.localEnvironment(enabled, wsl);
+      return true;
     },
     machines(action) {
       if (!remote) throw Error("Other machines are unavailable in this window.");
@@ -1864,7 +2253,31 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
         const [scope, patch, id] = args;
         const project = id === undefined ? undefined : store.find(id);
         if (id !== undefined && !project) throw Error("Unknown project");
-        preferences.update(scope, patch, project?.root);
+        const changesTelemetry = patch && Object.hasOwn(patch, "telemetryTier");
+        if (changesTelemetry && (this.device || metrics.config.locked))
+          throw Error("Telemetry is locked on this device.");
+        if (patch?.guestSharingEnabled && policy?.limits.connect === false)
+          throw Error(policy.organization + " does not allow connections to W Code.");
+        const wasFast =
+          builtin &&
+          process.platform === "darwin" &&
+          patch &&
+          "fastWorktreeCheckout" in patch &&
+          labs().fastWorktreeCheckout;
+        preferences.update(scope, patch, project?.root, keybindings?.write);
+        if ("providerOverrides" in patch) catalog.clear();
+        if ("bindings" in patch) changed();
+        if ("worktreeCleanup" in patch || worktreeRules.some((key) => key in patch))
+          created?.requestSweep();
+        if (wasFast && !labs().fastWorktreeCheckout)
+          await rm(checkoutCache, { recursive: true, force: true });
+        if ("guestSharingEnabled" in patch && !guestLinksEnabled()) remote?.stopGuestLinks();
+        if ("backgroundCompactionEnabled" in patch && !labs().backgroundCompactionEnabled)
+          compactions.clear();
+        if ("workflowsEnabled" in patch || "workflowSkippedRunsKept" in patch)
+          tasks.configureWorkflows(labs());
+        if (changesTelemetry) metrics.reset();
+        if ("logsAfterDays" in patch || "browserArtifactsAfterDays" in patch) cleanup?.schedule();
         syncAwake();
         configureCapture();
       }
@@ -1872,7 +2285,21 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
     },
     searchThemes: themes.search,
     extensionThemes: themes.themes,
-    checkProviders: readyProviders,
+    async checkProviders(refresh) {
+      if (clis && (refresh === "background" || refresh === "manual")) {
+        if (refresh === "manual") await clis.refresh();
+        const prefs = resolvePreferences(preferences.read(), "device");
+        if (
+          refresh === "background" &&
+          prefs.providerUpdateChecks &&
+          prefs.autoUpdateProviders &&
+          prefs.providerCheckSeconds
+        )
+          await clis.maintain();
+        if (prefs.providerUpdateChecks) catalog.clear();
+      }
+      return readyProviders();
+    },
     async agentStatus() {
       if (!options.run || options.agentStatus) return (options.agentStatus ?? readStatus)(allows);
       return { codex: { installed: allows("codex") }, claude: { installed: allows("claude") } };
@@ -1882,15 +2309,30 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
       return !!setup;
     },
     async updateState() {
-      return options.updates?.state() ?? null;
+      return updates?.state() ?? null;
+    },
+    async cliCommand(action) {
+      if (!options.cliCommand) throw Error("The desktop command is unavailable.");
+      return options.cliCommand(action);
+    },
+    async updateTrack(track, confirm, reviewedVersion) {
+      if (!updates) throw Error("Updates are unavailable.");
+      if (track !== "stable" && track !== "nightly") throw Error("Unknown update track.");
+      if (track === "nightly" && policy?.limits.allowNightly === false)
+        throw Error("Nightly builds are disabled by policy.");
+      return updates.track(track, confirm === true, reviewedVersion);
     },
     async checkForUpdate() {
-      await options.updates?.check();
-      return options.updates?.state() ?? null;
+      await updates?.inspect();
+      return updates?.state() ?? null;
+    },
+    async downloadUpdate() {
+      await updates?.check();
+      return updates?.state() ?? null;
     },
     async installUpdate() {
-      await options.updates?.install();
-      return !!options.updates;
+      await updates?.install();
+      return !!updates;
     },
     accounts: async () => shownAccounts(),
     saveAccount(account) {
@@ -1899,6 +2341,7 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
         // The account store may write SQLite after the credential store returns.
         yield* Effect.uninterruptible(rpc(() => accounts.save(account)));
         requireOpen();
+        limits = makeLimits();
         if (account.id !== undefined) catalog.delete(account.id);
         return shownAccounts();
       });
@@ -1911,14 +2354,32 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
         for (const thread of (yield* store.effects.read()).threads)
           if (accountId(thread) === id) endKept(thread.id);
         if (registry) yield* FiberSet.run(requests, Effect.ignore(registry.prune.effect()));
+        limits = makeLimits();
         catalog.delete(id);
         return shownAccounts();
       });
     },
     registryAgents: () => registryAgents().list.effect().pipe(Effect.mapError(registryPublicError)),
-    addRegistryAgent(id) {
+    async manageAcp(account, projectId, action) {
+      registryAgents();
+      const entry = accounts.byId(account);
+      if (entry.provider !== "acp" || !entry.registry) throw Error("Choose an ACP Registry agent.");
+      const project = store.open().find(({ id }) => id === projectId);
+      if (!project && action.kind !== "probe" && action.kind !== "logout")
+        throw Error("Choose an open project.");
+      const mutating = ["delete", "set", "disable", "logout"].includes(action.kind);
+      if (mutating && inUse().some((job) => accountId(job.account) === account))
+        throw Error("Stop the agent's running threads first.");
+      const override =
+        project && resolvePreferences(preferences.read(project.root)).providerOverrides[account];
+      const launch = await accounts.launch({ provider: "acp", account }, override);
+      const result = await manageAcp(launch, project?.root, action, limitsStop.signal);
+      if (mutating) catalog.delete(account);
+      return result;
+    },
+    addRegistryAgent(id, requestedId) {
       return Effect.gen(function* () {
-        yield* registryAgents().add.effect(id).pipe(Effect.mapError(registryPublicError));
+        yield* registryAgents().add.effect(id, requestedId).pipe(Effect.mapError(registryPublicError));
         requireOpen();
         return shownAccounts();
       });
@@ -1954,6 +2415,18 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
     async readSessionLogs() {
       return readsLogs() ? logs!.read(1000) : { read: 0, total: 0, failed: 0, done: true };
     },
+    ...archiveMethods({
+      store,
+      changed,
+      machines: () => (policy?.limits.connect === false ? [] : environments.machines()),
+      ask: environments.ask,
+      running: (id) => jobs.has(id),
+      forget(thread, root, kept) {
+        for (const from of thread.moved?.from ?? []) forgetTurns(db, store.scope(from), thread.id);
+        forgetThread(root, thread.id, kept);
+      },
+      stopped: allStopped,
+    }),
     archivedThreads() {
       return Effect.gen(function* () {
         const archived = (yield* store.effects.list()).filter((project) => project.archived);
@@ -1968,6 +2441,8 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
       return Effect.gen(function* () {
         if (!isLimitProvider(provider) || !allows(provider)) throw Error("Invalid provider");
         if (option != null && typeof option !== "string") throw Error("Invalid reset");
+        if (!options.redeem && accounts.byId(account ?? provider).usageAccess === false)
+          throw Error("Show this account in Usage before using a reset.");
         const outcome = yield* rpc(() =>
           redeem(provider, option ?? undefined, limitsStop.signal, account ?? undefined),
         );
@@ -1987,6 +2462,83 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
     testTextApi: async (id) => textGenerators().test(id),
     removeTextApi: async (id) => textGenerators().remove(id),
     diagnostics: async () => ownHealth().read(),
+    async labsSettings(machine, patch): Promise<ReturnType<Methods["labsSettings"]>> {
+      if (machine != null) {
+        if (this.device || !remote || policy?.limits.connect === false)
+          throw Error("Linked Labs settings are unavailable.");
+        const target = environments.machines().find((item) => item.id === machine);
+        if (!target?.link || target.link === "off" || target.disabled)
+          throw Error("Link this environment before viewing its Labs settings.");
+        const readOnly =
+          target.link !== "full" || (!!target.scopes && !target.scopes.includes("settings"));
+        if (patch && readOnly) throw Error("This environment is read-only.");
+        const status = (await environments.ask(
+          machine,
+          "labsSettings",
+          patch ? [null, patch] : [],
+        )) as ReturnType<Methods["labsSettings"]>;
+        return readOnly ? { ...status, locked: [...serverLabs] } : status;
+      }
+      const locked = serverLabs.filter(
+        (key) =>
+          isDecided(policy, key) ||
+          (key === "guestSharingEnabled" && policy?.limits.connect === false) ||
+          !!(this.device?.scopes && !this.device.scopes.includes("settings")),
+      );
+      if (patch) {
+        if (
+          typeof patch !== "object" ||
+          Array.isArray(patch) ||
+          Object.keys(patch).some((key) => !serverLabs.some((id) => id === key && !locked.includes(id)))
+        )
+          throw Error("Unknown or locked Labs setting.");
+        await methods.preferences.call(this, "device", patch);
+      }
+      const prefs = labs();
+      const settings = Object.fromEntries(serverLabs.map((key) => [key, prefs[key]])) as ReturnType<
+        Methods["labsSettings"]
+      >["settings"];
+      return { settings, locked, fastCheckout: !!worktreeSupport && process.platform === "darwin" };
+    },
+    async telemetrySettings(machine, change) {
+      if (machine != null) {
+        if (this.device || !remote || policy?.limits.connect === false)
+          throw Error("Linked telemetry settings are unavailable.");
+        const target = environments.machines().find((item) => item.id === machine);
+        if (!target?.link || target.link === "off" || target.disabled)
+          throw Error("Link this environment before viewing its telemetry settings.");
+        const readOnly = target.link !== "full";
+        if (change && readOnly) throw Error("This environment is read-only for telemetry.");
+        const status = (await environments.ask(
+          machine,
+          "telemetrySettings",
+          change ? [null, change] : [],
+        )) as ReturnType<Methods["telemetrySettings"]>;
+        return { ...status, locked: readOnly || status.locked };
+      }
+      const { destination, locked } = metrics.config;
+      const status = {
+        tier: locked ? ("off" as const) : resolvePreferences(preferences.read(), "device").telemetryTier,
+        destination,
+        locked:
+          locked ||
+          isDecided(policy, "telemetryTier") ||
+          !!(this.device?.scopes && !this.device.scopes.includes("settings")),
+      };
+      if (!change) return status;
+      if (
+        status.locked ||
+        change.destination !== destination ||
+        change.from !== status.tier ||
+        !["off", "minimal", "full"].includes(change.tier)
+      )
+        throw Error("Telemetry settings changed or are locked. Review this host again.");
+      preferences.update("device", { telemetryTier: change.tier });
+      metrics.reset();
+      changed();
+      return { ...status, tier: change.tier };
+    },
+    telemetrySummary: async () => metrics.summary(),
     saveDiagnostics: async () => ownHealth().save(),
     resourceHistory: async () => ownHealth().history(),
     lowResources: async () => ownHealth().low(),
@@ -1997,7 +2549,54 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
     },
     async pageError(problem) {
       health?.pageError(problem);
+      metrics.error("page", checkedProblem(problem).name);
       return true;
+    },
+    async linkedMaintenance(machine, method, args): Promise<unknown> {
+      if (this.device || !remote || policy?.limits.connect === false)
+        throw Error("Linked maintenance is unavailable.");
+      const target = environments.machines().find((item) => item.id === machine);
+      if (!target?.link || target.link === "off" || target.disabled)
+        throw Error("Link this environment before viewing maintenance.");
+      if (
+        !Array.isArray(args) ||
+        !["maintenanceSettings", "maintenance", "diagnostics", "resourceHistory"].includes(method)
+      )
+        throw Error("Unknown maintenance operation.");
+      if (args.length && target.link !== "full") throw Error("This environment is read-only.");
+      return environments.ask(machine, method, args);
+    },
+    async maintenanceSettings(patch) {
+      requireBuiltin();
+      if (patch !== undefined) {
+        if (
+          !patch ||
+          typeof patch !== "object" ||
+          Array.isArray(patch) ||
+          Object.keys(patch).some((k) => !maintenanceKeys.some((key) => key === k))
+        )
+          throw Error("Invalid maintenance settings.");
+        preferences.update("device", patch);
+        if ("logsAfterDays" in patch || "browserArtifactsAfterDays" in patch) cleanup?.schedule();
+        syncAwake();
+      }
+      const { device } = preferences.read();
+      const values = Object.fromEntries(
+        maintenanceKeys.filter((k) => k in device).map((k) => [k, device[k]]),
+      );
+      return {
+        stored: { device: values, project: {}, policy },
+        agentFeedback: feedback && { destination: feedback.destination },
+      };
+    },
+    hostPower,
+    maintenance: async (run) => {
+      requireBuiltin();
+      return cleanup!.read(run === true);
+    },
+    agentReports: async () => {
+      requireBuiltin();
+      return feedback!.list();
     },
     storage: async () => ownStorage().read(),
     clearStorage: async (part) => ownStorage().clear(part),
@@ -2015,15 +2614,36 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
           ],
           { concurrency: 2 },
         );
-        return { ...status, origin };
+        return { ...status, origin, ...(githubAccounts.appEnabled() && { githubApp: true }) };
       });
     },
     githubHosts,
+    startGithubSignIn: () => {
+      requireBuiltin();
+      return githubAccounts.start();
+    },
+    pollGithubSignIn: (id) => {
+      requireBuiltin();
+      return githubAccounts.poll(id);
+    },
+    cancelGithubSignIn: async (id) => {
+      requireBuiltin();
+      githubAccounts.cancel(id);
+    },
+    githubToken: (...args) => {
+      requireBuiltin();
+      return githubAccounts.token(...args);
+    },
+    configureGithub: (...args) => {
+      requireBuiltin();
+      return githubAccounts.configure(...args);
+    },
     async useGithubAccount(host, login) {
       requireBuiltin();
       return githubAccounts.choose(host, login);
     },
-    forgeAccounts: async () => forges().accounts.entries(),
+    trackerSources: (id) => forges().sourcesFor(id),
+    forgeAccounts: async () => forges().accounts.discover(),
     signInForge: async (input) => forges().accounts.signIn(input),
     signOutForge: async (id) => forges().accounts.signOut(id),
     mcpServers: async () => mcpServers().entries(),
@@ -2074,8 +2694,17 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
       const id = accountId(ref);
       let models = catalog.get(id);
       if (!models) {
+        // An account has one catalog shared by all projects. Ask its CLI only
+        // when enabled on this device or explicitly enabled in an open project.
+        const enabledHere =
+          !accounts.byId(id).enabled &&
+          store
+            .open()
+            .some(
+              ({ root }) => resolvePreferences(preferences.read(root)).providerOverrides[id] === true,
+            );
         models = accounts
-          .launch(ref)
+          .launch(ref, enabledHere || undefined)
           .then(adapters[provider].models)
           .catch(() => []);
         catalog.set(id, models);
@@ -2200,7 +2829,13 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
       requireBuiltin();
       const project = store.find(id);
       if (!project) throw Error("Unknown project");
-      return publishRepository(project.root, basename(project.root).replace(/[^\w.-]+/g, "-"));
+      return publish(
+        project.root,
+        basename(project.root).replace(/[^\w.-]+/g, "-"),
+        "private",
+        "github",
+        forges().accounts,
+      );
     },
     async findRepository(name) {
       return findRepository(name);
@@ -2365,6 +3000,11 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
     },
     saveSecret: async (value) => secrets.save(await typed(value)),
     openTargets: async () => options.launcher?.editors() ?? [],
+    async openKeybindings() {
+      if (!keybindings || !options.launcher) return false;
+      await keybindings.open(options.launcher);
+      return true;
+    },
     init() {
       const caller = this;
       return Effect.gen(function* () {
@@ -2384,6 +3024,9 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
         const cutShort = goesOn(state.threads) ?? [];
         // Started on a folder, the app opens on the thread that project last had selected.
         const project = projects.find((item) => item.id === started);
+        const scopes = caller.device?.scopes;
+        const canRead = !scopes || scopes.includes("threads");
+        const terminal = options.terminal && (!scopes || scopes.includes("terminal"));
         const current =
           [project && (yield* store.effects.saved(project)).current, state.current].find((id) =>
             state.threads.some((thread) => thread.id === id),
@@ -2396,28 +3039,60 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
           accounts: shownAccounts(),
           // Both are about this computer, where a paired device cannot sign in or restart anything.
           setup: !!setup?.pending && !caller.device,
-          updates: !!options.updates && !caller.device,
+          cliCommand: !!options.cliCommand && !caller.device,
+          updates: !!updates && !caller.device,
           policy,
           desktop: !!options.chooseFolder && !caller.device,
-          ...(remote ? { remote: { host: remote.label(), device: caller.device?.name } } : {}),
+          connectAvailable: !!connections && !caller.device,
+          canRestartLocal: !!options.localEnvironment && !caller.device,
+          balanceEnvironments: !caller.device && !!remote?.preferences("").balance,
+          agentFeedback: feedback && { destination: feedback.destination },
+          telemetry: metrics.config,
+          ...(remote
+            ? {
+                remote: {
+                  host: remote.label(),
+                  device: caller.device?.name,
+                  scopes: caller.device?.scopes,
+                },
+              }
+            : {}),
           copyFiles: !!options.copyFile && !caller.device,
           popouts: builtin && !!options.popouts && !caller.device,
+          fastWorktreeCheckout: worktreeSupport && process.platform === "darwin",
           newProjectsFolder,
           scratch,
           worktrees: worktreeSupport,
-          terminalProfiles: options.terminal ? terminals.profiles() : [],
-          terminals: options.terminal ? terminals.state() : undefined,
-          browser: !!browser && (!caller.device || !!remote?.devServers),
+          terminalProfiles: terminal ? terminals.profiles() : [],
+          terminals: terminal ? terminals.state() : undefined,
+          browser:
+            !!browser &&
+            (!caller.device || (!!remote?.devServers && (!scopes || scopes.includes("preview")))),
           snapShots: !!options.snapShots && !caller.device,
           windows: !!options.windows && !caller.device,
           frontend:
             options.customFrontend && !caller.device
               ? { saved: options.customFrontend.saved, active: !!options.customFrontend.current }
               : undefined,
-          state: { ...state, current },
-          activeTurns,
-          cutShort,
-          unsaved: state.threads.flatMap((thread) => (saved.has(thread) ? [] : [thread.id])),
+          state: canRead
+            ? {
+                ...state,
+                current,
+                recovery: scopes && !scopes.includes("files") ? undefined : state.recovery,
+              }
+            : {
+                threads: [],
+                current: null,
+                theme: state.theme,
+                fontSize: state.fontSize,
+                wordWrap: state.wordWrap,
+                installed: [],
+              },
+          activeTurns: canRead ? activeTurns : [],
+          cutShort: canRead ? cutShort : [],
+          unsaved: canRead
+            ? state.threads.flatMap((thread) => (saved.has(thread) ? [] : [thread.id]))
+            : [],
         };
       });
     },
@@ -2442,18 +3117,25 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
       return Effect.gen(function* () {
         if (!state || !Array.isArray(state.threads) || !Array.isArray(loaded) || !Array.isArray(removed))
           throw Error("Invalid state");
+        const before =
+          created && (!partial || removed.length)
+            ? store.read().threads.filter((thread) => thread.worktree && loaded.includes(thread.project))
+            : [];
+        let deletedWorktreeThread = false;
         try {
           db.transaction(() => {
             const { threads } = sync
               ? syncResult(sync.write(page, state, loaded, partial === true, removed))
               : (store.write(state, loaded), state);
             delivered(threads);
+            if (before.length && created) deletedWorktreeThread = created.deleted(before, threads);
           })();
         } catch (error) {
           if (sync) syncResult(sync.revert(page));
           else store.reset();
           throw error;
         }
+        if (deletedWorktreeThread) created?.requestSweep();
         for (const thread of state.threads.filter(isPutAway)) {
           if (!jobs.has(thread.id)) left.close(thread.id);
           endKept(thread.id);
@@ -2464,24 +3146,8 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
         return true;
       });
     },
-    // The thread's folder can be gone, so this never opens the checkout.
     async forgetThread(root, id) {
-      if (typeof root !== "string" || typeof id !== "string") throw Error("Unknown workspace");
-      if (jobs.has(id)) throw Error("Stop this thread before deleting it.");
-      left.close(id);
-      texts.cancel("title", id);
-      forgetTurns(db, store.scope(root), id);
-      frames.forget(
-        id,
-        store.read().threads.filter((thread) => thread.id !== id),
-      );
-      store.forgetSteps(id);
-      tasks.forget(id);
-      agents.forget(id);
-      remembered.forget(id);
-      browser?.forget(id);
-      void devices.closeDevice(id);
-      endKept(id);
+      forgetThread(root, id);
       await allStopped();
       return true;
     },
@@ -2569,11 +3235,12 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
     const refused = refusal(policy, body);
     if (refused) throw Error(refused);
     const account = { provider, account: body.account };
-    accounts.find(account);
     attachments.check(body.images);
     const at = yield* rpc(() => checkout(body.workspace));
     requireOpen();
     const { root, workspace } = at;
+    const override = settingsAt(at).providerOverrides[accountId(account)];
+    accounts.find(account, override);
     // Another page sent this queued message first, so this one joins its turn.
     if (body.turnId && at.journal.hasTurn(id, body.turnId))
       return streamResponse(at.journal.follow(id, body.turnId));
@@ -2771,7 +3438,7 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
             access === "read-only" || !mcp
               ? undefined
               : yield* attempt(() => mcp.forTurn(project, provider));
-          const launch = options.run ? undefined : yield* attempt(() => accounts.launch(account));
+          const launch = options.run ? undefined : yield* attempt(() => accounts.launch(account, override));
           const context = yield* attempt(() =>
             readReferences(body.userText ?? "", readerAt(root), job.signal, (label, status, output) =>
               emit({
@@ -2859,6 +3526,7 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
           } else {
             const input: RunInput = {
               ...message,
+              backgroundCompactionEnabled: labs().backgroundCompactionEnabled,
               ...(servers ? { mcp: { ...servers, called: others && called } } : {}),
               skills: skills
                 ? yield* skills.folder
@@ -2886,7 +3554,13 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
             job.signal.throwIfAborted();
             const injected = options.run;
             if (injected) yield* attempt(() => injected(input, send));
-            else yield* runner.run(input, send, launch);
+            else if (provider === "claude" && launch && input.backgroundCompactionEnabled) {
+              const prep = compactions.turn(input, account.account);
+              if (prep.applied) send({type:"tool",value:{id:crypto.randomUUID(), name:"Compact context",status:"completed"}});
+              yield* runner.run(input, event => { prep.observe(event); send(event); }, launch);
+              if (!kept.process && !stopping && !job.signal.aborted && labs().backgroundCompactionEnabled)
+                prep.prepare(launch);
+            } else yield* runner.run(input, send, launch);
           }
         });
         const execute = Effect.fn("Host.executeTurn")(function* () {
@@ -2951,12 +3625,14 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
             review.files,
           );
           outcome = stopped ? "stopped" : result.type === "end" ? "completed" : "failed";
-          health?.log.turn({
+          const stats = {
             provider,
             outcome,
             seconds: (Date.now() - turn.startedAt) / 1000,
             ...(thrown !== undefined && outcome === "failed" && { problem: describeError(thrown) }),
-          });
+          };
+          health?.log.turn(stats);
+          metrics.turn(stats, model);
           finish(result);
           if (!stopped) alertPhones(result.type === "end" ? "finished" : "failed");
         });
@@ -3019,6 +3695,7 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
     running: (id) => jobs.has(id),
     log: (method, error) => {
       if (!stopping) health?.log.request(method, error);
+      if (!stopping) metrics.error("request", describeError(error).name);
     },
   });
   const websocket = liveSockets(
@@ -3047,7 +3724,9 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
           yield* Layer.buildWithScope(
             RemoteAccess.layer(db, options.remote, {
               assets,
+              webhook: tasks.webhook,
               guests: {
+                enabled: guestLinksEnabled,
                 thread(id) {
                   const saved = savedThread(id);
                   if (!saved || saved.archivedAt) return;
@@ -3208,7 +3887,7 @@ const makeHost = Effect.fn("Host.start")(function* (scope: Scope.Closeable, drai
       Effect.timeoutOrElse({ duration: 1500, orElse: () => Effect.promise(() => server.stop(true)) }),
     ),
   );
-  const stopUpdates = options.updates?.start(() => resolvePreferences(preferences.read()).autoUpdate);
+  const stopUpdates = updates?.start(() => resolvePreferences(preferences.read()).autoUpdate);
   yield* onClose(() => stopUpdates?.());
   const origin = "http://127.0.0.1:" + server.port;
   // The `w-code` command reaches the running host through this.

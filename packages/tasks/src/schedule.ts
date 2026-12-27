@@ -22,6 +22,9 @@ export type Schedule =
       signature?: WebhookSignature;
       /** A template such as `{{headers.x-github-delivery}}`. Requests that fill it alike start one run. */
       duplicateKey?: string;
+      coalesceKey?: string;
+      coalesceWindowSeconds?: number;
+      maxDeliveryAgeMinutes?: number;
     }
   | OpenedSchedule
   /** Only the user starts it. */
@@ -29,6 +32,7 @@ export type Schedule =
 /** Each new issue or pull request of the project starts it, up to `perHour` runs. */
 export type OpenedSchedule = { kind: "issues" | "pulls"; perHour: number; filters?: WebhookFilter[] };
 
+export const maxDeliveryAge = 1440;
 export const maxPerHour = 60;
 export const minIntervalMinutes = 1;
 export const maxIntervalMinutes = 525600;
@@ -59,13 +63,19 @@ function parseLimits(input: Record<string, unknown>) {
 }
 function parseWebhook(input: Record<string, unknown>): Schedule | undefined {
   const limits = parseLimits(input);
-  const { duplicateKey } = input;
+  const { duplicateKey, coalesceKey, coalesceWindowSeconds, maxDeliveryAgeMinutes } = input;
+  if (coalesceKey !== undefined && (typeof coalesceKey !== "string" || !isKey(coalesceKey))) return;
+  if (coalesceWindowSeconds !== undefined && !whole(coalesceWindowSeconds, 10, 3600)) return;
+  if (maxDeliveryAgeMinutes !== undefined && !whole(maxDeliveryAgeMinutes, 1, maxDeliveryAge)) return;
   const signature = parseSignature(input.signature);
   if (!limits || (input.signature !== undefined && !signature)) return;
   if (duplicateKey !== undefined && (typeof duplicateKey !== "string" || !isKey(duplicateKey))) return;
   return {
     ...{ kind: "webhook", ...limits },
     ...(signature && { signature }),
+    ...(coalesceKey !== undefined && { coalesceKey }),
+    ...(coalesceWindowSeconds !== undefined && { coalesceWindowSeconds }),
+    ...(maxDeliveryAgeMinutes !== undefined && { maxDeliveryAgeMinutes }),
     ...(duplicateKey !== undefined && { duplicateKey }),
   };
 }
@@ -75,7 +85,9 @@ export function parseSchedule(value: unknown): Schedule | undefined {
   const { kind, at, minutes, time, days } = value as Record<string, unknown>;
   if (kind === "once") return whole(at, 0, 8.64e15) ? { kind, at } : undefined;
   if (kind === "interval")
-    return whole(minutes, minIntervalMinutes, maxIntervalMinutes) ? { kind, minutes } : undefined;
+    return typeof minutes === "number" && minutes >= minIntervalMinutes && minutes <= maxIntervalMinutes
+      ? { kind, minutes: Math.round(minutes * MINUTE) / MINUTE }
+      : undefined;
   if (kind === "manual") return { kind };
   if (kind === "webhook") return parseWebhook(value as Record<string, unknown>);
   if (kind === "issues" || kind === "pulls") {
@@ -143,7 +155,7 @@ export function wallTime(wall: Wall, zone: string) {
  */
 export function nextRun(schedule: Schedule, after: number, zone: string): number | null {
   if (schedule.kind === "once") return schedule.at > after ? schedule.at : null;
-  if (schedule.kind === "interval") return after + schedule.minutes * MINUTE;
+  if (schedule.kind === "interval") return after + Math.round(schedule.minutes * MINUTE);
   if (schedule.kind === "webhook" || schedule.kind === "manual" || onOpened(schedule)) return null;
   const from = wallClock(after, zone);
   for (let offset = 0; offset <= 7; offset++) {
@@ -180,7 +192,7 @@ export function due(schedule: Schedule, cursor: number, now: number, zone: strin
   if (next === null || next > now) return { kind: "wait", next };
   if (schedule.kind === "once") return { kind: "run", slot: next, cursor: next };
   if (schedule.kind === "interval") {
-    const every = schedule.minutes * MINUTE;
+    const every = Math.round(schedule.minutes * MINUTE);
     return { kind: "run", slot: next, cursor: next + Math.floor((now - next) / every) * every };
   }
   if (now - next <= graceMs) return { kind: "run", slot: next, cursor: now };

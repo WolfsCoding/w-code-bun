@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { strict as assert } from "node:assert";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -174,6 +175,11 @@ await standIns(clis);
 async function prove({ name, signIn, server, cli, origin, pull, issue }: Service) {
   const project = await fixture();
   const { root, profile } = project;
+  // The fake origins must never reach the network, even when automatic fetch is on by default.
+  const prefs = new Database(project.database);
+  prefs.run("CREATE TABLE IF NOT EXISTS preferences(scope TEXT PRIMARY KEY, data TEXT NOT NULL)");
+  prefs.run("INSERT INTO preferences VALUES ('device',?)", [JSON.stringify({ gitFetchSeconds: 0 })]);
+  prefs.close();
   const gitIn = (cwd: string, ...args: string[]) => {
     const proc = Bun.spawnSync(["git", ...args], { cwd, env });
     if (proc.exitCode) throw Error(proc.stderr.toString());
@@ -189,6 +195,8 @@ async function prove({ name, signIn, server, cli, origin, pull, issue }: Service
     "commit.gpgSign": "false",
     "core.hooksPath": "/dev/null",
     "core.autocrlf": "false",
+    "http.proxy": "http://127.0.0.1:1",
+    "credential.interactive": "false",
   }))
     git("config", key, value);
   git("remote", "add", "origin", origin);
@@ -244,10 +252,11 @@ async function prove({ name, signIn, server, cli, origin, pull, issue }: Service
       await page.keyboard.press("Control+,");
       await button("Source control & issues").click();
       const row = page.locator("#pref-cursor-origin");
-      await row.getByText("The Origin CLI is not signed in").waitFor();
+      await row.getByText("Cursor Origin is not authenticated").waitFor();
       cli.account.email = "sam@acme.com";
       await button("Rescan Git and hosting integrations").click();
-      await row.getByText("Signed in as sam@acme.com").waitFor();
+      await row.getByLabel("Toggle source control account visibility").click();
+      await row.getByText("sam@acme.com").waitFor();
       await row.scrollIntoViewIfNeeded();
       await capture("settings");
     }
@@ -276,6 +285,7 @@ async function prove({ name, signIn, server, cli, origin, pull, issue }: Service
       await pulls.locator(".pr-comment").filter({ hasText: pull.comment }).waitFor();
       await capture("pull-timeline");
       await page.getByText("Code", { exact: true }).click();
+      await pulls.getByRole("button", { name: "Expand all files" }).click();
       await pulls.locator('.patch-line[data-sign="+"]').first().waitFor();
       await capture("pull-code");
 

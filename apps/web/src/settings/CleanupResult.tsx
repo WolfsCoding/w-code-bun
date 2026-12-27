@@ -26,7 +26,7 @@ export function CleanupResult() {
   useEffect(() => void load(false), []);
   const { removed = [], kept = [] } = report ?? {};
   return (
-    <Group title="Last cleanup">
+    <Group title="Worktree cleanup">
       <Row
         id="worktree-cleanup-now"
         title={
@@ -38,7 +38,7 @@ export function CleanupResult() {
           error ||
           (removed.length
             ? "Removed " + removed.map(nameOf).join(", ") + ". Their threads can bring them back."
-            : "The rules above apply to projects that have cleanup on.")
+            : "Uses the cleanup rules in Worktrees settings for each project.")
         }
         below={
           !!kept.length && (

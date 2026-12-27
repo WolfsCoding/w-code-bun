@@ -4,6 +4,7 @@ import { createHmac, hkdfSync, timingSafeEqual } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { agree, FRAME_LIMIT, isKey, newIdentity, WINDOW, type Identity } from "./tunnel";
+import { webhookQueue } from "./webhookQueue";
 
 /*
  * The relay: a meeting point for hosts and those who hold their pairing link. It splices two
@@ -16,7 +17,7 @@ import { agree, FRAME_LIMIT, isKey, newIdentity, WINDOW, type Identity } from ".
  *
  * A browser has no other place to get the guest page from, so the relay serves that one too.
  */
-export type Challenge = { challenge: string; key: string };
+export type Challenge = { challenge: string; key: string; inbox?: true };
 export type Registration = { host: string; access: string; proof: string };
 
 const mac = (key: Uint8Array | string, text: string) =>
@@ -103,6 +104,10 @@ const listenRelay = Effect.fn("RelayServer.listen")(function* ({
     );
   const guests = !!assets && existsSync(join(assets, "guest/index.html"));
   const hosts = new Map<string, Host>();
+  const inboxes = webhookQueue((host, message) => {
+    const socket = hosts.get(host)?.socket;
+    return !!socket && socket.send(message) !== 0;
+  });
   const waiting = new Map<string, Peer>();
 
   function leave(client: Peer, data: Extract<Data, { role: "client" }>) {
@@ -147,10 +152,12 @@ const listenRelay = Effect.fn("RelayServer.listen")(function* ({
         Bun.serve<Data>({
           hostname,
           port,
-          maxRequestBodySize: 1024,
+          maxRequestBodySize: 256 * 1024,
           fetch(request, server) {
             const { pathname } = new URL(request.url);
             if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") {
+              if (request.method === "POST" && pathname.startsWith("/inbox/"))
+                return inboxes.receive(request);
               if (guests && request.method === "GET" && Object.hasOwn(guestPage, pathname))
                 return new Response(Bun.file(join(assets, guestPage[pathname])), {
                   headers: guestHeaders,
@@ -190,7 +197,7 @@ const listenRelay = Effect.fn("RelayServer.listen")(function* ({
               const { data } = ws;
               if (data.role === "host") {
                 data.late = deadline(ws, 4003, "Too late");
-                ws.send(JSON.stringify(data.ask));
+                ws.send(JSON.stringify({ ...data.ask, inbox: true }));
               } else if (data.role === "client") {
                 const host = hosts.get(data.host);
                 if (!host || host.clients.size >= MAX_CLIENTS) return ws.close(4004, "Not connected");
@@ -218,6 +225,22 @@ const listenRelay = Effect.fn("RelayServer.listen")(function* ({
               }
               try {
                 if (typeof message === "string" && !data.key && registered(ws, data, message)) return;
+                if (
+                  typeof message === "string" &&
+                  message.length <= REGISTER_LIMIT &&
+                  data.key &&
+                  hosts.get(data.key)?.socket === ws
+                ) {
+                  const { inbox, received } = JSON.parse(message);
+                  if (inbox === null || (typeof inbox === "string" && /^[\w-]{43}$/.test(inbox))) {
+                    inboxes.configure(data.key, inbox);
+                    return;
+                  }
+                  if (typeof received === "string") {
+                    inboxes.acknowledge(data.key, received);
+                    return;
+                  }
+                }
               } catch {
                 // Not a registration.
               }
@@ -230,6 +253,7 @@ const listenRelay = Effect.fn("RelayServer.listen")(function* ({
                 if (!data.key || hosts.get(data.key)?.socket !== ws) return;
                 for (const client of hosts.get(data.key)!.clients) client.close(4004, "Not connected");
                 hosts.delete(data.key);
+                inboxes.offline(data.key);
                 return;
               }
               if (data.role === "client") leave(ws, data);
@@ -253,6 +277,7 @@ const listenRelay = Effect.fn("RelayServer.listen")(function* ({
     Effect.forever(
       Effect.gen(function* () {
         yield* Effect.sleep(HEARTBEAT);
+        inboxes.prune();
         for (const { socket } of hosts.values()) socket.send('{"alive":true}');
       }),
     ),

@@ -3,6 +3,7 @@ import { RefreshCw } from "@w-code/icons";
 import type { Provider, SourceLimits, UsageWindow } from "@w-code/contracts";
 import { usageNames } from "@w-code/agents/usageAgents";
 import { useAccounts } from "../agents/accounts";
+import { usePreferences } from "../settings/context";
 import { call } from "../app/api";
 import type { LimitsState } from "./limits";
 import { Credits, Mark, reportsOf, useRedeem } from "./LimitsTab";
@@ -11,23 +12,26 @@ import { poolsOf } from "./pools";
 import "./usage.css";
 
 function Meter({ window, now }: { window: UsageWindow; now: number }) {
-  const { refill } = allowance(window, now);
-  const used = Math.round(window.usedPercent);
+  const { left, refill } = allowance(window, now);
+  const { usageLimitsShowUsed: used } = usePreferences();
+  const value = used ? 100 - left : left;
+  const text = value + (used ? "% used" : "% left");
   return (
     <div className="us-meter">
       <span>
         {window.label}{" "}
         {window.resetsAt !== undefined && <small>{refill ? "resets in " + refill : "resets now"}</small>}
       </span>
-      <span>{used}% used</span>
+      <span>{text}</span>
       <div
         role="meter"
         aria-label={window.label}
         aria-valuemin={0}
         aria-valuemax={100}
-        aria-valuenow={used}
+        aria-valuenow={value}
+        aria-valuetext={text}
       >
-        <span style={{ width: used + "%" }} />
+        <span style={{ width: value + "%" }} />
       </div>
     </div>
   );

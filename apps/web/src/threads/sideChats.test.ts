@@ -1,7 +1,30 @@
 import { expect, test } from "bun:test";
 import type { Message } from "@w-code/contracts";
 import { createThread } from "../app/state";
-import { createSideChat, sideChatsOf, sidePrompt, sideQuestion, sideResult, sideRun } from "./sideChats";
+import {
+  alternateClick,
+  createSideChat,
+  sideChatsOf,
+  sidePrompt,
+  sideQuestion,
+  sideResult,
+  sideRun,
+  sideTarget,
+} from "./sideChats";
+
+test("the alternate click reverses the side thread target only when there is a panel", () => {
+  expect(sideTarget("panel")).toBe("panel");
+  expect(sideTarget("main")).toBe("main");
+  expect(sideTarget("panel", true)).toBe("main");
+  expect(sideTarget("main", true)).toBe("panel");
+  expect(sideTarget("panel", false, false)).toBe("main");
+  expect(sideTarget("main", true, false)).toBe("main");
+  const ctrl = { ctrlKey: true, metaKey: false, button: 0 };
+  expect(alternateClick(ctrl, false)).toBeTrue();
+  expect(alternateClick(ctrl, true)).toBeFalse();
+  expect(alternateClick({ ...ctrl, ctrlKey: false, button: 1 }, false)).toBeTrue();
+  expect(alternateClick({ ...ctrl, metaKey: true }, true)).toBeTrue();
+});
 
 const said = (role: Message["role"], text: string, finishedAt?: number): Message => ({
   role,

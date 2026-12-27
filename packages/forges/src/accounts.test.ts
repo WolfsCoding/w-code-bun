@@ -1,8 +1,9 @@
+import { serverAccount } from "./discovery";
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { memoryStore } from "./fixtures";
 import { createApi, path, type Fetch } from "./http";
-import { forges } from ".";
+import { forges, resolveRemote } from ".";
 
 const TOKEN = "glpat-very-secret";
 
@@ -107,4 +108,81 @@ test("keeps a token on its server when that server redirects", async () => {
   } finally {
     await Promise.all([server.stop(true), thief.stop(true)]);
   }
+});
+
+test("Bitbucket Data Center binds the server path and its alternate SSH host", async () => {
+  const { accounts } = setup(async (url, init) => {
+    expect(url).toBe("https://code.example/bitbucket/rest/api/latest/projects?limit=1");
+    expect(new Headers(init.headers).get("authorization")).toBe("Bearer " + TOKEN);
+    return json({ values: [] }, { headers: { "X-AUSERNAME": "sam" } });
+  });
+  await accounts.signIn({
+    service: "bitbucketdc",
+    address: "https://code.example/bitbucket",
+    sshHost: "ssh.example",
+    token: TOKEN,
+  });
+  for (const url of [
+    "https://code.example/bitbucket/scm/TEAM/demo.git",
+    "ssh://git@ssh.example:7999/TEAM/demo.git",
+  ])
+    expect(resolveRemote(url, accounts.list())).toMatchObject({
+      account: { login: "sam" },
+      repository: "TEAM/demo",
+    });
+  expect(() => resolveRemote("https://code.example/other/scm/TEAM/demo.git", accounts.list())).toThrow();
+});
+
+test("discovery confines environment tokens to their named service and keeps them off the page", async () => {
+  const request: Fetch = async (url, init) => {
+    expect(url).toBe("https://source.tanstack.com/api/v1/user");
+    expect(new Headers(init.headers).get("authorization")).toBe("Bearer " + TOKEN);
+    return json({ username: "sam" });
+  };
+  const missing = async () => "";
+  const found = await serverAccount("tanstack", request, { SRC_TOKEN: TOKEN }, missing);
+  expect(found?.account).toMatchObject({ source: "SRC_TOKEN", login: "sam" });
+  expect(JSON.stringify(found?.account)).not.toContain(TOKEN);
+  expect(
+    await serverAccount(
+      "tanstack",
+      request,
+      { SRC_HOST: "elsewhere.example", SRC_TOKEN: TOKEN },
+      missing,
+    ),
+  ).toBeUndefined();
+  expect(await serverAccount("gitlab", request, {}, async () => TOKEN)).toBeUndefined();
+});
+
+test("two logins on one Linear workspace bind independently, including after one signs out", async () => {
+  const { secrets } = memoryStore();
+  const db = new Database(":memory:");
+  const service = forges(db, {
+    secrets,
+    request: async (_, init) => {
+      const id = new Headers(init.headers).get("authorization");
+      const query = JSON.parse(String(init.body)).query;
+      if (query.includes("organization"))
+        return json({
+          data: { viewer: { id, name: "Same display name" }, organization: { urlKey: "org" } },
+        });
+      return json({
+        data: {
+          teams: { nodes: [{ name: "Engineering", key: "ENG" }], pageInfo: { hasNextPage: false } },
+        },
+      });
+    },
+  });
+  await service.accounts.signIn({ service: "linear", token: "first" });
+  const [first, second] = await service.accounts.signIn({ service: "linear", token: "second" });
+  expect(second.trackerAccount).toBe(second.id);
+  const [one] = await service.sourcesFor(first.id);
+  const [two] = await service.sourcesFor(second.id);
+  expect(one.account).toBeUndefined();
+  expect(two.account).toBe(second.id);
+  expect((await service.issues("", two))?.scope.account).toBe(second.id);
+  await service.accounts.signOut(second.id);
+  await expect(service.issues("", two)).rejects.toThrow("Reconnect");
+  expect((await service.issues("", one))?.scope.repository).toBe("ENG");
+  db.close();
 });

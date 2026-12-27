@@ -75,6 +75,7 @@ try {
   const settings = page.getByRole("dialog", { name: "Settings" });
   await page.keyboard.press("Control+,");
   await settings.getByRole("button", { name: "Maintenance", exact: true }).click();
+  await settings.getByRole("button", { name: "View diagnostics", exact: true }).click();
   await settings.getByRole("region", { name: "Process list" }).getByText(String(child.pid)).waitFor();
   const events = settings.getByRole("region", { name: "Event list" });
   await events.getByText("Codex turn failed").waitFor();

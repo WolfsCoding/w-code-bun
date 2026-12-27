@@ -1,0 +1,263 @@
+.workbench .env-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 32px;
+  min-width: 0;
+  & .wc-rows {
+    background: var(--card);
+    border-radius: 12px;
+  }
+  & h2 .wc-segments button {
+    font-size: 12px;
+    line-height: 18px;
+    padding: 3px 9px;
+  }
+  & .wc-tools {
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    border-radius: 12px 12px 0 0;
+  }
+  & .wc-tools p {
+    flex: 1;
+  }
+  & .wc-tools,
+  .wc-legend,
+  .wc-map {
+    background-color: color-mix(in srgb, var(--bg) 50%, transparent);
+  }
+  & .wc-tools button {
+    font-size: 12px;
+  }
+  & .wc-map {
+    position: relative;
+    user-select: none;
+    overscroll-behavior: contain;
+  }
+  & .env-selection {
+    position: absolute;
+    border: 1px solid var(--blue);
+    background: color-mix(in srgb, var(--blue) 10%, transparent);
+    pointer-events: none;
+    z-index: 1;
+  }
+  & .wc-node[data-picked="true"] {
+    outline: 2px solid var(--blue);
+    outline-offset: 3px;
+  }
+  & .wc-node strong,
+  .wc-origin button {
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 16px;
+  }
+  & .wc-node p,
+  .wc-wire span,
+  .wc-origin p,
+  .wc-nodes > p {
+    font-size: 11px;
+  }
+  & .wc-origin button {
+    justify-content: start;
+    padding: 0;
+    gap: 8px;
+    width: 100%;
+  }
+  & .wc-map-footer {
+    min-height: 60px;
+  }
+  & .wc-map-footer > .wc-row {
+    padding: 16px;
+  }
+  & .wc-actions button:not(.wc-action, .wc-switch),
+  .wc-tools > button:not(.wc-action),
+  .env-routes button {
+    padding: 4px;
+  }
+  & .env-divider {
+    background: var(--hover);
+    font-weight: 500;
+  }
+  & .env-saved + *,
+  .env-fold .wc-hint + .wc-row {
+    border-top: 1px solid var(--divider);
+  }
+  & .wc-machine {
+    justify-content: start;
+    min-width: 0;
+  }
+  & .wc-machine > div {
+    min-width: 0;
+  }
+  & .wc-machine p {
+    overflow-wrap: anywhere;
+  }
+  & .wc-dot {
+    display: inline-block;
+    margin-right: 6px;
+    width: 6px;
+    height: 6px;
+  }
+  & .env-status {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  & .env-status button {
+    gap: 2px;
+    min-height: 20px;
+    padding: 0;
+  }
+  & .env-status svg {
+    height: 12px;
+    width: 12px;
+  }
+  & .env-divider:first-child {
+    border-radius: 11px 11px 0 0;
+  }
+  & .env-routes {
+    padding: 0 16px 10px 38px;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  & .env-routes ol {
+    padding: 0;
+    margin: 0;
+  }
+  & .env-routes li {
+    cursor: grab;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 30px;
+  }
+  & .env-routes li span {
+    flex: 1;
+    overflow-wrap: anywhere;
+  }
+  & .env-routes b {
+    margin-left: 8px;
+    color: var(--positive);
+    font-weight: 500;
+  }
+  & .env-fold > .wc-row > button:first-child {
+    justify-content: start;
+    flex: 1;
+    flex-wrap: wrap;
+  }
+  & .env-fold small {
+    color: var(--muted);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
+  & .env-rotated {
+    transform: rotate(90deg);
+  }
+  & .wc-select {
+    color: var(--fg);
+    background: var(--control);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 5px 8px;
+    font-size: 12px;
+    min-width: 128px;
+  }
+}
+.workbench .env-page .env-add {
+  width: min(500px, calc(100vw - 32px));
+  padding: 0;
+  & form {
+    display: block;
+    margin: 0;
+  }
+  & .env-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 20px 24px 4px;
+  }
+  & .env-head > button {
+    padding: 4px;
+  }
+  & h2 {
+    margin: 0;
+  }
+  & form > p {
+    padding: 0 24px 6px;
+    font-size: 13px;
+  }
+  & fieldset {
+    margin: 0;
+    border: none;
+    min-width: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+    padding: 14px 24px 20px;
+  }
+  & label {
+    display: grid;
+    gap: 6px;
+    font-weight: 500;
+    font-size: 13px;
+    min-width: 0;
+  }
+  & .wc-field {
+    width: 100%;
+    min-width: 0;
+  }
+  & .env-checks {
+    display: grid;
+    gap: 6px;
+    max-height: 160px;
+    overflow: auto;
+  }
+  & .env-checks label {
+    display: flex;
+    align-items: center;
+  }
+  & .env-modes {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  & .env-modes button {
+    display: block;
+    min-width: 0;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 12px;
+    font-weight: 550;
+  }
+  & .env-modes button[aria-pressed="true"] {
+    border-color: var(--blue);
+    background: color-mix(in srgb, var(--blue) 8%, transparent);
+  }
+  & .env-modes p {
+    font-weight: 400;
+    margin-top: 4px;
+  }
+  & .env-modes svg {
+    display: inline;
+    margin-right: 6px;
+    vertical-align: -3px;
+  }
+  & .wc-confirm-actions button {
+    font-size: 13px;
+  }
+  & p[role="alert"] {
+    color: var(--negative);
+  }
+}
+.workbench .env-picker {
+  overflow: auto;
+  inset: 0;
+  max-height: none;
+  max-width: none;
+  height: 100%;
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+}

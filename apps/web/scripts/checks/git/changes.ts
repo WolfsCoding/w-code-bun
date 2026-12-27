@@ -153,6 +153,7 @@ await withCleanup(async (defer) => {
   await capture("working-tree");
   await title("Git Actions").click();
   await page.getByText("Review Unstaged Changes", { exact: true }).click();
+  await title("Expand all files").click();
   await diff.getByText("export const searchLimit", { exact: false }).waitFor();
   assert.equal(await diff.locator("article").count(), 4);
   await capture("review-all");

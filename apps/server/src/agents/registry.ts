@@ -5,7 +5,7 @@ import * as Cache from "effect/Cache";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { firstAccount } from "@w-code/agents/accounts";
+import { codexRuntime, firstAccount, validInstanceId } from "@w-code/agents/accounts";
 import {
   insidePath,
   readRegistry,
@@ -50,9 +50,13 @@ export function installedAgent(root: string, id: string) {
   const path = join(root, id, folder, program);
   if (!existsSync(path)) return;
   // Bun would load the .env and bunfig.toml of the working folder, which is the project's.
-  const runner = script
-    ? (Bun.which("node") ?? [process.execPath, "--no-env-file", `--config=${join(root, "bunfig.toml")}`])
-    : [];
+  // Bun also puts a node shim on PATH. It reads bunfig.toml just like bun does.
+  const node = script && Bun.which("node");
+  const runner = !script
+    ? []
+    : node && !basename(dirname(node)).startsWith("bun-node-")
+      ? node
+      : [process.execPath, "--no-env-file", "--config=" + join(root, "bunfig.toml")];
   return { version, path, command: [runner, path].flat(), args, env };
 }
 export type InstalledAgent = NonNullable<ReturnType<typeof installedAgent>>;
@@ -428,7 +432,28 @@ const make = Effect.fn("AgentRegistry.open")(function* ({
   const install = Effect.fn("AgentRegistry.install")(function* (id: string, print: Print = () => {}) {
     yield* installVersion(yield* find(id), print);
   });
-  const used = (id: string) => accounts.entries().some((account) => account.registry === id);
+  const installCodex = Effect.fn("AgentRegistry.installCodex")(function* (
+    version: string,
+    print: Print,
+  ) {
+    if (!/^\d+\.\d+\.\d+$/.test(version))
+      return yield* new RegistryProblem({ stage: "install", message: "Invalid Codex release." });
+    yield* installVersion(
+      {
+        id: codexRuntime,
+        version,
+        name: "Codex",
+        description: "",
+        download: { type: "npm", name: "@openai/codex", version, args: [], env: {} },
+      },
+      print,
+    );
+  });
+  const used = (id: string) =>
+    accounts
+      .entries()
+      .some((account) => (id === codexRuntime ? account.managedCodex : account.registry === id));
+  const requestedIds = new Map<string, string | undefined>();
   const addAccount = Effect.fn("AgentRegistry.addAccount")(function* (id: string) {
     if (!allowed())
       return yield* new RegistryProblem({
@@ -445,6 +470,7 @@ const make = Effect.fn("AgentRegistry.open")(function* ({
       accounts.save(
         {
           ...firstAccount("acp"),
+          requestedId: requestedIds.get(id),
           id: undefined,
           name: names.includes(name.toLowerCase()) ? `${name} (ACP)` : name,
           enabled: true,
@@ -456,8 +482,18 @@ const make = Effect.fn("AgentRegistry.open")(function* ({
 
   // Share an in-flight installation only. A later request rechecks permissions and account state.
   const additions = yield* Cache.make({ lookup: addAccount, capacity: Infinity, timeToLive: 0 });
-  const add = Effect.fn("AgentRegistry.add")(function* (id: string) {
-    yield* Cache.get(additions, id);
+  const add = Effect.fn("AgentRegistry.add")(function* (id: string, requestedId?: string) {
+    if (requestedId != null && (typeof requestedId !== "string" || !validInstanceId(requestedId)))
+      return yield* new RegistryProblem({ stage: "add", message: "Invalid instance ID." });
+    const owner = !requestedIds.has(id);
+    if (owner) requestedIds.set(id, requestedId ?? undefined);
+    yield* Cache.get(additions, id).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          if (owner) requestedIds.delete(id);
+        }),
+      ),
+    );
   });
 
   /** Snapshot candidates synchronously so a new install can't start between a check and a scan. */
@@ -492,16 +528,17 @@ const make = Effect.fn("AgentRegistry.open")(function* ({
       adding: adding.has(agent.id),
     }));
   });
-  return { find, install, list, add, prune };
+  return { find, install, installCodex, list, add, prune };
 });
 
 /** Promise boundary for Settings. CLI commands compose the same operations directly. */
 export function agentRegistry(options: Options) {
   const closed = new AbortController();
-  const { find, install, list, add, prune } = Effect.runSync(make(options));
+  const { find, install, installCodex, list, add, prune } = Effect.runSync(make(options));
   const boundary = { signal: closed.signal, error: registryPublicError };
   Effect.runFork(prune());
   return {
+    installCodex,
     installed: (id: string) => installedAgent(options.root, id),
     find: setupMethod(find, boundary),
     install: Object.assign(

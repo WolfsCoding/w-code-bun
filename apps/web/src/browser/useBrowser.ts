@@ -33,7 +33,10 @@ export function useBrowser({
   picked: (thread: string, attachment: Attachment) => void;
   report: (error: unknown) => void;
 }) {
-  const { desktop } = view;
+  const {
+    desktop,
+    preferences: { browserAutoShowFloatingPreview: autoShow },
+  } = view;
   const [places, setPlaces] = useState<Record<string, Place | undefined>>({});
   useBrowserState(enabled);
   const put = (id: string, place?: Place) =>
@@ -42,7 +45,7 @@ export function useBrowser({
   function show(on: boolean, id = thread) {
     if (on && windows.has(id)) void windows.show(id).catch(report);
     // What covers the panel leaves a floating page alone.
-    else if (on || places[id] === "panel") put(id, on ? "panel" : undefined);
+    else if (on || places[id] === "panel") put(id, on ? "panel" : autoShow ? "float" : undefined);
   }
   function popOut() {
     put(thread);
@@ -58,11 +61,10 @@ export function useBrowser({
     const link = event.target instanceof Element && event.target.closest("a[target=_blank]");
     const url = link && webAddress((link as HTMLAnchorElement).href);
     if (!url) return;
-    // As in T3 Code, a modified click opens the link in the other place.
-    const other = event.ctrlKey || event.metaKey || event.button === 1;
+    const external = event.ctrlKey || event.metaKey || event.button === 1;
     // On a paired device `localhost` in a reply means the host, which only this browser reaches.
     const there = browser.read().device && isLoopback(new URL(url).hostname);
-    const here = enabled && !!thread && (there || (linkTarget === "app") !== other);
+    const here = enabled && !!thread && (there || (linkTarget === "app" && !external));
     if (here) open(url);
     // The native window swallows new windows, so its host opens the system's browser.
     else if (desktop) void call("openLink", url).catch(report);
@@ -70,10 +72,20 @@ export function useBrowser({
     event.preventDefault();
   });
   useEffect(() => {
-    const click = (event: MouseEvent) => listen(event);
+    let handled: EventTarget | null = null;
+    const click = (event: MouseEvent) => {
+      if (handled && event.target === handled && event.button === 0 && event.ctrlKey)
+        event.preventDefault();
+      else listen(event);
+      handled = null;
+    };
     // Electrobun takes a Ctrl-click on a link before any listener here. The release is still ours.
     const release = (event: MouseEvent) => {
-      if (desktop && event.button === 0 && event.ctrlKey) listen(event);
+      handled = null;
+      if (desktop && event.button === 0 && event.ctrlKey && !event.defaultPrevented) {
+        listen(event);
+        if (event.defaultPrevented) handled = event.target;
+      }
     };
     document.addEventListener("pointerup", release);
     document.addEventListener("click", click);
@@ -84,10 +96,11 @@ export function useBrowser({
       document.removeEventListener("auxclick", click);
     };
   }, [desktop]);
-  const shows = useEffectEvent((id: string) => {
+  const shows = useEffectEvent((id: string, floating = autoShow) => {
     const asks = !!browser.read().threads[id]?.ask;
     // A page that is in sight stays where it is, unless there is something to answer.
-    if (asks || (!windows.has(id) && places[id] !== "float")) show(true, id);
+    if (asks) show(true, id);
+    else if (!windows.has(id) && !places[id] && floating) put(id, "float");
     if (id !== thread && asks)
       report("An agent in another thread waits for your answer in its browser.");
   });
@@ -95,7 +108,7 @@ export function useBrowser({
   useEffect(
     () =>
       browser.listen((event) => {
-        if (event.type === "show") shows(event.thread);
+        if (event.type === "show") shows(event.thread, event.floating);
         if (event.type === "error") failed(Error(event.message));
       }),
     [],

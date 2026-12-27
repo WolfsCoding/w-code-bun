@@ -6,7 +6,7 @@ import type { Found, Listing, Machine } from "./run";
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const unlisted = (error: unknown): Listing => ({ devices: [], missing: message(error) });
 
-export type Place = ReturnType<typeof createPlace>;
+export type Place = ReturnType<typeof createPlace> & { kind?: "expo" | "simlock" };
 /** A computer and the devices last seen on it. Without a `name` it is this one. */
 export function createPlace(machine: Machine, scrcpy?: string, name?: DeviceMachine) {
   const android = androidTools({ machine, scrcpy });
@@ -18,6 +18,8 @@ export function createPlace(machine: Machine, scrcpy?: string, name?: DeviceMach
     missing: [] as DeviceState["missing"],
     /** Why there are no devices of another machine, or what they lack. */
     problem: undefined as string | undefined,
+    error: undefined as string | undefined,
+    local: false,
     listed: false,
     /** Looks, starts and stops of the tools, one after another. */
     work: Promise.resolve() as Promise<unknown>,
@@ -25,6 +27,14 @@ export function createPlace(machine: Machine, scrcpy?: string, name?: DeviceMach
     ours: new Map<string, () => unknown>(),
     /** Asks the tools what is there now. `keep` says whether the answer still counts. */
     async look(keep: () => boolean, beforeApply?: () => void) {
+      if (name && (await machine.isLocal?.().catch(() => false))) {
+        if (!keep()) return;
+        beforeApply?.();
+        place.forget();
+        place.local = true;
+        place.listed = true;
+        return;
+      }
       let failed: string | undefined;
       const { platform, tools } = await machine.probe().catch((error) => {
         failed = message(error);
@@ -46,18 +56,21 @@ export function createPlace(machine: Machine, scrcpy?: string, name?: DeviceMach
         id: device.id + suffix,
         ...(name && { machine: name.id }),
       }));
-      place.missing = name
-        ? []
-        : [
-            ...(phones.missing ? [{ platform: "android" as const, reason: phones.missing }] : []),
-            ...(simulators.missing ? [{ platform: "ios" as const, reason: simulators.missing }] : []),
-          ];
+      place.local = false;
+      place.error = failed;
+      place.missing = [
+        ...(name && platform !== "darwin"
+          ? [{ platform: "ios" as const, reason: "iOS simulators need a Mac with Xcode." }]
+          : []),
+        ...(phones.missing ? [{ platform: "android" as const, reason: phones.missing }] : []),
+        ...(simulators.missing ? [{ platform: "ios" as const, reason: simulators.missing }] : []),
+      ];
       const lacks = [!simulators.devices.length && phones.missing, simulators.missing];
       place.problem = failed ?? (lacks.filter(Boolean).join(" ") || undefined);
       place.listed = true;
     },
     /** Starts a device that is off. `ended` hears why it closed by itself. */
-    async boot({ id, platform, driver }: Found, ended: (reason: string) => void) {
+    async boot({ id, platform, driver }: Found, ended: (reason: string) => void, _thread?: string) {
       const there = id.slice(0, id.length - suffix.length);
       if (platform === "android") place.ours.set(id, android.boot(there, ended));
       else {
@@ -73,7 +86,7 @@ export function createPlace(machine: Machine, scrcpy?: string, name?: DeviceMach
       }
     },
     /** The app can exit right after its window closed, so every command starts before the first wait. */
-    close() {
+    close(): Promise<unknown> {
       const owners = place.ours;
       place.ours = new Map();
       const ends: unknown[] = [...owners].map(([id, kill]) => {
@@ -86,6 +99,7 @@ export function createPlace(machine: Machine, scrcpy?: string, name?: DeviceMach
       place.found = [];
       place.missing = [];
       place.problem = undefined;
+      place.error = undefined;
       place.listed = false;
     },
   };
@@ -94,6 +108,7 @@ export function createPlace(machine: Machine, scrcpy?: string, name?: DeviceMach
 
 /** Says in a sentence what a machine has for devices, or throws why it cannot be reached. */
 export async function describeMachine(machine: Machine) {
+  if (await machine.isLocal?.().catch(() => false)) return "Already available locally";
   const { platform, tools } = await machine.probe();
   const xcode =
     platform === "darwin" &&

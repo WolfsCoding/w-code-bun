@@ -1,3 +1,4 @@
+import {RemotePicker} from "./settings/Environments";
 import {
   createElement,
   useEffect,
@@ -49,6 +50,7 @@ import {
   FileSearch,
   SquareArrowOutUpRight,
   SquarePen,
+  X,
 } from "@w-code/icons";
 import { EditorGroups } from "./editor/editorGroups";
 import { BrowserPane } from "./browser/BrowserPane";
@@ -83,7 +85,8 @@ import type {
   Repo,
 } from "@w-code/contracts";
 import { heldAccess } from "@w-code/agents/providers";
-import { checkAccountsEffect, showAccounts, useAccounts } from "./agents/accounts";
+import { useBackgroundPolicy } from "./app/background";
+import { refreshAccounts, showAccounts, useAccounts } from "./agents/accounts";
 import { AddProject } from "./projects/AddProject";
 import { isFixedShortcut } from "./projects/model";
 import { groupingRule, groupKeys, groupProjects, sortProjects } from "./projects/order";
@@ -107,14 +110,17 @@ import {
   type Page,
   type Panel,
 } from "./app/state";
+import { OpenLinkedThread, LinkedConversation, type LinkedSelection } from "./connect/LinkedThreads";
 import { moveThread } from "./connect/moveThread";
 import { ShareThread } from "./connect/Guests";
 import { OutsideSignIn } from "./connect/OutsideAgents";
+import { JoinRequests, type Review as JoinReview } from "./connect/JoinRequests";
 import { Chat, type ChatHandle } from "./chat/Chat";
 import { Announcer } from "./chat/Announcer";
 import { LineCounts } from "./chat/ChangeCounts";
 import { fenceShell } from "./chat/reply/fence";
 import { delegatesOf } from "./chat/delegates";
+import { useProactivePanels } from "./chat/useProactivePanels";
 import { addAttachments } from "./chat/attachments";
 import { checkAttachments, copyPicture } from "./chat/files";
 import { isPending } from "./chat/display";
@@ -138,6 +144,7 @@ import { Sidebar } from "./threadbar/Sidebar";
 import { useRowFacts } from "./threadbar/useRowFacts";
 import { createGroup } from "./threadbar/groups";
 import { placement } from "./threadbar/model";
+import { unarchive } from "@w-code/contracts/placement";
 import { ImportDialog } from "./threads/ImportDialog";
 import { MoveDialog } from "./threads/MoveDialog";
 import { movedTo, noSession, withSideChats } from "./threads/moves";
@@ -150,7 +157,9 @@ import { usePromptLinks } from "./threads/usePromptLinks";
 import { LinkBadges } from "./threads/LinkBadges";
 import { sendToModels, type ModelPick } from "./threads/severalModels";
 import { SideChatHead, SideChatPane, SideChatsButton } from "./threads/SideChat";
-import { detailItems, type ThreadDetail } from "./threads/ThreadDetails";
+import {contextOf} from "./chat/context";
+import { detailSections, detailItems, MachineLoad, type ThreadDetail } from "./threads/ThreadDetails";
+import { sideTarget } from "./threads/sideChats";
 import { useSideChats } from "./threads/useSideChats";
 import { GlobalPanel, Panels } from "./panels";
 import { noteProblems } from "./app/problems";
@@ -181,10 +190,11 @@ import { PreferencesContext } from "./settings/context";
 import { useSettings } from "./settings/preferences";
 import { paletteVars } from "./themes/palette";
 import { playAlert, threadAlert } from "./settings/notifications";
+import { QuitShortcut } from "./settings/QuitShortcut";
 import { branchPrefixOf, freshThreadDefaults, resolvePreferences } from "@w-code/preferences";
 import { PolicyContext } from "./policy/Managed";
 import { chord, isPlain, type Command as CommandId } from "@w-code/preferences/keymap";
-import { ariaKey, commandOf, installKeymap, setKeymap, shownKey } from "@w-code/preferences/keys";
+import { ariaKey, commandOf, installKeymap, matchesAction, setKeymap, shownKey } from "@w-code/preferences/keys";
 
 import { ActivityRail, PageLinks, Titlebar } from "./navigation";
 import { BranchSwitcher } from "./navigation/BranchSwitcher";
@@ -199,14 +209,15 @@ import { cycleAppearance, themeItems } from "./themes/commands";
 import { UsageDialog } from "./usage/UsageDialog";
 import { useLimits } from "./usage/limits";
 import { fileDialog } from "./navigation/fileDialog";
+import { useBroadcastMode, broadcastTitle } from "./settings/broadcast";
 import { commandPalette } from "./palette/commandPalette";
 import type { MessageHit } from "./palette/messages";
 import { findAt } from "./chat/reply/find";
 import { SaveConflict, type Conflict } from "./changes/Review";
-import { shortcutText } from "./ui/shortcut";
+import { Keys } from "./ui/Keys";
 import { Notices, useNotices } from "./ui/Notices";
 import { Tooltip } from "./ui/Tooltip";
-import { PullRequests } from "./pulls";
+import { LinkedPullRequests, PullRequests } from "./pulls";
 import { Glyph } from "./pulls/Controls";
 import { addTask, type Task } from "./pulls/findings";
 import { samePull, type PullLink, type PullRef } from "@w-code/pulls/model";
@@ -269,6 +280,7 @@ export function Workbench({ info }: { info: Info }) {
     draft?: string;
   }>();
   const notices = useNotices();
+  const [reviewRequest, reviewJoin] = useState<JoinReview>();
   const { notify, report } = notices;
   const [conflict, compare] = useState<{ thread: string; conflict: Conflict }>();
   const [worktreesOpen, showWorktrees] = useState<boolean | "new">(false);
@@ -277,6 +289,7 @@ export function Workbench({ info }: { info: Info }) {
   const [shared, shareThread] = useState<Thread>();
   const [setupOpen, showSetup] = useState(!!info.setup);
   const limits = useLimits();
+  const accounts = useAccounts();
   const [docked, setDocked] = useState(info.preferences?.device.startSidebar !== "closed");
   const [drawer, setDrawer] = useState(info.preferences?.device.startSidebar === "open");
   const [viewport, setViewport] = useState(innerWidth);
@@ -309,6 +322,7 @@ export function Workbench({ info }: { info: Info }) {
   const change = (patch: Partial<State>) => set((s) => ({ ...s, ...patch }));
   const settings = useSettings(info, state, change, report, workspace?.project);
   const { preferences } = settings;
+  useBroadcastMode(preferences.broadcastMode);
   useLanguage(preferences.language, report);
   const openIn = useOpenIn(info.desktop, preferences.openIn, settings.write, report);
   const terminal = useTerminal(info, preferences, workspace && selected.id, workspace?.root);
@@ -354,7 +368,31 @@ export function Workbench({ info }: { info: Info }) {
     }));
   }
   const sides = useSideChats(state, set, patch);
+  const [linked, setLinked] = useState<LinkedSelection & { host: string; main: boolean }>();
+  const linkedHere = linked?.host === at && panel === "Threads" ? linked : undefined;
   const side = sides.shown(at);
+  const sideMain = !!side && sides.target(at) === "main";
+  function openRelated(id: string, alternate = false) {
+    setLinked(undefined);
+    const thread = state.threads.find((item) => item.id === id);
+    if (!thread) return;
+    if (popouts.has(id)) return popOut(id);
+    // A delegate started from a side chat shares the host's workspace with that chat.
+    const source = state.threads.find((item) => item.id === thread.parent);
+    const parent = source?.side ? source.parent : source?.id;
+    const target = sideTarget(preferences.sideThreadOpenTarget, alternate, !!parent && !popouts.has(parent));
+    if (!parent && thread.side) return;
+    if (!parent || (!thread.side && target === "main")) {
+      if (side?.id === id) sides.show(at);
+      select(id);
+      view("Threads", false, id);
+      return;
+    }
+    if (parent !== at) select(parent);
+    sides.show(parent, thread, target);
+    view("Threads", false, parent);
+    setDrawer(false);
+  }
   const activeThread = useRef({
     shown: [at],
     preferences,
@@ -382,13 +420,12 @@ export function Workbench({ info }: { info: Info }) {
     rightPane(true);
   }
   function select(id: string) {
+    setLinked(undefined);
     const target = state.threads.find((item) => item.id === id);
     if (!target) return;
     setDrawer(false);
     if (target.side && target.parent) {
-      sides.show(target.parent, target);
-      if (target.parent !== at) select(target.parent);
-      return;
+      return openRelated(id);
     }
     if (
       target.unread ||
@@ -398,7 +435,7 @@ export function Workbench({ info }: { info: Info }) {
       patch(
         {
           unread: false,
-          ...(target.archivedAt ? placement("Active", Date.now()) : {}),
+          ...(target.archivedAt ? unarchive(target) : {}),
           ...(target.snoozedUntil && target.snoozedUntil <= Date.now()
             ? { snoozedUntil: undefined }
             : {}),
@@ -410,7 +447,10 @@ export function Workbench({ info }: { info: Info }) {
     change({ current: id });
     // Selecting the open thread again shows its conversation. Coming back to another thread
     // shows the panel it was left on, except the pages that cover the editor.
-    if (id === at) view("Threads");
+    if (id === at) {
+      if (sideMain) sides.show(at);
+      view("Threads");
+    }
     else setPanels((old) => (isPage(old[id]) ? { ...old, [id]: "Threads" } : old));
   }
   function openMatch(id: string, { message, find }: MessageHit) {
@@ -474,7 +514,10 @@ export function Workbench({ info }: { info: Info }) {
     const next = createThread(source?.provider ?? "codex", target);
     // The thread starts with its own project's defaults, permissions included.
     const defaults = settings.preferencesOf(target.project);
-    Object.assign(next, freshThreadDefaults(source ?? next, defaults));
+    Object.assign(
+      next,
+      freshThreadDefaults(source ?? next, defaults, { limits: limits.limits?.list ?? [], accounts }),
+    );
     if (!source || rootOf(source) !== rootOf(next)) Object.assign(next, { tabs: [], active: "" });
     else if (defaults.reuseTabs) {
       next.editorGroups = source.editorGroups;
@@ -511,6 +554,36 @@ export function Workbench({ info }: { info: Info }) {
     start(Object.assign(next, extra));
     return next;
   }
+  const balance=useRef(info.balanceEnvironments);
+  useEffect(()=>{
+    const update=(e:Event)=>{balance.current=(e as CustomEvent<boolean>).detail};
+    window.addEventListener("balance-environments",update);
+    const requested=new URLSearchParams(location.search).get("draftProject");
+    if(requested && projects.some(p=>p.id===requested)){
+      window.history.replaceState(null,"",location.pathname);
+      newThread({project:requested});
+    }
+    return ()=>window.removeEventListener("balance-environments",update);
+  },[]);
+  async function startBalanced(project?:string){
+    const id=project??workspace?.project??scoped[0]?.id;
+    if(balance.current&&id&&id!==scratch&&!info.remote?.device){
+      const tab=info.desktop?null:window.open("about:blank");
+      if(tab)tab.opener=null;
+      try{
+        const route=await call("balanceProject",id);
+        if(route){
+          const {url}=await call("machines",{type:"draft",...route});
+          if(!url)return;
+          if(tab)tab.location.replace(url);
+          else location.assign(url);
+          return;
+        }
+      }catch(error){report(error)}
+      tab?.close();
+    }
+    newThread(project?{project}:undefined);
+  }
   function openProject(project: string) {
     const ids = groups.find((group) => group.some(({ id }) => id === project))?.map(({ id }) => id);
     change({ projectScope: ids ?? [project] });
@@ -532,7 +605,7 @@ export function Workbench({ info }: { info: Info }) {
   function moveDraft(project: string, source: Thread) {
     const { draft, attachments, group } = source;
     const unsent = draft.trim() || attachments?.length ? { draft, attachments } : undefined;
-    const next = newThread({ project }, { ...unsent, ...(group && { group }) });
+    const next = newThread({ project }, { ...unsent, ...(preferences.threadGroupsEnabled && group && { group }) });
     if (unsent) patch({ draft: "", attachments: [] }, source.id);
     if (state.projectScope?.length && !state.projectScope.includes(project))
       change({ projectScope: [project] });
@@ -564,7 +637,7 @@ export function Workbench({ info }: { info: Info }) {
     const fresh = !from.messages.length;
     return () => {
       flushSync(() => {
-        if (fresh) newThread(from, from.group && { group: from.group });
+        if (fresh) newThread(from, preferences.threadGroupsEnabled && from.group ? { group: from.group } : undefined);
         else if (following) {
           select(following);
           view("Threads", false, following);
@@ -574,8 +647,9 @@ export function Workbench({ info }: { info: Info }) {
       chat.current?.focus();
     };
   }
-  function askAside(parent: Thread, question?: string) {
-    const next = sides.start(parent);
+  function askAside(parent: Thread, question?: string, alternate = false) {
+    setLinked(undefined);
+    const next = sides.start(parent, sideTarget(preferences.sideThreadOpenTarget, alternate));
     if (question) send({ ...next, draft: question });
   }
   function removeSide(target: Thread) {
@@ -602,7 +676,7 @@ export function Workbench({ info }: { info: Info }) {
       const known = parent?.messages.filter((m) => (m.createdAt ?? 0) < (source.createdAt ?? 0));
       next.messages = [...(known ?? []), ...next.messages];
       next.parent = parent?.id;
-    } else {
+    } else if (preferences.threadGroupsEnabled) {
       next.group = source.group ?? createGroup(source.title);
       if (!source.group) patch({ group: next.group }, source.id);
     }
@@ -854,7 +928,7 @@ export function Workbench({ info }: { info: Info }) {
     update: updateProject,
     settings: (id) => settings.openPage("Projects", id),
     newThread: (project, group) =>
-      void newThread(project === undefined ? undefined : { project }, group && { group }),
+      group?void newThread(project===undefined?undefined:{project},{group}):void startBalanced(project),
   };
   function pickProject(title: string, run: (project: Project) => void) {
     show({
@@ -923,14 +997,16 @@ export function Workbench({ info }: { info: Info }) {
   useEffect(() => {
     if (workspace) void refresh(workspace.root);
   }, [workspace?.root]);
-  const { providerCheckSeconds, gitFetchSeconds } = preferences;
+  const mayProbe = useBackgroundPolicy(preferences);
+  const { providerCheckSeconds, defaultAutoPull } = preferences;
+  const gitFetchSeconds = preferences.gitFetchSeconds;
   useEffect(() => {
     if (!providerCheckSeconds) return;
     return runtime.runCallback(
       Effect.scoped(
         Effect.forever(
           Effect.sleep(providerCheckSeconds * 1000).pipe(
-            Effect.andThen(Effect.forkScoped(Effect.ignore(checkAccountsEffect))),
+            Effect.andThen(() => mayProbe() ? Effect.ignore(refreshAccounts("background")) : Effect.void),
           ),
         ),
       ),
@@ -943,7 +1019,10 @@ export function Workbench({ info }: { info: Info }) {
     // Skip ticks during a slow fetch. Cancelling the scope also cancels the in-flight call.
     const fetchRemote = Effect.gen(function* () {
       const request = gitRequest.current[root];
-      const next = yield* callInEffect(root, "fetchRemote");
+      const clean = !Object.values(latestBuffers.current[root] ?? {}).some(
+        (file) => file.text !== file.saved,
+      );
+      const next = yield * callInEffect(root, "fetchRemote", defaultAutoPull && clean);
       if (next && request === gitRequest.current[root])
         setRepos((old) =>
           JSON.stringify(old[root]) === JSON.stringify(next) ? old : { ...old, [root]: next },
@@ -954,7 +1033,7 @@ export function Workbench({ info }: { info: Info }) {
         Effect.gen(function* () {
           let fetching = false;
           while (true) {
-            if (!fetching) {
+            if (!fetching && mayProbe()) {
               fetching = true;
               yield* Effect.forkScoped(
                 fetchRemote.pipe(
@@ -971,7 +1050,7 @@ export function Workbench({ info }: { info: Info }) {
         }),
       ),
     );
-  }, [gitFetchSeconds, fetchRoot]);
+  }, [gitFetchSeconds, fetchRoot, defaultAutoPull]);
   function snapshot() {
     const recovery = Object.fromEntries(
       Object.entries(latestBuffers.current)
@@ -1048,7 +1127,7 @@ export function Workbench({ info }: { info: Info }) {
     },
   );
   usePullWatches(state.threads, status, rootOf, patch, wake);
-  useAutoSettle(state, set, status, preferences, rootOf);
+  useAutoSettle(state, set, status, settings.preferencesOf, settings.stored, rootOf);
   const send = useOwnFolders({
     ...{ scratch, patch, report },
     threads: state.threads,
@@ -1142,8 +1221,9 @@ export function Workbench({ info }: { info: Info }) {
   const device = deviceState?.devices.find((item) => item.id === openDevices?.shown);
   const floatKey = at + "\0" + device?.id;
   // A device an agent opened shows over the chat until the user puts it elsewhere.
-  const deviceFloats =
-    floats[floatKey] ?? openDevices?.tabs.find((item) => item.id === device?.id)?.agent;
+  const deviceTab = openDevices?.tabs.find((item) => item.id === device?.id);
+  const deviceFloats = floats[floatKey] ??
+    (deviceTab?.agent && (deviceTab.floating ?? preferences.browserAutoShowFloatingPreview));
   const floatDevice = (on: boolean) => {
     setFloats((old) => ({ ...old, [floatKey]: on }));
     if (on) view("Threads");
@@ -1159,15 +1239,17 @@ export function Workbench({ info }: { info: Info }) {
     if (changes.removed.length) terminal.keep(new Set(next.threads.map((x) => x.id)));
     follow(changes.activeTurns, next.threads);
   });
-  const activity = workspace ? status[selected.id] : undefined;
-  const windowTitle = [
-    ...(preferences.announceTitle && workspace
-      ? [activity && (isPending(activity) ? activity : "Working"), selected.title]
+  const foreground = sideMain ? side : selected;
+  const activity = foreground && !linkedHere?.main ? status[foreground.id] : undefined;
+  const rawWindowTitle = [
+    ...(preferences.announceTitle && (workspace || linkedHere?.main)
+      ? [activity && (isPending(activity) ? activity : "Working"), linkedHere?.main ? linkedHere.thread.title : foreground?.title]
       : []),
     "W Code Bun",
   ]
     .filter(Boolean)
     .join(" - ");
+  const windowTitle = preferences.broadcastMode ? broadcastTitle(rawWindowTitle) : rawWindowTitle;
   useEffect(() => {
     document.title = windowTitle;
     if (info.desktop) call("windowTitle", windowTitle).catch(report);
@@ -1308,10 +1390,10 @@ export function Workbench({ info }: { info: Info }) {
       if (next) browser.show(false, id);
       setReviews((old) => ({ ...old, [id]: next }));
     };
-    const reviewTurn = (turn: string, step?: string, file?: string) => {
+    const reviewTurn = (turn: string, step?: string, file?: string, proactive = false) => {
       // A page would cover the editor.
       if (isPage(panels[id])) view("Threads", false, id);
-      setReview({ scope: "unstaged", turn, step, file, refresh: () => refresh(root), error: report });
+      setReview({ scope: "unstaged", turn, step, file, proactive, refresh: () => refresh(root), error: report });
     };
     /** Opens the active file at its cursor, or else the project, in another app. */
     function openElsewhere() {
@@ -1654,7 +1736,6 @@ export function Workbench({ info }: { info: Info }) {
     const ws = thread && workspaceOf(thread, projects);
     return ws && session(thread, ws);
   }
-  const accounts = useAccounts();
   const leftCommands = useLeftCommands();
   const popouts = usePopouts(
     (id) => {
@@ -1716,11 +1797,11 @@ export function Workbench({ info }: { info: Info }) {
       };
     },
   );
-  const canPopOut = (thread: Thread) => !!info.popouts && !thread.side && !!thread.messages.length;
+  const canPopOut = (thread: Thread) => !!info.popouts && preferences.threadPopoutWindowsEnabled && !thread.side && !!thread.messages.length;
   const popOut = (id: string) => void call("popOut", id).catch(report);
   const popIn = (id: string) => void call("popIn", id).catch(report);
   // A thread in its own window is only a placeholder here.
-  const shown = [at, side?.id ?? ""].filter((id) => !popouts.has(id));
+  const shown = [sideMain || linkedHere?.main ? "" : at, side?.id ?? ""].filter((id) => !popouts.has(id));
   const openThread = (id: string) => (popouts.has(id) ? popOut(id) : select(id));
   activeThread.current = { shown, preferences, open: openThread, own: popouts.has };
   const hasWorktrees = !!s && info.worktrees && !!s.repo.branch;
@@ -1822,6 +1903,7 @@ export function Workbench({ info }: { info: Info }) {
       ...(info.remote
         ? [
             {
+              id: "environment" as const,
               label: info.remote.host,
               icon: <Laptop />,
               run: (anchor?: HTMLElement) => (canSend(t) ? sendAway(t, anchor) : view("W Connect")),
@@ -1830,6 +1912,7 @@ export function Workbench({ info }: { info: Info }) {
           ]
         : []),
       {
+        id: "workspace" as const,
         label: t.worktree
           ? t.worktree.split(/[\\/]/).pop()!
           : t.project === scratch
@@ -1841,6 +1924,7 @@ export function Workbench({ info }: { info: Info }) {
     ];
     if (openIn && app)
       workspace.push({
+        id: "openIn" as const,
         label: "Open in " + app.label,
         icon: createElement(openIcon(app.id, true)),
         run: () => openIn.open(folder()),
@@ -1850,31 +1934,70 @@ export function Workbench({ info }: { info: Info }) {
       workspace.push(
         first
           ? {
+              id: "scripts" as const,
               label: first.name,
-              hint: first.shortcut,
+              hint: first.shortcut && <Keys keys={first.shortcut} />,
               icon: createElement(actionGlyphs[first.icon]),
               run: () => runAction(first),
               more: { label: "Project actions", items: actionItems(runnable) },
             }
-          : { label: "Add project action", icon: <Play />, run: runnable.edit },
+          : { id: "scripts" as const, label: "Add project action", icon: <Play />, run: runnable.edit },
       );
     const links: ThreadDetail[] = [
       ...(t.pullRequests ?? []).map((link) => ({
+        id: "branch" as const,
         label: `#${link.number}: ${link.title}`,
         icon: <Glyph item={link} />,
         run: () => showPulls(link),
       })),
       ...(t.issues ?? []).map((link) => ({
+        id: "branch" as const,
         label: `Issue ${issueName(link)}: ${link.title}`,
         icon: <Bug />,
         run: () => showIssue(link),
       })),
     ];
+    // Looking up servers fetches their titles. Wait for a click before contacting local apps.
+    const showServers = () => {
+      const servers = call("devServers");
+      show({
+        title: "Servers",
+        items: [],
+        pick: (query) => ({
+          picks: [],
+          pending: servers
+            .then((list) => ({
+              picks: (list ?? [])
+                .filter((server) =>
+                  (server.title + " " + server.url).toLowerCase().includes(query.toLowerCase()),
+                )
+                .map(({ title, url }) => ({
+                  label: title,
+                  description: url,
+                  open: () => browser.open(url, t.id),
+                })),
+              note:
+                list === null
+                  ? "Servers are not shared on this device."
+                  : !list.length
+                    ? "No servers found."
+                    : undefined,
+            }))
+            .catch((error) => ({ picks: [], note: String(error) })),
+        }),
+      });
+    };
+    const context = contextOf(t);
+    const tasks = t.messages.at(-1)?.tasks ?? [];
+    const usage = limits.limits?.list.find(
+      (entry) => entry.provider === t.provider && entry.account === t.account,
+    );
     return [
       workspace,
       repo.branch
         ? [
             {
+              id: "branch" as const,
               label: repo.branch === "(detached)" ? "Detached HEAD" : repo.branch,
               hint: [
                 repo.checkout?.behind && `↓${repo.checkout.behind}`,
@@ -1888,6 +2011,21 @@ export function Workbench({ info }: { info: Info }) {
             },
             ...links,
             {
+              id: "gitActions",
+              label: "Git actions",
+              icon: <GitFork />,
+              run: openChanges,
+              more: {
+                label: "Git actions",
+                items: [
+                  ["Refresh", () => void s.refresh()],
+                  ["Source Control", openChanges],
+                  ["Pull Requests", () => showPulls(null)],
+                ],
+              },
+            },
+            {
+              id: "changes" as const,
               label: "Changes",
               note: "Uncommitted",
               hint: repo.lines ? <LineCounts {...repo.lines} /> : String(repo.changes.length || "None"),
@@ -1900,15 +2038,81 @@ export function Workbench({ info }: { info: Info }) {
         ...delegatesOf(state.threads, t.id).map((thread) => ({
           label: thread.title,
           hint: status[thread.id],
+          id: "lineage" as const,
           icon: <Bot />,
-          run: () => select(thread.id),
+          run: () => openRelated(thread.id),
+          alternate: () => openRelated(thread.id, true),
         })),
         ...sides.list(t.id).map((thread) => ({
           label: thread.title,
           hint: status[thread.id],
+          id: "sideChats" as const,
           icon: <MessageCircleQuestionMark />,
-          run: () => select(thread.id),
+          run: () => openRelated(thread.id),
+          alternate: () => openRelated(thread.id, true),
         })),
+      ],
+      [{ id: "servers", label: "Servers", icon: <Globe />, run: showServers, picks: true }],
+      [{ id: "repositories", label: "Repositories", icon: <FolderGit2 />, run: openChanges }],
+      t.scheduled !== undefined
+        ? [
+            {
+              id: "automations",
+              label: t.scheduled,
+              icon: <RotateCw />,
+              run: () =>
+                settings.openPage(
+                  "Scheduled tasks",
+                  undefined,
+                  t.scheduledTaskId && "task-" + t.scheduledTaskId,
+                ),
+            },
+          ]
+        : [],
+      tasks.map((task) => ({
+        id: "tasks" as const,
+        label: task.text,
+        icon: task.status === "completed" ? <Check /> : <Bot />,
+        hint: task.status,
+        run: () => document.querySelector<HTMLElement>('.agent-chat [aria-label="Tasks"] button')?.click(),
+      })),
+      [
+        {
+          id: "usage",
+          label: "Usage limits",
+          icon: <History />,
+          hint:
+            usage && "windows" in usage
+              ? usage.windows
+                  .map((w) =>
+                    preferences.usageLimitsShowUsed
+                      ? Math.round(w.usedPercent) + "% used"
+                      : Math.round(100 - w.usedPercent) + "% left",
+                  )
+                  .join(" \u00b7 ")
+              : undefined,
+          run: () => showUsage(true),
+        },
+      ],
+      context
+        ? [
+            {
+              id: "context",
+              label: "Context window",
+              icon: <MessageSquare />,
+              hint: <span data-tip={context.tip}>{context.label}</span>,
+              run: () => showUsage(true),
+            },
+          ]
+        : [],
+      [
+        {
+          id: "machineLoad",
+          label: "Machine load",
+          hint: <MachineLoad />,
+          icon: <Laptop />,
+          run: () => settings.openPage("Diagnostics", undefined, "resources"),
+        },
       ],
     ];
   }
@@ -1918,7 +2122,8 @@ export function Workbench({ info }: { info: Info }) {
     const t = s.thread;
     if (event && menuOpen) return show(null);
     const anchor = event?.currentTarget;
-    const details = room && !state.detailsHidden ? [] : threadDetails();
+    const details =
+      room && !state.detailsHidden ? [] : detailSections(threadDetails(), preferences.threadDetails);
     const main: Action[] = [
       [
         "Rename thread",
@@ -1954,7 +2159,7 @@ export function Workbench({ info }: { info: Info }) {
       main.push([
         t.settled ? "Un-settle thread" : "Settle thread",
         () =>
-          confirmAction(!t.settled && preferences.confirmArchive, "Settle thread", () => {
+          confirmAction(t.pinned && preferences.confirmUnpin, "Unpin thread", () => {
             patch(placement(t.settled ? "Active" : "Settled", Date.now()), t.id);
             if (!t.settled) {
               const other = state.threads.find(
@@ -1990,7 +2195,7 @@ export function Workbench({ info }: { info: Info }) {
     const moving: Action[] = [];
     if (canMove(t)) moving.push(["Move to project…", () => askMove(t)]);
     if (canSend(t)) moving.push(["Move to another machine…", () => sendAway(t)]);
-    if (machine && t.messages.length)
+    if (preferences.guestSharingEnabled && machine && t.messages.length)
       moving.push(["Share with a guest…", () => void save().then(() => shareThread(t), report)]);
     if (canBecomeProject(t))
       moving.push(["Turn into project", () => void turnIntoProject(t).catch(report)]);
@@ -2050,11 +2255,48 @@ export function Workbench({ info }: { info: Info }) {
     browser.show(!browser.shown || !!page);
     if (page) view("Threads");
   }
+  const automatic = useProactivePanels({
+    enabled: preferences.proactivePanels && viewport > 850,
+    thread: s?.thread,
+    workspace,
+    threads: state.threads,
+    status,
+    blocked:
+      panel !== "Threads" || !right || maximized || browser.shown || !!side ||
+      popouts.has(at) || (!!s?.review &&
+        (!s.review.proactive || s.review.turn === s.thread.messages.at(-1)?.turnId)),
+    review: (turn) => s?.reviewTurn(turn, undefined, undefined, true),
+  });
+  const PullView = automatic.panel === "pulls" ? LinkedPullRequests : PullRequests;
   const fullChat =
     panel === "Threads" &&
+    !automatic.panel &&
     !browser.shown &&
     (s ? right && !s.thread.tabs.length && !s.review : !!opener);
   const sideShown = fullChat || (right && !page && (!!s || !needsThread(panel)));
+  const previews = (
+    <>
+      {browser.floating && (
+        <FloatingPage
+          thread={at}
+          expand={() => browser.show(true)}
+          popOut={browser.popOut}
+          close={() => browser.float(false)}
+        />
+      )}
+      {device && deviceFloats && (
+        <DeviceCard
+          key={device.id}
+          device={device}
+          expand={() => {
+            floatDevice(false);
+            view("Devices");
+          }}
+          close={() => floatDevice(false)}
+        />
+      )}
+    </>
+  );
   const fills = fullChat || (maximized && sideShown);
   // An overlay has its own visibility so resizing back restores the user's docked layout.
   const overlay = viewport <= 850 || (viewport < 1160 && sideShown && !fills);
@@ -2063,7 +2305,7 @@ export function Workbench({ info }: { info: Info }) {
   const toggleLeft = () => sidebar(!left);
   const closeDrawer = () => {
     setDrawer(false);
-    document.querySelector<HTMLButtonElement>('[aria-controls="thread-sidebar"]')?.focus();
+    document.querySelector<HTMLButtonElement>(".wc-hamburger")?.focus();
   };
   useEffect(() => {
     if (!overlay) setDrawer(false);
@@ -2124,7 +2366,7 @@ export function Workbench({ info }: { info: Info }) {
     terminalOpen: terminal.drawer.open,
     terminalSelection: terminal.current?.terminal.current?.hasSelection(),
     threadOpen: !!s,
-    threadRunning: !!status[(document.activeElement?.closest(".side-chat") && side?.id) || at],
+    threadRunning: !!status[((sideMain || document.activeElement?.closest(".side-chat")) && side?.id) || at],
     editorOpen: !!s?.file && !s.review,
     diffOpen: !!s?.review,
   }));
@@ -2324,7 +2566,7 @@ export function Workbench({ info }: { info: Info }) {
         connect: tools.connect,
         devices: () => view("Devices"),
         settings: () => view("Settings"),
-        newThread: () => void newThread(),
+        newThread: () => void startBalanced(),
         newThreadWithoutProject: withoutProject,
         maximizePanel,
         theme: changeTheme,
@@ -2346,7 +2588,9 @@ export function Workbench({ info }: { info: Info }) {
       }
       const key = chord(e);
       const action =
-        !e.isComposing && actions.find((item) => item.shortcut === key && !isFixedShortcut(key));
+        !e.isComposing && !e.getModifierState("AltGraph") && actions.find((item) =>
+          item.shortcut && !isFixedShortcut(item.shortcut) && matchesAction(e, item.shortcut, item.shortcutWhen)
+        );
       if (!action || inside(".xterm")) return;
       if (isPlain(key) && inside("input, textarea, select, [contenteditable=true]")) return;
       // The tooltip is a popover too. It holds no keys and is still closing here.
@@ -2408,6 +2652,82 @@ export function Workbench({ info }: { info: Info }) {
     checkoutPull: s.checkoutPull,
   };
   const { style, ...attributes } = appearance(preferences);
+  const [mainTimeline, setMainTimeline] = useState<HTMLElement | null>(null);
+  const [panelTimeline, setPanelTimeline] = useState<HTMLElement | null>(null);
+  const sideChat = s && side && !page && (
+    <SideChatPane id={side.id} main={sideMain} delegate={!side.side}>
+      <Chat
+        key={side.id}
+        ref={sideMain ? chat : undefined}
+        inPanel={!sideMain}
+        oppositePane={sideMain ? panelTimeline : mainTimeline}
+        {...{ info, thread: side, threads: state.threads, status, limits }}
+        suggestion={nextPrompt.of(side)}
+        dismissSuggestion={() => nextPrompt.dismiss(side.id)}
+        stash={state.stash ?? []}
+        setStash={(stash) => change({ stash })}
+        delegates={{
+          threads: delegatesOf(state.threads, side.id),
+          ...{ requests, respond, open: openRelated },
+          cancel: (id) => void call("cancel", id).catch(report),
+        }}
+        patch={(change, id = side.id) => patch(change, id)}
+        tools={
+          !side.side && (
+            <button data-tip aria-label="Close subagent" onClick={() => sides.show(at)}>
+              <X />
+            </button>
+          )
+        }
+        head={
+          side.side ? (
+            <SideChatHead
+              thread={side}
+              busy={!!status[side.id]}
+              bring={() => {
+                sides.bring(side);
+                notify("Added to the next message.");
+              }}
+              remove={() => removeSide(side)}
+              close={() => sides.show(at)}
+            />
+          ) : undefined
+        }
+        projects={projectActions}
+        moveTo={() => {}}
+        titling={titles.writing[side.id]}
+        setFavoriteModels={(favoriteModels) => settings.write("device", { favoriteModels })}
+        setChatDiffs={(chatDiffs) => settings.write("device", { chatDiffs })}
+        open={s.open}
+        requests={requests[side.id] ?? []}
+        respond={(id, answer) => respond(side.id, id, answer)}
+        send={(how) => send(side, how)}
+        sendQueued={(item) => sendQueued(side, item)}
+        resume={(prompt) => resume(side, prompt)}
+        editorText={s.file?.text}
+        branch=""
+        onFilesRestored={s.checkpointChanged}
+        cancel={() => call("cancel", side.id).catch(report)}
+        fork={(through) => fork(side, through)}
+        openParent={() => sides.show(at)}
+      />
+    </SideChatPane>
+  );
+  function openLinked(item: LinkedSelection, alternate: boolean) {
+    const main =
+      sideTarget(preferences.sideThreadOpenTarget, alternate, !!at && !popouts.has(at)) === "main";
+    if (side) sides.show(at);
+    settings.setOpen(false);
+    setLinked({ ...item, host: at, main });
+    view("Threads");
+  }
+  const linkedView = linkedHere && (
+    <LinkedConversation
+      key={linkedHere.machine.id + "/" + linkedHere.thread.id}
+      item={linkedHere}
+      close={() => setLinked(undefined)}
+    />
+  );
   const workbench = (
     <WorkspaceContext.Provider value={workspace ?? null}>
       <div
@@ -2417,13 +2737,7 @@ export function Workbench({ info }: { info: Info }) {
         {...attributes}
         style={{ ...style, ...paletteVars(settings.look) }}
       >
-        <Titlebar
-          windows={info.windows}
-          menus={menus}
-          projects={projectActions}
-          sidebarOpen={left}
-          toggleSidebar={toggleLeft}
-        >
+        <Titlebar windows={info.windows} menus={menus} projects={projectActions}>
           {listed && branchTools && s.repo.branch && (
             <BranchSwitcher
               key={s.ws.root}
@@ -2448,6 +2762,18 @@ export function Workbench({ info }: { info: Info }) {
               setLanguage={(language) => settings.write("device", { language })}
               projects={projects.filter((project) => project.id !== scratch)}
               close={() => showSetup(false)}
+              openImport={() => {
+                showSetup(false);
+                setImporting(true);
+              }}
+              connect={
+                info.remote && !info.remote.device
+                  ? () => {
+                      showSetup(false);
+                      settings.openPage("Sharing & access");
+                    }
+                  : undefined
+              }
               {...{ addProject, report }}
             />
           )}
@@ -2470,9 +2796,12 @@ export function Workbench({ info }: { info: Info }) {
             }}
           >
             <Sidebar
+              returnPopout={id => popouts.has(id) ? () => popIn(id) : undefined}
+              setFolders={(boringSidebarEnabled) => settings.write("device", { boringSidebarEnabled })}
+              customTheme={!!preferences.customThemes[settings.activeTheme.id]}
               closeDrawer={overlay ? closeDrawer : undefined}
               {...{ info, status, state, select, order, preferences, fork, titles, canMove }}
-              {...{ openMatch, askMove, canPopOut, popOut }}
+              {...{ openMatch, openRelated, askMove, canPopOut, popOut }}
               editSnoozes={() => settings.openPage("Threads")}
               projects={projectActions}
               update={set}
@@ -2503,12 +2832,27 @@ export function Workbench({ info }: { info: Info }) {
                   projects={projects.filter((project) => project.id !== scratch)}
                 />
               )}
-              {page === "Pull Requests" && (
-                <PullRequests
-                  key={s.ws.root}
+              {automatic.panel === "agents" && (
+                <section className="pane fill" aria-label="Subagents">
+                  <div className="panel-title row">
+                    <Bot />
+                    <span className="fill">Subagents</span>
+                    <button data-tip aria-label="Close subagents" onClick={automatic.close}>
+                      <X />
+                    </button>
+                  </div>
+                  <div className="chat-subagents chat-queue scroll panel-body" ref={automatic.setAgentHost} />
+                </section>
+              )}
+              {(page === "Pull Requests" || automatic.panel === "pulls") && (
+                <PullView
+                  key={automatic.panel ? at : s.ws.root}
                   projects={projects.filter((project) => project.id !== scratch)}
                   target={pullTarget}
-                  choose={showPulls}
+                  choose={(target) => {
+                    if (automatic.panel && target === undefined) automatic.close();
+                    else showPulls(target);
+                  }}
                   {...{ state, change, select, patch, thread: s.thread, sidebar }}
                   draft={s.pullDraft}
                   save={(patch) => settings.write("device", patch)}
@@ -2534,6 +2878,7 @@ export function Workbench({ info }: { info: Info }) {
               {!fullChat && (
                 <EditorGroups
                   covered={!!page || browser.shown || fills}
+                  behindPanel={!!automatic.panel}
                   onGoToLine={(prompt) => show({ title: "Go to line", items: [], ...prompt })}
                   onFindOptionChange={(key, enabled) =>
                     set((old) => ({ ...old, findOptions: { ...old.findOptions, [key]: enabled } }))
@@ -2593,7 +2938,8 @@ export function Workbench({ info }: { info: Info }) {
                     {canBrowse && (
                       <button onClick={() => view("Explorer")}>
                         <Files />
-                        Browse files<kbd>{shortcutText(shownKey("explorer"))}</kbd>
+                        Browse files
+                        <Keys keys={shownKey("explorer")} />
                       </button>
                     )}
                     <button onClick={s.newFile}>
@@ -2602,7 +2948,8 @@ export function Workbench({ info }: { info: Info }) {
                     </button>
                     <button onClick={() => commands()}>
                       <Command />
-                      Commands<kbd>{shortcutText(shownKey("palette"))}</kbd>
+                      Commands
+                      <Keys keys={shownKey("palette")} />
                     </button>
                     <button onClick={() => view("Threads")}>
                       <SquarePen />
@@ -2618,14 +2965,16 @@ export function Workbench({ info }: { info: Info }) {
                 <img src="/mark.svg" alt="W Code" />
                 <strong>No thread selected</strong>
                 {projects.length > 0 && (
-                  <button onClick={() => void newThread()}>
+                  <button onClick={() => void startBalanced()}>
                     <SquarePen />
-                    New Thread<kbd>{shortcutText(shownKey("newThread"))}</kbd>
+                    New Thread
+                    <Keys keys={shownKey("newThread")} />
                   </button>
                 )}
                 <button onClick={addProject}>
                   <FolderPlus />
-                  Add Project<kbd>{shortcutText(shownKey("addProject"))}</kbd>
+                  Add Project
+                  <Keys keys={shownKey("addProject")} />
                 </button>
               </div>
             </section>
@@ -2633,16 +2982,21 @@ export function Workbench({ info }: { info: Info }) {
           {sideShown && !fills && divider(1)}
           <aside
             className={fills ? "pane right full-chat" : "pane right"}
+            data-closed={!sideShown||undefined}
             style={sideShown ? (fills ? undefined : { width: panelWidth }) : { display: "none" }}
           >
-            {sideShown && panel === "Threads" && popouts.has(at) && (
+            {linkedHere?.main && linkedView}
+            {!sideMain && !linkedHere?.main && sideShown && panel === "Threads" && popouts.has(at) && (
               <PoppedOut show={() => popOut(at)} bringBack={() => popIn(at)} />
             )}
-            {chatThread && sideShown && panel === "Threads" && !popouts.has(chatThread.id) && (
+            {sideMain && sideShown && panel === "Threads" && sideChat}
+            {!linkedHere?.main && !sideMain && chatThread && sideShown && panel === "Threads" && !popouts.has(chatThread.id) && (
               <WorkspaceContext.Provider value={workspaceOf(chatThread, projects) ?? null}>
                 <Chat
                   ref={chat}
+                  oppositePane={panelTimeline}
                   key={chatThread.id}
+                  subagentPanel={automatic.agentHost}
                   {...{ info, thread: chatThread, threads: state.threads, status, limits }}
                   suggestion={nextPrompt.of(chatThread)}
                   dismissSuggestion={() => nextPrompt.dismiss(chatThread.id)}
@@ -2662,7 +3016,7 @@ export function Workbench({ info }: { info: Info }) {
                   respond={(id, answer) => respond(chatThread.id, id, answer)}
                   delegates={{
                     threads: delegatesOf(state.threads, chatThread.id),
-                    ...{ requests, respond, open: select },
+                    ...{ requests, respond, open: openRelated },
                     cancel: (id) => void call("cancel", id).catch(report),
                   }}
                   sendToModels={(picks) => sendToSeveral(chatThread, picks)}
@@ -2681,6 +3035,8 @@ export function Workbench({ info }: { info: Info }) {
                   menu={s && threadMenu}
                   menuOpen={menuOpen}
                   details={s && !state.detailsHidden ? threadDetails() : undefined}
+                  saveDetails={(layout) => settings.write("device", { threadDetails: layout })}
+
                   projectActions={runnable}
                   onReviewTurn={(turn, step, file) => s?.reviewTurn(turn, step, file)}
                   runCommand={
@@ -2716,7 +3072,7 @@ export function Workbench({ info }: { info: Info }) {
                         chats={sides.list(at)}
                         shown={side?.id}
                         status={status}
-                        open={(id) => (id ? select(id) : askAside(chatThread))}
+                        open={(id, alternate) => (id ? openRelated(id, alternate) : askAside(chatThread, undefined, alternate))}
                       />
                     )
                   }
@@ -2752,25 +3108,7 @@ export function Workbench({ info }: { info: Info }) {
                 />
               </WorkspaceContext.Provider>
             )}
-            {browser.floating && sideShown && panel === "Threads" && (
-              <FloatingPage
-                thread={at}
-                expand={() => browser.show(true)}
-                popOut={browser.popOut}
-                close={() => browser.float(false)}
-              />
-            )}
-            {device && deviceFloats && sideShown && panel === "Threads" && (
-              <DeviceCard
-                key={device.id}
-                device={device}
-                expand={() => {
-                  floatDevice(false);
-                  view("Devices");
-                }}
-                close={() => floatDevice(false)}
-              />
-            )}
+            {sideShown && panel === "Threads" && previews}
             {mounted.map(({ names, owner }) => (
               <WorkspaceContext.Provider key={owner.thread.id} value={owner.ws}>
                 {names.map((name) => {
@@ -2778,6 +3116,7 @@ export function Workbench({ info }: { info: Info }) {
                   return (
                     <div className="panel-view" key={name} hidden={!visible}>
                       <Panels
+                        reviewRequest={visible ? reviewRequest : undefined}
                         panel={name}
                         thread={owner.thread}
                         searchRequest={searchRequests[owner.thread.id] ?? firstSearch}
@@ -2826,6 +3165,7 @@ export function Workbench({ info }: { info: Info }) {
             {!s && sideShown && (
               <div className="panel-view">
                 <GlobalPanel
+                  reviewRequest={reviewRequest}
                   panel={panel}
                   info={info}
                   state={state}
@@ -2835,54 +3175,14 @@ export function Workbench({ info }: { info: Info }) {
                 />
               </div>
             )}
+            <div className="th-main-timeline" ref={setMainTimeline} />
           </aside>
-          {s && side && !page && (
-            <SideChatPane id={side.id}>
-              <Chat
-                key={side.id}
-                {...{ info, thread: side, threads: state.threads, status, limits }}
-                suggestion={nextPrompt.of(side)}
-                dismissSuggestion={() => nextPrompt.dismiss(side.id)}
-                stash={state.stash ?? []}
-                setStash={(stash) => change({ stash })}
-                delegates={{
-                  threads: delegatesOf(state.threads, side.id),
-                  ...{ requests, respond, open: select },
-                  cancel: (id) => void call("cancel", id).catch(report),
-                }}
-                patch={(change, id = side.id) => patch(change, id)}
-                head={
-                  <SideChatHead
-                    thread={side}
-                    busy={!!status[side.id]}
-                    bring={() => {
-                      sides.bring(side);
-                      notify("Added to the next message.");
-                    }}
-                    remove={() => removeSide(side)}
-                    close={() => sides.show(at)}
-                  />
-                }
-                projects={projectActions}
-                moveTo={() => {}}
-                titling={titles.writing[side.id]}
-                setFavoriteModels={(favoriteModels) => settings.write("device", { favoriteModels })}
-                setChatDiffs={(chatDiffs) => settings.write("device", { chatDiffs })}
-                open={s.open}
-                requests={requests[side.id] ?? []}
-                respond={(id, answer) => respond(side.id, id, answer)}
-                send={(how) => send(side, how)}
-                sendQueued={(item) => sendQueued(side, item)}
-                resume={(prompt) => resume(side, prompt)}
-                editorText={s.file?.text}
-                branch=""
-                onFilesRestored={s.checkpointChanged}
-                cancel={() => call("cancel", side.id).catch(report)}
-                fork={(through) => fork(side, through)}
-                openParent={() => sides.show(at)}
-              />
-            </SideChatPane>
+          {!sideShown && !page && previews}
+          {!sideMain && sideChat}
+          {linkedHere && !linkedHere.main && (
+            <aside className="pane side-chat" aria-label="Linked thread panel">{linkedView}</aside>
           )}
+          <aside className="pane side-chat th-panel-timeline" aria-label="Subagent timeline" ref={setPanelTimeline} />
           <TerminalPanel
             terminal={terminal}
             look={settings.look}
@@ -2897,8 +3197,13 @@ export function Workbench({ info }: { info: Info }) {
             tools={tools}
             thread={!!s}
             files={canBrowse}
-            notice={<LowOn show={(row) => settings.openPage("Maintenance", undefined, row)} />}
-            toggle={(name) => (panel === name && right ? rightPane(false) : view(name))}
+            notice={<LowOn show={(row) => settings.openPage("Diagnostics", undefined, row)} />}
+            toggle={(name) => {
+              if (panel !== name || !right) return view(name);
+              if (panel === "Devices" && device && preferences.browserAutoShowFloatingPreview)
+                setFloats(old => ({ ...old, [floatKey]: true }));
+              rightPane(false);
+            }}
           />
         </main>
         <footer className="row status-bar">
@@ -3035,6 +3340,7 @@ export function Workbench({ info }: { info: Info }) {
           <AddProject
             info={info}
             startIn={settings.preferencesOf().addProjectFolder}
+            ghqCloneLayout={settings.preferencesOf().ghqCloneLayout}
             start={adding.start}
             close={() => setAdding(undefined)}
             added={attach}
@@ -3045,6 +3351,7 @@ export function Workbench({ info }: { info: Info }) {
             notify={notify}
           />
         )}
+        {info.desktop && <QuitShortcut mode={preferences.confirmQuit} report={report} />}
         {info.remote && !info.remote.device && <OutsideSignIn />}
         {shared && <ShareThread thread={shared} close={() => shareThread(undefined)} />}
         {usageOpen && (
@@ -3061,14 +3368,26 @@ export function Workbench({ info }: { info: Info }) {
         )}
         {settings.open && (
           <SettingsDialog
+            deviceState={deviceState}
             controller={settings}
             {...{ info, state }}
             projects={projectActions}
-            restore={(id) => patch(placement("Active", Date.now()), id)}
+            restore={(id) => patch(unarchive, id)}
             remove={removeThread}
-            setFolders={(folders) => change({ threadbar: { ...state.threadbar, folders } })}
             openSetup={() => showSetup(true)}
             openImport={() => setImporting(true)}
+            importNative={(thread) =>
+              set((old) =>
+                old.threads.some(
+                  (item) =>
+                    item.account === thread.account &&
+                    item.sessionId === thread.sessionId &&
+                    item.project === thread.project,
+                )
+                  ? old
+                  : { ...old, threads: [thread, ...old.threads] },
+              )
+            }
             taskVersion={taskVersion}
             snapShotProblem={snapShotProblem}
             openThread={select}
@@ -3081,14 +3400,21 @@ export function Workbench({ info }: { info: Info }) {
         />
         {info.updates && <UpdateNotice />}
         <ThemeCss controller={settings} />
-        <Notices {...{ notices, shown }} asking={(id) => !!requests[id]?.length} open={openThread} />
+        <Notices {...{ notices, shown }} asking={(id) => !!requests[id]?.length} open={openThread}>
+          {info.desktop && info.connectAvailable && preferences.hostRequestNotificationsEnabled && (
+            <JoinRequests report={report} review={(target) => {
+              reviewJoin(target);
+              view("W Connect");
+            }} />
+          )}
+        </Notices>
         <Tooltip />
       </div>
     </WorkspaceContext.Provider>
   );
   return (
     <PreferencesContext value={preferences}>
-      <OpenInContext value={openIn}>{workbench}</OpenInContext>
+      <OpenInContext value={openIn}><OpenLinkedThread value={openLinked}>{workbench}</OpenLinkedThread></OpenInContext>
     </PreferencesContext>
   );
 }
@@ -3113,7 +3439,8 @@ if (!container.dataset.started) {
   });
   const poppedOut = new URLSearchParams(location.search).get("thread");
   const pages = new URLSearchParams(location.search).get("browser");
-  if (poppedOut) root.render(<Popout id={poppedOut} />);
+  if(new URLSearchParams(location.search).has("remoteOnly"))root.render(<RemotePicker/>);
+  else if (poppedOut) root.render(<Popout id={poppedOut} />);
   else if (pages) root.render(<PageWindow thread={pages} />);
   else
     call("init")

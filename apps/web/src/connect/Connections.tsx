@@ -51,7 +51,7 @@ export function Row({
   );
 }
 
-function MachineRow({ m, run }: { m: Machine; run: Context["run"] }) {
+export function MachineRow({ m, run }: { m: Machine; run: Context["run"] }) {
   const [menu, open] = useState(false);
   const [confirm, remove] = useState(false);
   const more = useRef<HTMLButtonElement>(null);

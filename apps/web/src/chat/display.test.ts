@@ -59,7 +59,11 @@ test("announcements cover a turn at each level of detail", () => {
   expect(announce(idle, started, "status")).toEqual(["Agent started working."]);
   expect(announce(started, working, "status")).toEqual([]);
   expect(announce(started, working, "messages")).toEqual(["Looking around."]);
-  expect(announce(started, working, "everything")).toEqual(["Looking around.", "Ran ls", "Failed test"]);
+  expect(announce(started, working, "everything")).toEqual([
+    "Looking around.",
+    "Ran ls",
+    "Failed to run test",
+  ]);
   expect(announce(working, working, "everything")).toEqual([]);
   expect(announce(working, { ...working, busy: "Needs approval" }, "status")).toEqual([
     "Needs approval.",

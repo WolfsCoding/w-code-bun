@@ -73,6 +73,11 @@ try {
     .first()
     .click();
   const dialog = owner.getByRole("dialog", { name: "Share with a guest" });
+  await owner.getByRole("complementary", {name: "Threads"}).waitFor();
+  await owner.keyboard.press("Control+,");
+  await owner.getByRole("button", {name:"Labs",exact:true}).click();
+  await owner.getByRole("switch", {name:"Guest links",exact:true}).click();
+  await owner.keyboard.press("Escape");
   async function share() {
     await owner.getByRole("button", { name: "Thread actions" }).click();
     await owner.getByRole("menuitem", { name: "Move or share" }).click();

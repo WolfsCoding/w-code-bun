@@ -47,7 +47,12 @@ export function taskBranch(prefix: string, task: string, day: string, taken: str
  */
 export const preparePlace = Effect.fn("tasks.preparePlace")(function* (
   project: Project,
-  { base: wanted, task, day }: { base?: string; task: string; day: string },
+  {
+    base: wanted,
+    fromRemote,
+    task,
+    day,
+  }: { base?: string; fromRemote?: boolean; task: string; day: string },
   signal: AbortSignal,
   deps: Deps,
 ) {
@@ -79,7 +84,13 @@ export const preparePlace = Effect.fn("tasks.preparePlace")(function* (
   // Creation cannot be abandoned mid-write. Acquire ownership before accepting interruption.
   const acquire = Effect.gen(function* () {
     const root = yield* taskIO("worktree", () =>
-      deps.open(project, { kind: "create", branch, ref: base.ref, commit: base.commit }),
+      deps.open(project, {
+        kind: "create",
+        branch,
+        ref: base.ref,
+        commit: base.commit,
+        ...(fromRemote !== undefined && { fromRemote }),
+      }),
     );
     const beside = yield* Scope.make();
     const release = Scope.close(beside, Exit.void);

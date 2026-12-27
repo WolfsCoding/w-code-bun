@@ -39,6 +39,7 @@ try {
   await page.goto(host.url);
   await page.locator(".tab.active", { hasText: "search.ts" }).waitFor();
   await page.keyboard.press("Control+,");
+  await page.locator(".pref-nav").getByRole("button", {name: "Tools", exact: true}).click();
   await button("Add shell").click();
   await field("Shell name").fill("Command Prompt");
   await field("Shell name").press("Enter");
@@ -84,6 +85,7 @@ try {
   await page.reload();
   await page.locator(".term-tab:visible").first().waitFor();
   await page.keyboard.press("Control+,");
+  await page.locator(".pref-nav").getByRole("button", {name: "Tools", exact: true}).click();
   await button("Remove Mine").click();
   await page.getByLabel("Default shell", { exact: true }).getByText("Automatic (PowerShell)").waitFor();
   await page.keyboard.press("Escape");

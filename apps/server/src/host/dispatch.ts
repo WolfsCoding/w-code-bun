@@ -7,7 +7,7 @@ import { isAgentOptions } from "@w-code/agents/agentOptions";
 import { providerIds } from "@w-code/agents/providers";
 import type { Job, Methods, WorkspaceMethods } from "@w-code/contracts";
 import { UnknownPage } from "@w-code/contracts/sync";
-import { localOnly } from "@w-code/remote/policy";
+import { localOnly, permits } from "@w-code/remote/policy";
 import type { Device } from "@w-code/remote/types";
 import type { RemoteAccess } from "@w-code/remote";
 import type { Devices } from "@w-code/devices/host";
@@ -137,6 +137,8 @@ export function makeDispatch<Checkout extends { journal: ReturnType<typeof histo
   const perform = Effect.fn("Host.dispatch")(function* (method: string, args: unknown, caller: Caller) {
     if (caller.device && localOnly.has(method))
       return yield* failed(Error("Only W Code on that computer can do this."));
+    if (!permits(caller.device?.scopes, method, args))
+      return yield* failed(Error("This client does not have permission to do that."));
     yield* Effect.try({ try: services.requireOpen, catch: failed });
 
     if (method === "run") {
@@ -192,6 +194,8 @@ export function makeDispatch<Checkout extends { journal: ReturnType<typeof histo
 
   const answer = Effect.fn("Host.answer")(function* (method: string, req: Request, device?: Device) {
     if (method === "attach") {
+      if (!permits(device?.scopes, method))
+        return yield* failed(Error("This client does not have permission to upload attachments."));
       const part = yield* request(() => req.arrayBuffer());
       yield* Effect.try({ try: services.requireOpen, catch: failed });
       return yield* admitted(

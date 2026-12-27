@@ -145,10 +145,27 @@ test("lone live operations expand, completed reads flatten, and edits keep their
     detail: "search.ts",
   });
   expect(toolLabel({ ...read, status: "failed" })).toEqual({
-    icon: "failed",
-    verb: "Failed",
-    detail: "Read search.ts",
+    icon: "read",
+    verb: "Failed to read",
+    detail: "search.ts",
   });
+});
+
+test("the app's own tools are told apart, however an agent names them", () => {
+  for (const name of [
+    "mcp__w-code__read_thread",
+    "mcp_w-code_read_thread",
+    "w-code__read_thread",
+    "@w-code/read_thread",
+  ])
+    expect(toolLabel({ ...read, name, detail: undefined })).toEqual({
+      icon: "app",
+      verb: "Read",
+      detail: "thread",
+    });
+  expect(
+    toolLabel({ ...read, name: "mcp__w-code__read_thread", detail: undefined, status: "failed" }).verb,
+  ).toBe("Failed to read");
 });
 
 test("preparation stays separate and terminal failures break unfolded groups", () => {

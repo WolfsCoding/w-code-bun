@@ -1,8 +1,13 @@
 import { Effect, Exit, Scope } from "effect";
+import { dirname, join } from "node:path";
+import { cloudPlace, type CloudConfig } from "./cloud";
+import { localTools } from "./localTools";
+import { deviceToolchain } from "./toolchain";
 import { makeDeviceStreams } from "./streams";
 import {
   actionProblem,
   validMachineTarget,
+  validIdentity,
   type Device,
   type DeviceAction,
   type DeviceMachine,
@@ -31,15 +36,29 @@ export function createDevices(options: {
   /** Replaces parts of this computer in tests. */
   machine?: Partial<Machine>;
   /** The way to another machine. */
-  reach?: (id: string) => Machine;
+  reach?: (id: string, identityFile?: string) => Machine;
+  manageTools?: boolean;
   /** The server of scrcpy, which W Code brings along. */
   scrcpy?: string;
   /** Milliseconds between two looks at a device that starts or stops. */
   interval?: number;
 }) {
   const { env = process.env, platform = process.platform, interval = 1000 } = options;
-  const { log, scrcpy, reach = sshMachine } = options;
-  const here = createPlace({ ...localMachine({ env, platform, log }), ...options.machine }, scrcpy);
+  const {
+    log,
+    scrcpy,
+    reach = (id: string, identity?: string) => sshMachine(id, undefined, identity),
+  } = options;
+  const tools = deviceToolchain(join(dirname(log), "device"), changed);
+  const managed = options.manageTools ? localTools(tools, changed) : undefined;
+  const clouds = new Map<string, Place>();
+  const here: Place = createPlace(
+    {
+      ...localMachine({ env, platform, log, tools: options.manageTools ? tools : undefined }),
+      ...options.machine,
+    },
+    scrcpy,
+  );
   let others: Place[] = [];
   let preferences: Required<Preferences> = { devices: false, agentDevices: false, deviceMachines: [] };
   let version = 1;
@@ -73,14 +92,33 @@ export function createDevices(options: {
     listed: here.listed,
     devices: places().flatMap(({ found }) => found.map(publicDevice)),
     missing: here.missing,
-    machines: others.map(({ name, listed, problem }) => ({ ...name!, listed, problem })),
+    ...tools.status(),
+    ...managed?.status(),
+    localError: here.error,
+    platforms: Object.fromEntries(
+      places()
+        .filter((p) => p.listed && !p.local)
+        .map((p) => [p.name?.id ?? "", p.missing]),
+    ),
+    machines: [...others, ...clouds.values()]
+      .filter((p) => !p.local)
+      .map(({ name, listed, problem, kind, error }) => ({
+        id: name!.id,
+        name: name!.name,
+        listed,
+        problem,
+        ...(kind && { kind }),
+        ...(error && { error }),
+      })),
     open: Object.fromEntries(open),
   });
-  const places = () => [here, ...others];
+  const places = () => [here, ...others, ...clouds.values()];
   /** The id of a device elsewhere ends with "@" and its machine, whose own id can hold one too. */
   const placeOf = (id: string) => {
     const at = id.indexOf("@");
-    return at < 0 ? here : others.find(({ name }) => name!.id === id.slice(at + 1));
+    return at < 0
+      ? here
+      : (clouds.get(id.slice(at + 1)) ?? others.find(({ name }) => name!.id === id.slice(at + 1)));
   };
   const find = (id: string) => placeOf(id)?.found.find((device) => device.id === id);
   /** Takes the device out of the thread, which then shows `next`, or the list without one. */
@@ -115,6 +153,7 @@ export function createDevices(options: {
   const lookFor = (id: string) => lookAt(placeOf(id) ?? here);
   /** Ends what W Code started there, once a look that still runs is over. */
   function end(place: Place) {
+    if (place.kind) void place.close();
     const done = place.work
       .then(() => place.close())
       .then(() => {
@@ -131,7 +170,8 @@ export function createDevices(options: {
     const before = others;
     others = names.map((name) => {
       const known = before.find((place) => place.name!.id === name.id);
-      if (!known) return createPlace(reach(name.id), scrcpy, name);
+      if (!known || known.name?.identityFile !== name.identityFile)
+        return createPlace(reach(name.id, name.identityFile), scrcpy, name);
       known.name = name;
       return known;
     });
@@ -155,12 +195,12 @@ export function createDevices(options: {
       throw error;
     }
   }
-  const start = Effect.fn("Devices.start")(function* (device: Found) {
+  const start = Effect.fn("Devices.start")(function* (device: Found, thread: string) {
     let failure: string | undefined;
     const place = placeOf(device.id)!;
     // A boot command cannot be cancelled. The place must finish stopping a late boot.
     if (device.state === "stopped")
-      yield* deviceIO(() => place.boot(device, (reason) => (failure = reason))).pipe(
+      yield* deviceIO(() => place.boot(device, (reason) => (failure = reason), thread)).pipe(
         Effect.uninterruptible,
       );
     const end = Date.now() + 180000;
@@ -179,7 +219,7 @@ export function createDevices(options: {
       yield* Effect.sleep(interval);
     }
   }, inDeviceScope(owner));
-  async function openDevice(thread: string, id: string, agent = false) {
+  async function openDevice(thread: string, id: string, agent = false, floating?: boolean) {
     requireEnabled();
     if (typeof thread !== "string" || !thread) throw Error("Unknown thread");
     if (!find(id)) await look();
@@ -190,11 +230,12 @@ export function createDevices(options: {
     if (stopping.has(id)) throw Error(device.name + " is turning off.");
     const tabs = open.get(thread)?.tabs ?? [];
     const entry = tabs.find((tab) => tab.id === id) ?? { id, agent };
+    if (agent) Object.assign(entry, { agent, floating });
     open.set(thread, { tabs: tabs.includes(entry) ? tabs : [...tabs, entry], shown: id });
     if (device.state !== "running" && !starting.has(id))
       starting.set(
         id,
-        Effect.runPromise(start(device)).finally(() => {
+        Effect.runPromise(start(device, thread)).finally(() => {
           starting.delete(id);
           changed();
         }),
@@ -210,7 +251,7 @@ export function createDevices(options: {
   }
   async function stop(id: string) {
     const { device, driver } = running(id);
-    if (device.physical) throw Error("W Code does not turn off a phone.");
+    if (device.physical && !placeOf(id)?.kind) throw Error("W Code does not turn off a phone.");
     stopping.add(id);
     changed();
     try {
@@ -245,9 +286,27 @@ export function createDevices(options: {
       while (version === seen && !closed) await wake.promise;
       return state();
     },
-    async refreshDevices() {
+    async deviceVersions(update) {
+      if (update != null) {
+        await tools.ensure(update);
+        if (preferences.devices) await managed?.configure(true, preferences.agentDevices);
+      }
+      return tools.check();
+    },
+    async checkDeviceMachine(id, identityFile) {
+      if (!validMachineTarget(id) || !validIdentity(identityFile ?? undefined))
+        throw Error("Type an SSH address, such as ada@studio.");
+      return describeMachine(reach(id, identityFile ?? undefined));
+    },
+    async refreshDevices(host) {
       requireEnabled();
-      await look();
+      if (host === "" && managed) await managed.configure(true, preferences.agentDevices);
+      if (host == null) await look();
+      else {
+        const place = places().find((p) => (p.name?.id ?? "") === host);
+        if (!place) throw Error("This device host no longer exists.");
+        await lookAt(place);
+      }
       return true;
     },
     async openDevice(thread, id) {
@@ -269,6 +328,17 @@ export function createDevices(options: {
         drop(thread, id, (tabs[at + 1] ?? tabs[at - 1])?.id);
       } else open.delete(thread);
       changed();
+      for (const tab of tabs) {
+        if (id && tab.id !== id) continue;
+        const place = placeOf(tab.id);
+        if (
+          !place?.kind ||
+          [...open.values()].some((entry) => entry.tabs.some((other) => other.id === tab.id))
+        )
+          continue;
+        await starting.get(tab.id)?.catch(() => {});
+        await place.ours.get(tab.id)?.();
+      }
       return true;
     },
     async stopDevices(ids) {
@@ -303,7 +373,26 @@ export function createDevices(options: {
       return device && publicDevice(device);
     },
     /** Whether agents may use devices. */
-    forAgents: () => preferences.devices && preferences.agentDevices && !closed,
+    forAgents: (allowed = preferences.agentDevices) => preferences.devices && allowed && !closed,
+    setSources(configs: CloudConfig[], restart?: string) {
+      for (const [id, place] of clouds) {
+        if (id !== restart && configs.some((c) => c.source.id === id)) continue;
+        clouds.delete(id);
+        end(place);
+        for (const [thread, { tabs }] of open)
+          for (const tab of tabs) if (!placeOf(tab.id)) drop(thread, tab.id);
+      }
+      for (const config of configs) {
+        const id = config.source.id;
+        if (clouds.has(id)) continue;
+        const place: Place = cloudPlace(config, tools, () => {
+          if (preferences.devices && !closed && clouds.get(id) === place) void lookAt(place);
+        });
+        clouds.set(id, place);
+        if (preferences.devices && here.listed) void lookAt(place);
+      }
+      changed();
+    },
     /** The screen as a PNG. Views that ask at the same time share one picture. */
     frame(id: string) {
       running(id);
@@ -324,6 +413,8 @@ export function createDevices(options: {
       preferences = { devices, agentDevices, deviceMachines };
       const moved = JSON.stringify(was.deviceMachines) !== JSON.stringify(deviceMachines);
       if (moved) setMachines(deviceMachines);
+      if (was.devices !== devices || was.agentDevices !== agentDevices)
+        void managed?.configure(devices, agentDevices);
       if (was.devices && !devices) {
         places().forEach(end);
         open.clear();
@@ -341,6 +432,7 @@ export function createDevices(options: {
       const released = Effect.runPromise(Scope.close(owner, Exit.void));
       closing = Promise.allSettled([
         released,
+        managed?.configure(false, false),
         ...ending,
         ...places().flatMap((place) => [place.close(), place.work]),
       ]).then((results) => {

@@ -54,6 +54,7 @@ const title = (patch = {}) =>
   });
 
 test("a title comes back clean from the provider the thread uses, with its small model", async () => {
+  await api("preferences", "device", { textProvider: "thread" });
   expect(await title()).toBe("Case-insensitive search");
   expect(await title({ provider: "claude", previous: "Search" })).toBe("Search casing");
   expect(calls.map(({ provider, model }) => [provider, model])).toEqual([
@@ -141,6 +142,7 @@ test("a pull request text describes the commits a base lacks and creates nothing
     expect(Bun.spawnSync(["git", ...identity, ...args], { cwd: root, env }).exitCode).toBe(0);
   };
   git("init", "-b", "main");
+  await Bun.write(root + "/.github/pull_request_template.md", "## Expected impact");
   git("add", ".");
   git("commit", "-m", "Start", "--no-gpg-sign");
   git("update-ref", "refs/remotes/origin/main", "HEAD");
@@ -160,8 +162,24 @@ test("a pull request text describes the commits a base lacks and creates nothing
   expect(calls).toHaveLength(1);
   expect(calls[0].prompt).toContain("+export type Tag = string;");
   expect(calls[0].prompt).toContain("Rhyme.");
+  expect(calls[0].prompt).toContain("## Expected impact");
   expect(calls[0].prompt).not.toContain("hunter2");
   expect(await api("usage")).toMatchObject([{ kind: "pull", thread: "a" }]);
+  await api(
+    "preferences",
+    "project",
+    {
+      commitStyle: "custom",
+      commitInstructions: "Use German.",
+      followChangeRequestTemplates: false,
+      sourceControlModel: { provider: "claude", model: "claude-test", effort: "" },
+    },
+    root,
+  );
+  await write();
+  expect(calls[1]).toMatchObject({ provider: "claude", model: "claude-test" });
+  expect(calls[1].prompt).not.toContain("## Expected impact");
+  expect(calls[1].prompt).toContain("Use German.");
 });
 
 test("a failing CLI, a second request, a deleted thread and a closing app all end the call", async () => {

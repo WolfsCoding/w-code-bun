@@ -2,7 +2,13 @@ import { Context, Effect, Exit, Fiber, FiberSet, Layer, Result, Scope } from "ef
 import { attempt, io, refused, workspaceMethod, type WorkspaceError } from "@w-code/workspace/effects";
 import type { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
-import { resolvePreferences, type StoredPreferences } from "@w-code/preferences";
+import {
+  resolvePreferences,
+  worktreeRules,
+  type Preferences,
+  type StoredPreferences,
+} from "@w-code/preferences";
+import { Worktrees } from "@w-code/workspace/worktrees";
 import type { Project, State, Thread } from "@w-code/contracts";
 import {
   lossSummary,
@@ -17,6 +23,7 @@ import {
   folderIdentity,
   inside,
   installedPackages,
+  buildCaches,
 } from "@w-code/workspace/worktreeRemoval";
 import { systemClock, type TaskClock } from "../tasks/tasks";
 
@@ -31,6 +38,7 @@ type Row = {
   aside: string | null;
 };
 type Deps = {
+  onResult?: (report: CleanupReport) => void;
   clock?: Pick<TaskClock, "now" | "after">;
   find: (id: string) => Project | undefined;
   open: () => Project[];
@@ -50,6 +58,49 @@ const WORTH_INSTALLING_AGAIN = 50 * 1024 * 1024;
 
 export const within = (folder: string) => (path: string) => inside(folder, path);
 
+export function enabled(rules: Preferences) {
+  return (
+    rules.worktreeCleanup !== "off" &&
+    (rules.worktreeOnDelete ||
+      rules.worktreeOnMerge ||
+      rules.worktreeUnchanged ||
+      rules.worktreeAfterDays > 0 ||
+      rules.worktreeSettledAfterDays >= 0)
+  );
+}
+
+// An unreachable remote must never make a stale local branch look integrated.
+const cleanupBase = Effect.fn("WorktreeCleanup.base")(function* (root: string) {
+  const { git, fetchCommit } = Worktrees.live;
+  const remotes = (yield* git(root, "remote")).split(/\r?\n/).filter(Boolean);
+  if (!remotes.length) {
+    const branch = (yield* git(root, "symbolic-ref", "--quiet", "HEAD")).trim();
+    return (yield* git(root, "rev-parse", "--verify", branch + "^{commit}")).trim();
+  }
+  const remote = remotes.includes("origin") ? "origin" : remotes.length === 1 ? remotes[0] : undefined;
+  if (remote) return yield* fetchCommit(root, remote, "HEAD");
+});
+
+const included = Effect.fn("WorktreeCleanup.included")(function* (
+  root: string,
+  base: string | undefined,
+  head: string,
+) {
+  if (!base) return false;
+  const range = base + ".." + head;
+  const unique = (yield* Worktrees.live.git(root, "rev-list", "--count", range, "--")).trim();
+  if (unique === "0") return true;
+  // Git gives unrelated empty commits the same patch ID. Require ancestry for
+  // any commit that disappears when the history is restricted to changed files.
+  const changed = (yield* Worktrees.live.git(root, "rev-list", "--count", range, "--", ".")).trim();
+  if (unique !== changed) return false;
+  // Also recognize equivalent patches after a rebase or cherry-pick.
+  const count = yield* Worktrees.live.git(
+    root, "rev-list", "--count", "--cherry-pick", "--right-only", base + "..." + head, "--",
+  );
+  return count.trim() === "0";
+});
+
 /** The worktrees W Code made. Only these can be removed, by hand or by the cleanup rules. */
 function prepareCleanup(
   db: Database,
@@ -62,6 +113,9 @@ function prepareCleanup(
     identity TEXT NOT NULL, created INTEGER NOT NULL, removed INTEGER, aside TEXT)`);
   const rows = db.query<Row, []>("SELECT * FROM createdWorktrees ORDER BY created");
   const find = db.query<Row, [string]>("SELECT * FROM createdWorktrees WHERE root=?");
+  db.run("CREATE TABLE IF NOT EXISTS deletedThreadWorktrees(root TEXT PRIMARY KEY)");
+  const pending = db.query("SELECT 1 FROM deletedThreadWorktrees WHERE root=?");
+  const clear = db.query("DELETE FROM deletedThreadWorktrees WHERE root=?");
   // Projects of every frontend, as a custom one works in its folders with a host of its own.
   const listed = db.query<{ root: string }, []>(
     `SELECT coalesce(json_extract(data,'$.folder'),root) AS root
@@ -82,6 +136,7 @@ function prepareCleanup(
     }
   }
   function record(root: string, project: string, branch: string, head: string) {
+    clear.run(root);
     db.run("INSERT OR REPLACE INTO createdWorktrees VALUES(?,?,?,?,?,?,NULL,NULL)", [
       root,
       project,
@@ -133,7 +188,12 @@ function prepareCleanup(
           removing.delete(root);
         }),
     );
-  const remove = (project: string | undefined, root: string, request: WorktreeRemoval) =>
+  const remove = (
+    project: string | undefined,
+    root: string,
+    request: WorktreeRemoval,
+    guard?: () => string | undefined,
+  ) =>
     exclusive(
       root,
       Effect.gen(function* () {
@@ -143,7 +203,7 @@ function prepareCleanup(
         return yield* Effect.uninterruptible(
           Effect.gen(function* () {
             const warning = yield* trees.remove(reviewed, request, (aside) => {
-              const reason = closed ? "W Code is closing." : inUse(root);
+              const reason = closed ? "W Code is closing." : (inUse(root) ?? guard?.());
               if (reason) throw Error(reason);
               try {
                 db.run("UPDATE createdWorktrees SET aside=? WHERE root=?", [aside, root]);
@@ -154,6 +214,7 @@ function prepareCleanup(
             });
             yield* attempt("cleanup.record", () => {
               if (!closed) {
+                clear.run(root);
                 const { aside } = find.get(root)!;
                 db.run("UPDATE createdWorktrees SET removed=?,branch=?,head=?,aside=? WHERE root=?", [
                   clock.now(),
@@ -171,66 +232,101 @@ function prepareCleanup(
       }),
     );
 
-  const free = (root: string, packages: { path: string }[]) =>
+  const free = (
+    project: string,
+    root: string,
+    folders: { path: string }[],
+    fingerprint: string,
+    guard: () => string | undefined,
+  ) =>
     exclusive(
       root,
       Effect.gen(function* () {
-        const reason = yield* attempt("cleanup.busy", () => inUse(root));
+        const { loss } = yield* inspect(project, root);
+        const reason = loss.blocked ?? (yield* attempt("cleanup.busy", guard));
         if (reason) return yield* refused("cleanup.free", reason);
+        if (loss.fingerprint !== fingerprint)
+          return yield* refused("cleanup.free", "Worktree changed during cleanup");
         yield* trees.free(
           root,
-          packages.map(({ path }) => path),
+          folders.map(({ path }) => path),
         );
       }),
     );
 
   const threadsIn = (threads: Thread[], root: string) =>
     threads.filter((thread) => thread.worktree && inside(root, thread.worktree));
-  /**
-   * Why the rules keep a worktree, or nothing when they ask for it to go. Without a branch, any
-   * merged pull request counts as its own.
-   */
+  // Only an actual deletion qualifies. A newly created checkout can also have no threads.
+  function deleted(before: Thread[], after: Thread[]) {
+    const remaining = new Set(after.map((thread) => thread.id));
+    let queued = false;
+    for (const { id, worktree, project } of before) {
+      if (!worktree || remaining.has(id) || threadsIn(after, worktree).length) continue;
+      const owner = deps.find(project);
+      if (!owner || made(worktree)?.project !== project) continue;
+      const rules = resolvePreferences(deps.preferences(owner.root));
+      if (!enabled(rules) || !rules.worktreeOnDelete) continue;
+      db.run("INSERT OR IGNORE INTO deletedThreadWorktrees VALUES (?)", [worktree]);
+      queued = true;
+    }
+    return queued;
+  }
+
+  // With no inspection yet, admit possible matches for the more expensive Git checks.
   function due(
     threads: Thread[],
     state: State,
-    project: Project,
-    loss: { branch?: string; activity: number },
+    rules: Preferences,
     row: Row,
+    loss?: WorktreeLoss,
+    integrated = true,
   ) {
-    const rules = resolvePreferences(deps.preferences(project.root));
+    if (!enabled(rules)) return "Cleanup is off";
     if (threads.some((thread) => thread.id === state.current)) return "Its thread is open";
     if (threads.some((thread) => thread.pinned)) return "A pinned thread works in it";
     if (threads.some((thread) => thread.queue?.length || thread.draft.trim()))
       return "A thread has an unsent message";
     const now = clock.now();
-    const older = (time: number, days: number) => days > 0 && now - time >= days * day;
-    const active = Math.max(row.created, loss.activity, ...threads.map((thread) => thread.updated));
-    if (older(active, rules.worktreeCleanupDays)) return;
-    if (threads.length && threads.every((thread) => thread.settled || thread.archivedAt)) {
-      const settled = Math.max(
-        ...threads.map((thread) => thread.settledAt ?? thread.archivedAt ?? thread.updated),
-      );
-      if (older(settled, rules.worktreeCleanupSettledDays)) return;
+    if (!threads.length && rules.worktreeOnDelete && pending.get(row.root)) return;
+    const active = Math.max(
+      row.created,
+      loss?.activity ?? 0,
+      ...threads.map((thread) => thread.updated),
+    );
+    if (rules.worktreeAfterDays > 0 && now - active >= rules.worktreeAfterDays * day) return;
+    if (threads.length && threads.every((thread) => thread.settled || thread.archivedAt != null)) {
+      if (rules.worktreeUnchanged && integrated) return;
+      if (rules.worktreeSettledAfterDays >= 0 && threads.every((thread) => thread.settled)) {
+        const settled = Math.max(...threads.map((thread) => thread.settledAt ?? thread.updated));
+        if (now - settled >= rules.worktreeSettledAfterDays * day) return;
+      }
     }
     const pulls = threads
       .flatMap((thread) => thread.pullRequests ?? [])
-      .filter((pull) => loss.branch === undefined || pull.head === loss.branch);
-    if (rules.worktreeCleanupMerged && pulls.length && pulls.every((pull) => pull.state === "merged"))
+      .filter((pull) => !loss || pull.head === loss.branch);
+    if (
+      integrated &&
+      rules.worktreeOnMerge &&
+      pulls.some((pull) => pull.state === "merged") &&
+      (!loss || pulls.every((pull) => pull.state === "merged"))
+    )
       return;
     return "No rule applies yet";
   }
-  /** Removes what the rules ask for and nothing would be lost from. Branches always stay. */
+  /** Applies the selected file protections before removing folders. Branches always stay. */
   const sweep = Effect.fn("WorktreeCleanup.sweep")(function* () {
     const report: CleanupReport = { time: clock.now(), removed: [], kept: [] };
     for (const project of yield* attempt("cleanup.projects", deps.open)) {
       if (closed) break;
       if (
-        !(yield* attempt(
-          "cleanup.preferences",
-          () => resolvePreferences(deps.preferences(project.root)).worktreeCleanup,
+        !(yield* attempt("cleanup.preferences", () =>
+          enabled(resolvePreferences(deps.preferences(project.root))),
         ))
       )
         continue;
+      const base = yield* Effect.cached(
+        cleanupBase(project.root).pipe(Effect.orElseSucceed(() => undefined)),
+      );
       for (const { root, project: owner, branch } of yield* attempt("cleanup.list", () => rows.all())) {
         if (closed) break;
         const row =
@@ -243,22 +339,51 @@ function prepareCleanup(
             let reason: string | undefined;
             let state = yield* attempt("cleanup.state", deps.state);
             // Reading a whole worktree is slow, so one that no rule could pick is not read.
-            reason = due(threadsIn(state.threads, root), state, project, { activity: 0 }, row);
+            const settings = () => resolvePreferences(deps.preferences(project.root));
+            const rules = yield* attempt("cleanup.preferences", settings);
+            const initial = threadsIn(state.threads, root);
+            if (initial.length) clear.run(root);
+            reason = due(initial, state, rules, row);
             if (reason) return reason;
             const reviewed = yield* inspect(project.id, root);
             const { loss } = reviewed;
             if (closed) return;
             state = yield* attempt("cleanup.state", deps.state);
             const threads = threadsIn(state.threads, root);
-            reason = loss.blocked ?? due(threads, state, project, loss, row);
+            const needsHistory = !!due(threads, state, rules, row, loss, false);
+            const integrated =
+              needsHistory &&
+              !loss.blocked &&
+              !!loss.branch &&
+              (yield* included(project.root, yield* base, loss.head));
+            const recheck = () => {
+              const latest = deps.state();
+              const current = settings();
+              if (
+                current.worktreeCleanup !== rules.worktreeCleanup ||
+                worktreeRules.some((key) => current[key] !== rules[key])
+              )
+                return "Cleanup settings changed";
+              return due(threadsIn(latest.threads, root), latest, current, row, loss, integrated);
+            };
+            reason = loss.blocked ?? recheck();
             if (!reason) {
               const packages = installedPackages(reviewed);
               const lost = lossSummary({
                 ...loss,
-                ignored: loss.ignored.filter(({ path }) => !packages.some((item) => item.path === path)),
+                untracked: rules.worktreeKeepWhen === "tracked-changes" ? [] : loss.untracked,
+                ignored:
+                  rules.worktreeKeepWhen === "any-local-files"
+                    ? loss.ignored.filter(({ path }) => !packages.some((item) => item.path === path))
+                    : [],
               });
               if (!lost.length) {
-                const { removed } = yield* remove(project.id, root, { fingerprint: loss.fingerprint });
+                const { removed } = yield* remove(
+                  project.id,
+                  root,
+                  { fingerprint: loss.fingerprint },
+                  recheck,
+                );
                 report.removed.push(removed);
                 return;
               }
@@ -268,10 +393,17 @@ function prepareCleanup(
                 loss.activity,
                 ...threads.map(({ updated }) => updated),
               );
-              const bytes = packages.reduce((sum, { frees }) => sum + frees, 0);
-              if (bytes >= WORTH_INSTALLING_AGAIN && clock.now() - active >= day) {
-                yield* free(root, packages);
-                reason += `. Its installed packages were deleted, ${formatBytes(bytes)}`;
+              if (clock.now() - active >= day) {
+                const caches =
+                  rules.worktreeKeepWhen === "any-local-files"
+                    ? []
+                    : yield* io("cleanup.caches", () => buildCaches(reviewed));
+                const folders = [...packages, ...caches];
+                const bytes = folders.reduce((sum, { frees }) => sum + frees, 0);
+                if (bytes >= WORTH_INSTALLING_AGAIN && !recheck()) {
+                  yield* free(project.id, root, folders, loss.fingerprint, recheck);
+                  reason += `. Its ${caches.length ? "rebuildable files" : "installed packages"} were deleted, ${formatBytes(bytes)}`;
+                }
               }
             }
             return reason;
@@ -280,6 +412,14 @@ function prepareCleanup(
         if (closed) break;
         const reason = Result.isFailure(decision) ? decision.failure.message : decision.success;
         if (reason) report.kept.push({ root, branch, reason });
+      }
+    }
+    if (!closed && deps.onResult) {
+      // A failure saving the summary must not change the result of the cleanup.
+      try {
+        deps.onResult(report);
+      } catch (error) {
+        console.error("Could not save the worktree cleanup report.", error);
       }
     }
     return (last = report);
@@ -333,6 +473,14 @@ function prepareCleanup(
   function schedule(ms: number) {
     cancel?.();
     cancel = clock.after(ms, () => {
+      cancel = undefined;
+      // An in-flight sweep may have passed a worktree whose last thread was just deleted.
+      if (running) {
+        running.addObserver(() => {
+          if (!closed) schedule(1000);
+        });
+        return;
+      }
       fork(
         Fiber.join(ready).pipe(
           Effect.flatMap(() => (closed ? Effect.void : Effect.asVoid(run()))),
@@ -341,7 +489,7 @@ function prepareCleanup(
           ),
           Effect.ensuring(
             Effect.sync(() => {
-              if (!closed) schedule(hour);
+              if (!closed && !cancel) schedule(hour);
             }),
           ),
         ),
@@ -354,6 +502,10 @@ function prepareCleanup(
   return {
     /** Remembers a worktree W Code just made. Nothing else can be removed later. */
     record,
+    deleted,
+    requestSweep() {
+      if (!closed && rows.all().length) schedule(1000);
+    },
     made: (root: string) => !!made(root),
     /** Refuses a folder that is on its way out, so that nothing starts in it. */
     requireKept(root: string) {
@@ -382,6 +534,7 @@ function prepareCleanup(
         return yield* refused("cleanup.restore", "This worktree was not removed by W Code.");
       const restored = yield* trees.restore(home, root, row.branch, row.head);
       yield* attempt("cleanup.restored", () => {
+        if (!closed) clear.run(root);
         if (!closed)
           db.run("UPDATE createdWorktrees SET removed=NULL,identity=?,created=? WHERE root=?", [
             folderIdentity(restored),

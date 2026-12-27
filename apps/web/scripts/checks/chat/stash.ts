@@ -145,7 +145,8 @@ try {
 
   // Typing closes the list, and an empty stash says what it is for.
   await box.press("Control+s");
-  await list.getByText("Nothing stashed yet. Press Ctrl+S").waitFor();
+  await list.getByText("Nothing stashed yet.").waitFor();
+  assert.deepEqual(await list.locator("kbd").allInnerTexts(), ["Ctrl", "S"]);
   await box.press("a");
   await list.waitFor({ state: "detached" });
   await is("a");

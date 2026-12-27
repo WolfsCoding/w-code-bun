@@ -125,7 +125,8 @@ try {
   await answer.focus();
   await page.keyboard.type("Top 3");
   assert.equal(await answer.inputValue(), "Top 3");
-  await count("Alt+1").waitFor();
+  await option("Names").locator("kbd").getByText("Alt", { exact: true }).waitFor();
+  assert.deepEqual(await option("Names").locator("kbd").allInnerTexts(), ["Alt", "1"]);
   await page.keyboard.press("Alt+1");
   assert.equal(await option("Names").getAttribute("aria-checked"), "true");
   assert.equal(await answer.inputValue(), "Top 3");

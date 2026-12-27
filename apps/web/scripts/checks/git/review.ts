@@ -129,6 +129,7 @@ await withCleanup(async (defer) => {
   await page.locator(".full-chat").waitFor();
   await page.locator(".chat-log article").last().hover();
   await title("Review turn").last().click();
+  await button("Expand all files").click();
   await article("src/search.ts").getByText("limit = 20").first().waitFor();
   assert.equal(await page.locator(".full-chat").count(), 0);
   assert.deepEqual(
@@ -209,6 +210,7 @@ await withCleanup(async (defer) => {
   await preview.getByText("No recorded file changes.").waitFor();
   await picker.click();
   await page.getByRole("option").filter({ hasText: "Increase the default" }).click();
+  await button("Expand all files").click();
   await article("src/search.ts").getByText("limit = 20").first().waitFor();
 
   // An external revert predates Restore. It must not be adopted by Undo.
@@ -236,6 +238,7 @@ await withCleanup(async (defer) => {
     await picker.click();
     await page.getByRole("option").filter({ hasText: "Increase the default" }).click();
     await article("src/search.ts").waitFor();
+    await button("Expand all files").click();
   }
   await reopen();
   await article("src/third.ts").getByText("Already matches").waitFor();
@@ -342,11 +345,12 @@ await withCleanup(async (defer) => {
   await capture("narrow");
   // In a narrow window the conversation lies over the editor. The review comes to the front.
   await button("Close diff").click();
-  await page.keyboard.press("Control+b");
+  if (await page.locator(".sidebar-host").isVisible()) await page.keyboard.press("Control+b");
   await page.locator(".sidebar-host").waitFor({ state: "hidden" });
   const reply = page.locator(".chat-log article").filter({ hasText: "Updated the search defaults." });
   await reply.hover();
   await reply.getByLabel("Review turn").click();
+  await button("Expand all files").click();
   await article("src/search.ts").getByText("limit = 20").first().click();
   await capture("narrow-from-chat");
   await page.setViewportSize({ width: 1550, height: 824 });

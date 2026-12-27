@@ -171,6 +171,7 @@ test("only a whole schedule of one kind is accepted", () => {
     time: nine,
     days: [1, 5],
   });
+  expect(parseSchedule({ kind: "interval", minutes: 1.5 })).toEqual({ kind: "interval", minutes: 1.5 });
   expect(parseSchedule({ kind: "interval", minutes: 30, at: 5 })).toEqual({
     kind: "interval",
     minutes: 30,
@@ -179,7 +180,7 @@ test("only a whole schedule of one kind is accepted", () => {
     null,
     "daily",
     { kind: "interval", minutes: 0 },
-    { kind: "interval", minutes: 1.5 },
+    { kind: "interval", minutes: 0.5 },
     { kind: "once", at: "tomorrow" },
     { kind: "daily", time: { hour: 24, minute: 0 } },
     { kind: "daily", time: "09:00" },

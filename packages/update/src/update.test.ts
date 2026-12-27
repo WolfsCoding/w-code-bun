@@ -272,3 +272,62 @@ test("a staged build is read from Electrobun's record only when its recipe is un
   expect(readdirSync(root).sort()).toEqual(["app", "self-extraction"]);
   expect(readdirSync(join(root, "self-extraction"))).toEqual([]);
 });
+
+test("inspecting a release waits for explicit download and checks its signature again", async () => {
+  const updater = start();
+  await updater.inspect();
+  expect(updater.state()).toMatchObject({ phase: "available", next: "1.1.0" });
+  expect(downloads).toBe(0);
+  publish(next, keys().private);
+  await updater.check();
+  expect(updater.state().error).toMatch(/not signed/);
+  expect(downloads).toBe(0);
+  publish(next);
+  await updater.check();
+  expect(updater.state().phase).toBe("ready");
+  expect(downloads).toBe(1);
+});
+
+test("reviewing a track never applies a different native channel and policy can force Stable", async () => {
+  const nightly = { ...next, channel: "canary", downloads: "https://example.test/nightly" };
+  const request = async (url: string) =>
+    Response.json(signRelease(url.endsWith(releaseFile(nightly)) ? nightly : next, publisher.private));
+  const updater = start({ request });
+  expect(await updater.track("nightly", false)).toEqual({
+    version: next.version,
+    downloads: nightly.downloads,
+  });
+  expect(updater.state().track).toBe("stable");
+  await expect(updater.track("nightly", true, "1.0.1")).rejects.toThrow("release changed");
+  await updater.track("nightly", true, next.version);
+  const reopened = start({ request });
+  await reopened.check();
+  expect(reopened.state()).toMatchObject({
+    track: "nightly",
+    installedTrack: "stable",
+    downloads: nightly.downloads,
+  });
+  expect(downloads).toBe(0);
+  const canary = start({ request, installed: { ...app, channel: "canary", version: "1.0.0" } });
+  await canary.inspect();
+  expect(canary.state()).toMatchObject({
+    track: "nightly",
+    installedTrack: "nightly",
+    phase: "available",
+  });
+  const managed = start({ request, allowNightly: false });
+  expect(managed.state().track).toBe("stable");
+  await expect(managed.track("nightly", true, next.version)).rejects.toThrow("disabled by policy");
+  await reopened.track("stable", true, next.version);
+  await reopened.check();
+  expect(downloads).toBe(1);
+});
+
+test("a missing or unsigned installer cannot change the update track", async () => {
+  const updater = start({ request: async () => Response.json(published.signed) });
+  publish({ ...next, channel: "canary" });
+  await expect(updater.track("nightly", true, next.version)).rejects.toThrow("installer");
+  publish({ ...next, channel: "canary", downloads: "https://example.test" }, keys().private);
+  await expect(updater.track("nightly", true, next.version)).rejects.toThrow("not signed");
+  expect(updater.state().track).toBe("stable");
+});

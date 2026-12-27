@@ -117,7 +117,9 @@ export function TurnDiff({
   const thoughts = events.filter(
     ({ event }) => event.type === "status" && event.value === "reasoning",
   ).length;
-  useEffect(() => pane.current?.focus({ preventScroll: true }), []);
+  useEffect(() => {
+    if (!review.proactive) pane.current?.focus({ preventScroll: true });
+  }, []);
   // The pane stays open while turns run, and each one ends with a new revision.
   useEffect(() => {
     let live = true;

@@ -16,6 +16,7 @@ export const ROLE =
 export type TextRequest<Key extends string = string> = {
   provider: Provider;
   model?: string;
+  effort?: "low" | "medium" | "high";
   prompt: string;
   /** The text fields of the answer. */
   keys: readonly Key[];
@@ -55,7 +56,6 @@ const CODEX_CONFIG = [
   "features.plugins=false",
   "features.hooks=false",
   "web_search=disabled",
-  "model_reasoning_effort=low",
   "project_doc_max_bytes=0",
   "skills.include_instructions=false",
   "include_environment_context=false",
@@ -67,9 +67,10 @@ export function textArgs(
   {
     provider,
     model = textModels[provider],
+    effort,
     keys,
     schemas,
-  }: Pick<TextRequest, "provider" | "model" | "keys" | "schemas">,
+  }: Pick<TextRequest, "provider" | "model" | "effort" | "keys" | "schemas">,
   files: { instructions: string; schema: string },
 ) {
   if (!modelPattern.test(model)) throw new TextError("Unsafe model ID: " + model);
@@ -82,7 +83,7 @@ export function textArgs(
       "--ignore-user-config",
       "--ignore-rules",
       "--no-subagents",
-      ...[...CODEX_CONFIG, "model_instructions_file=" + files.instructions].flatMap((setting) => [
+      ...[...CODEX_CONFIG, "model_reasoning_effort=" + (effort ?? "low"), "model_instructions_file=" + files.instructions].flatMap((setting) => [
         "-c",
         setting,
       ]),
@@ -110,6 +111,7 @@ export function textArgs(
     "--permission-prompts",
     "none",
     "--no-session-persistence",
+    ...(effort ? ["--effort", effort] : []),
     "--model",
     model,
   ];

@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { generateTextWith } from "@w-code/agents/textGeneration";
 import { fakePull, sha } from "@w-code/testing/fakeGithub";
 import { pullPage } from "@w-code/testing/pullPage";
-import { choose, draftOf, tip } from "@w-code/testing/ui";
+import { draftOf, tip } from "@w-code/testing/ui";
 
 const fake = resolve(import.meta.dir, "../../../../../packages/agents/src/fixtures/fake-cli.ts");
 const pull = {
@@ -25,6 +25,11 @@ await pullPage(
     const guide = detail.locator(".pr-guide");
     const button = (name: string) => guide.getByRole("button", { name, exact: true });
     await open(284);
+    assert.equal(await detail.getByRole("button", { name: "Guide", exact: true }).count(), 0);
+    await page.keyboard.press("Control+,");
+    await page.getByRole("button", { name: "Source control & issues", exact: true }).click();
+    await page.getByLabel("Review guides", { exact: true }).click();
+    await page.keyboard.press("Escape");
     await tab("Guide");
     await shot("guide-empty");
 
@@ -102,9 +107,13 @@ await pullPage(
     const settings = page.getByRole("dialog", { name: "Settings" });
     const field = (name: string) => settings.getByLabel(name, { exact: true });
     await settings.getByRole("button", { name: "Source control & issues", exact: true }).click();
-    await choose(field("Review guide provider"), "claude");
-    await field("Review guide model").fill("claude-test-large");
-    await field("Review guide model").press("Enter");
+    await field("Use a separate review guide model").click();
+    await field("Review guide model").click();
+    await page.getByLabel("Search models...").fill("claude-haiku-5-5");
+    await page
+      .getByRole("option", { name: /claude-haiku-5-5/i })
+      .first()
+      .click();
     const saved = page.waitForResponse((response) => response.url().endsWith("/api/preferences"));
     await field("Review guide instructions").fill("Show the tests first.");
     await field("Review guide instructions").blur();
@@ -121,7 +130,7 @@ await pullPage(
     await asked.promise;
     await button("Rewrite guide").waitFor();
     assert.equal(models[0], "codex gpt-6-luna");
-    assert.equal(models.at(-1), "claude claude-test-large");
+    assert.equal(models.at(-1), "claude claude-haiku-5-5");
     assert.match(prompts.at(-1)!, /\nShow the tests first\.\n/);
 
     // It is saved with the app's data.

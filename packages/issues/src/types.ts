@@ -3,6 +3,8 @@ export type IssueScope = {
   repository: string;
   /** The server that has it, such as `gitlab.com` or `linear.app/acme`. Left out for GitHub. */
   host?: string;
+  /** Additional tracker login on the same site. */
+  account?: string;
 };
 export type IssueRef = IssueScope & {
   number: number;
@@ -118,9 +120,10 @@ export type IssueMethods = {
   issueSources: () => IssueSource[];
   createIssue: (scope: IssueScope, issue: NewIssue) => IssueLink;
 };
-export const issueScope = ({ repository, host }: IssueScope): IssueScope => ({
+export const issueScope = ({ repository, host, account }: IssueScope): IssueScope => ({
   repository,
   ...(host && { host }),
+  ...(account && { account }),
 });
 export const issueRef = (ref: IssueRef): IssueRef => ({
   ...issueScope(ref),
@@ -130,7 +133,9 @@ export const issueRef = (ref: IssueRef): IssueRef => ({
 });
 export const issueName = (ref: IssueRef) => ref.key ?? "#" + ref.number;
 export const sameScope = (a: IssueScope, b: IssueScope) =>
-  a.host === b.host && a.repository.toLowerCase() === b.repository.toLowerCase();
+  a.account === b.account &&
+  a.host === b.host &&
+  a.repository.toLowerCase() === b.repository.toLowerCase();
 export const sameIssue = (a: IssueRef, b: IssueRef) => a.number === b.number && sameScope(a, b);
 export const issueKey = (ref: IssueRef) =>
-  [ref.host, ref.repository.toLowerCase(), ref.number].join("/");
+  [ref.host, ...(ref.account ? [ref.account] : []), ref.repository.toLowerCase(), ref.number].join("/");

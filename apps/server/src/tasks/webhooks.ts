@@ -58,7 +58,7 @@ export function webhooks(
   now: () => number,
   secrets: McpSecrets,
   signatureOf: (task: string) => WebhookSignature | undefined,
-  deliver: (task: string, request: WebhookRequest, unsigned?: string) => Answer,
+  deliver: (task: string, request: WebhookRequest, received: number, unsigned?: string) => Answer,
   jobs: TaskScope,
 ) {
   db.exec(`
@@ -104,7 +104,7 @@ export function webhooks(
   });
 
   /** Answers one request, wherever it came from. The secret in its path is what lets it in. */
-  const receive = Effect.fn("webhook.receive")(function* (request: Request) {
+  const receive = Effect.fn("webhook.receive")(function* (request: Request, receivedAt?: number) {
     const url = new URL(request.url);
     const [, root, task, secret, ...rest] = url.pathname.split("/");
     const known = root === "hooks" && task && secret && !rest.length ? row.get(task)?.secret : undefined;
@@ -128,13 +128,16 @@ export function webhooks(
     // The secret can be replaced while a slow body arrives.
     if (row.get(task)?.secret !== known) return answer({ status: 404, message: "Not found." });
     const text = new TextDecoder().decode(body);
-    return answer(deliver(task, { headers, query: url.search.slice(1), body: text }, problem));
+    // Only relay metadata supplies an earlier arrival. Sender-controlled headers never set the age.
+    const arrival =
+      typeof receivedAt === "number" && Number.isFinite(receivedAt) ? Math.min(time, receivedAt) : time;
+    return answer(deliver(task, { headers, query: url.search.slice(1), body: text }, arrival, problem));
   });
   let closed = false;
-  const handle = (request: Request) =>
+  const handle = (request: Request, receivedAt?: number) =>
     closed
       ? Promise.resolve(answer({ status: 404, message: "Not found." }))
-      : jobs.run(receive(request), request.signal);
+      : jobs.run(receive(request, receivedAt), request.signal);
 
   let listener = Scope.makeUnsafe();
   const stopping = new Set<Promise<void>>();
@@ -154,7 +157,7 @@ export function webhooks(
                 hostname: "127.0.0.1",
                 port,
                 maxRequestBodySize: maxWebhookBody,
-                fetch: handle,
+                fetch: (request) => handle(request),
               }),
             ),
             (server) => Effect.promise(() => server.stop(true)),

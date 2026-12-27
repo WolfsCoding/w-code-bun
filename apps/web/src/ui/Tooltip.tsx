@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { place } from "./popover";
-import { shortcutText } from "./shortcut";
+import { Keys } from "./Keys";
 import "./ui.css";
 
 const OPEN_DELAY = 600;
@@ -23,10 +23,10 @@ const named = (anchor: HTMLElement) => anchor.dataset.tip === "true" || anchor.d
 function read(anchor: HTMLElement) {
   const text = (named(anchor) ? anchor.getAttribute("aria-label") : anchor.dataset.tip)?.trim();
   if (!text) return;
-  const keys = anchor.getAttribute("aria-keyshortcuts")?.split(" ") ?? [];
+  const keys = anchor.dataset.tipKeys ?? anchor.getAttribute("aria-keyshortcuts");
   return {
     text: text.slice(0, LONGEST),
-    keys: keys.map(shortcutText),
+    keys: keys?.split(" ") ?? [],
     card: tipCards.get(anchor),
   };
 }
@@ -45,7 +45,8 @@ function find(event: Event) {
 
 /**
  * The one tooltip of the workbench. An element opts in with `data-tip="Text"`, or with a bare
- * `data-tip` to show its aria-label. Its aria-keyshortcuts become the shortcut hint. It shows
+ * `data-tip` to show its aria-label. Its aria-keyshortcuts become the shortcut hint, or its
+ * `data-tip-keys` when the shortcut does not do the same as the element. It shows
  * above the element, or beside it with `data-tip-side="right"`.
  */
 export function Tooltip() {
@@ -193,7 +194,7 @@ export function Tooltip() {
     >
       {tip?.card ?? tip?.text}
       {tip?.keys.map((chord) => (
-        <kbd key={chord}>{chord}</kbd>
+        <Keys key={chord} keys={chord} />
       ))}
     </div>
   );

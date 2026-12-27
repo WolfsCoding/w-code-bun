@@ -129,7 +129,7 @@ test("what the user set goes before what the repository suggests", async () => {
     return [threadStart, worktreeSubmodules];
   };
   expect(await effective()).toEqual(["worktree", "top-level"]);
-  expect(await effective("device")).toEqual(["checkout", "none"]);
+  expect(await effective("device")).toEqual(["checkout", "recursive"]);
   await call("preferences", "device", { threadStart: "checkout" });
   await call("preferences", "project", { worktreeSubmodules: "recursive" }, root);
   expect(await effective()).toEqual(["checkout", "recursive"]);

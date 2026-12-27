@@ -5,16 +5,22 @@ import type { Preferences } from "@w-code/preferences";
 import { guidePrompt, hiddenFiles, readStops, stopsSchema, type ReviewGuide } from "@w-code/pulls/guide";
 import type { PullFile, PullRef } from "@w-code/pulls/model";
 import type { PullProvider } from "@w-code/pulls/provider";
-import type { textWriter } from "./texts";
+import { writerSettings, type textWriter } from "./texts";
 
 const PAGES = 10;
 
 /** Guides can have a model of their own. Everything else about the call stays the same. */
 function guideSettings(settings: Preferences): Preferences {
   const { guideProvider, guideModel } = settings;
-  if (guideProvider === "text") return settings;
+  if (guideProvider === "text") return writerSettings(settings);
   const key = guideProvider === "codex" ? "codexTextModel" : "claudeTextModel";
-  return { ...settings, textProvider: guideProvider, [key]: guideModel || settings[key] };
+  return {
+    ...settings,
+    textProvider: guideProvider,
+    textAccount: settings.guideAccount,
+    textEffort: settings.guideEffort,
+    [key]: guideModel || settings[key],
+  };
 }
 
 /** Review guides, the latest one per pull request. Its address names it, whatever service it is on. */

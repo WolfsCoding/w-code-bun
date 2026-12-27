@@ -1,6 +1,6 @@
-/* Scoped to the W Code chat lane. Layout and metrics follow wc-threads/media/chat.css. */
+/* Scoped to the W Code chat lane. Layout and metrics follow T3 Code's timeline. */
 .agent-chat {
-  --lane: min(var(--chat-width, 672px), 100% - 24px);
+  --lane: min(var(--chat-width, 736px), 100% - 40px);
   --chat-rule: color-mix(in srgb, var(--fg) 10%, transparent);
   --chat-widget: var(--raised);
   --chat-muted: color-mix(in srgb, var(--fg) 25%, #999);
@@ -11,14 +11,14 @@
   height: 100%;
   min-height: 0;
   font:
-    13px/1.55 var(--font-ui, Inter),
+    14px/20px var(--font-ui, Inter),
     "Segoe UI",
     sans-serif;
   letter-spacing: normal;
   container-type: inline-size;
 }
 /* Match the webview's whole-pixel width between the editor divider and the rail.
-   Full chat has no editor divider and keeps the centered 672px lane. */
+   Full chat has no editor divider and keeps the centered 736px lane. */
 .right:not(.full-chat) .agent-chat {
   margin-inline-start: auto;
   width: calc(100% - 2px);
@@ -106,23 +106,7 @@
   margin-block: 0 12px;
 }
 .chat-divider {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-block: 6px 16px;
-  color: var(--muted);
-  font-size: 12px;
-}
-.chat-divider::before,
-.chat-divider::after {
-  content: "";
-  flex: 1;
-  height: 1px;
-  background: var(--edge);
-}
-.chat-divider svg.lunicon {
-  width: 13px;
-  height: 13px;
+  margin-bottom: 8px;
 }
 .chat-settled {
   display: flex;
@@ -150,7 +134,6 @@
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
   gap: 2px 6px;
   min-width: 0;
 }
@@ -159,31 +142,61 @@
   color: var(--fg);
 }
 .chat-handoff-end .provider {
-  width: 13px;
-  height: 13px;
+  width: 14px;
+  height: 14px;
 }
-.chat-log .chat-user {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 2px;
-  padding-bottom: 14px;
-}
+.chat-log .chat-user,
 .chat-steer {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   gap: 4px;
-  padding: 4px 4px 10px;
+  padding-bottom: 16px;
 }
-.chat-user .chat-bubble,
-.chat-steer .chat-bubble {
-  max-width: 86%;
-  background: color-mix(in srgb, var(--blue) 10%, var(--chat-widget));
-  border-radius: 12px 12px 3px 12px;
-  padding: 9px 13px;
+.chat-steer-mark {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-inline-end: 4px;
+  font-size: 12px;
+  line-height: 1;
+}
+.chat-steer-mark svg.lunicon {
+  width: 12px;
+  height: 12px;
+}
+.chat-bubble {
+  max-width: 80%;
+  background: color-mix(in srgb, var(--fg) 8%, var(--surface));
+  border-radius: 16px;
+  padding: 12px;
   white-space: pre-wrap;
+}
+/* T3 Code's FoldedMessageHeader: a message from another thread is one line until it is opened. */
+.chat-bubble:has(> .chat-from) {
+  padding: 8px 12px;
+}
+.chat-log .chat-from > summary {
+  gap: 6px;
+  color: var(--fg);
+  line-height: 20px;
+}
+.chat-from-sender {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  max-width: 60%;
+  color: var(--muted);
+}
+.chat-from > summary > svg.lunicon {
+  color: var(--muted);
+}
+.chat-log .chat-from[open] > summary > svg:last-child {
+  transform: rotate(180deg);
+}
+.chat-log .chat-from > .chat-markdown {
+  max-height: 384px;
+  margin-block: 8px 4px;
 }
 .chat-bubble .row {
   display: flex;
@@ -199,7 +212,7 @@
   mask-image: linear-gradient(black calc(100% - 28px), transparent);
 }
 .chat-agent {
-  padding: 2px 4px 20px;
+  padding: 2px 4px 16px;
 }
 .chat-log .chat-markdown {
   /* The article owns the inset for both Markdown and message actions. */
@@ -213,28 +226,23 @@
 }
 .chat-log .chat-markdown p,
 .chat-log .chat-markdown :is(ul, ol, blockquote) {
-  margin: 8px 0;
+  margin: 0.65rem 0;
+}
+.chat-log .chat-markdown :is(ul, ol) {
+  padding-inline-start: 20px;
+}
+.chat-log .chat-markdown li + li {
+  margin-top: 4px;
 }
 @container (width < 490px) {
-  .agent-chat .chat-log {
-    line-height: 1.45;
-    padding-block: 8px;
-  }
-  .chat-user .chat-bubble {
-    max-width: 92%;
-    padding: 8px 11px;
-  }
-  .chat-log .chat-agent {
-    padding-bottom: 14px;
-  }
-  .chat-log .chat-agent .chat-meta {
-    margin-top: 0;
+  .chat-log > *,
+  .agent-chat .chat-compose {
+    --lane: calc(100% - 24px);
   }
 }
 .chat-log .chat-markdown blockquote {
-  padding-inline-start: 10px;
-  border-inline-start: 2px solid color-mix(in srgb, var(--fg) 25%, transparent);
-  color: var(--muted);
+  padding-inline-start: 0.8rem;
+  border-inline-start: 2px solid color-mix(in srgb, currentColor 35%, transparent);
 }
 .chat-log .chat-markdown :is(h1, h2, h3, h4) {
   line-height: 1.3;
@@ -242,13 +250,16 @@
   font-weight: 600;
 }
 .chat-log .chat-markdown h1 {
-  font-size: 1.54em;
+  font-size: 1.43em;
 }
 .chat-log .chat-markdown h2 {
-  font-size: 1.38em;
+  font-size: 1.286em;
 }
 .chat-log .chat-markdown h3 {
-  font-size: 1.23em;
+  font-size: 1.143em;
+}
+.chat-log .chat-markdown h4 {
+  font-size: 1em;
 }
 .chat-log .chat-markdown > :first-child {
   margin-top: 0;
@@ -257,12 +268,12 @@
   margin-bottom: 0;
 }
 .chat-log .chat-markdown strong {
-  font-weight: 600;
+  font-weight: 700;
 }
 .chat-log .chat-markdown :not(pre) > code {
   font-family: var(--font-mono, Consolas, "Courier New", monospace);
   padding: 0.1em 0.35em;
-  font-size: 1em;
+  font-size: 0.85em;
   background: color-mix(in srgb, currentColor 10%, transparent);
   color: var(--fg);
   border: 1px solid transparent;
@@ -294,85 +305,81 @@
   text-decoration: none;
   font: inherit;
 }
-.chat-log :is(.chat-markdown, .chat-bubble) :is(a, .chat-link):hover {
-  text-decoration: underline;
+.chat-log :is(.chat-markdown, .chat-bubble) :is(a:not(.chat-mention), .chat-link):hover {
+  background: radial-gradient(circle, currentColor 0.6px, transparent 0.8px) 0 100% / 4px 2px repeat-x;
 }
 .chat-log .chat-code,
 .chat-log .chat-changes {
   background: var(--chat-widget);
   border-radius: 8px;
   overflow: hidden;
-  margin-top: 12px;
+  margin-block: 0.65rem;
 }
 .chat-log .chat-code {
-  border: 1px solid var(--edge);
+  --code: color-mix(in srgb, var(--fg) 5%, var(--surface));
+  background: var(--code);
   /* Unlike hidden, it lets the buttons stick to the top of the log. */
   overflow: clip;
+}
+[data-theme="light"] .chat-log .chat-code {
+  border: 1px solid var(--edge);
 }
 .chat-log .chat-code > .row {
   position: sticky;
   top: 0;
   z-index: 1;
-  background: var(--chat-widget);
-}
-.chat-log .chat-code .row {
-  padding: 4px 8px;
+  padding: 6px 6px 0 12px;
+  background: var(--code);
   color: var(--muted);
+}
+.chat-code > .row > small {
+  font: 11px/16px var(--font-mono, Consolas, "Courier New", monospace);
+}
+.chat-log .chat-code > .row > button {
+  width: 24px;
+  padding: 0;
+}
+.chat-code > .row > button svg.lunicon {
+  width: 14px;
+  height: 14px;
 }
 .chat-log .chat-markdown .chat-code pre {
   overflow: auto;
   margin: 0;
-  padding: 10px 12px;
-  background: var(--surface);
+  padding: 0.8rem 0.9rem;
+  background: var(--code);
+  font: var(--code-size, 13px) / 1.375 var(--font-mono, Consolas, "Courier New", monospace);
   border-radius: 0;
+}
+.chat-code > pre > .patch-code {
+  font: inherit;
 }
 .chat-log .chat-meta {
   display: flex;
-  gap: 8px;
+  gap: 2px;
   align-items: center;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
   min-height: 24px;
   font-variant-numeric: tabular-nums;
 }
 .chat-agent .chat-meta {
-  margin-top: 3px;
+  margin-top: 4px;
   flex-wrap: wrap;
-  gap: 5px;
-  color: var(--muted);
 }
-.chat-reply-state {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-weight: 500;
-  font-size: 12px;
-  margin-right: auto;
-  color: color-mix(in srgb, var(--muted) 55%, var(--fg));
+.chat-meta > time {
+  margin-inline: 6px;
 }
 .chat-log .chat-meta button {
   padding: 0;
   width: 24px;
 }
 .chat-log .chat-meta svg.lunicon {
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
 }
 @media (hover: hover) and (pointer: fine) {
-  .chat-user > .chat-meta {
-    position: absolute;
-    right: 0;
-    bottom: 0;
-    z-index: 1;
-    border-radius: 6px;
-    padding-inline: 5px;
-    background: var(--surface);
-    box-shadow: 0 0 0 1px var(--edge);
-  }
-  .chat-user:not(:hover, :focus-within) > .chat-meta {
-    pointer-events: none;
-  }
-  .chat-log article:not(:hover, :has(:focus-visible), .chat-agent:has(> .answer)) .chat-meta,
+  .chat-log article:not(:hover, :has(:focus-visible)) .chat-meta,
   .chat-log article:has(.chat-work:hover):not(:has(:focus-visible)) .chat-meta {
     opacity: 0;
   }
@@ -380,7 +387,11 @@
 .chat-log .chat-work {
   margin: -2px -4px 8px;
 }
+.chat-log .chat-work[open] > summary,
 .chat-log .chat-work:has(+ .chat-work-list),
+.chat-log .chat-working {
+  margin-bottom: 6px;
+}
 .chat-log .chat-working {
   margin: -2px -4px 6px;
 }
@@ -404,9 +415,12 @@
   width: 14px;
   height: 14px;
 }
-.chat-log svg.lunicon.chat-work-icon {
-  width: 16px;
-  height: 16px;
+.chat-work-icon[data-app] {
+  mask: url("../../assets/mark.svg") center / contain no-repeat;
+  background: currentColor;
+}
+.chat-work-icon[data-failed] {
+  color: color-mix(in srgb, var(--negative) 60%, var(--muted));
 }
 .chat-log details[open] > summary > svg:last-child {
   transform: rotate(90deg);
@@ -427,41 +441,50 @@
 .chat-agent > .chat-thinking {
   margin-inline: -4px;
 }
+/* T3 Code's rows: 28px high, with the text 32px from the edge. */
 .chat-log .chat-activity,
 .chat-status {
   display: flex;
   align-items: center;
   color: var(--muted);
-  min-height: 26px;
-  padding-inline: 4px;
-  gap: 9px;
+  min-height: 28px;
+  padding: 2px;
+  gap: 6px;
+  line-height: 24px;
 }
-.chat-log .chat-activity svg.lunicon {
+.chat-log :is(.chat-activity, .chat-status) > :is(svg.lunicon, .chat-work-icon):first-child {
   flex: none;
   width: 16px;
   height: 16px;
+  margin-inline: 4px;
+  opacity: 0.7;
+}
+.chat-log :is(.chat-activity, .chat-status) > .chat-work-icon[data-failed]:first-child,
+.chat-log .chat-error > .chat-work-icon:first-child {
+  opacity: 1;
+}
+.chat-log .chat-step > summary > svg:last-child {
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+.chat-log .chat-step:not([open]) > summary:not(:hover, :focus-visible) > svg:last-child {
+  opacity: 0;
 }
 .chat-agent > .chat-work-list > [data-status="failed"]:not(:first-child),
 .chat-agent > .chat-work-list > [data-status="failed"] + * {
   margin-top: 8px;
 }
-.chat-log .chat-tool-group > summary:not(:hover, :focus-visible) > svg:last-child {
-  opacity: 0;
-}
-.chat-log .chat-tool-group > summary > svg.lunicon:not(.chat-work-icon) {
-  width: 14px;
-  height: 14px;
-}
-.chat-tool-group > summary .clip {
+:is(.chat-tool-group, .chat-step) > summary > .clip {
   flex: 0 1 auto;
 }
 .chat-operations {
-  border-left: 1px solid color-mix(in srgb, currentColor 13%, transparent);
-  margin: 4px 0 8px 10px;
-  padding-left: 12px;
+  max-height: min(18rem, 50dvh);
+  padding-left: 16px;
+  overflow: auto;
 }
-.chat-thinking {
-  padding: 2px 4px;
+.chat-operations:has(> [open]) {
+  max-height: min(36rem, 70dvh);
 }
 /* T3 Code's sweep of light over what the agent does now. The steps save repaints. */
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
@@ -484,10 +507,6 @@
     background-position-x: calc(100% + 72px);
   }
 }
-.chat-log .chat-step > pre {
-  font: inherit;
-  font-family: var(--font-mono, Consolas, "Courier New", monospace);
-}
 .chat-log .chat-path {
   display: flex;
 }
@@ -498,16 +517,15 @@
   flex: none;
   max-width: 100%;
 }
-.chat-tool-group > summary > .chat-path {
+:is(.chat-tool-group, .chat-step) > summary > .chat-path {
   flex: 0 1 auto;
 }
-.chat-log details[open]:has(> :is(.chat-command-output, .chat-row-action)) {
+.chat-log details[open]:has(> .chat-row-action) {
   position: relative;
 }
-.chat-log details[open]:has(> :is(.chat-command-output, .chat-row-action)) > summary {
+.chat-log details[open]:has(> .chat-row-action) > summary {
   padding-right: 32px;
 }
-.chat-command-output,
 .chat-row-action {
   position: absolute;
   top: 1px;
@@ -517,37 +535,74 @@
   padding: 4px;
   color: var(--muted);
 }
-.chat-row-action:is(:hover, :focus-visible),
-.chat-command-output:is(:hover, :focus-visible, [aria-expanded="true"]) {
+.chat-row-action:is(:hover, :focus-visible) {
   background: var(--chat-widget);
   color: var(--fg);
 }
-@media (hover: hover) and (pointer: fine) {
-  .chat-step:not(:hover, :has(:focus-visible)) > .chat-command-output[aria-expanded="false"] {
-    opacity: 0;
-  }
-}
-.chat-step > pre {
-  margin: 4px;
-  padding: 10px;
+.chat-step pre {
+  margin: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  background: var(--chat-widget);
-  border-radius: 8px;
+  font: var(--code-size, 13px) / 1.625 var(--font-mono, Consolas, "Courier New", monospace);
   user-select: text;
 }
-.chat-step .chat-output {
+.chat-step > pre {
+  max-height: 256px;
+  margin: 4px 0 8px 32px;
+  overflow: auto;
+  color: var(--muted);
+}
+/* T3 Code's ShellCommandBlock. */
+.chat-shell {
+  margin: 4px 0 8px 32px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--fg) 3%, var(--surface));
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+}
+.chat-shell-command {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 12px;
+  background: color-mix(in srgb, var(--fg) 5%, transparent);
+  color: var(--muted);
+  font: var(--code-size, 13px) / 1.625 var(--font-mono, Consolas, "Courier New", monospace);
+}
+.chat-shell-command > pre {
+  flex: 1;
+  max-height: 10lh;
+  color: color-mix(in srgb, var(--fg) 85%, transparent);
+}
+.chat-shell .patch-code {
+  margin: 0;
+  font: inherit;
+  white-space: inherit;
+}
+.chat-exit {
+  flex: none;
+  color: var(--negative);
+}
+.chat-shell > pre {
+  padding: 6px 12px;
+  border-top: 1px solid var(--edge);
+}
+.chat-shell > .chat-output {
   scroll-margin-bottom: 8px;
-  max-height: 320px;
+  max-height: 256px;
   overflow: auto;
 }
-.chat-step .chat-output-note,
+.chat-shell > .chat-output-note,
 .chat-output-cut {
   color: var(--muted);
 }
 .chat-output-cut {
   display: block;
-  padding: 2px 14px 0;
+  padding: 6px 12px 0;
+  border-top: 1px solid var(--edge);
+}
+.chat-output-cut + pre {
+  border-top: 0;
 }
 .chat-log .chat-changes {
   position: relative;
@@ -593,7 +648,7 @@
   user-select: text;
 }
 .chat-step > .chat-diff {
-  margin: 4px;
+  margin: 4px 0 8px 32px;
   border: 1px solid var(--edge);
   border-radius: 8px;
 }
@@ -609,9 +664,6 @@
 }
 .chat-log .failed {
   color: var(--negative);
-}
-.chat-command-status {
-  flex: none;
 }
 .chat-agent.chat-steps-only {
   position: relative;
@@ -638,7 +690,6 @@
 .chat-log .chat-error.failed {
   display: grid;
   grid-template-columns: auto 1fr auto;
-  column-gap: 9px;
 }
 .chat-error.failed > span {
   grid-column: 2;
@@ -689,64 +740,103 @@
   content: "";
   position: absolute;
   inset: auto 0 0;
-  height: clamp(8px, (390px - (100cqw - var(--chat-width, 672px)) / 2) * 999, 100%);
+  height: clamp(8px, (390px - (100cqw - var(--chat-width, 736px)) / 2) * 999, 100%);
   pointer-events: none;
   anchor-name: --notices-floor;
 }
-.agent-chat.draft .chat-compose {
-  margin-block: auto;
-  padding-bottom: clamp(24px, 9vh, 105px);
+/* T3 Code's DraftHeroHeadline: the message box starts just above the middle and grows down, and the
+   heading ends on top of it. */
+.agent-chat.draft::before {
+  content: "";
+  flex: 0 0 calc(max(150px, 50% - 80px) - var(--pane-header));
+}
+.agent-chat.draft .chat-head {
+  order: -1;
 }
 .agent-chat.draft:has(.chat-suggestions) .chat-intro {
   visibility: hidden;
 }
 .chat-intro {
-  text-align: center;
-  padding-bottom: 30px;
-  color: var(--muted);
-}
-.chat-intro::before {
-  content: "";
-  display: block;
-  width: clamp(48px, 12cqw, 64px);
-  aspect-ratio: 5/3;
+  position: absolute;
+  inset: auto 0 100%;
+  width: min(1024px, 100% - 24px);
   margin: auto;
-  background: var(--fg);
-  mask: url("../../assets/mark.svg") center/contain no-repeat;
+  padding-bottom: 6px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 20px;
+}
+.chat-intro h1,
+.chat-intro-measure::before {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 400;
+  line-height: 36px;
+  letter-spacing: -0.025em;
 }
 .chat-intro h1 {
-  font-weight: 600;
-  letter-spacing: -0.8px;
-  font-size: clamp(22px, 3.3cqw, 32px);
-  line-height: 1.25;
+  display: flex;
+  justify-content: center;
+  align-items: baseline;
+  gap: 8px;
   color: var(--fg);
-  margin: 20px 0 6px;
-  overflow-wrap: anywhere;
+}
+.chat-intro h1 > span {
+  display: flex;
+  min-width: 0;
+}
+.chat-intro h1[data-stacked] {
+  flex-direction: column;
+  align-items: center;
+}
+.chat-intro h1[data-stacked] > span + span {
+  max-width: 100%;
+  font-size: 16px;
+  line-height: 24px;
+  letter-spacing: normal;
+}
+.chat-intro-measure {
+  position: absolute;
+  visibility: hidden;
+  white-space: nowrap;
+}
+.chat-intro-measure::before {
+  content: attr(data-text);
+  font-weight: 500;
 }
 .chat-intro p {
-  margin: 0;
+  margin: 8px 0 0;
 }
 .workbench .chat-intro .tb-draft-project {
-  display: inline;
+  display: inline-block;
   min-height: 0;
   max-width: 100%;
   padding: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
   font: inherit;
+  font-weight: 500;
   letter-spacing: inherit;
-  color: inherit;
+  color: var(--fg);
   background: none;
   text-decoration: none;
   text-align: inherit;
   text-underline-offset: 4px;
   text-decoration-thickness: from-font;
 }
-.workbench .chat-intro .tb-draft-project:hover {
+.workbench .chat-intro .tb-draft-none:not(:hover) {
+  color: inherit;
+}
+.workbench .chat-intro .tb-draft-project:is(:hover, [aria-expanded="true"]) {
   text-decoration-line: underline;
 }
 .agent-chat .composer {
   position: relative;
   padding: 12px 7px 7px;
-  border-radius: 15px;
+  border-radius: 16px;
   background: var(--composer);
   border: 1px solid var(--composer-edge);
   box-shadow:
@@ -950,13 +1040,9 @@
   color: color-mix(in srgb, var(--placeholder) 75%, var(--fg));
 }
 .agent-chat .prompt-editor .cm-placeholder kbd {
+  display: inline;
   margin-left: 8px;
-  padding: 1px 5px;
-  border: 1px solid var(--edge);
-  border-radius: 4px;
-  font:
-    11px/1.4 Inter,
-    sans-serif;
+  padding: 2px 5px;
 }
 .chat-mention {
   display: inline-block;
@@ -990,7 +1076,7 @@ a.chat-mention:hover {
   color: var(--chat-muted);
 }
 .agent-chat .compose-tools button {
-  height: 30px;
+  height: 28px;
   gap: 5px;
   min-width: 28px;
   padding: 5px;
@@ -1000,19 +1086,11 @@ a.chat-mention:hover {
   width: 16px;
   height: 16px;
 }
-.chat-attach-label {
-  font-size: 12px;
-}
-@container (width < 435px) {
-  .chat-attach-label {
-    display: none;
-  }
-}
 .agent-chat .compose-tools .model {
   max-width: 60%;
-  font-size: 12px;
+  font-size: 14px;
   color: var(--fg);
-  font-weight: 550;
+  font-weight: 500;
   white-space: nowrap;
   min-width: 0;
 }
@@ -1029,6 +1107,11 @@ a.chat-mention:hover {
   color: var(--chat-warning);
   background: color-mix(in srgb, var(--chat-warning) 9%, transparent);
   border-radius: 6px;
+}
+@container (width < 490px) {
+  .agent-chat .compose-tools .model {
+    font-size: 12px;
+  }
 }
 @container (width < 408px) {
   .agent-chat .compose-tools {
@@ -1105,7 +1188,8 @@ a.chat-mention:hover {
   opacity: 1;
 }
 .agent-chat .compose-tools button.submit {
-  width: 30px;
+  width: 32px;
+  height: 32px;
   flex: none;
   margin: 0;
   border-radius: 50%;
@@ -1119,23 +1203,13 @@ a.chat-mention:hover {
   background: color-mix(in srgb, var(--negative) 12%, transparent);
   color: var(--negative);
 }
-.chat-stop span {
-  display: none;
-}
-@container (min-width: 500px) {
-  .agent-chat .compose-tools button.chat-stop {
-    width: auto;
-    padding-inline: 9px;
-    gap: 4px;
-    border-radius: 8px;
-  }
-  .chat-stop span {
-    display: inline;
-  }
-}
 .workbench .agent-chat .compose-tools button.submit:not(:disabled):hover {
   background: var(--button-hover) !important;
   color: var(--on-button, white) !important;
+}
+.workbench .agent-chat .compose-tools button.chat-stop:not(:disabled):hover {
+  background: color-mix(in srgb, var(--negative) 22%, transparent) !important;
+  color: var(--negative) !important;
 }
 .agent-chat .chat-context {
   padding: 6px 4px 0;
@@ -1457,17 +1531,6 @@ a.chat-mention:hover {
 }
 .chat-option > .wc-check {
   margin-top: 2px;
-}
-.chat-option > kbd {
-  flex: none;
-  min-width: 20px;
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--fg) 8%, transparent);
-  color: var(--muted);
-  font: inherit;
-  font-size: 11px;
-  text-align: center;
 }
 .chat-questions textarea.wc-field {
   max-height: 200px;

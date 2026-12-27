@@ -74,6 +74,24 @@ function open() {
   }
   return { host, call, post, ran };
 }
+test("Labs exposes only server settings and uses the same validated preferences as the host", async () => {
+  const { call, post } = open();
+  type Snapshot = ReturnType<Methods["labsSettings"]>;
+  const read = () => call<Snapshot>("labsSettings");
+  const original = await read();
+  expect(original.settings).toMatchObject({ workflowsEnabled: false, workflowSkippedRunsKept: 500 });
+  expect(original.settings).not.toHaveProperty("broadcastMode");
+  for (const n of [0, 10000]) {
+    const changed = await call<Snapshot>("labsSettings", null, { workflowsEnabled: true, workflowSkippedRunsKept: n });
+    expect(changed.settings.workflowSkippedRunsKept).toBe(n);
+    expect((await read()).settings.workflowsEnabled).toBe(true);
+  }
+  expect((await post("labsSettings", [null, { broadcastMode: true }])).ok).toBe(false);
+  expect((await post("labsSettings", [null, { workflowSkippedRunsKept: 10001 }])).ok).toBe(false);
+  await call("labsSettings", null, { workflowSkippedRunsKept: null });
+  expect((await read()).settings.workflowSkippedRunsKept).toBe(500);
+});
+
 function advance(to: number) {
   time = to;
   const fire = wake;

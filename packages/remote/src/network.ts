@@ -105,12 +105,18 @@ export async function tailscaleStatus(run: Exec, signal?: AbortSignal): Promise<
   }
 }
 /** Has Tailscale answer HTTPS on this computer's tailnet name and pass it to the gateway, or stop doing so. */
-export async function tailscaleServe(run: Exec, port: number, on: boolean, signal?: AbortSignal) {
+export async function tailscaleServe(
+  run: Exec,
+  port: number,
+  on: boolean,
+  signal?: AbortSignal,
+  httpsPort = 443,
+) {
   const { code, stderr, stdout } = await run(
     "tailscale",
     on
-      ? ["serve", "--bg", "--yes", "--https=443", "http://127.0.0.1:" + port]
-      : ["serve", "--https=443", "off"],
+      ? ["serve", "--bg", "--yes", "--https=" + httpsPort, "http://127.0.0.1:" + port]
+      : ["serve", "--https=" + httpsPort, "off"],
     { timeout: 15_000, signal },
   );
   if (!code || (!on && /does not exist/i.test(stderr))) return;

@@ -9,7 +9,7 @@ import type { Methods } from "@w-code/contracts";
 import { control } from "./control";
 import { exec, type Exec } from "./network";
 import { sshArgs, sshTarget, wslDistros, type Hold } from "./reach";
-import type { MachineAction, MachineReply } from "./types";
+import { standardScopes, type MachineAction, type MachineReply } from "./types";
 
 // "ssh" and "wsl.exe" run a local shell whose home is a temporary folder, and the forward is a
 // proxy in this process. No SSH server, key or config of this computer takes part.
@@ -148,7 +148,7 @@ function start(name: string) {
     },
   });
 }
-async function call<M extends "access" | "machines">(
+async function call<M extends "access" | "machines" | "peerLinks">(
   host: ReturnType<typeof startHost>,
   method: M,
   ...args: Parameters<Methods[M]>
@@ -333,4 +333,107 @@ test("an SSH target is never an option, and the real ssh understands the options
   expect(code).toBe(0);
   for (const line of ["user ada", "port 2222", "batchmode yes", "forwardagent no", "hostname studio"])
     expect(stdout.toLowerCase().split(/\r?\n/)).toContain(line);
+});
+
+test("saved routes belong to one identity, fail over in order and survive a restart", async () => {
+  const there = start("there");
+  const other = start("other");
+  const link = async (host: typeof there) =>
+    (await call(host, "access", { type: "code" })).code!.links[0].url;
+  const { endpoints } = await call(there, "access", { type: "network", mode: "lan" });
+  await call(other, "access", { type: "network", mode: "lan" });
+  const proxy = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(req) {
+      const url = new URL(req.url);
+      return fetch(endpoints[0].url + url.pathname, {
+        method: req.method,
+        body: req.body,
+        headers: { authorization: req.headers.get("authorization") ?? "" },
+      });
+    },
+  });
+  try {
+    const [machine] = (await machines({ type: "add", link: await link(there) })).machines;
+    const { id } = machine;
+    const wrong = await link(other);
+    await expect(machines({ type: "add", expected: id, link: wrong })).rejects.toThrow(
+      "different environment",
+    );
+    expect((await call(other, "access", { type: "snapshot" })).devices).toHaveLength(0);
+    const via = (await link(there)).replace(endpoints[0].url, proxy.url.origin);
+    const [paired] = (await machines({ type: "add", expected: id, link: via })).machines;
+    expect(paired.routes).toHaveLength(2);
+    const route = paired.routes![1];
+    await machines({ type: "route", route, id, to: 0 });
+    await machines({
+      type: "settings",
+      id,
+      patch: { weight: 100, pinned: true, link: "read", disabled: true },
+    });
+    await machines({ type: "balance", enabled: true });
+    await expect(machines({ type: "open", id })).rejects.toThrow("Enable");
+    await proxy.stop(true);
+    await here.close();
+
+    here = startHost({
+      assets,
+      database: join(folder, "here", "state.sqlite"),
+      run: async () => {},
+      remote: {
+        profile: join(folder, "here"),
+        exec: local,
+        hold: forward,
+        machineSecrets: (id) => secrets.get("here" + id)!,
+      },
+    });
+    const saved = await machines({ type: "list" });
+    expect(saved.balance).toBe(true);
+    expect(saved.machines[0]).toMatchObject({
+      pinned: true,
+      weight: 100,
+      link: "read",
+      disabled: true,
+      target: route.target,
+    });
+    await machines({ type: "settings", id, patch: { disabled: false } });
+    const [fallback] = (await machines({ type: "check", id })).machines;
+    expect(fallback.activeRoute?.target).toBe(machine.target);
+    await machines({ type: "route", id, route, to: null });
+    await expect(machines({ type: "route", id, route: machine.routes![0], to: null })).rejects.toThrow(
+      "last route",
+    );
+    await expect(machines({ type: "settings", id, patch: { weight: 99 as 100 } })).rejects.toThrow(
+      "Invalid environment",
+    );
+    await machines({ type: "forget", id });
+    expect((await machines({ type: "list" })).machines).toHaveLength(0);
+  } finally {
+    await proxy.stop(true);
+    await Promise.all([there.close(), other.close()]);
+  }
+});
+
+test("only an administrator can link back to a previously paired machine", async () => {
+  const there = start("there");
+  try {
+    for (const host of [here, there]) await call(host, "access", { type: "network", mode: "lan" });
+    const link = async (host: typeof there, admin = false) =>
+      (await call(host, "access", { type: "code", scopes: admin ? standardScopes : undefined })).code!
+        .links[0].url;
+    const first = await machines({ type: "add", link: await link(there) });
+    const { id } = first.machines[0];
+    const change = { id: first.localId!, access: "read" as const };
+    await expect(call(here, "peerLinks", id, change)).rejects.toThrow("administration");
+    await machines({ type: "add", link: await link(there, true) });
+    await expect(call(here, "peerLinks", id, change)).rejects.toThrow("Pair that environment");
+    await call(there, "machines", { type: "add", link: await link(here) });
+    expect(await call(here, "peerLinks", id, change)).toMatchObject([{ id: change.id, access: "read" }]);
+    expect(await call(here, "peerLinks", id, { ...change, access: "off" })).toMatchObject([
+      { id: change.id, access: "off" },
+    ]);
+  } finally {
+    await there.close();
+  }
 });

@@ -488,7 +488,7 @@ try {
   const codexList = page.getByRole("dialog", { name: "Codex limits", exact: true });
   await ring.click();
   await codexList.getByText(/^1 banked · expires in 1[12]d /).waitFor();
-  assert.deepEqual(await meters(codexList), ["Session 38", "Weekly 71"]);
+  assert.deepEqual(await meters(codexList), ["Session 62", "Weekly 29"]);
   await shot("10-midnight-ring-codex");
   await codexList.getByRole("button", { name: "Use reset", exact: true }).click();
   await confirmation.waitFor();
@@ -501,7 +501,7 @@ try {
   await codexList.getByText("Reset applied. Your windows have cleared.").waitFor();
   await codexList.getByText("No reset credits banked").waitFor();
   assert.equal(credits, 0);
-  assert.deepEqual(await meters(codexList), ["Session 38", "Weekly 0"]);
+  assert.deepEqual(await meters(codexList), ["Session 62", "Weekly 100"]);
   await page.keyboard.press("Escape");
   await codexList.waitFor({ state: "detached" });
   assert.equal(await ring.getAttribute("aria-label"), "Limits: Weekly 0% used, session 38% used");
@@ -517,7 +517,7 @@ try {
   const claudeList = page.getByRole("dialog", { name: "Claude Code limits", exact: true });
   await ring.click();
   await claudeList.getByRole("button", { name: "Use Weekly reset · 1 left", exact: true }).waitFor();
-  assert.deepEqual(await meters(claudeList), ["Session 41", "Fable 73"]);
+  assert.deepEqual(await meters(claudeList), ["Session 59", "Fable 27"]);
   await shot("10-midnight-ring-claude");
   await page.mouse.click(8, 8);
   await claudeList.waitFor({ state: "detached" });
@@ -550,6 +550,7 @@ try {
     await settings.waitFor({ state: "hidden" });
   };
   await page.keyboard.press("Control+,");
+  await settings.getByLabel("Show usage consumed", { exact: true }).click();
   await settings.getByRole("button", { name: "Appearance", exact: true }).click();
   await settings.getByRole("button", { name: "Light", exact: true }).click();
   await page.locator('.workbench[data-theme="light"]').waitFor();
@@ -560,7 +561,9 @@ try {
   await shot("10-light-ring-codex");
   await page.keyboard.press("Escape");
   await open.click();
-  await codex.locator(".us-left").getByText("4%", { exact: true }).waitFor();
+  await codex.locator(".us-left").getByText("96%", { exact: true }).waitFor();
+  assert.match((await weeklyBar.getAttribute("aria-label"))!, /^Weekly: 96% used,/);
+  assert.equal(await weeklyBar.locator(".us-fill").evaluate((el) => (el as HTMLElement).style.width), "96%");
   await shot("05-light-limits");
   await segment("Usage metric", "Tokens").click();
   await totalIs("11,250");
@@ -596,8 +599,9 @@ try {
   await usage.waitFor({ state: "detached" });
   await page.keyboard.press("Control+,");
   await settings.getByRole("button", { name: "Projects", exact: true }).click();
-  await settings.getByRole("button", { name: "Archive comet", exact: true }).click();
-  await settings.getByRole("button", { name: "Restore comet", exact: true }).waitFor();
+  await settings.locator(".pj-pick").getByText("comet", { exact: true }).click();
+  await settings.getByLabel("Settings content").getByRole("button", { name: "Archive", exact: true }).click();
+  await settings.getByRole("button", { name: "Unarchive", exact: true }).waitFor();
   await closeSettings();
   await open.click();
   await segment("Usage breakdown", "Thread").click();
@@ -628,8 +632,9 @@ try {
   await usage.waitFor({ state: "detached" });
   await page.keyboard.press("Control+,");
   await settings.getByRole("button", { name: "Projects", exact: true }).click();
-  await settings.getByRole("button", { name: "Restore comet", exact: true }).click();
-  await settings.getByRole("button", { name: "Archive comet", exact: true }).waitFor();
+  await settings.locator(".pj-pick").getByText("comet", { exact: true }).click();
+  await settings.getByRole("button", { name: "Unarchive", exact: true }).click();
+  await settings.getByLabel("Settings content").getByRole("button", { name: "Archive", exact: true }).waitFor();
   await closeSettings();
   await open.click();
   await segment("Usage breakdown", "Thread").click();

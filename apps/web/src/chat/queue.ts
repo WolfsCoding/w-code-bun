@@ -95,13 +95,15 @@ type Shortcut = Preferences["sendShortcut"];
  * which leaves a new line. The other way takes Ctrl where Enter sends, and Shift on top
  * where Ctrl+Enter sends.
  */
-export function enterIntent(shortcut: Shortcut, text: string, modifier: boolean, shift: boolean) {
-  if (shortcut === "enter") return shift ? undefined : modifier ? "other" : "send";
-  if (modifier) return shift ? "other" : "send";
-  if (!shift && shortcut === "mod-enter-multiline" && !text.includes("\n")) return "send";
+function requiresModifier(shortcut: Shortcut, text: string) {
+  return shortcut === "mod-enter" || (shortcut === "mod-enter-multiline" && /[\r\n]/.test(text));
 }
-export const otherShortcut = (shortcut: Shortcut) =>
-  shortcut === "enter" ? "Control+Enter" : "Control+Shift+Enter";
+export function enterIntent(shortcut: Shortcut, text: string, modifier: boolean, shift: boolean) {
+  if (requiresModifier(shortcut, text)) return modifier ? (shift ? "other" : "send") : undefined;
+  return shift ? undefined : modifier ? "other" : "send";
+}
+export const otherShortcut = (shortcut: Shortcut, text: string, mac = false) =>
+  (mac ? "Meta" : "Control") + (requiresModifier(shortcut, text) ? "+Shift+Enter" : "+Enter");
 
 /** What a message sent while a turn runs does. A turn that takes no message queues it. */
 export function followUpAction(

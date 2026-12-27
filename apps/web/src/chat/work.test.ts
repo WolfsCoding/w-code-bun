@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 import {
   canFoldWork,
-  commandFailure,
   commandText,
   completedText,
   isUserStop,
@@ -13,7 +12,7 @@ import {
   workDuration,
 } from "./work";
 
-test("command labels use the reported program, command and exit status", () => {
+test("command labels use the reported program and command", () => {
   expect(liveCommand("bun test", true)).toBe("Running bun");
   expect(liveCommand("/usr/local/bin/rg -l query", true)).toBe("Running rg");
   expect(liveCommand('"C:\\Program Files\\Bun\\bun.exe" test', true)).toBe("Running bun.exe");
@@ -24,10 +23,6 @@ test("command labels use the reported program, command and exit status", () => {
   expect(commandText("echo \x1b[0m")).toBe("echo ␛[0m");
   expect(liveCommand("", true)).toBe("Running command");
   expect(liveCommand("KEY=secret bun test", true)).toBe("Running command");
-  expect(commandFailure(1)).toBe("Exit 1");
-  expect(commandFailure(-1)).toBe("Exit -1");
-  expect(commandFailure(0)).toBe("Failed");
-  expect(commandFailure()).toBe("Failed");
 });
 
 test("the last completed command stays live until the agent goes on", () => {

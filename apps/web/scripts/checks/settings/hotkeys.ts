@@ -8,12 +8,23 @@ import { fixture } from "@w-code/testing/fixture";
 import { choose } from "@w-code/testing/ui";
 import { repoPath } from "@w-code/testing/repo";
 
-// Run after build:web. Changes shortcuts on the Hotkeys page and presses them in the workbench.
+// Run after build:web. Changes shortcuts on the Keybindings page and presses them in the workbench.
 const project = await fixture();
 await withCleanup(async (defer) => {
   defer(() => rm(project.profile, { recursive: true, force: true }));
   const host = startHost({ ...project, assets: repoPath("dist"), terminal: true });
   defer(() => host.close());
+  const { origin, hash } = new URL(host.url);
+  const headers = { origin, authorization: "Bearer " + hash.slice(1) };
+  const defaultActions = [
+    { id: "check", name: "Check project", command: "bun test", icon: "test", shortcut: "F5" },
+  ];
+  const seeded = await fetch(origin + "/api/preferences", {
+    method: "POST",
+    headers,
+    body: JSON.stringify(["device", { defaultActions }]),
+  });
+  assert.ok(seeded.ok);
   const browser = await chromium.launch();
   defer(() => browser.close());
   const context = await browser.newContext({
@@ -38,10 +49,13 @@ await withCleanup(async (defer) => {
       animations: "disabled",
     });
   };
-  const saved = () => page.waitForResponse((r) => r.url().includes("/api/") && r.ok());
+  const saved = () =>
+    page.waitForResponse(
+      (r) => r.url().endsWith("/api/preferences") && r.request().postDataJSON()?.[1]?.bindings && r.ok(),
+    );
   const open = async () => {
     await page.getByLabel("Settings", { exact: true }).click();
-    await button("Hotkeys").click();
+    await button("Keybindings").click();
   };
   const close = async () => {
     await page.mouse.click(10, 300);
@@ -57,11 +71,43 @@ await withCleanup(async (defer) => {
   };
   const save = () => Promise.all([saved(), button("Save").click()]);
   const text = () => editor.inputValue();
-  const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
 
   await open();
   await shot("page");
-  const search = dialog.getByLabel("Search hotkeys", { exact: true });
+  const scope = dialog.getByLabel("Project scope", { exact: true });
+  await scope.click();
+  await page.getByRole("option", { name: "orbit", exact: true }).click();
+  assert.ok(await button("Add keybinding").isDisabled());
+  await dialog.getByText("Environment-wide setting. Select All projects to change it.").waitFor();
+  await choose(scope, "device");
+  const search = dialog.getByRole("searchbox", { name: "Search keybindings" });
+  await search.fill("script.check");
+  await edit("Check project", "F5", "Alt+F5");
+  await button("Edit when clause for Check project").click();
+  await dialog.getByLabel("When expression").fill("threadOpen");
+  await dialog.getByLabel("When expression").press("Enter");
+  await button("Save").click();
+  await button("Edit shortcut for Check project: Alt+F5").waitFor();
+  await search.fill("");
+  await edit("New thread", "Ctrl+N", "Control+Alt+j");
+  await save();
+  await button("Edit shortcut for New thread: Ctrl+Shift+O").waitFor();
+  await button("Actions for New thread").first().click();
+  await Promise.all([saved(), page.getByRole("menuitem", { name: "Reset to default" }).click()]);
+  await button("Edit shortcut for New thread: Ctrl+N").waitFor();
+  await button("Open keybindings.json").click();
+  const json = dialog.getByRole("textbox", { name: "keybindings.json", exact: true });
+  await json.fill('{"unknown":"Ctrl+K"}');
+  await button("Save").click();
+  await dialog.getByRole("alert").waitFor();
+  await json.fill('{"nextTurn":"Ctrl+F9"}');
+  await save();
+  await button("Edit shortcut for Next turn: Ctrl+F9").waitFor();
+  await Promise.all([saved(), button("Reset all").click()]);
+  await search.fill("unassigned");
+  await button("Edit shortcut for Next turn: Unassigned").waitFor();
+  await search.fill("no-such-command");
+  await dialog.getByText("No keybindings match your search.").waitFor();
   await search.fill("strg+x");
   await button("Edit shortcut for Cut: Ctrl+X").waitFor();
   await search.fill("");
@@ -81,15 +127,21 @@ await withCleanup(async (defer) => {
   await button("Edit when clause for Toggle thread sidebar").click();
   const when = page.getByRole("dialog", { name: "When", exact: true });
   const expression = when.getByLabel("When expression", { exact: true });
+  await expression.fill("terminalFocus");
   await expression.fill("terminalFocus &&");
   await when.getByRole("alert").waitFor();
   assert.ok(await button("Save").isDisabled());
+  await expression.press("Escape");
+  await button("Edit when clause for Toggle thread sidebar").click();
+  assert.equal(await expression.inputValue(), "terminalFocus");
+  await expression.fill("unknownCondition");
+  await when.getByLabel("Unknown condition: unknownCondition").first().waitFor();
   await expression.fill("");
-  await when.getByRole("button", { name: "Condition", exact: true }).click();
+  await when.getByRole("button", { name: "Condition", exact: true }).first().click();
   await choose(when.getByLabel("Condition", { exact: true }), "inputFocus");
-  await when.getByRole("button", { name: "Not", exact: true }).click();
+  await when.getByRole("button", { name: "Negate inputFocus", exact: true }).click();
   await when.getByRole("button", { name: "Group", exact: true }).click();
-  assert.equal(await expression.inputValue(), "!inputFocus && (terminalFocus || !inputFocus)");
+  assert.equal(await expression.inputValue(), "!inputFocus && (terminalFocus || !terminalFocus)");
   await shot("when");
   await expression.fill("!inputFocus");
   await expression.press("Enter");
@@ -97,10 +149,11 @@ await withCleanup(async (defer) => {
   await save();
 
   // A second shortcut for a command that keeps its first.
-  await button("Add shortcut").click();
-  await dialog.getByLabel("Command", { exact: true }).fill("Copy");
+  await button("Add keybinding").click();
+  await shot("picker");
+  await dialog.getByRole("combobox", { name: "Search", exact: true }).fill("Copy");
   await page.getByRole("option", { name: "Copy", exact: true }).click();
-  await dialog.getByLabel("Shortcut for new shortcut", { exact: true }).click();
+  await dialog.getByLabel("Keybinding for Copy", { exact: true }).click();
   await press("Alt+j");
   await shot("add");
   await save();
@@ -109,7 +162,8 @@ await withCleanup(async (defer) => {
 
   // The same from the command's own row, twice.
   for (const [i, key] of ["k", "l"].entries()) {
-    await button("Add another shortcut for Select all").first().click();
+    await button("Actions for Select all").first().click();
+    await page.getByRole("menuitem", { name: "Add another shortcut" }).click();
     await press("Alt+" + key);
     if (!i) await shot("another");
     await save();
@@ -118,15 +172,30 @@ await withCleanup(async (defer) => {
   await button("Edit shortcut for Select all: Ctrl+A").waitFor();
 
   await button("Actions for Save file").click();
-  await Promise.all([saved(), page.getByRole("menuitem", { name: "Remove shortcut" }).click()]);
+  await Promise.all([saved(), page.getByRole("menuitem", { name: "Unassign" }).click()]);
   await button("Edit shortcut for Save file: Unassigned").waitFor();
-  await choose(dialog.getByLabel("Filter shortcuts", { exact: true }), "changed");
-  assert.equal(await dialog.locator(".key-pill").count(), 9);
+  await edit("Save file", "Unassigned", "Control+Alt+j");
+  await press("Escape");
+  await button("Edit shortcut for Save file: Unassigned").waitFor();
+  await edit("Save file", "Unassigned", "Control+Alt+j");
+  await save();
+  await button("Edit shortcut for Save file: Ctrl+Alt+J").waitFor();
+  assert.equal(
+    await button("Edit when clause for Save file").innerText(),
+    "!terminalFocus && !composerFocus",
+  );
+  await search.fill("custom");
+  await dialog.locator(".key-copy small").first().waitFor();
+  assert.equal(await dialog.locator(".key-copy small").count(), 7);
   await shot("changed");
   await close();
 
   await page.reload();
   await editor.waitFor();
+  await open();
+  await button("Edit shortcut for Check project: Alt+F5").waitFor();
+  assert.equal(await button("Edit when clause for Check project").innerText(), "threadOpen");
+  await close();
   await editor.click();
   await press("Control+Home");
   const before = await text();
@@ -142,7 +211,7 @@ await withCleanup(async (defer) => {
   await press("Shift+End");
   const line = before.split("\n")[0];
   await press("Alt+j");
-  assert.equal(await clipboard(), line, "The added shortcut copies");
+  await page.waitForFunction(async (expected) => (await navigator.clipboard.readText()) === expected, line);
   await press("Control+x");
   assert.equal(await text(), before, "Ctrl+X no longer cuts");
   await press("Control+j");
@@ -199,9 +268,9 @@ await withCleanup(async (defer) => {
   await open();
   await button("Appearance").click();
   await button("Light").click();
-  await button("Hotkeys").click();
+  await button("Keybindings").click();
   await edit("Cut", "Ctrl+X", "Control+b");
-  await dialog.getByText(/Also used by Toggle thread sidebar\./).waitFor();
+  await dialog.getByLabel(/Conflicts with Toggle thread sidebar\./).waitFor();
   await shot("light-conflict");
   await page.setViewportSize({ width: 390, height: 750 });
   await dialog.locator(".key-warning").first().scrollIntoViewIfNeeded();
@@ -211,5 +280,5 @@ await withCleanup(async (defer) => {
   );
   assert.equal(overflow, false, "Rows fit a narrow window");
   assert.deepEqual(errors, []);
-  console.log("Hotkeys: search, recording, conditions, extra shortcuts, removal and reset passed.");
+  console.log("Keybindings search, recording, conditions, scripts, JSON, removal and reset passed.");
 });

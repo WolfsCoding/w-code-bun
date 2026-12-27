@@ -1,4 +1,6 @@
-import { useSyncExternalStore } from "react";
+import { readCliEffect } from "./probes";
+import { usePreferences } from "../settings/context";
+import { useMemo, useSyncExternalStore } from "react";
 import {
   accountId,
   accountName,
@@ -13,7 +15,7 @@ import * as Effect from "effect/Effect";
 import * as Semaphore from "effect/Semaphore";
 import { runtime } from "../app/api";
 import { callEffect, HostError } from "../app/transport";
-import { forgetModels } from "../chat/useModels";
+import { forgetModels, reloadModels } from "../chat/useModels";
 
 type Found = Pick<Info, "providers" | "accounts">;
 /** `ready` is whether a thread can run on the account: it is on and its CLI was found. */
@@ -39,14 +41,37 @@ export function setAccounts(list: ShownAccount[]) {
 }
 export const showAccounts = (found: Found) => setAccounts(listAccounts(found));
 /** Looks for the CLIs again. */
-export const checkAccountsEffect = Effect.all(
-  {
-    providers: callEffect("checkProviders"),
-    accounts: callEffect("accounts"),
-  },
-  { concurrency: "unbounded" },
-).pipe(Effect.map(showAccounts));
+let issued = 0;
+let published = 0;
+const check = (refresh?: "manual" | "background") =>
+  Effect.gen(function* () {
+    // A background update can take minutes. Read the accounts after it finishes so an
+    // earlier snapshot cannot undo an edit that completed in the meantime.
+    const providers = yield* refresh
+      ? callEffect("checkProviders", refresh)
+      : callEffect("checkProviders");
+    const ticket = ++issued;
+    const entries = yield* callEffect("accounts");
+    if (ticket > published) {
+      published = ticket;
+      showAccounts({ providers, accounts: entries });
+    }
+  });
+const checkAccountsEffect = check();
 export const checkAccounts = () => runtime.runPromise(checkAccountsEffect);
+export const refreshAccounts = (mode: "manual" | "background") =>
+  check(mode).pipe(
+    Effect.andThen(Effect.sync(reloadModels)),
+    Effect.andThen(
+      Effect.suspend(() =>
+        Effect.forEach(
+          accounts.filter((a) => a.enabled),
+          (account) => readCliEffect(account.id),
+          { concurrency: 4, discard: true },
+        ),
+      ),
+    ),
+  );
 
 // Read the latest account only after the previous edit has been acknowledged.
 const saves = Semaphore.makeUnsafe(1);
@@ -84,6 +109,21 @@ export function useAccounts() {
       return () => listeners.delete(notify);
     },
     () => accounts,
+  );
+}
+
+export function useProjectAccounts() {
+  const list = useAccounts();
+  const { providerOverrides } = usePreferences();
+  return useMemo(
+    () =>
+      list.map((account) => {
+        const enabled = providerOverrides[account.id];
+        return enabled === undefined || enabled === account.enabled
+          ? account
+          : { ...account, enabled, ready: enabled && account.installed };
+      }),
+    [list, providerOverrides],
   );
 }
 

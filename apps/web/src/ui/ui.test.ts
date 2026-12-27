@@ -48,7 +48,7 @@ const active = () =>
 test("a tooltip sits 4px off its trigger with its shortcut and leaves on press", async () => {
   await button("Save").hover();
   await tip().waitFor();
-  expect(await tip().innerText()).toBe("SaveCtrl+S");
+  expect(await tip().locator("kbd").allInnerTexts()).toEqual(["Ctrl", "S"]);
   const box = (await tip().boundingBox())!;
   const anchor = (await button("Save").boundingBox())!;
   // There is no room above the first row, so it flips below.

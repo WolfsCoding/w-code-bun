@@ -2,7 +2,7 @@ import type { CSSProperties } from "react";
 import type { Preferences } from "@w-code/preferences";
 import "./look.css";
 
-const chatWidths = { comfortable: "672px", wide: "1024px", full: "100cqw" };
+const chatWidths = { comfortable: "736px", wide: "1152px", full: "100cqw" };
 // The stylesheets name their own fallback, so an empty setting keeps the font each place had.
 const family = (font: string, fallback: string) => (font ? `"${font}", ${fallback}` : undefined);
 
@@ -22,6 +22,9 @@ export function appearance(p: Preferences) {
   const promptFont = family(p.promptFont, `${interfaceFont ?? "Inter"}, sans-serif`);
   return {
     "data-reduced-motion": p.reducedMotion,
+    "data-html-preview-width": p.htmlPreviewWidth,
+    "data-interface-size": p.chatFontSize === 14 ? undefined : p.chatFontSize,
+    "data-word-wrap": p.wordWrap || undefined,
     "data-diff-colors": p.diffColors,
     "data-contrast": p.contrast === 100 ? undefined : p.contrast,
     "data-font-smoothing": p.fontSmoothing ? "" : undefined,
@@ -34,9 +37,10 @@ export function appearance(p: Preferences) {
       "--chat-width": chatWidths[p.chatWidth],
       "--panel-duration": p.panelAnimations + "ms",
       "--font-ui": interfaceFont,
+      "--interface-size": p.chatFontSize + "px",
       "--font-mono": family(p.codeFont, "Consolas, monospace"),
       "--font-prompt": p.separateFonts && promptFont ? promptFont : interfaceFont,
-      "--prompt-size": (p.separateFonts ? p.promptFontSize : p.chatFontSize + 1) + "px",
+      "--prompt-size": (p.separateFonts ? p.promptFontSize : p.chatFontSize) + "px",
       "--code-size": p.fontSize + "px",
     } as CSSProperties,
   };

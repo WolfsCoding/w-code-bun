@@ -17,7 +17,8 @@ const ALL = "device";
 /** With more projects than this the menu can be searched. */
 const SHORT = 6;
 
-type Props = {
+export type ScopeBarProps = {
+  machine?: React.ReactNode;
   projects: ProjectActions;
   groups: ProjectGroup[];
   /** The group the settings are for. Without one they are for every project. */
@@ -28,7 +29,7 @@ type Props = {
   chooseCheckout: (id?: string) => void;
 };
 
-function ProjectMenu({ projects, groups, group, chooseProject }: Props) {
+function ProjectMenu({ projects, groups, group, chooseProject }: ScopeBarProps) {
   const [anchor, open] = useState<HTMLElement | null>(null);
   const label = t("Project scope");
   const value = group ? group[0].id : ALL;
@@ -116,11 +117,11 @@ function CheckoutMenu({
   );
 }
 
-export function ScopeBar(props: Props) {
+export function ScopeBar(props: ScopeBarProps) {
   const { group, checkout, chooseCheckout } = props;
   const values = {
     project: <ProjectMenu {...props} />,
-    machine: (
+    machine: props.machine ?? (
       <span>
         <Monitor /> {t("Local")}
       </span>

@@ -26,7 +26,7 @@ function Choices({ source, everywhere, choose }: Props) {
       {!data && !error && <p>Loading…</p>}
       {data?.map((item) => (
         <button
-          key={item.host + "/" + item.repository}
+          key={item.host + "/" + item.repository + (item.account ?? "")}
           aria-pressed={!everywhere && !!source && sameScope(source, item)}
           onClick={() => choose(item)}
         >

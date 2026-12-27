@@ -42,7 +42,7 @@
 .workbench[data-palette][data-theme] .agent-chat .composer {
   background: var(--t-surface);
 }
-.workbench[data-palette][data-theme] .chat-user .chat-bubble {
+.workbench[data-palette][data-theme] .chat-bubble {
   background: var(--t-messageSurface);
   color: var(--t-messageForeground);
 }

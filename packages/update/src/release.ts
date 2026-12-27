@@ -11,6 +11,8 @@ export type Release = {
   hash: string;
   tarSha256: string;
   tarSize: number;
+  /** Publisher's installer page for changing native channels. */
+  downloads?: string;
 };
 /** The published file. `release` is the exact text that was signed. */
 export type SignedRelease = { release: string; signature: string };

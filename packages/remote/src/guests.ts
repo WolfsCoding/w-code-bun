@@ -23,6 +23,7 @@ type Deps = {
   /** Gets the files that wait. */
   folder: string;
   now?: () => number;
+  enabled?: () => boolean;
 };
 type Row = {
   id: string;
@@ -48,7 +49,7 @@ const visible = (text: string) =>
  * Links that show one thread to one browser. Nothing here takes or gives a device session, and a
  * guest's session is worth nothing outside the three routes in `answer`.
  */
-function makeGuests(db: Database, { thread, title, changed, folder, now = Date.now }: Deps) {
+function makeGuests(db: Database, { thread, title, changed, folder, now = Date.now, enabled = () => true }: Deps) {
   // `secret` is the link's until someone opens it, and the session's from then on.
   db.exec(`CREATE TABLE IF NOT EXISTS remoteGuests(
     id TEXT PRIMARY KEY, thread TEXT NOT NULL UNIQUE, secret TEXT NOT NULL UNIQUE,
@@ -218,8 +219,16 @@ function makeGuests(db: Database, { thread, title, changed, folder, now = Date.n
     return new Response(null, { status: 404 });
   });
 
+  function stopAll() {
+    db.run("DELETE FROM remoteGuests");
+    shown.clear();
+    tidy();
+    changed();
+  }
+  if (!enabled()) db.run("DELETE FROM remoteGuests");
   tidy();
   return {
+    stopAll,
     links,
     /** The bytes of a file that waits. */
     file(id: unknown) {
@@ -233,6 +242,7 @@ function makeGuests(db: Database, { thread, title, changed, folder, now = Date.n
         case "list":
           return;
         case "share": {
+          if (!enabled()) throw Error("Turn on Guest links in Settings → Labs first.");
           const hours = Number(action.hours);
           if (!(hours > 0 && hours <= MAX_HOURS)) throw Error("A link lasts up to seven days.");
           if (typeof action.thread !== "string" || !thread(action.thread))

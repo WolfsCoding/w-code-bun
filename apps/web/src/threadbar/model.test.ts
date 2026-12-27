@@ -83,6 +83,13 @@ test("threads that work on a task of another one show below it", () => {
   const parent = { ...thread(1), pinned: true };
   const list = [thread(9), child(4, 1), child(3, 1), parent, child(5, 4)];
   expect(shown(list, { 4: "Working…" })).toEqual({ Pinned: "1 > 3 > 4 > 5", Active: "9" });
+  // An unanswered card must stay visible even when the parent's Working section is collapsed.
+  const family = [thread(1), child(2, 1), child(3, 2)];
+  for (const waiting of ["Needs approval", "Waiting for input"]) {
+    expect(shown(family, { 1: "Working…", 3: waiting })).toEqual({ Active: "3", Working: "1 > 2" });
+    expect(shown(family, { 1: "Working…", 2: waiting })).toEqual({ Active: "2 > 3", Working: "1" });
+  }
+  expect(shown(family, { 1: "Working…", 2: "Working…" })).toEqual({ Working: "1 > 2 > 3" });
   // They leave with the parent, except while they work.
   const settled = [{ ...thread(1), settled: true }, child(3, 1), child(4, 1)];
   expect(shown(settled, { 4: "Working…" })).toEqual({ Working: "4", Settled: "1 > 3" });

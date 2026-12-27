@@ -9,10 +9,21 @@ const hint = (mac ? "⌘" : "Ctrl") + "+click to open";
 // A click also selects and places the cursor in programs, so a link takes a modifier.
 const activates = (e: MouseEvent) => (mac ? e.metaKey : e.ctrlKey);
 
-function openUrl(url: string) {
+function openUrl(url: string, event: MouseEvent) {
   const link = document.createElement("a");
   Object.assign(link, { href: url, target: "_blank", rel: "noopener noreferrer" });
-  link.click();
+  // Route the link through the same workbench handler as links in chat.
+  link.hidden = true;
+  document.body.append(link);
+  link.dispatchEvent(
+    new MouseEvent("click", {
+      bubbles: true,
+      cancelable: true,
+      ctrlKey: event.ctrlKey,
+      metaKey: event.metaKey,
+    }),
+  );
+  link.remove();
 }
 
 /** The most rows of one wrapped line that are read, on either side of the pointer. */
@@ -73,7 +84,9 @@ export function addLinks(term: Terminal, root: string, open: OpenFile) {
         const [first] = group;
         const shown = "url" in first;
         let hovered = false;
-        let run = shown ? () => openUrl(first.url) : undefined;
+        let run: ((event: MouseEvent) => void) | undefined = shown
+          ? (event) => openUrl(first.url, event)
+          : undefined;
         const link: ILink = {
           text: text.slice(first.start, first.end),
           range: range(
@@ -81,10 +94,10 @@ export function addLinks(term: Terminal, root: string, open: OpenFile) {
             Math.max(...group.map((item) => item.end)),
           ),
           decorations: { underline: shown, pointerCursor: shown },
-          activate: (event) => void (activates(event) && run?.()),
+          activate: (event) => void ((shown || activates(event)) && run?.(event)),
           hover() {
             hovered = true;
-            if (run) hover();
+            if (run && !shown) hover();
           },
           leave() {
             hovered = false;
@@ -125,10 +138,10 @@ export function addLinks(term: Terminal, root: string, open: OpenFile) {
   term.options.linkHandler = {
     allowNonHttpProtocols: true,
     async activate(event: MouseEvent, uri: string, range: IBufferRange) {
-      if (!activates(event) || !URL.canParse(uri)) return;
+      if (!URL.canParse(uri)) return;
       const url = new URL(uri);
-      if (url.protocol === "http:" || url.protocol === "https:") return openUrl(url.href);
-      if (url.protocol !== "file:") return;
+      if (url.protocol === "http:" || url.protocol === "https:") return openUrl(url.href, event);
+      if (url.protocol !== "file:" || !activates(event)) return;
       const path = decodeURIComponent(url.pathname).replace(/^\/(?=[A-Za-z]:)/, "");
       const [, line, column] = /^#L?(\d+)(?:C(\d+))?/.exec(url.hash) ?? [];
       const [file] = await locate([path], range.start.y - 1).catch(() => []);

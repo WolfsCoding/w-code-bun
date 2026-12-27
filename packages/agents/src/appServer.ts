@@ -91,13 +91,13 @@ export function connect(
   const initialize = request("initialize", {
     clientInfo: { name: "w-code-bun", title: "W Code Bun", version: "0" },
     capabilities: { experimentalApi: true, requestAttestation: false },
-  }).pipe(Effect.andThen(send({ method: "initialized" })));
+  }).pipe(Effect.tap(send({ method: "initialized" })));
   return {
     closed,
     request,
     initialize,
     notify: (method: string, params?: Json) => void Effect.runFork(send({ method, params })),
     call: (method: string, params: Json) => Effect.runPromise(request(method, params)),
-    open: () => Effect.runPromise(initialize),
+    open: () => Effect.runPromise(Effect.asVoid(initialize)),
   };
 }

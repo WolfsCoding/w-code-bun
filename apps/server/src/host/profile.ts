@@ -1,6 +1,8 @@
 import { Context, Effect, Layer, Schema } from "effect";
 import { realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
+import { resolvePreferences } from "@w-code/preferences";
+import { pruneOldTools } from "../threads/retention";
 import { projectStore } from "../projects/projects";
 import { frameStore } from "../pages/frames";
 import type { HostOptions } from "../index";
@@ -117,6 +119,14 @@ const makeStores = Effect.gen(function* () {
     const { policy } = options;
     const configs = projectConfigs(db);
     const preferences = preferenceStore(db, store.scope, options.frontend, policy, configs.settings);
+    if (options.frontend === undefined && resolvePreferences(preferences.read()).deleteOldToolCalls) {
+      // The first read populates a cache. Prune before any page can save stale rows back.
+      try {
+        pruneOldTools(db);
+      } catch (error) {
+        console.warn("Could not prune old tool calls", error);
+      }
+    }
     const themes = openVsx(options.themeRegistry);
     const ledger = usageLedger(db, options.frontend);
     const frames = frameStore(db);

@@ -1,7 +1,15 @@
 // The services besides GitHub, as the page and the host both know them. Names, addresses and token
 // scopes follow T3 Code's source control and issue tracker packages.
 export type ServiceId =
-  "gitlab" | "bitbucket" | "azure" | "forgejo" | "gitcafe" | "tanstack" | "linear" | "jira";
+  | "gitlab"
+  | "bitbucketdc"
+  | "bitbucket"
+  | "azure"
+  | "forgejo"
+  | "gitcafe"
+  | "tanstack"
+  | "linear"
+  | "jira";
 
 export type Service = {
   name: string;
@@ -24,6 +32,10 @@ const bitbucketScopes = [
   "read:user",
   "read:workspace",
   "read:repository",
+  "write:repository",
+  "admin:repository",
+  "read:pipeline",
+  "write:pipeline",
   "read:pullrequest",
   "write:pullrequest",
 ].map((scope) => scope + ":bitbucket");
@@ -52,6 +64,17 @@ export const services: Record<ServiceId, Service> = {
         "&expiryDays=30",
     },
     aliases: ["ssh.bitbucket.org", "altssh.bitbucket.org"],
+  },
+  bitbucketdc: {
+    name: "Bitbucket Data Center",
+    offers:
+      "Add your Bitbucket server URL and an HTTP access token in Settings → Source control & issues.",
+    address: { label: "Server URL", placeholder: "https://git.example.com/bitbucket" },
+    token: {
+      label: "HTTP access token",
+      hint: "Needs repository write access. Publishing also requires project admin access.",
+    },
+    hostLabels: ["bitbucket"],
   },
   azure: {
     name: "Azure DevOps",
@@ -122,6 +145,9 @@ export const originHost = "origin.cursor.com";
 
 /** What the page may know about a sign-in. The token itself stays on the host. */
 export type ForgeAccount = {
+  /** A sign-in managed by a CLI or the server environment. */
+  source?: string;
+  trackerAccount?: string;
   id: string;
   service: ServiceId;
   /** Web address without a trailing slash. Every request goes to this server or its fixed API. */
@@ -136,6 +162,7 @@ export type SignIn = {
   address?: string;
   sshHost?: string;
   email?: string;
+  accessToken?: boolean;
   token: string;
 };
 
@@ -177,4 +204,54 @@ export function siteOf(service: ServiceId, address = ""): string {
     return "https://dev.azure.com/" + organization.toLowerCase();
   }
   return service === "jira" ? url.origin : url.origin + path;
+}
+
+export const codeHosts = [
+  "github",
+  "origin",
+  "gitlab",
+  "gitcafe",
+  "tanstack",
+  "forgejo",
+  "bitbucket",
+  "bitbucketdc",
+  "azure",
+] as const;
+export type CodeHost = (typeof codeHosts)[number];
+export const hostLabel = (kind: CodeHost) =>
+  kind === "github" ? "GitHub" : kind === "origin" ? "Cursor Origin" : services[kind].name;
+export function offeredHosts(offered: Record<string, boolean>) {
+  return codeHosts.filter((kind) => offered[kind] ?? kind === "github");
+}
+
+export function repositoryAddress(kind: CodeHost, site: string, repository: string) {
+  const parts = repository
+    .trim()
+    .replace(/\.git$/i, "")
+    .split("/");
+  if (
+    parts.length < 2 ||
+    (kind !== "gitlab" && parts.length !== 2) ||
+    parts.some((value) => !/^~?[a-zA-Z0-9_][a-zA-Z0-9_.-]*$/.test(value))
+  )
+    throw Error("Enter the repository as owner/name.");
+  const [owner, name] = parts;
+  const path = parts.join("/");
+  const origin = site.replace(/\/+$/, "");
+  if (kind === "bitbucketdc")
+    return {
+      clone: origin + "/scm/" + path + ".git",
+      url:
+        origin +
+        (owner.startsWith("~") ? "/users/" + owner.slice(1) : "/projects/" + owner) +
+        "/repos/" +
+        name,
+    };
+  if (kind === "azure")
+    return {
+      clone: origin + "/" + owner + "/_git/" + name,
+      url: origin + "/" + owner + "/_git/" + name,
+    };
+  const url = origin + "/" + (kind === "tanstack" ? "@" : "") + path;
+  return { url, clone: url + ".git" };
 }

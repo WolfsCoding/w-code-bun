@@ -1,5 +1,14 @@
 import { expect, test } from "bun:test";
-import { shortcutText } from "./shortcut";
+import { chordKeys, shortcutText } from "./shortcut";
+
+test.each([
+  ["Control+Shift+E", ["Ctrl", "Shift", "E"]],
+  ["Ctrl++", ["Ctrl", "+"]],
+  ["Ctrl+-", ["Ctrl", "-"]],
+  ["Escape", ["Esc"]],
+])("%s has its own badge for each key", (chord, keys) => {
+  expect(chordKeys(chord)).toEqual(keys);
+});
 
 test.each([
   ["Control+Shift+E", "Ctrl+Shift+E"],

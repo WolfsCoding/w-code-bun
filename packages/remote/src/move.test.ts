@@ -130,6 +130,36 @@ afterEach(async () => {
   await rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
+test("a paired machine exposes thread titles and only the selected transcript", async () => {
+  await save(there);
+  await expect(here.call("linkedThreads", null, away)).rejects.toThrow("Link this environment");
+  await here.call("machines", { type: "settings", id: away, patch: { link: "read" } });
+  const list = await here.call("linkedThreads", null, away);
+  expect(list).toEqual([{ id: "t1", title: "Tag search", updated: 5 }]);
+  expect(await here.call("linkedThreads", "t1", away)).toEqual([{
+    ...list[0], running: false,
+    messages: [{ role: "user", text: "Add tags" }, { role: "assistant", text: "Added" }],
+  }]);
+  expect(await here.call("linkedThreads", "unknown", away)).toEqual([]);
+});
+
+test("linked archives respect read-only access and operate on the selected machine", async () => {
+  await save(there, { archivedAt: 10, settled: true, pinned: false });
+  await expect(here.call("archiveIndex", away)).rejects.toThrow("Link this environment");
+  await here.call("machines", { type: "settings", id: away, patch: { link: "read" } });
+  const { threads } = await here.call("archiveIndex", away);
+  expect(threads.map(item => item.title)).toEqual(["Tag search"]);
+  const { project, id } = threads[0];
+  await expect(here.call("editArchivedThread", project, id, "delete", away)).rejects.toThrow("read-only");
+  await here.call("machines", { type: "settings", id: away, patch: { link: "full" } });
+  await here.call("editArchivedThread", project, id, "unarchive", away);
+  expect((await find(there, id)).archivedAt).toBeUndefined();
+  await save(there, { archivedAt: 20, settled: true, pinned: false });
+  await here.call("editArchivedThread", project, id, "delete", away);
+  expect(await threadsOf(there)).toEqual([]);
+  expect((await find(here, id)).title).toBe("Tag search");
+});
+
 test("a thread goes on elsewhere with its conversation and files, and is read-only here", async () => {
   await Bun.write(join(here.root, "a.txt"), "changed\n");
   await Bun.write(join(here.root, "new.txt"), "new\n");
@@ -243,4 +273,68 @@ test("a paired device may bring a thread, and never send one away", async () => 
   expect(threads).toHaveLength(1);
   expect(threads[0].worktree).toBeUndefined();
   expect(threads[0].movedTo).toBeUndefined();
+});
+
+test("maintenance respects linked machine permissions and only writes maintenance fields", async () => {
+  const view = (args: unknown[] = []) => here.call("linkedMaintenance", away, "maintenanceSettings", args);
+  await expect(view()).rejects.toThrow("Link this environment");
+  await here.call("machines", { type:"settings", id:away, patch:{link:"read"} });
+  expect(await view()).toHaveProperty("stored.device");
+  await expect(view([{ logsAfterDays: 7 }])).rejects.toThrow("read-only");
+  await expect(here.call("linkedMaintenance", away, "maintenance", [true])).rejects.toThrow("read-only");
+  await here.call("machines", { type:"settings", id:away, patch:{link:"full"} });
+  await expect(view([{ fontSize: 13 }])).rejects.toThrow("Invalid maintenance settings");
+  await view([{ logsAfterDays: 7 }]);
+  expect((await there.call("preferences")).device.logsAfterDays).toBe(7);
+  expect((await here.call("preferences")).device.logsAfterDays).toBeUndefined();
+  expect(await here.call("linkedMaintenance", away, "maintenance", [true])).toHaveProperty("report.removed", 0);
+});
+
+test("scheduled tasks on linked machines respect link access and stay on their own machine", async () => {
+  await expect(here.call("linkedTask", away, "taskIndex", [])).rejects.toThrow("Link this environment");
+  await here.call("machines", { type: "settings", id: away, patch: { link: "read" } });
+  const index = (await here.call(
+    "linkedTask",
+    away,
+    "taskIndex",
+    [],
+  )) as import("@w-code/contracts").TaskIndex;
+  expect(index.list.tasks).toBeEmpty();
+  expect(index.writable).toBe(false);
+  expect(index.accounts).toBeEmpty();
+  const draft = {
+    name: "Report",
+    project: index.projects[0].id,
+    enabled: false,
+    prompt: "Report status",
+    provider: "codex",
+    access: "approval-required",
+    model: "",
+    schedule: { kind: "interval", minutes: 15 },
+  };
+  await expect(here.call("linkedTask", away, "saveTask", [draft])).rejects.toThrow("read-only");
+  await here.call("machines", { type: "settings", id: away, patch: { link: "full" } });
+  await here.call("linkedTask", away, "saveTask", [draft]);
+  expect((await here.call("tasks")).tasks).toBeEmpty();
+  const [task] = (await there.call("tasks")).tasks;
+  expect(task.name).toBe("Report");
+  await here.call("linkedTask", away, "removeTask", [task.id]);
+  expect((await there.call("tasks")).tasks).toBeEmpty();
+});
+
+test("linked telemetry respects access, reviewed level and collector", async () => {
+  await expect(here.call("telemetrySettings", away)).rejects.toThrow("Link this environment");
+  await here.call("machines", { type: "settings", id: away, patch: { link: "read" } });
+  expect((await here.call("telemetrySettings", away)).locked).toBe(true);
+  const raise = { from: "off", tier: "minimal" } as const;
+  await expect(here.call("telemetrySettings", away, raise)).rejects.toThrow("read-only");
+  await here.call("machines", { type: "settings", id: away, patch: { link: "full" } });
+  await expect(here.call("telemetrySettings", away, { ...raise, destination: "https://other.test" }))
+    .rejects.toThrow("Review this host");
+  await here.call("telemetrySettings", away, raise);
+  expect((await there.call("telemetrySettings")).tier).toBe("minimal");
+  expect((await here.call("telemetrySettings")).tier).toBe("off");
+  await expect(here.call("telemetrySettings", away, raise)).rejects.toThrow("Review this host");
+  await here.call("telemetrySettings", away, { from: "minimal", tier: "off" });
+  expect((await there.call("telemetrySettings")).tier).toBe("off");
 });

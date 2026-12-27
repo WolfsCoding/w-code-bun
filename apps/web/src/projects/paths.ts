@@ -1,6 +1,7 @@
 // Paths and addresses in the Add project dialog, adapted from T3 Code's
 // packages/client-runtime/src/{state/projects,state/filesystem,operations/projects}.ts.
 import { projectFolderName } from "@w-code/contracts/project";
+import { cloneUrlRepositoryPath } from "./clonePath";
 import { lower } from "../palette/match";
 
 const isWindowsPath = (path: string) => /^[a-z]:([\\/]|$)/i.test(path) || path.startsWith("\\\\");
@@ -34,7 +35,7 @@ export function parentFolder(folder: string) {
 
 /** Where browsing starts. The setting can name a folder below the home folder, like `code/work`. */
 export function startFolder(setting: string) {
-  const path = setting.trim();
+  const path = setting.trim().replace(/^~\\/, "~/");
   if (!path || path === "~") return "~/";
   return asFolder(isPath(path) ? path : "~/" + path);
 }
@@ -134,6 +135,16 @@ export function cloneName(url: string) {
   const name = path.split(/[/\\:]/).findLast((part) => part.trim()) ?? "";
   const folder = name.trim().replace(/\.git$/i, "");
   return /^\.*$/.test(folder) ? "" : folder;
+}
+
+/** Only the initial suggestion uses the host layout. Browsing keeps the leaf name. */
+export function clonePath(url: string, ghq: boolean) {
+  return (ghq && cloneUrlRepositoryPath(url)) || cloneName(url);
+}
+
+export function cloneDestination(folder: string, url: string, ghq: boolean) {
+  const name = clonePath(url, ghq).replaceAll("/", separatorOf(folder));
+  return cloneFolder(folder, name);
 }
 
 /** The clone's own folder in `folder`, which can be that folder when it already has the name. */

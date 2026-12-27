@@ -22,7 +22,7 @@ export type Apply = (
 ) => void;
 
 /** Reads and writes both advance the same page on the host. Never let them overlap. */
-export function stateWriter(initial: Pick<Info, "state" | "unsaved">, apply: Apply) {
+export function stateWriter(initial: Pick<Info, "state" | "unsaved" | "remote">, apply: Apply) {
   let base = saved(initial.state, initial.unsaved);
   const saves = stateSaves(base.threads);
   const line = Semaphore.makeUnsafe(1);
@@ -70,6 +70,7 @@ export function stateWriter(initial: Pick<Info, "state" | "unsaved">, apply: App
     }),
   );
   function save(read: () => State, projects: Project[], scratch?: string) {
+    if (initial.remote?.scopes && !initial.remote.scopes.includes("operate")) return Effect.void;
     return line.withPermit(
       Effect.gen(function* () {
         if (reload) yield* load;

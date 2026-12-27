@@ -1,5 +1,8 @@
 import { createContext, memo, use, useDeferredValue, useState, type ComponentProps } from "react";
 import Markdown, { type Components, type ExtraProps } from "react-markdown";
+import { Formula } from "../chat/reply/Formula";
+import { remarkMath } from "../chat/reply/math";
+import { usePreferences } from "../settings/context";
 import remarkGfm from "remark-gfm";
 import { Code } from "@w-code/editor/language/widgets";
 import { Checkbox } from "../ui/Checkbox";
@@ -41,7 +44,10 @@ export function CodeBlock({ text, language = "txt" }: { text: string; language?:
 function Pre({ children }: ComponentProps<"pre">) {
   const { className, children: code } = (children as { props: ComponentProps<"code"> }).props;
   const text = String(code ?? "").replace(/\n$/, "");
-  return <CodeBlock text={text} language={/language-([\w+-]+)/.exec(className ?? "")?.[1]} />;
+  const language = /language-([\w+-]+)/.exec(className ?? "")?.[1];
+  if (usePreferences().mathRenderingEnabled && language?.toLowerCase() === "math")
+    return <Formula tex={text} display />;
+  return <CodeBlock text={text} language={language} />;
 }
 function Link({ href = "", children, id }: ComponentProps<"a">) {
   const { path, open } = use(PlaceContext);
@@ -90,7 +96,19 @@ function Image({ src, alt = "" }: ComponentProps<"img">) {
     );
   return url ? <img src={siblingUrl(url, local.path)} alt={alt} loading="lazy" /> : null;
 }
+const MarkdownSource = createContext("");
 const components: Components = {
+  code: ({ className, children, node }) => {
+    const text = use(MarkdownSource);
+    if (!className?.includes("math-inline")) return <code className={className}>{children}</code>;
+    const start = node?.position?.start.offset ?? 0;
+    return (
+      <Formula
+        tex={String(children)}
+        display={text.startsWith("$", start) || text.startsWith("\\[", start)}
+      />
+    );
+  },
   pre: Pre,
   a: Link,
   img: Image,
@@ -120,21 +138,23 @@ const rehypePlugins = [headingAnchors];
 /** Markdown from a file. It is untrusted: its HTML is left out and links open only when clicked. */
 export const MarkdownText = memo(function MarkdownText({ text }: { text: string }) {
   return (
-    <Markdown
-      skipHtml
-      remarkPlugins={remarkPlugins}
-      rehypePlugins={rehypePlugins}
-      components={components}
-      urlTransform={(url, key) =>
-        /^(?:https?:|mailto:|#)/i.test(url) || (key === "src" && /^data:image\//i.test(url))
-          ? url
-          : resolveLink("", url)
+    <MarkdownSource value={text}>
+      <Markdown
+        skipHtml
+        remarkPlugins={usePreferences().mathRenderingEnabled ? [remarkGfm, remarkMath] : remarkPlugins}
+        rehypePlugins={rehypePlugins}
+        components={components}
+        urlTransform={(url, key) =>
+          /^(?:https?:|mailto:|#)/i.test(url) || (key === "src" && /^data:image\//i.test(url))
             ? url
-            : ""
-      }
-    >
-      {text}
-    </Markdown>
+            : resolveLink("", url)
+              ? url
+              : ""
+        }
+      >
+        {text}
+      </Markdown>
+    </MarkdownSource>
   );
 });
 

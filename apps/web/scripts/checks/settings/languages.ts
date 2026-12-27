@@ -142,7 +142,7 @@ try {
     ["Providers", "Add provider"],
     ["Tools", "Add server…"],
     ["Tools", "New skill…"],
-    ["Scheduled tasks", "Add task"],
+    ["Scheduled tasks", "New task"],
   ]) {
     await dialog.getByRole("button", { name: mark(page), exact: true }).click();
     await dialog

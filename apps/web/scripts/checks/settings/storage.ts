@@ -88,6 +88,7 @@ try {
 
   await page.keyboard.press("Control+,");
   await settings.getByRole("button", { name: "Maintenance", exact: true }).click();
+  await settings.getByRole("button", { name: "View diagnostics", exact: true }).click();
   const button = (name: string) => settings.getByRole("button", { name: name + "…", exact: true });
   await button("Clear usage").waitFor();
   await settings.getByRole("heading", { name: "Storage", exact: true }).scrollIntoViewIfNeeded();

@@ -59,6 +59,11 @@ const host = startHost({
 try {
   const main = await context.newPage();
   await main.goto(host.url);
+  await main.getByRole("complementary", {name: "Threads"}).waitFor();
+  await main.keyboard.press("Control+,");
+  await main.getByRole("button", {name:"Labs",exact:true}).click();
+  await main.getByRole("switch", {name:"Thread pop-out windows",exact:true}).click();
+  await main.keyboard.press("Escape");
   const composer = (page: Page) => page.getByRole("textbox", { name: "Message agent" });
   const text = (page: Page, value: string) =>
     page.locator(".agent-chat").getByText(value, { exact: true }).first();
@@ -131,7 +136,7 @@ try {
   await placeholder.waitFor();
   await popped.reload();
   await text(popped, "Starting").waitFor();
-  await popped.getByRole("button", { name: "Stop agent" }).waitFor();
+  await popped.getByRole("button", { name: "Stop turn" }).waitFor();
   await popped.getByRole("button", { name: "Approve", exact: true }).click();
   await text(popped, "Starting the tests").waitFor();
   await composer(popped).fill("Kept");

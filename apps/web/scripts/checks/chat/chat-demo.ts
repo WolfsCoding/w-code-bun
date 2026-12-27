@@ -546,6 +546,9 @@ await withCleanup(async (defer) => {
     // Include collapsed work contents, which innerText would omit.
     assert.doesNotMatch((await chat.locator(".chat-log").textContent()) ?? "", /\bThought\b|SENTINEL/);
   }
+  /** The icon of a step that failed. Its row reads like the others. */
+  const failedIcon = (within: typeof chat | typeof page) =>
+    within.getByRole("img", { name: "Tool call failed", exact: true });
   async function checkStopped() {
     const error = chat.locator(".chat-error").getByText("Stopped", { exact: true });
     await error.waitFor();
@@ -593,7 +596,7 @@ await withCleanup(async (defer) => {
       const style = getComputedStyle(node);
       return [style.fontSize, style.borderRadius, style.padding, style.maxWidth];
     }),
-    ["14px", "12px 12px 3px", "9px 13px", "86%"],
+    ["14px", "16px", "12px", "80%"],
   );
   await page.keyboard.press("Control+n");
   await txt("What should we build in orbit?").waitFor();
@@ -607,7 +610,7 @@ await withCleanup(async (defer) => {
       "rgb(53, 116, 204)",
   );
   assert.equal(await send.evaluate((b) => getComputedStyle(b).backgroundColor), "rgb(53, 116, 204)");
-  assert.equal(await input.evaluate((b) => getComputedStyle(b).fontSize), "15px");
+  assert.equal(await input.evaluate((b) => getComputedStyle(b).fontSize), "14px");
   assert.equal(
     await page.locator(".composer").evaluate((b) => getComputedStyle(b).borderColor),
     "rgb(117, 170, 255)",
@@ -775,7 +778,6 @@ await withCleanup(async (defer) => {
   await command.locator(".chat-work > summary").click();
   await checkTranscript();
   await command.locator(".chat-step > summary").click();
-  await command.getByRole("button", { name: "Show command output" }).click();
   await command.locator("pre").filter({ hasText: "8 passed, 0 failed" }).waitFor();
   await command.locator(".chat-work > summary").click();
   await input.fill("Stop here");
@@ -846,7 +848,7 @@ await withCleanup(async (defer) => {
   console.log("Question geometry", JSON.stringify(questionCard));
   assert.deepEqual(
     [questionCard.x, questionCard.y, questionCard.width, questionCard.height].map(Math.round),
-    [993, 545, 484, 231],
+    [1001, 546, 468, 230],
   );
   await capture("question");
   const skip = questions.getByRole("button", { name: "Skip" });
@@ -1003,12 +1005,12 @@ await withCleanup(async (defer) => {
   const box = (await preparation.boundingBox())!;
   const header = (await summary.boundingBox())!;
   assert.equal(box.x, header.x);
-  assert.equal(box.y, header.y + header.height);
-  assert.equal(box.height, 26);
-  assert.equal((await preparation.locator("svg").boundingBox())!.x, header.x + 4);
+  assert.equal(box.y, header.y + header.height + 6);
+  assert.equal(box.height, 28);
+  assert.equal((await preparation.locator("svg").boundingBox())!.x, header.x + 6);
   const meta = thought.locator(".chat-meta");
   await page.mouse.move(1, 1);
-  assert.equal(await meta.evaluate((el) => getComputedStyle(el).opacity), "1");
+  assert.equal(await meta.evaluate((el) => getComputedStyle(el).opacity), "0");
   await page.keyboard.press("Tab");
   assert.equal(await meta.evaluate((el) => getComputedStyle(el).opacity), "1");
   await input.focus();
@@ -1202,7 +1204,6 @@ await withCleanup(async (defer) => {
   await input.press("Enter");
   await toolReply.locator(".chat-meta").waitFor();
   await toolReply.locator(".chat-step > summary").click();
-  await toolReply.getByRole("button", { name: "Show command output" }).click();
   await toolReply.getByText(/8 passed, 0 failed/).waitFor();
   await toolReply.locator(".chat-step > summary").click();
   await input.fill(failAfterText);
@@ -1271,13 +1272,14 @@ await withCleanup(async (defer) => {
   const stopRows = [["bun test"], ["Stopped", "Stopped by user"]];
   async function checkCommandRows() {
     await chat.locator(".chat-error").getByText(assertion, { exact: true }).waitFor();
-    assert.deepEqual(await labels(), [...stopRows, ["Exit 1", "bun test"], ["Failed", assertion]]);
+    assert.deepEqual(await labels(), [...stopRows, ["bun test"], ["Failed", assertion]]);
+    await failedIcon(commandRows.nth(2)).waitFor();
     // W Code keeps the stop in the activity list, with an 8px gap before a provider error.
     const [command, stop, exit, failure] = await commandRows.evaluateAll((rows) =>
       rows.map((row) => row.getBoundingClientRect().top),
     );
-    assert.equal(stop - command, 26);
-    assert.equal(failure - exit, 34);
+    assert.equal(stop - command, 28);
+    assert.equal(failure - exit, 36);
     assert.equal(await chat.locator(".chat-work").count(), 1);
     assert.equal(await timer.count(), 0);
     await checkTranscript();
@@ -1312,7 +1314,6 @@ await withCleanup(async (defer) => {
   await failedReply.getByLabel("Fork from here").click({ trial: true });
   await failedReply.getByLabel("Review turn").click({ trial: true });
   await commandRows.nth(2).click();
-  await failedReply.getByRole("button", { name: "Show command output" }).click();
   await chat.locator(".chat-step pre").filter({ hasText: assertion }).waitFor();
   await commandRows.nth(2).click();
   await commandRows.last().hover();
@@ -1371,7 +1372,7 @@ await withCleanup(async (defer) => {
   await input.press("Enter");
   await chat.locator(".chat-agent:has(.answer) + .chat-error.failed").getByText(assertion).waitFor();
   await checkOlderStop();
-  await partial.getByText("Exit 1").waitFor();
+  await failedIcon(partial).waitFor();
   assert.equal(await partial.locator(".chat-work").count(), 0);
   assert(
     await chat
@@ -1411,7 +1412,7 @@ await withCleanup(async (defer) => {
       positions.push(after);
     }
     await stopped.locator(".chat-work .chat-stopped").getByText("Stopped by user").waitFor();
-    await partial.locator(".chat-work").getByText("Exit 1").waitFor();
+    await failedIcon(partial.locator(".chat-work")).waitFor();
     await title("Scroll to bottom").waitFor();
     await capture(shot);
     assert.equal((await historyPosition()).top, before.top);
@@ -1493,10 +1494,10 @@ await withCleanup(async (defer) => {
   assert.equal(calls.length, successfulCalls);
   await input.fill(failCommand);
   await input.press("Enter");
-  const failedRead = running.locator(".chat-step > summary.failed");
+  const failedRead = running.locator('.chat-step[data-status="failed"] > summary');
   async function checkReadFailure() {
     await chat.locator(".chat-error.failed").getByText(assertion, { exact: true }).waitFor();
-    assert.deepEqual(await failedRead.locator("> span").allTextContents(), ["Failed Read notes.md"]);
+    assert.deepEqual(await failedRead.locator("> span").allTextContents(), ["Failed to read notes.md"]);
     assert.equal(await failedRead.locator("svg.chat-work-icon:first-child").count(), 1);
     assert.equal(await running.locator(".chat-work").count(), 0);
     assert.equal(await chat.locator(".chat-work").count(), 2);
@@ -1557,9 +1558,9 @@ await withCleanup(async (defer) => {
     );
     const box = (await heading.boundingBox())!;
     const first = (await operations.first().boundingBox())!;
-    assert.equal(first.x - box.x, 23);
-    assert.equal(first.y - box.y, 30);
-    assert.equal(first.height, 26);
+    assert.equal(first.x - box.x, 16);
+    assert.equal(first.y - box.y, 28);
+    assert.equal(first.height, 28);
   }
   await checkDetails();
   await capture("expanded");
@@ -1594,7 +1595,6 @@ await withCleanup(async (defer) => {
   await operations.first().click();
   const commandDetails = group.locator("pre").filter({ hasText: "bun test" });
   await commandDetails.waitFor();
-  assert.equal((await commandDetails.boundingBox())!.height, 42.75);
   await capture("output");
   await heading.click();
   assert.equal(await operations.first().isVisible(), false);
@@ -1672,7 +1672,7 @@ await withCleanup(async (defer) => {
   const declineBox = (await decline.boundingBox())!;
   assert.deepEqual(
     [card.x, Math.round(card.y), card.width, Math.round(card.height)],
-    [993, 1214, 484, 178],
+    [1001, 1212, 468, 180],
   );
   assert.equal(acceptBox.x - card.x, 15);
   assert.equal(declineBox.x - acceptBox.x - acceptBox.width, 8);
@@ -1697,7 +1697,7 @@ await withCleanup(async (defer) => {
   assert.equal(await thinking.count(), 1);
   await singleShot("failed-wait");
   await heading.click();
-  const failedOperation = operations.filter({ hasText: "Exit 1" });
+  const failedOperation = operations.filter({ has: failedIcon(page) });
   await failedOperation.waitFor();
   assert.deepEqual(await statuses(), ["completed", "failed"]);
   await capture("failed-wait");
@@ -1714,9 +1714,9 @@ await withCleanup(async (defer) => {
       .evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().top));
     assert.deepEqual(
       tops.map((y) => y - tops[0]),
-      [0, 34, 68],
+      [0, 36, 72],
     );
-    assert.deepEqual(await failedOperation.locator("> span").allTextContents(), ["Exit 1", "bun test"]);
+    assert.deepEqual(await failedOperation.locator("> span").allTextContents(), ["bun test"]);
     assert.equal(await thinking.count(), 0);
     await singleShot(replayed ? "failed-replay" : "failed");
     await checkCommandOutput(
@@ -1733,39 +1733,20 @@ await withCleanup(async (defer) => {
     replayed: boolean,
   ) {
     const operation = step.locator("summary");
-    await operation.click();
     const details = step.locator("pre");
-    const toggle = step.getByRole("button", { name: /command output/ });
-    assert.deepEqual(await details.allInnerTexts(), ["bun test"]);
-    assert.equal((await details.boundingBox())!.height, 42.75);
-    assert.equal((await step.boundingBox())!.height, 72.75);
-    await capture(name + (replayed ? "-detail-replay" : "-detail"));
-    assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+    assert.equal(await details.count(), 0);
     if (replayed) {
       await operation.focus();
-      await page.keyboard.press("Tab");
-      assert(await toggle.evaluate((el) => el === document.activeElement));
-      assert.equal(await toggle.evaluate((el) => getComputedStyle(el).opacity), "1");
-      await capture(name + "-output-focus");
-      await page.keyboard.press("Enter");
-    } else {
-      await operation.hover();
-      assert.equal(await toggle.evaluate((el) => getComputedStyle(el).opacity), "1");
-      await capture(name + "-detail-hover", true);
-      await toggle.click();
-    }
-    await step.getByRole("button", { name: "Hide command output", expanded: true }).waitFor();
+      await page.keyboard.press("Space");
+    } else await operation.click();
+    // The command and what it printed are one box.
+    await details.filter({ hasText: output }).waitFor();
     assert.deepEqual(await details.allInnerTexts(), ["bun test", output]);
     await capture(name + (replayed ? "-output-replay" : "-output"));
-    if (replayed) {
-      await page.keyboard.press("Escape");
-      assert.deepEqual(await details.allInnerTexts(), ["bun test"]);
-      await page.keyboard.press("Space");
-      await details.filter({ hasText: output }).waitFor();
-    }
     await operation.click();
+    await details.first().waitFor({ state: "detached" });
     await operation.click();
-    assert.deepEqual(await details.allInnerTexts(), ["bun test"]);
+    await details.filter({ hasText: output }).waitFor();
   }
   await checkGroupFailure();
   await capture("failed");
@@ -1815,9 +1796,9 @@ await withCleanup(async (defer) => {
   const firstTurn = chat.locator(".chat-agent").first();
   async function checkLate(row: typeof firstTurn, withEarlier: boolean) {
     await row.locator(".chat-meta").waitFor();
-    const external = row.locator(":scope > .chat-work-list > .chat-step > summary.failed");
-    await external.waitFor();
-    assert.deepEqual(await external.locator("> span").allTextContents(), ["Exit 2", "bun run lint"]);
+    const external = row.locator(":scope > .chat-work-list > [data-status='failed'] > summary");
+    await failedIcon(external).waitFor();
+    assert.deepEqual(await external.locator("> span").allTextContents(), ["bun run lint"]);
     assert.equal(await row.locator(":scope > .chat-work-list + .answer").count(), 1);
     assert.equal(await row.locator(".chat-work").count(), withEarlier ? 1 : 0);
     if (withEarlier) {
@@ -1826,7 +1807,7 @@ await withCleanup(async (defer) => {
       assert.equal(await row.locator(".chat-work .chat-work-message").textContent(), "Checking search.");
       assert.equal(await row.getByText("Checking search.", { exact: true }).isVisible(), false);
       assert.equal(await row.locator(".chat-work .chat-step").count(), 2);
-      assert.equal(await row.getByText("Exit 1", { exact: true }).isVisible(), false);
+      assert.equal(await failedIcon(row.locator(".chat-work")).count(), 0);
     }
     assert.equal(await timer.count(), 0);
   }
@@ -1863,9 +1844,9 @@ await withCleanup(async (defer) => {
   );
   await capture("late-failure");
   await fold.click();
-  await running.getByText("Exit 1", { exact: true }).waitFor();
-  await running.getByText("Exit 2", { exact: true }).click();
-  await running.getByRole("button", { name: "Show command output" }).click();
+  await failedIcon(running.locator(".chat-work")).waitFor();
+  await running.getByText("bun run lint", { exact: true }).click();
+  await running.getByText("exit 2", { exact: true }).waitFor();
   await running.locator("pre").filter({ hasText: "Lint failed" }).waitFor();
   await capture("late-failure-open");
   await fold.click();
@@ -1892,13 +1873,11 @@ await withCleanup(async (defer) => {
   assert.equal(await replayedLint.evaluate((node) => node.hasAttribute("open")), false);
   await capture("late-replay");
   await replayedLint.locator("summary").click();
-  assert.deepEqual(await replayedLint.locator("pre").allInnerTexts(), ["bun run lint"]);
-  await replayedLint.getByRole("button", { name: "Show command output" }).click();
   await replayedLint.getByText("Lint failed", { exact: true }).waitFor();
   await capture("late-replay-output");
   await replayedLint.locator("summary").click();
   await firstTurn.locator(".chat-work > summary").click();
-  await firstTurn.getByText("Exit 1", { exact: true }).waitFor();
+  await failedIcon(firstTurn.locator(".chat-work")).waitFor();
   await capture("late-replay-open");
 
   // Match the W Code ACP fixture, including its lone failed tool and late lint error.
@@ -1913,12 +1892,12 @@ await withCleanup(async (defer) => {
   assert.equal(await thinking.count(), 1);
   await capture("lone-wait");
   await heading.click();
-  await operations.getByText("Exit 1", { exact: true }).waitFor();
+  await failedIcon(operations).waitFor();
   await capture("lone-open");
   finish();
   await chat.locator(".chat-error").getByText(assertion, { exact: true }).waitFor();
   assert.equal(await group.count(), 0);
-  await operations.getByText("Exit 1", { exact: true }).waitFor();
+  await failedIcon(operations).waitFor();
   await capture("lone-failed");
   await input.fill(reportBeforeLint);
   await input.press("Enter");
@@ -1934,7 +1913,7 @@ await withCleanup(async (defer) => {
     .locator(".chat-work + .chat-work-list + .answer")
     .getByText(firstReport, { exact: true })
     .waitFor();
-  await running.getByText("Exit 2", { exact: true }).waitFor();
+  await failedIcon(running).waitFor();
   await capture("late-finished");
   await fold.click();
   await running.getByText("Read notes.md", { exact: true }).waitFor();

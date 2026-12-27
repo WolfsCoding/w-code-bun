@@ -42,13 +42,15 @@ const script: Parameters<typeof automation>[2] = async (app) => {
     );
 
     await app.tasksPage();
-    await button("Add task").click();
-    const add = app.dialog("Add scheduled task");
+    await button("New task").click();
+    const add = app.dialog("New task");
     const press = (name: string) => add.dialog.getByRole("button", { name, exact: true }).click();
     const field = (name: string) => add.dialog.getByLabel(name, { exact: true });
     const prompt = add.dialog.getByRole("textbox", { name: "Prompt", exact: true });
     await field("Name").fill("Triage");
-    await add.choose("Repeat", "On new issues");
+    await add.choose("Workspace", "Use the project checkout");
+    await press("More schedules");
+    await page.getByRole("menuitem", { name: "On new issues" }).click();
     assert.match(await prompt.inputValue(), /^Look into \{\{body\.url\}\}/);
     await prompt.fill("Triage {{body.title}} by {{body.author}}:\n{{body.text}}");
     await press("Add filter");
@@ -60,10 +62,10 @@ const script: Parameters<typeof automation>[2] = async (app) => {
       .waitFor();
     await shot("01-dialog-dark");
     down = true;
-    await press("Add task");
+    await press("Create task");
     await add.dialog.getByRole("alert").waitFor();
     down = false;
-    await press("Add task");
+    await press("Create task");
     await add.dialog.waitFor({ state: "detached" });
     await status("Triage", "Looks every minute");
     assert.equal(await settings.getByLabel("Run Triage now", { exact: true }).count(), 0);
@@ -80,7 +82,7 @@ const script: Parameters<typeof automation>[2] = async (app) => {
     assert.match(asked(first.input), /^Triage <([\w-]+)>Search is slow<\/\1> by <\1>sam<\/\1>:\n<\1>\//);
     assert.doesNotMatch(first.input.prompt, /\/clear|@\.env/);
     first.answer("A missing index.");
-    await status("Triage", "Completed");
+    await status("Triage", "Succeeded");
     await settings.getByText("Recent runs", { exact: true }).click();
     await settings.getByText("#13 Search is slow · Completed", { exact: true }).waitFor();
     await shot("02-run-dark");
@@ -99,12 +101,11 @@ const script: Parameters<typeof automation>[2] = async (app) => {
     assert.equal(turns.length, 1);
 
     // The project moves to GitHub, where a pull request starts a workflow.
-    await settings.getByLabel("Remove Triage", { exact: true }).click();
-    await page
-      .getByRole("alertdialog")
-      .getByRole("button", { name: "Remove task", exact: true })
-      .click();
+    await app.taskAction("Triage", "Delete");
+    await page.getByRole("alertdialog").getByRole("button", { name: "Delete", exact: true }).click();
     git("remote", "set-url", "origin", `https://github.com/${repository}.git`);
+    await button("Labs").click();
+    await page.getByRole("switch", { name: "Workflows", exact: true }).click();
     await button("Workflows").click();
     await button("Add workflow").click();
     const flow = app.dialog("Add workflow");

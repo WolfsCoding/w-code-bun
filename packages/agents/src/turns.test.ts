@@ -98,6 +98,37 @@ describe("codex", () => {
       }
   });
 
+  test("only Full access accepts a command review without a card, for that command alone", async () => {
+    const asked: AgentRequest[] = [];
+    const review = (access: Access, params = {}) =>
+      run("codex", "command-review", {
+        access,
+        prompt: JSON.stringify(params),
+        ask: async (request) => {
+          asked.push(request);
+          return { allow: false };
+        },
+      });
+    expect((await review("full-access")).text).toBe("accept");
+    expect(asked).toHaveLength(0);
+    for (const access of accessModes) {
+      if (access === "full-access") continue;
+      expect((await review(access)).text).toBe("decline");
+      expect(asked.pop()?.name).toBe("Command");
+    }
+    for (const params of [
+      { kind: "writeStdin" },
+      { kind: "humanCommand" },
+      { additionalPermissions: { network: { enabled: true } } },
+    ]) {
+      expect((await review("full-access", params)).text).toBe("decline");
+      expect(asked.pop()?.name).toBe("Command");
+    }
+    const network = await review("full-access", { networkApprovalContext: { host: "example.com" } });
+    expect(network.text).toBe("decline");
+    expect(asked.pop()?.name).toBe("Network access");
+  });
+
   test("the same request can be recognized in a later turn, and says what allowing it covers", async () => {
     const asked: AgentRequest[] = [];
     const ask = async (request: AgentRequest) => {

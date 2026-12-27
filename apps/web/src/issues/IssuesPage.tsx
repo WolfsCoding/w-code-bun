@@ -34,7 +34,7 @@ type Props = {
 };
 export function IssuesPage({ projects, state, change, select, issue, selectIssue }: Props) {
   const ws = useWorkspace();
-  const { timeFormat } = usePreferences();
+  const { timeFormat, issueBindings } = usePreferences();
   const prefs = state.issuePreferences ?? { filters: defaultFilters, views: [] };
   const save = (patch: Partial<IssuePreferences>) =>
     change({ issuePreferences: { ...prefs, ...patch } });
@@ -49,13 +49,17 @@ export function IssuesPage({ projects, state, change, select, issue, selectIssue
   const source = prefs.sources?.[ws.project];
   const scope = source && issueScope(source);
   const everywhere = !!prefs.everywhere && projects.length > 1;
+  const placesFor = (workspace: typeof ws) => {
+    const picked = prefs.sources?.[workspace.project];
+    const bound = issueBindings[workspace.project] ?? [];
+    return picked
+      ? [placeOf(workspace, picked)]
+      : [placeOf(workspace), ...bound.map((scope) => placeOf(workspace, scope))];
+  };
   const places = everywhere
-    ? projects.map((project) => placeOf(workspaceIn(project), prefs.sources?.[project.id]))
-    : [placeOf(ws, source)];
-  const asked = JSON.stringify([
-    filters,
-    everywhere ? places.map((p) => [p.ws.project, p.scope]) : scope,
-  ]);
+    ? projects.flatMap((project) => placesFor(workspaceIn(project)))
+    : placesFor(ws);
+  const asked = JSON.stringify([filters, places.map((p) => [p.ws.project, p.scope])]);
   const list = useRead(asked, () => readPlaces(places, filters));
   const last = useRead(asked, () => readLast(places, filters));
   const { data: listing, busy, error } = list;

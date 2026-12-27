@@ -7,6 +7,7 @@ import { call } from "../app/api";
 import { usePolicy } from "../policy/Managed";
 import { ConfirmDialog, DialogActions, DialogButton, Modal } from "../ui/dialogs";
 import { Select, SuggestInput } from "../ui/Select";
+import { Button } from "../ui/Button";
 import { TextField } from "../ui/TextField";
 import { Group, Row } from "./Controls";
 
@@ -168,9 +169,70 @@ function TextApiDialog({
   );
 }
 
+function GeneratorModels({ api, close }: { api: TextApi; close: () => void }) {
+  const [query, setQuery] = useState("");
+  const [attempt, retry] = useState(0);
+  const [models, setModels] = useState<string[]>();
+  const [failure, setFailure] = useState("");
+  useEffect(() => {
+    let active = true;
+    setFailure("");
+    setModels(undefined);
+    call("textApiModels", api.id).then(
+      (result) => active && setModels(result),
+      (error) => active && setFailure(message(error)),
+    );
+    return () => {
+      active = false;
+    };
+  }, [api.id, attempt]);
+  const title = t("Models for {name}", { name: api.label });
+  const shown = models?.filter((model) => model.toLowerCase().includes(query.trim().toLowerCase()));
+  return (
+    <Modal label={title} className="wc-confirm pj-action st-dialog" close={close}>
+      <div className="wc-confirm-copy">
+        <h2>{title}</h2>
+      </div>
+      <div className="pj-picker-body">
+        <TextField
+          type="search"
+          aria-label={t("Search models")}
+          placeholder={t("Search models")}
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+        {failure ? (
+          <p role="alert">{failure}</p>
+        ) : !shown ? (
+          <p role="status">{t("Loading models…")}</p>
+        ) : shown.length ? (
+          <ul className="provider-generator-models">
+            {shown.map((model) => (
+              <li key={model} aria-current={model === api.model}>
+                {model}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p role="status">{t("No models found")}</p>
+        )}
+      </div>
+      <DialogActions>
+        <DialogButton disabled={!models && !failure} onClick={() => retry(attempt + 1)}>
+          {t("Refresh")}
+        </DialogButton>
+        <DialogButton variant="primary" onClick={close}>
+          {t("Done")}
+        </DialogButton>
+      </DialogActions>
+    </Modal>
+  );
+}
+
 export function TextApis() {
   const policy = usePolicy();
   const [apis, setApis] = useState<TextApi[]>();
+  const [browsing, browse] = useState<TextApi>();
   const [editing, edit] = useState<TextApi | "new">();
   const [removing, remove] = useState<TextApi>();
   const [failure, setFailure] = useState("");
@@ -196,59 +258,55 @@ export function TextApis() {
       (error) => say(message(error)),
     );
   }
+  if (off) return null;
   return (
     <>
-      <Group title={t("Text generators")}>
-        {!off &&
-          apis?.map((api) => (
-            <Row
-              key={api.id}
-              id={api.id}
-              title={api.label}
-              description={api.model + (tests[api.id] ? " · " + tests[api.id] : "")}
-            >
-              <button className="pref-action" onClick={() => void test(api)}>
-                <FlaskConical />
-                {t("Test")}
-              </button>
-              <button
-                data-tip
-                aria-label={t("Change the model of {name}", { name: api.label })}
-                onClick={() => edit(api)}
-              >
-                <Pencil />
-              </button>
-              <button
-                data-tip
-                aria-label={t("Remove {name}", { name: api.label })}
-                onClick={() => remove(api)}
-              >
-                <Trash2 />
-              </button>
-            </Row>
-          ))}
-        <Row
-          id="text-api-add"
-          title={t("Add a text generator")}
-          description={
-            off
-              ? t("{name} limits the agents, which turns text generators off.", {
-                  name: policy.organization,
-                })
-              : t(
-                  "Let a model API write titles, commit messages and pull request texts. Choose it under Threads → Text generation model. Its calls are billed to your key and do not count on the Usage page.",
-                )
-          }
-        >
-          {!off && (
-            <button className="pref-action" onClick={() => edit("new")}>
-              <Plus />
-              {t("Add generator…")}
+      <Group
+        title={t("Text generators")}
+        description={t(
+          "Model APIs that write thread titles, commit messages, and other short text without starting a coding agent.",
+        )}
+        action={
+          <Button id="pref-text-api-add" size="xs" variant="outline" onClick={() => edit("new")}>
+            <Plus />
+            {t("Add generator")}
+          </Button>
+        }
+      >
+        {apis?.length === 0 && <Row id="text-api-empty" title={t("No text generators yet")} />}
+        {apis?.map((api) => (
+          <Row
+            key={api.id}
+            id={api.id}
+            title={api.label}
+            description={api.model + (tests[api.id] ? " · " + tests[api.id] : "")}
+          >
+            <button className="pref-action" onClick={() => browse(api)}>
+              {t("Show models")}
             </button>
-          )}
-        </Row>
+            <button className="pref-action" onClick={() => void test(api)}>
+              <FlaskConical />
+              {t("Test")}
+            </button>
+            <button
+              data-tip
+              aria-label={t("Change the model of {name}", { name: api.label })}
+              onClick={() => edit(api)}
+            >
+              <Pencil />
+            </button>
+            <button
+              data-tip
+              aria-label={t("Remove {name}", { name: api.label })}
+              onClick={() => remove(api)}
+            >
+              <Trash2 />
+            </button>
+          </Row>
+        ))}
       </Group>
       {failure && <p role="alert">{failure}</p>}
+      {browsing && <GeneratorModels api={browsing} close={() => browse(undefined)} />}
       {editing && (
         <TextApiDialog
           saved={editing === "new" ? undefined : editing}

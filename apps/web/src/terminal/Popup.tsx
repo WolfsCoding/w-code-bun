@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
-import { shortcutText } from "../ui/shortcut";
+import { Keys } from "../ui/Keys";
 
 /** An item without an action is shown but cannot be used now. */
 export type Menu = {
@@ -51,7 +51,7 @@ export function Popup({ menu, dismiss }: { menu: Menu; dismiss: () => void }) {
         >
           {icon}
           {name}
-          <kbd>{key && shortcutText(key)}</kbd>
+          {key && <Keys keys={key} />}
         </button>
       ))}
     </div>

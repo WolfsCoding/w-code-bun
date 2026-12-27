@@ -2,7 +2,14 @@ import { Context, Data, Effect, Layer } from "effect";
 import type { Database } from "bun:sqlite";
 import { createHash, generateKeyPairSync, randomBytes } from "node:crypto";
 import { hostname } from "node:os";
-import type { AlertMode, Device, NetworkMode } from "./types";
+import {
+  standardScopes,
+  type AlertMode,
+  type ClientScope,
+  type Device,
+  type NetworkMode,
+  type PairingLink,
+} from "./types";
 
 /** Crockford's base 32. Reading back, O counts as 0, and I and L as 1. */
 const alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -68,14 +75,25 @@ export type Settings = {
   /** Zero until the gateway first started. It then keeps its port, so paired devices find it again. */
   port: number;
   tailscaleServe?: boolean;
+  httpsPort?: number;
+  defaultEndpoint?: string;
   relay?: { url: string; key: string };
+  inbox?: string;
+  requireApproval?: boolean;
   alerts?: AlertMode;
   devServers?: boolean;
   label?: string;
   /** Agents outside W Code. `key` signs the ids of the programs that ask to sign in. */
   outside?: { on: boolean; key: string };
 };
-type DeviceRow = { id: string; name: string; kind: string; created: number; seen: number };
+type DeviceRow = {
+  id: string;
+  name: string;
+  kind: string;
+  created: number;
+  seen: number;
+  scopes: string | null;
+};
 
 export type RemoteStore = ReturnType<typeof remoteStore>;
 
@@ -95,8 +113,44 @@ function pairedDevices(store: RemoteStore) {
   return {
     store,
     code: attempt(store.createCode),
-    pair: (input: Parameters<RemoteStore["pair"]>[0], peer: string) =>
-      attempt(() => store.pair(input, peer)),
+    pair: (input: Parameters<RemoteStore["pair"]>[0], peer: string, signal?: AbortSignal) =>
+      Effect.gen(function* () {
+        const request = yield* attempt(() => store.pair(input, peer));
+        if (store.settings().requireApproval) {
+          const approved = yield* Effect.callback<boolean>((resume) => {
+            const finish = (on: boolean) => {
+              clearTimeout(timer);
+              signal?.removeEventListener("abort", cancel);
+              resume(Effect.succeed(on));
+            };
+            const cancel = () => finish(false);
+            const timer = setTimeout(cancel, 120000);
+            store.pending.set(request.device.id, {
+              device: request.device,
+              confirmation: request.confirmation,
+              linkId: request.linkId,
+              finish,
+            });
+            signal?.addEventListener("abort", cancel, { once: true });
+            if (signal?.aborted) cancel();
+            return Effect.sync(() => {
+              clearTimeout(timer);
+              signal?.removeEventListener("abort", cancel);
+            });
+          }).pipe(
+            Effect.ensuring(
+              Effect.sync(() => {
+                store.pending.delete(request.device.id);
+              }),
+            ),
+          );
+          if (!approved || signal?.aborted)
+            return yield* Effect.fail(
+              new Refused(403, "Device approval was denied or expired. Ask for a new code."),
+            );
+        }
+        return yield* attempt(request.admit);
+      }),
     authenticate: (token: string | undefined) =>
       attempt(() => {
         const device = store.device(token);
@@ -143,18 +197,30 @@ export function remoteStore(db: Database, now: () => number = Date.now) {
   function write() {
     db.run("INSERT OR REPLACE INTO remoteSettings VALUES(1,?)", [JSON.stringify(row)]);
   }
-  const codes = new Map<string, number>();
+  if (
+    !db
+      .query<{ name: string }, []>("PRAGMA table_info(remoteDevices)")
+      .all()
+      .some((column) => column.name === "scopes")
+  )
+    db.exec("ALTER TABLE remoteDevices ADD COLUMN scopes TEXT");
+  const codes = new Map<string, PairingLink>();
+  const pending = new Map<
+    string,
+    { device: Device; confirmation: string; linkId: string; finish: (on: boolean) => void }
+  >();
   const limit = tries(now);
   const byToken = db.query<DeviceRow, [string]>(
-    "SELECT id,name,kind,created,seen FROM remoteDevices WHERE token=?",
+    "SELECT id,name,kind,created,seen,scopes FROM remoteDevices WHERE token=?",
   );
   const listed = db.query<DeviceRow, [number]>(
-    "SELECT id,name,kind,created,seen FROM remoteDevices WHERE seen>? ORDER BY created DESC,rowid DESC",
+    "SELECT id,name,kind,created,seen,scopes FROM remoteDevices WHERE seen>? ORDER BY created DESC,rowid DESC",
   );
   const touch = db.query("UPDATE remoteDevices SET seen=? WHERE id=?");
   const drop = db.query("DELETE FROM remoteDevices WHERE id=?");
-  const add = db.query("INSERT INTO remoteDevices VALUES(?,?,?,?,?,?)");
-  const shown = ({ id, name, kind, created, seen }: DeviceRow): Device => ({
+  const add = db.query("INSERT INTO remoteDevices VALUES(?,?,?,?,?,?,?)");
+  const shown = ({ id, name, kind, created, seen, scopes }: DeviceRow): Device => ({
+    ...(scopes !== null && { scopes: JSON.parse(scopes) }),
     id,
     name,
     kind: kind as Device["kind"],
@@ -162,10 +228,11 @@ export function remoteStore(db: Database, now: () => number = Date.now) {
     seen,
   });
   function expire() {
-    for (const [hash, expires] of codes) if (expires <= now()) codes.delete(hash);
+    for (const [hash, link] of codes) if (link.expires <= now()) codes.delete(hash);
     db.run("DELETE FROM remoteDevices WHERE seen<=?", [now() - IDLE_LIFETIME]);
   }
   return {
+    pending,
     get id() {
       return row.id;
     },
@@ -182,7 +249,11 @@ export function remoteStore(db: Database, now: () => number = Date.now) {
       network: row.network,
       port: row.port,
       tailscaleServe: row.tailscaleServe,
+      httpsPort: row.httpsPort,
+      defaultEndpoint: row.defaultEndpoint,
       relay: row.relay,
+      inbox: row.inbox,
+      requireApproval: row.requireApproval,
       alerts: row.alerts,
       devServers: row.devServers,
       label: row.label,
@@ -192,40 +263,74 @@ export function remoteStore(db: Database, now: () => number = Date.now) {
       row = { ...row, ...patch };
       write();
     },
-    createCode() {
+    pairingLinks: () => [...codes.values()].filter((link) => link.expires > now()),
+    revokeLink(id: string) {
+      for (const [hash, link] of codes) if (link.id === id) codes.delete(hash);
+    },
+    createCode(label?: string, scopes?: ClientScope[]) {
+      if (
+        scopes !== undefined &&
+        (!Array.isArray(scopes) ||
+          !scopes.length ||
+          !scopes.every((scope) => standardScopes.includes(scope)))
+      )
+        throw Error("Select at least one valid permission.");
       expire();
       // The oldest code gives way, so a forgotten dialog cannot block a new one.
       if (codes.size >= MAX_CODES) codes.delete(codes.keys().next().value!);
       const code = newCode();
-      const expires = now() + CODE_LIFETIME;
-      codes.set(hashOf(code), expires);
-      return { code, expires };
+      const created = now();
+      const link: PairingLink = {
+        id: crypto.randomUUID(),
+        created,
+        expires: created + CODE_LIFETIME,
+        label: cleanName(label, "") || undefined,
+        scopes: scopes && [...new Set(scopes)],
+      };
+      codes.set(hashOf(code), link);
+      return { code, ...link };
     },
     /** Swaps a code for a session. The code is spent whether or not the answer arrives. */
     pair(input: { code?: unknown; name?: unknown; kind?: unknown }, who: string) {
       limit.check(who);
       const code = readCode(input.code);
       const hash = code && hashOf(code);
-      const expires = hash === undefined ? undefined : codes.get(hash);
+      const link = hash === undefined ? undefined : codes.get(hash);
       if (hash) codes.delete(hash);
-      if (!expires || expires <= now()) {
+      if (!link || link.expires <= now()) {
         limit.fail(who);
         throw new Refused(401, "This code is wrong, expired or already used.");
       }
       expire();
-      if (listed.all(0).length >= MAX_DEVICES)
+      if (listed.all(0).length + pending.size >= MAX_DEVICES)
         throw new Refused(403, "Too many paired devices. Revoke one first.");
       const kind = input.kind === "app" || input.kind === "machine" ? input.kind : "browser";
       const device: Device = {
         id: crypto.randomUUID(),
-        name: cleanName(input.name, "Unnamed device"),
+        name: link.label ?? cleanName(input.name, "Unnamed device"),
+        scopes: link.scopes,
         kind,
         created: now(),
         seen: now(),
       };
-      const token = newSecret();
-      add.run(device.id, hashOf(token), device.name, kind, device.created, device.seen);
-      return { token, device };
+      return {
+        device,
+        linkId: link.id,
+        confirmation: code!.slice(-4),
+        admit() {
+          const token = newSecret();
+          add.run(
+            device.id,
+            hashOf(token),
+            device.name,
+            kind,
+            device.created,
+            device.seen,
+            device.scopes ? JSON.stringify(device.scopes) : null,
+          );
+          return { token, device };
+        },
+      };
     },
     /** The device a session belongs to. Using it keeps it alive. */
     device(token: string | undefined): Device | undefined {

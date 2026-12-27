@@ -1,4 +1,7 @@
+import { accountId, refOf, type AccountRef, type AccountEntry } from "@w-code/agents/accounts";
+import type { ProviderLimits } from "@w-code/contracts";
 import { modelKey, type CustomModel } from "@w-code/agents/ownModels";
+import { profiles, type Profile } from "./background";
 import { heldAccess } from "@w-code/agents/providers";
 import type { BranchNaming } from "@w-code/agents/textPrompts";
 import type { Scheme, SearchEngine } from "@w-code/browser/types";
@@ -26,7 +29,34 @@ import type { CustomShell } from "./shells";
 export const groupingRules = ["repository", "repository_path", "separate"] as const;
 export type GroupingRule = (typeof groupingRules)[number];
 
+// Thread details follow T3 Code's threadDetailsItems. See licenses/t3code.txt.
+export const detailLabels = {
+  environment: "Environment",
+  workspace: "Local checkout or worktree",
+  openIn: "Open in editor",
+  scripts: "Project scripts",
+  branch: "Branch and pull request",
+  gitActions: "Git actions",
+  repositories: "Repositories",
+  changes: "Changes",
+  servers: "Servers",
+  automations: "Automations",
+  lineage: "Lineage",
+  sideChats: "Side chats",
+  tasks: "Agent tasks",
+  usage: "Usage limits",
+  context: "Context window",
+  machineLoad: "Machine load",
+} as const;
+export type DetailId = keyof typeof detailLabels;
+export const detailIds = Object.keys(detailLabels) as DetailId[];
+export type DetailLayout = { order: DetailId[]; hidden: DetailId[] };
+export type ModelChoice = AccountRef & { model: string; effort: Preferences["effort"] };
 export type Preferences = {
+  htmlPreviewWidth: "chat" | "wide" | "full";
+  mathRenderingEnabled: boolean;
+  environmentIdentificationMode: "artwork" | "dev-artwork" | "nightly-artwork" | "pill" | "none";
+  threadDetails: DetailLayout;
   mode: Appearance | "system";
   lightTheme: string;
   darkTheme: string;
@@ -55,6 +85,10 @@ export type Preferences = {
   alertsWhenNeeded: boolean;
   /** Sounds also play while W Code has the focus. */
   soundInFront: boolean;
+  hostRequestNotificationsEnabled: boolean;
+  usageLimitsShowUsed: boolean;
+  confirmQuit: "direct" | "hold" | "double-click";
+  telemetryTier: "off" | "minimal" | "full";
   hiddenNavigationEntries: string[];
   showHiddenFiles: boolean;
   showIgnoredFiles: boolean;
@@ -88,6 +122,7 @@ export type Preferences = {
   sendShortcut: "enter" | "mod-enter" | "mod-enter-multiline";
   /** What a message sent while a turn runs does unless the other is asked for. */
   followUpBehavior: "steer" | "queue";
+  sideThreadOpenTarget: "panel" | "main";
   /** Where a click on a link to a file in a reply shows it. */
   fileLinks: "dialog" | "editor";
   resizeImages: boolean;
@@ -105,22 +140,46 @@ export type Preferences = {
   diffFiles: "expanded" | "collapsed";
   diffColors: "red-green" | "orange-blue";
   wrapDiff: boolean;
+  proactivePanels: boolean;
   openPullsInApp: boolean;
   /** The order of the comments on a pull request. */
   pullsOldestFirst: boolean;
-  /** Where a plain click on a link goes. A modified click goes to the other place. */
+  agentBrowser: boolean;
+  browserDefaultProfile: string;
+  browserAutoShowFloatingPreview: boolean;
+  browserRecordingFrameRate: 30 | 60;
+  browserRecordingShowKeyPresses: boolean;
+  browserRecordingShowMousePresses: boolean;
+  /** Where a plain click on a link goes. Ctrl/Command always opens externally. */
   browserLinkTarget: "system" | "app";
   /** The editor files and projects open in. Empty takes the first one found. */
   openIn: string;
   browserSearch: SearchEngine | "custom";
   /** An address with %s in place of the words. */
   browserSearchUrl: string;
-  /** What a new tab starts with. The size is "fill" or a preset, and the zoom is in percent. */
+  /** New tab viewport (fill, preset or custom dimensions) and zoom in percent. */
   browserSize: string;
   browserZoom: number;
   browserScheme: Scheme;
+  providerUpdateChecks: boolean;
+  backgroundProfile: Profile;
+  powerActiveSeconds: number;
+  powerIdleSeconds: number;
+  pauseWhenHostLocked: boolean;
+  pauseWhenHostLowPower: boolean;
+  pauseWhenClientLowPower: boolean;
+  pauseWhenOnBattery: boolean;
+  browserArtifactsAfterDays: number;
+  logsAfterDays: number;
+  agentFeedback: "off" | "on-request" | "auto";
   providerCheckSeconds: number;
+  autoUpdateProviders: boolean;
+  /** A project's explicit on/off choices by account ID. Absent IDs inherit the device. */
+  providerOverrides: Record<string, boolean>;
   addProjectFolder: string;
+  ghqCloneLayout: boolean;
+  defaultAccount: string;
+  fallbackModel: ModelChoice | null;
   defaultProvider: "last" | Thread["provider"];
   defaultAccess: Thread["access"];
   codexModel: string;
@@ -153,26 +212,41 @@ export type Preferences = {
   deviceMachines: DeviceMachine[];
   streaming: "live" | "paragraph" | "turn";
   textProvider: "thread" | TextProvider | TextApiId;
+  textAccount: string;
+  textEffort: Preferences["effort"];
+  sourceControlModel: ModelChoice | TextApiId | null;
   codexTextModel: string;
   claudeTextModel: string;
   generateTitles: boolean;
   suggestPrompts: boolean;
   titleInstructions: string;
+  defaultAutoPull: boolean;
+  removeAgentCreditsOnMerge: boolean;
+  pullRequestMergeMethod: "last" | "merge" | "squash" | "rebase";
+  offeredSourceControlProviders: Record<string, boolean>;
+  reviewGuidesEnabled: boolean;
+  followChangeRequestTemplates: boolean;
+  issueBindings: Record<string, { host: string; repository: string; account?: string }[]>;
   commitStyle: "repository" | "conventional" | "custom";
   commitInstructions: string;
   pullInstructions: string;
   /** Who writes review guides. `text` is whoever writes the other texts, with the same model. */
   guideProvider: "text" | TextProvider;
+  guideAccount: string;
+  guideEffort: Preferences["effort"];
   guideModel: string;
   guideInstructions: string;
   worktreeFolder: string;
   worktreeFromRemote: boolean;
   worktreeSubmodules: "none" | "top-level" | "recursive";
-  worktreeCleanup: boolean;
-  /** Days without activity, and days since its threads settled. 0 turns a rule off. */
-  worktreeCleanupDays: number;
-  worktreeCleanupSettledDays: number;
-  worktreeCleanupMerged: boolean;
+  worktreeCleanup: "inherit" | "off" | "custom";
+  /** One below each minimum means off. Zero settled days means the next sweep. */
+  worktreeAfterDays: number;
+  worktreeSettledAfterDays: number;
+  worktreeOnMerge: boolean;
+  worktreeOnDelete: boolean;
+  worktreeUnchanged: boolean;
+  worktreeKeepWhen: "any-local-files" | "uncommitted-changes" | "tracked-changes";
   /** Where a thread works when nothing else is picked for it. */
   threadStart: ThreadStart["kind"];
   /** How the branch of a new worktree is named. The prefix belongs to `static`. */
@@ -193,6 +267,18 @@ export type Preferences = {
   modelPrices: OwnPrices;
   /** Models the Usage page leaves out, by the ID they were used with. */
   usageHiddenModels: string[];
+  labsWarningAccepted: boolean;
+  boringSidebarEnabled: boolean;
+  threadGroupsEnabled: boolean;
+  sidebarThreadGroupTint: boolean;
+  broadcastMode: boolean;
+  threadPopoutWindowsEnabled: boolean;
+  guestSharingEnabled: boolean;
+  workflowsEnabled: boolean;
+  workflowSkippedRunsKept: number;
+  backgroundCompactionEnabled: boolean;
+  fastWorktreeCheckout: boolean;
+  deleteOldToolCalls: boolean;
   twoLineFolderRows: boolean;
   bindings: Bindings;
 };
@@ -205,6 +291,13 @@ export const defaults: Preferences = {
   glassOpacity: 80,
   sharedPanelWidth: false,
   chatWidth: "comfortable",
+  htmlPreviewWidth: "chat",
+  mathRenderingEnabled: false,
+  environmentIdentificationMode: "artwork",
+  threadDetails: {
+    order: detailIds,
+    hidden: ["gitActions", "tasks", "usage", "context", "machineLoad"],
+  },
   effortDisplay: "word",
   panelAnimations: 0,
   composerContext: false,
@@ -222,6 +315,10 @@ export const defaults: Preferences = {
   notificationMode: "off",
   alertsWhenNeeded: false,
   soundInFront: false,
+  hostRequestNotificationsEnabled: true,
+  usageLimitsShowUsed: false,
+  confirmQuit: "hold",
+  telemetryTier: "off",
   hiddenNavigationEntries: [],
   showHiddenFiles: true,
   showIgnoredFiles: true,
@@ -250,6 +347,7 @@ export const defaults: Preferences = {
   terminalShells: [],
   sendShortcut: "enter",
   followUpBehavior: "steer",
+  sideThreadOpenTarget: "panel",
   fileLinks: "dialog",
   resizeImages: true,
   skillsInSlashMenu: true,
@@ -259,13 +357,20 @@ export const defaults: Preferences = {
   chatDiffs: false,
   announcements: "status",
   announceTitle: false,
-  diffLayout: "auto",
+  diffLayout: "stacked",
   hideWhitespace: true,
-  diffFiles: "expanded",
+  diffFiles: "collapsed",
   diffColors: "red-green",
   wrapDiff: true,
+  proactivePanels: false,
   openPullsInApp: true,
   pullsOldestFirst: false,
+  agentBrowser: true,
+  browserDefaultProfile: "",
+  browserAutoShowFloatingPreview: true,
+  browserRecordingFrameRate: 30,
+  browserRecordingShowKeyPresses: false,
+  browserRecordingShowMousePresses: false,
   browserLinkTarget: "system",
   openIn: "",
   browserSearch: "duckduckgo",
@@ -273,8 +378,18 @@ export const defaults: Preferences = {
   browserSize: "fill",
   browserZoom: 100,
   browserScheme: "system",
-  providerCheckSeconds: 300,
+  providerUpdateChecks: true,
+  backgroundProfile: "balanced",
+  ...profiles.balanced,
+  browserArtifactsAfterDays: 0,
+  logsAfterDays: 0,
+  agentFeedback: "on-request",
+  autoUpdateProviders: false,
+  providerOverrides: {},
   addProjectFolder: "",
+  ghqCloneLayout: false,
+  defaultAccount: "",
+  fallbackModel: null,
   defaultProvider: "last",
   defaultAccess: "full-access",
   codexModel: "",
@@ -293,9 +408,8 @@ export const defaults: Preferences = {
     { kind: "at", day: "tomorrow", time: "09:00" },
     { kind: "at", day: "monday", time: "09:00" },
   ],
-  // T3 Code settles for you by default. Here threads only move once someone asks for it.
-  autoSettleMerged: false,
-  autoSettleInactive: false,
+  autoSettleMerged: true,
+  autoSettleInactive: true,
   autoSettleDays: 7,
   autoSettleKeepPulls: false,
   snapShots: false,
@@ -308,57 +422,88 @@ export const defaults: Preferences = {
   agentDevices: false,
   deviceMachines: [],
   streaming: "paragraph",
-  textProvider: "thread",
+  textProvider: "codex",
+  textAccount: "",
+  textEffort: "low",
+  sourceControlModel: null,
   codexTextModel: "",
   claudeTextModel: "",
   generateTitles: true,
   suggestPrompts: true,
   titleInstructions: "",
+  defaultAutoPull: false,
+  removeAgentCreditsOnMerge: false,
+  pullRequestMergeMethod: "last",
+  offeredSourceControlProviders: {},
+  reviewGuidesEnabled: false,
+  followChangeRequestTemplates: true,
+  issueBindings: {},
   commitStyle: "repository",
   commitInstructions: "",
   pullInstructions: "",
   guideProvider: "text",
+  guideAccount: "",
+  guideEffort: "",
   guideModel: "",
   guideInstructions: "",
   worktreeFolder: "",
-  worktreeFromRemote: false,
-  worktreeSubmodules: "none",
-  worktreeCleanup: false,
-  worktreeCleanupDays: 30,
-  worktreeCleanupSettledDays: 7,
-  worktreeCleanupMerged: true,
+  worktreeFromRemote: true,
+  worktreeSubmodules: "recursive",
+  worktreeCleanup: "inherit",
+  worktreeAfterDays: 0,
+  worktreeSettledAfterDays: -1,
+  worktreeOnMerge: false,
+  worktreeOnDelete: false,
+  worktreeUnchanged: false,
+  worktreeKeepWhen: "uncommitted-changes",
   threadStart: "checkout",
   branchNaming: "static",
   branchInstructions: "",
-  branchPrefix: "",
+  branchPrefix: "w",
   closeToTray: false,
   keepAwake: true,
   continueAfterRestart: true,
-  resumeAfterLimits: true,
-  snoozeAfterLimits: true,
+  resumeAfterLimits: false,
+  snoozeAfterLimits: false,
   compactIdleThreads: true,
   autoUpdate: true,
-  gitFetchSeconds: 0,
   outsideUsage: true,
   modelPrices: {},
   usageHiddenModels: [],
+  labsWarningAccepted: false,
+  boringSidebarEnabled: false,
+  threadGroupsEnabled: false,
+  sidebarThreadGroupTint: false,
+  broadcastMode: false,
+  threadPopoutWindowsEnabled: false,
+  guestSharingEnabled: false,
+  workflowsEnabled: false,
+  workflowSkippedRunsKept: 500,
+  backgroundCompactionEnabled: false,
+  fastWorktreeCheckout: false,
+  deleteOldToolCalls: false,
   twoLineFolderRows: false,
   bindings: {},
 };
 /** Inclusive bounds of the numeric settings, shared by the controls and the host. */
 export const ranges = {
+  workflowSkippedRunsKept: [0, 10000],
   contrast: [50, 200],
   glassOpacity: [40, 100],
   panelAnimations: [0, 400],
   chatFontSize: [11, 24],
   promptFontSize: [11, 24],
-  fontSize: [11, 24],
+  fontSize: [10, 24],
   terminalFontSize: [8, 24],
-  browserZoom: [30, 300],
+  browserZoom: [25, 500],
+  powerActiveSeconds: [5, 86400],
+  powerIdleSeconds: [5, 86400],
+  browserArtifactsAfterDays: [0, 3650],
+  logsAfterDays: [0, 3650],
   providerCheckSeconds: [0, 86400],
   autoSettleDays: [1, 90],
-  worktreeCleanupDays: [0, 365],
-  worktreeCleanupSettledDays: [0, 365],
+  worktreeAfterDays: [0, 3650],
+  worktreeSettledAfterDays: [-1, 3650],
   gitFetchSeconds: [0, 86400],
 } as const;
 export type NumericKey = keyof typeof ranges;
@@ -375,8 +520,33 @@ export type StoredPreferences = Record<Scope, Partial<Preferences>> & {
 export type PreferencePatch = {
   [K in Exclude<keyof Preferences, "customThemes">]?: Preferences[K] | null;
 } & { customThemes?: CustomThemePatch };
+/** Labs switches that follow the server running the work. */
+export const serverLabs = [
+  "threadGroupsEnabled",
+  "guestSharingEnabled",
+  "workflowsEnabled",
+  "workflowSkippedRunsKept",
+  "backgroundCompactionEnabled",
+  "fastWorktreeCheckout",
+  "deleteOldToolCalls",
+] as const satisfies readonly (keyof Preferences)[];
+export type ServerLab = (typeof serverLabs)[number];
+export type LabsPatch = Pick<PreferencePatch, ServerLab>;
+export const worktreeRules = [
+  "worktreeAfterDays",
+  "worktreeSettledAfterDays",
+  "worktreeOnMerge",
+  "worktreeOnDelete",
+  "worktreeUnchanged",
+  "worktreeKeepWhen",
+] as const;
 export const projectKeys = new Set<keyof Preferences>([
+  "agentDevices",
+  "agentBrowser",
+  "providerOverrides",
   "defaultProvider",
+  "defaultAccount",
+  "streaming",
   "defaultAccess",
   "codexModel",
   "claudeModel",
@@ -388,23 +558,30 @@ export const projectKeys = new Set<keyof Preferences>([
   "autoSettleDays",
   "autoSettleKeepPulls",
   "textProvider",
+  "textAccount",
+  "textEffort",
+  "sourceControlModel",
   "codexTextModel",
   "claudeTextModel",
   "generateTitles",
   "suggestPrompts",
   "titleInstructions",
+  "defaultAutoPull",
+  "removeAgentCreditsOnMerge",
+  "pullRequestMergeMethod",
+  "followChangeRequestTemplates",
   "commitStyle",
   "commitInstructions",
   "pullInstructions",
   "guideProvider",
+  "guideAccount",
+  "guideEffort",
   "guideModel",
   "guideInstructions",
   "worktreeFromRemote",
   "worktreeSubmodules",
   "worktreeCleanup",
-  "worktreeCleanupDays",
-  "worktreeCleanupSettledDays",
-  "worktreeCleanupMerged",
+  ...worktreeRules,
   "threadStart",
   "branchNaming",
   "branchInstructions",
@@ -447,6 +624,8 @@ export function resolvePreferences(stored: StoredPreferences, scope: Scope = "pr
   const { policy } = stored;
   const locked = managedValues(policy, true);
   const chosen = { ...managedValues(policy, false), ...stored.device, ...locked };
+  // A separate diff preference wins over the workbench-wide wrap setting.
+  if (chosen.wrapDiff === undefined && chosen.wordWrap !== undefined) chosen.wrapDiff = chosen.wordWrap;
   if (scope === "device") return withinLimits({ ...defaults, ...chosen }, policy);
   const device = { ...defaults, ...stored.shared, ...chosen };
   const bindings = { ...device.bindings, ...stored.project.bindings };
@@ -458,6 +637,16 @@ export const baseline = (policy?: Policy) =>
 
 export function applyPatch(stored: StoredPreferences, scope: Scope, patch: PreferencePatch) {
   const next = { ...stored[scope] };
+  // Custom rules start as a snapshot of this checkout's effective settings.
+  if (scope === "project" && Object.hasOwn(patch, "worktreeCleanup")) {
+    const current = resolvePreferences(stored);
+    for (const key of worktreeRules) {
+      if (patch.worktreeCleanup === "custom") {
+        const from = current.worktreeCleanup === "off" && key !== "worktreeKeepWhen" ? defaults : current;
+        Object.assign(next, { [key]: from[key] });
+      } else delete next[key];
+    }
+  }
   for (const key of Object.keys(patch) as (keyof Preferences)[]) {
     const value = patch[key];
     if (key === "customThemes") next[key] = mergeThemes(next[key] ?? {}, patch[key] ?? {});
@@ -467,22 +656,81 @@ export function applyPatch(stored: StoredPreferences, scope: Scope, patch: Prefe
   return { ...stored, [scope]: next };
 }
 
-export function freshThreadDefaults(previous: Thread, prefs: Preferences) {
-  const last = prefs.defaultProvider === "last";
-  const provider = prefs.defaultProvider === "last" ? previous.provider : prefs.defaultProvider;
-  const account = last ? previous.account : undefined;
+type Availability = {
+  limits: readonly ProviderLimits[];
+  accounts: readonly Pick<AccountEntry, "id" | "provider" | "enabled" | "installed">[];
+  now?: number;
+};
+
+export function automaticAccount(prefs: Preferences, accounts: Availability["accounts"]) {
+  const available = accounts.find((a) => (prefs.providerOverrides[a.id] ?? a.enabled) && a.installed);
+  return available && refOf(available);
+}
+
+// Usage windows can cover a whole account, a single model or a family of models.
+export function exhausted(
+  ref: AccountRef & { model: string },
+  { limits, now = Date.now() }: Availability,
+) {
+  const report = limits.find((item) => accountId(item) === accountId(ref));
+  if (!report || !("windows" in report)) return false;
+  const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const model = slug(ref.model);
+  return report.windows.some(({ label, usedPercent, resetsAt }) => {
+    if (usedPercent < 100 || (resetsAt !== undefined && resetsAt <= now)) return false;
+    const [, scope] = label.split(" · ");
+    if (ref.provider === "antigravity") return !model || (model.startsWith("gemini") ? !scope : !!scope);
+    if (scope) return model.includes(slug(scope));
+    if (ref.provider === "claude" && !/^(Session|Weekly|Monthly)$/i.test(label))
+      return model.includes(slug(label));
+    return true;
+  });
+}
+
+export function freshThreadDefaults(previous: Thread, prefs: Preferences, availability?: Availability) {
+  const automatic = availability && automaticAccount(prefs, availability.accounts);
+  const { provider, account } =
+    prefs.defaultProvider === "last"
+      ? (automatic ?? previous)
+      : { provider: prefs.defaultProvider, account: prefs.defaultAccount || undefined };
   const reuse =
     prefs.reuseModel &&
     previous.provider === provider &&
+    previous.account === account &&
     !prefs.hiddenModels.includes(modelKey({ provider, account }, previous.model));
+  const model = defaultModel(prefs, provider) || (reuse ? previous.model : "");
+  const fallback = prefs.fallbackModel;
+  const tabs = {
+    tabs: prefs.reuseTabs ? previous.tabs : [],
+    active: prefs.reuseTabs ? previous.active : "",
+  };
+  if (
+    fallback &&
+    availability &&
+    exhausted({ provider, account, model }, availability) &&
+    availability.accounts.some(
+      (a) =>
+        a.id === accountId(fallback) &&
+        a.provider === fallback.provider &&
+        (prefs.providerOverrides[a.id] ?? a.enabled) &&
+        a.installed,
+    ) &&
+    !prefs.hiddenModels.includes(modelKey(fallback, fallback.model)) &&
+    !exhausted(fallback, availability)
+  )
+    return {
+      ...tabs,
+      ...fallback,
+      effort: fallback.effort || undefined,
+      access: heldAccess(fallback.provider, prefs.defaultAccess),
+    };
   return {
+    ...tabs,
     provider,
     ...(account && { account }),
     access: heldAccess(provider, prefs.defaultAccess),
-    model: defaultModel(prefs, provider) || (reuse ? previous.model : ""),
+    model,
     effort: prefs.effort || (reuse ? previous.effort : undefined),
     ...(reuse && { speed: previous.speed, ultracode: previous.ultracode }),
-    tabs: prefs.reuseTabs ? previous.tabs : [],
-    active: prefs.reuseTabs ? previous.active : "",
   };
 }

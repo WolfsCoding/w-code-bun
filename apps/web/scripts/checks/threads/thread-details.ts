@@ -158,7 +158,19 @@ try {
   await item("Show thread details").click();
   await card.waitFor();
 
+  const servers = card.getByRole("button", { name: "Servers" });
+  const changes = card.getByRole("button", { name: /^Changes/ });
+  await servers.dragTo(changes);
+  assert((await servers.boundingBox())!.y < (await changes.boundingBox())!.y);
+  await changes.click({ button: "right" });
+  await page.getByRole("menuitemcheckbox", { name: "Servers" }).click();
+  await page.keyboard.press("Escape");
+  await servers.waitFor({ state: "detached" });
+  await changes.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Reset to default" }).click();
+  await servers.waitFor();
   await inLight(page, host.url, async () => {
+    if (await page.locator(".sidebar-shade").isVisible()) await page.keyboard.press("Control+B");
     assert.equal(await card.count(), 0);
     await actions.click();
     await item("Changes " + counts).waitFor();

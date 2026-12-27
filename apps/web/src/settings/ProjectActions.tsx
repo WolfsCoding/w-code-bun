@@ -8,7 +8,7 @@ import { actionGlyphs } from "../projects/ActionButtons";
 import { ActionEditor } from "../projects/ActionEditor";
 import { saveAction } from "../projects/model";
 import { ActionMenu, Palette, type WorkbenchDialog } from "../ui/dialogs";
-import { shortcutText } from "../ui/shortcut";
+import { Keys } from "../ui/Keys";
 import { Group, Row } from "./Controls";
 
 export const actionCount = (actions: readonly ProjectAction[]) =>
@@ -78,7 +78,7 @@ function ActionRow({ action, edit }: { action: ProjectAction; edit: () => void }
         </p>
       </div>
       <div className="pref-control">
-        {shortcut && <span className="pj-shortcut">{shortcutText(shortcut)}</span>}
+        {shortcut && <Keys keys={shortcut} />}
         <button className="pj-edit" aria-label={t("Edit {name}", { name })} onClick={edit}>
           <Settings />
         </button>

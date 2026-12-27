@@ -7,9 +7,8 @@ const names: Record<string, string> = {
   ArrowRight: "→",
 };
 
-/** How the app writes a chord, from `aria-keyshortcuts` or a stored binding: "Ctrl+Shift+E". */
-export const shortcutText = (chord: string) =>
-  chord
-    .split("+")
-    .map((key) => names[key] ?? key)
-    .join("+");
+/** The keys of a chord, from `aria-keyshortcuts` or a stored binding. The last one can be "+". */
+export const chordKeys = (chord: string) => chord.split(/\+(?=.)/).map((key) => names[key] ?? key);
+
+/** How the app writes a chord where only text fits: "Ctrl+Shift+E". */
+export const shortcutText = (chord: string) => chordKeys(chord).join("+");

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
 import { runAgentWith, type AgentEvent } from "@w-code/agents";
-import { refOf, type AccountRef } from "@w-code/agents/accounts";
+import { firstAccount, refOf, type AccountRef } from "@w-code/agents/accounts";
 import { fakeSource, withoutClis } from "@w-code/agents/fixtures/source";
 import { noSecrets } from "../mcp/mcp";
 import { accountStore } from "./accounts";
@@ -72,6 +72,36 @@ async function answer(ref: AccountRef) {
   );
   return events.flatMap((event) => (event.type === "text" ? [event.value] : [])).join("");
 }
+
+test("a private Codex install is shared while sign-in folders stay separate", async () => {
+  for (const name of ["personal", "work"]) {
+    await accounts.save({
+      ...firstAccount("codex"),
+      id: undefined,
+      name,
+      requestedId: name,
+      managedCodex: true,
+    });
+  }
+  const install = (await clis.info("personal")).actions.find((action) => action.kind === "install")!;
+  await clis.start("personal", install.command);
+  let progress = await clis.watch(0);
+  while (progress?.status === "running") progress = await clis.watch(progress.version);
+  expect(progress).toMatchObject({ status: "done" });
+  const personal = await accounts.launch({ provider: "codex", account: "personal" });
+  const work = await accounts.launch({ provider: "codex", account: "work" });
+  expect(personal.command).toEqual(work.command);
+  expect(personal.env?.CODEX_HOME).toBe(join(folder, "accounts", "personal"));
+  expect(work.env?.CODEX_HOME).not.toBe(personal.env?.CODEX_HOME);
+  expect(accounts.managed(accounts.byId("personal"))).toBe(true);
+  expect((await clis.info("work")).actions.some((action) => action.kind === "signIn")).toBe(true);
+  expect(accounts.entries().find((entry) => entry.id === "codex")?.installed).toBe(false);
+});
+
+test("registry agents can use a stable instance ID independent of the registry name", async () => {
+  await registry.add("parrot", "work-parrot");
+  expect(account("parrot").id).toBe("work-parrot");
+});
 
 test("adds an agent from an archive, signs in to it and talks to it", async () => {
   expect((await registry.list()).map(({ id, added }) => [id, added])).toEqual([

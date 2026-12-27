@@ -34,7 +34,7 @@ import type {
   WebhookDelivery,
   WebhookDetails,
 } from "@w-code/tasks";
-import type { DeviceMethods } from "@w-code/devices";
+import type { DeviceMethods, SourceMethods } from "@w-code/devices";
 import type { SkillMethods } from "./skill";
 import type { Policy } from "@w-code/policy";
 import type { UpdateState } from "./update";
@@ -212,6 +212,14 @@ export type TextApi = {
 };
 export type TextApiInput = Omit<TextApiAccess, "label"> & { label?: string };
 /** What the user can clear. Threads, drafts, settings and worktrees are none of these. */
+export type MaintenanceReport = {
+  time: number;
+  bytes: number;
+  removed: number;
+  kept: number;
+  failed: number;
+  entries: { kind: "Browser artifacts" | "Rotated logs" | "Worktrees"; path: string; result: "removed" | "kept" | "failed"; reason?: string; bytes?: number }[];
+};
 export type StoragePart = "usage" | "space" | "log" | "secrets" | "temporary";
 export type Storage = {
   folder: string;
@@ -310,6 +318,7 @@ export type Thread = {
   watching?: import("@w-code/pulls/watch").PullWatch[];
   /** The name of the scheduled task that started this thread. */
   scheduled?: string;
+  scheduledTaskId?: string;
   /** Set when an agent started this thread. A delegate works on a task of its `parent`. */
   agent?: "thread" | "delegate";
   /** Set once another machine has the thread. This one is read-only then. */
@@ -446,6 +455,8 @@ export type BranchAction =
   | { kind: "delete"; ref: string; force?: boolean };
 /** Installed versions, and the GitHub login. Never a token. */
 export type SourceControlStatus = {
+  jj?: string;
+  githubApp?:boolean;
   git?: string;
   gh?: string;
   account?: string;
@@ -538,6 +549,7 @@ export type AgentEvents = {
 export type AgentLink = { thread: string } & ({ pull: PullLink } | { issue: IssueLink });
 /** Device preferences and the overrides of every listed project, by project id. */
 export type PreferenceSnapshot = Pick<StoredPreferences, "device"> & {
+  keybindingsProblem?: string;
   projects: Record<string, StoredPreferences["project"]>;
   /** What the `w.json` of each project suggests. */
   shared?: Record<string, StoredPreferences["shared"]>;
@@ -555,7 +567,22 @@ export type AddedProject = {
 };
 /** What an agent CLI says about itself. `signedIn` is left out when it did not say. */
 export type AgentStatus = { installed: boolean; signedIn?: boolean };
+export type CliCommandState = {
+  installedPath?: string;
+  shadowedBy?: string;
+  onPath: boolean;
+  pathSetup?: string;
+  added?: boolean;
+};
+
+export type TelemetryStatus = {
+  tier: import("@w-code/preferences").Preferences["telemetryTier"];
+  destination?: string;
+  locked: boolean;
+};
+
 export type Info = {
+  cliCommand?: boolean;
   activeTurns?: ActiveTurn[];
   /** The threads whose last turn the last close cut short, and which should now go on. */
   cutShort?: string[];
@@ -587,17 +614,23 @@ export type Info = {
   snapShots?: boolean;
   /** The host has native dialogs. */
   desktop: boolean;
+  connectAvailable?: boolean;
+  canRestartLocal?: boolean;
+  balanceEnvironments?: boolean;
+  agentFeedback?: { destination?: string };
+  telemetry?: { locked: boolean; destination?: string };
   /** The host can put a file on the clipboard. */
   copyFiles?: boolean;
   /** The shell can show a thread in a window of its own. */
   popouts?: boolean;
+  fastWorktreeCheckout?: boolean;
   /**
    * Present when this window can show a custom frontend. `saved` is its remembered address or
    * build folder, and it is not `active` when that was unavailable at the start.
    */
   frontend?: { saved?: string; active: boolean };
   /** The name of the host's computer, and of this device when it is a paired one. */
-  remote?: { host: string; device?: string };
+  remote?: { host: string; device?: string; scopes?: import("@w-code/remote/types").ClientScope[] };
   /** The folder that holds the projects made with New project. */
   newProjectsFolder: string;
   /** The id of the project that holds the threads started without one. Only the built-in workbench has it. */
@@ -677,6 +710,8 @@ export type WorkspaceMethods = IssueMethods & {
   turns: (thread: string) => TurnSummary[];
   turnEvents: (thread: string, turn: string, afterSequence?: number) => TurnEvent[];
   turnChanges: (thread: string, turn: string) => TurnChange[];
+  /** Whether the checkpoint changed at least three files or fifty lines. */
+  largeTurnDiff: (thread: string, turn: string) => boolean;
   /** What each tool call of the turn changed, in order. A running turn has those that finished. */
   turnPatches: (thread: string, turn: string) => StepPatches[];
   previewCheckpoint: (
@@ -862,12 +897,12 @@ export type WorkspaceMethods = IssueMethods & {
    * Creates a GitHub repository for a checkout without an origin, pushes the branch to it and
    * returns its `owner/name`. A name alone is one of the signed-in account's.
    */
-  publishRepository: (name: string, visibility: "private" | "public") => string;
+  publishRepository: (name: string, visibility: "private" | "public", account?:string) => string;
   /** What a pull request from the checked out branch would hold. Changes nothing. */
   pullDraft: (base?: string) => PullDraft;
   /** Pushes the branch and opens a pull request on GitHub. */
   createPull: (pull: NewPull) => PullLink;
-  fetchRemote: () => Repo;
+  fetchRemote: (allowAutoPull?: boolean) => Repo;
   /** Opens a custom frontend for this workspace's project. */
   openFrontend: () => boolean;
 };
@@ -876,12 +911,93 @@ export type WorkspaceMethods = IssueMethods & {
  * or other people, or those that don't.
  */
 export type ToolApproval = { project: string; tool: string; outside: boolean; time: number };
+/** Only the fields the Archive page needs from projects outside the live workbench. */
+export type ArchiveEntry = Pick<Thread,
+  "id" | "project" | "title" | "branch" | "issues" | "pullRequests" | "createdAt" | "updated" | "archivedAt"
+>;
+
+/** Read-only conversations on a paired machine. Only a selected thread includes messages. */
+export type LinkedThread = Pick<Thread, "id" | "title" | "updated"> & {
+  messages?: Pick<Message, "role" | "text">[];
+  running?: boolean;
+};
+
+export type TaskThread = Pick<
+  Thread,
+  | "id"
+  | "title"
+  | "updated"
+  | "project"
+  | "provider"
+  | "account"
+  | "model"
+  | "access"
+  | "effort"
+  | "speed"
+  | "ultracode"
+  | "side"
+  | "archivedAt"
+>;
+export type TaskIndex = {
+  list: TaskList;
+  projects: Pick<Project, "id" | "name" | "root" | "archived" | "pinned">[];
+  threads: TaskThread[];
+  writable: boolean;
+  policy?: Policy;
+  accounts: AccountEntry[];
+};
+export type TaskMethod =
+  | "taskIndex"
+  | "runTask"
+  | "saveTask"
+  | "stopTask"
+  | "removeTask"
+  | "pauseTasks"
+  | "taskWebhook"
+  | "webhookDeliveries"
+  | "webhookDelivery"
+  | "worktreeStart"
+  | "models";
+
+export type DeviceSettingMethod =
+  | keyof SourceMethods
+  | "deviceVersions"
+  | "refreshDevices"
+  | "checkDeviceMachine"
+  | "deviceSettings";
+export type DevicePreferences = Pick<
+  import("@w-code/preferences").Preferences,
+  "devices" | "agentDevices" | "deviceMachines"
+>;
+export type LabsSnapshot = {
+  settings: Pick<import("@w-code/preferences").Preferences, import("@w-code/preferences").ServerLab>;
+  locked: import("@w-code/preferences").ServerLab[];
+  fastCheckout: boolean;
+};
 export type Methods = {
+  labsSettings: (
+    machine?: string | null,
+    patch?: import("@w-code/preferences").LabsPatch,
+  ) => LabsSnapshot;
+  linkedDevice: (machine: string, method: DeviceSettingMethod, args: unknown[]) => unknown;
+  deviceSettings: (
+    patch?: Partial<DevicePreferences>,
+    project?: string,
+    reset?: boolean,
+  ) => {
+    settings: DevicePreferences;
+    state: ReturnType<DeviceMethods["devices"]>;
+    locked: (keyof DevicePreferences)[];
+    projects: { id: string; name: string; agentDevices?: boolean }[];
+    sources: ReturnType<SourceMethods["deviceSources"]>;
+  };
+} & {
   [M in keyof WorkspaceMethods]: (
     workspace: string,
     ...args: Parameters<WorkspaceMethods[M]>
   ) => ReturnType<WorkspaceMethods[M]>;
 } & {
+  linkedThreads: (id?: string | null, machine?: string) => LinkedThread[];
   connect: (
     action: import("@w-code/connect/types").ConnectAction,
   ) => import("@w-code/connect/types").ConnectSnapshot;
@@ -953,6 +1069,7 @@ export type Methods = {
   init: () => Info;
   /** The editors on the host's computer that `openIn` can use. Empty without the desktop app. */
   openTargets: () => OpenTarget[];
+  openKeybindings: () => boolean;
   /** Keeps how a thread's terminals are arranged, for the next load of the page. */
   arrangeTerminals: (thread: string, layout: import("./terminal").TerminalLayout | null) => boolean;
   /** Ends a shell and drops what it printed. False when the host has none with this id. */
@@ -966,8 +1083,13 @@ export type Methods = {
   removeAccount: (id: string) => AccountEntry[];
   /** The agents of the ACP Registry that run on this computer. */
   registryAgents: () => RegistryAgent[];
+  manageAcp: (
+    account: string,
+    project: string | null,
+    action: import("@w-code/agents/acpManagement").AcpAction,
+  ) => import("@w-code/agents/acpManagement").AcpManagement;
   /** Installs an agent of the ACP Registry and adds an account for it. Answers when it is done. */
-  addRegistryAgent: (id: string) => AccountEntry[];
+  addRegistryAgent: (id: string, requestedId?: string) => AccountEntry[];
   /** Asks the account's CLI for its version and sign-in, and lists what can be run for it. */
   cliInfo: (account: string) => CliInfo;
   /** Starts a command that `cliInfo` listed. It must be the exact text the user saw. */
@@ -980,6 +1102,10 @@ export type Methods = {
   /** What other pages of this host changed since this one last asked. */
   sync: () => import("./sync").SyncChanges;
   /** Who may reach this host from other devices. Never answered for one of those. */
+  sharing: (
+    action: import("@w-code/remote/types").AccessAction,
+    machine?: string,
+  ) => import("@w-code/remote/types").AccessReply;
   access: (
     action: import("@w-code/remote/types").AccessAction,
   ) => import("@w-code/remote/types").AccessReply;
@@ -995,6 +1121,15 @@ export type Methods = {
     action: import("@w-code/remote/types").OutsideAction,
   ) => import("@w-code/remote/types").OutsideReply;
   /** This computer's connections to W Code on other ones. Never answered for a paired device. */
+  localEnvironment: (enabled: boolean, wsl?: string) => boolean;
+  sharedProject: (repository: string) => import("@w-code/remote/types").SharedProject | null;
+  balanceProject: (project: string) => { id: string; project: string } | null;
+  sharedPull: (root: string, method: string, args: unknown[]) => unknown;
+  peerLinks: (
+    source: string | null,
+    change?: { id: string; access: import("@w-code/remote/types").Peer["access"] },
+  ) => import("@w-code/remote/types").Peer[];
+  linkedThread: (request: import("@w-code/remote/types").LinkedRequest) => unknown;
   machines: (
     action: import("@w-code/remote/types").MachineAction,
   ) => import("@w-code/remote/types").MachineReply;
@@ -1050,15 +1185,22 @@ export type Methods = {
   removedWorktrees: () => RemovedWorktree[];
   /** Runs the cleanup rules now, or only returns the last result. Null when none ran yet. */
   cleanWorktrees: (run?: boolean) => CleanupReport | null;
-  checkProviders: () => Info["providers"];
+  checkProviders: (refresh?: "manual" | "background") => Info["providers"];
   /** Asks the CLIs the setup page shows whether they are signed in. No model is called. */
   agentStatus: () => Record<TextProvider, AgentStatus>;
   /** Never shows the setup page by itself again. */
   finishSetup: () => boolean;
   /** Null when this copy of the app cannot update itself. */
   updateState: () => UpdateState | null;
-  /** Looks for a release and downloads it. Nothing is installed. */
+  cliCommand: (action: "status" | "install" | "remove" | "addToPath") => CliCommandState;
+  /** Check only. The user can review the offer before downloading it. */
   checkForUpdate: () => UpdateState | null;
+  downloadUpdate: () => UpdateState | null;
+  updateTrack: (
+    track: "stable" | "nightly",
+    confirm: boolean,
+    reviewedVersion?: string,
+  ) => { version: string; downloads?: string };
   /** Restarts the app into the downloaded release. Refused while an agent works. */
   installUpdate: () => boolean;
   /** Every turn's recorded usage, including turns of threads that are no longer listed. */
@@ -1069,6 +1211,18 @@ export type Methods = {
   readSessionLogs: () => LogProgress & { done: boolean };
   /** The saved threads of archived projects, which no other call loads. */
   archivedThreads: () => Thread[];
+  archiveIndex: (machine?: string) => {
+    projects: Project[];
+    threads: ArchiveEntry[];
+    writable: boolean;
+    remotes?: Record<string, import("./project").ProjectRemote>;
+  };
+  editArchivedThread: (
+    project: string,
+    id: string,
+    action: "unarchive" | "delete",
+    machine?: string,
+  ) => boolean;
   /**
    * Asks each installed CLI for the account's limits. No model is called. The answer is kept
    * for a minute unless a fresh one is asked for.
@@ -1094,6 +1248,16 @@ export type Methods = {
   removeTextApi: (id: string) => TextApi[];
   /** The app's own log, processes and versions. Nothing in it is private. */
   diagnostics: () => Diagnostics;
+  telemetrySettings: (
+    machine?: string | null,
+    change?: { from: TelemetryStatus["tier"]; tier: TelemetryStatus["tier"]; destination?: string },
+  ) => TelemetryStatus;
+  telemetrySummary: () => {
+    providers: Record<string, number>;
+    errors: number;
+    seconds: number;
+    failed: number;
+  };
   /** Writes the last answer of `diagnostics` to a text file and shows it. Desktop only. */
   saveDiagnostics: () => boolean;
   /** What the app and its processes used over the last hour, oldest first. */
@@ -1105,6 +1269,22 @@ export type Methods = {
   /** Puts an error of the page in the app's log. */
   pageError: (problem: Problem) => boolean;
   /** What the app's data takes up on this computer. */
+  maintenanceSettings: (patch?: PreferencePatch) => {
+    stored: StoredPreferences;
+    agentFeedback?: Info["agentFeedback"];
+  };
+  linkedMaintenance: (
+    machine: string,
+    method: "maintenanceSettings" | "maintenance" | "diagnostics" | "resourceHistory",
+    args: unknown[],
+  ) => unknown;
+  hostPower: () => import("@w-code/preferences/background").Power;
+  maintenance: (run?: boolean) => {
+    enabled: boolean;
+    report: MaintenanceReport | null;
+    reclaimable: number;
+  };
+  agentReports: () => { time: number; report: string }[];
   storage: () => Storage;
   /** Deletes one part for good and returns what is left. */
   clearStorage: (part: StoragePart) => Storage;
@@ -1113,10 +1293,16 @@ export type Methods = {
   sourceControl: () => SourceControlStatus;
   /** The GitHub servers and accounts that gh is signed in to. */
   githubHosts: () => GitHubHost[];
+  startGithubSignIn: () => { id: string; code: string; interval: number };
+  pollGithubSignIn: (id: string) => number;
+  cancelGithubSignIn: (id: string) => void;
+  githubToken: (host: string, token: string | null) => GitHubHost[];
+  configureGithub: (host: string, enabled: boolean, repository?: string, login?: string) => GitHubHost[];
   /** Picks the account for a server. Null goes back to the one gh itself uses. */
   useGithubAccount: (host: string, login: string | null) => GitHubHost[];
   /** The services besides GitHub the user signed in to. Never a token. */
   forgeAccounts: () => ForgeAccount[];
+  trackerSources: (id: string) => import("@w-code/issues/types").IssueSource[];
   /** Asks the service who the token belongs to, then saves it. Replaces a sign-in for the same address. */
   signInForge: (input: SignIn) => ForgeAccount[];
   signOutForge: (id: string) => ForgeAccount[];
@@ -1153,6 +1339,8 @@ export type Methods = {
   ) => { result: object } | { ask: string };
   readAppResource: (id: string, uri: string) => object;
   tasks: () => TaskList;
+  taskIndex: () => TaskIndex;
+  linkedTask: (machine: string, method: TaskMethod, args: unknown[]) => unknown;
   /**
    * Saves a new scheduled task, or the one with this id. `signingSecret` is what its webhook checks
    * signatures with. Without one the saved secret stays.
@@ -1205,6 +1393,12 @@ export type Methods = {
   deviceAction: DeviceMethods["deviceAction"];
   deviceDetail: DeviceMethods["deviceDetail"];
   testDeviceMachine: DeviceMethods["testDeviceMachine"];
+  checkDeviceMachine: DeviceMethods["checkDeviceMachine"];
+  deviceVersions: DeviceMethods["deviceVersions"];
+  deviceSources: SourceMethods["deviceSources"];
+  saveDeviceSource: SourceMethods["saveDeviceSource"];
+  removeDeviceSource: SourceMethods["removeDeviceSource"];
+  checkDeviceSource: SourceMethods["checkDeviceSource"];
   /** `thread` names the window of that thread. Without it the title is the main window's. */
   windowTitle: (title: string, thread?: string) => boolean;
   /** Puts a count on the app's taskbar button. `picture` is the badge as a PNG in Base64. */

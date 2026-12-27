@@ -23,6 +23,11 @@ await automation("workflow-runs", passed, async (app) => {
       .filter({ hasText: "Step " + number });
 
   await row("Improve project search").waitFor();
+  await page.getByRole("complementary", {name: "Threads"}).waitFor();
+  await page.keyboard.press("Control+,");
+  await page.getByRole("button", {name:"Labs",exact:true}).click();
+  await page.getByRole("switch", {name:"Workflows",exact:true}).click();
+  await page.keyboard.press("Escape");
   await workflowsPage();
   await button("Add workflow").click();
   const { dialog } = app.dialog("Add workflow");

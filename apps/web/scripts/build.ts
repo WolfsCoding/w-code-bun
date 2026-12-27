@@ -42,7 +42,11 @@ await Promise.all([
     outdir,
     format: "esm",
     target: "browser",
-    define: { "process.env.NODE_ENV": JSON.stringify("production") },
+    define: {
+      "process.env.NODE_ENV": JSON.stringify("production"),
+      "process.env.WCB_APP_STORE_URL": JSON.stringify(process.env.WCB_APP_STORE_URL ?? ""),
+      "process.env.WCB_GOOGLE_PLAY_URL": JSON.stringify(process.env.WCB_GOOGLE_PLAY_URL ?? ""),
+    },
     minify: true,
     // Diagrams and math load with the first reply that has one.
     splitting: true,

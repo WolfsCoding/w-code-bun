@@ -55,7 +55,7 @@ export function StartPage({
             {servers.map(({ port, url, title }) => (
               <button key={port} onClick={() => open(url)}>
                 <span className="clip">{title}</span>
-                <kbd>localhost:{port}</kbd>
+                <small>localhost:{port}</small>
               </button>
             ))}
           </div>
@@ -69,7 +69,7 @@ export function StartPage({
               <div className="row" key={url}>
                 <button data-tip={url} onClick={() => open(url)}>
                   <span className="clip">{title}</span>
-                  <kbd className="clip">{siteName(url)}</kbd>
+                  <small className="clip">{siteName(url)}</small>
                 </button>
                 <button
                   data-tip

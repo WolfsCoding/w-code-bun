@@ -13,6 +13,8 @@ import { browserTools } from "./tools";
 import type { BrowserEvent, BrowserRequest, BrowserTab, Marks, MarkStep, ThreadBrowser } from "./types";
 
 const pages: Record<string, string> = {
+  "/record": `<title>Record</title><input autofocus><input type="password">
+    <script>oninput = e => document.title = e.target.type</script>`,
   "/form": `<title>Form</title>
     <label>Name <input id="name"></label><label>Secret <input id="secret" type="password" value="hunter2"></label>
     <select id="size" aria-label="Size"><option>Small</option><option>Large</option></select>
@@ -362,6 +364,60 @@ describe.skipIf(!findChromium())("the built-in browser", () => {
     expect(await find("e")).toEqual([1, 1000]);
     expect(await find("")).toEqual([0, 0]);
     expect((await use("browser_read", {}, context("find"))).text).toContain("nothing selected");
+  });
+
+  test("recording overlays include held input and omit password characters", async () => {
+    const { id: tab } = await open("overlays", "/record");
+    const start = client.events.length;
+    client.send({ type: "record", tab, keys: true, mouse: true, format: "webm" });
+    const press = (key: string, keyCode: number) => {
+      for (const action of ["down", "up"] as const)
+        client.send({
+          type: "input",
+          tab,
+          input: {
+            type: "key",
+            action,
+            key,
+            keyCode,
+            code: key,
+            modifiers: 0,
+            repeat: false,
+          },
+        });
+    };
+    for (const action of ["down", "up"] as const)
+      client.send({
+        type: "input",
+        tab,
+        input: {
+          type: "mouse",
+          action,
+          x: 15,
+          y: 15,
+          button: "left",
+          buttons: action === "down" ? 1 : 0,
+          clicks: 1,
+          modifiers: 0,
+        },
+      });
+    press("a", 65);
+    await client.until(() => client.active("overlays")?.title === "text");
+    press("Tab", 9);
+    press("z", 90);
+    await client.until(() => client.active("overlays")?.title === "password");
+    client.send({ type: "recorded" });
+    await client.until(() => client.threads.overlays.recording);
+    const overlays = client.events
+      .slice(start)
+      .flatMap((event) => (event.type === "recordingInput" ? [event.input] : []));
+    expect(overlays.filter((event) => event.kind === "pointer").map((input) => input.held)).toEqual([
+      true,
+      false,
+    ]);
+    expect(
+      overlays.flatMap((input) => (input.kind === "key" && input.held ? [input.label] : [])),
+    ).toEqual(["a", "Tab"]);
   });
 
   test("a recording is written as it arrives and kept when the window goes", async () => {
@@ -845,6 +901,13 @@ describe.skipIf(!findChromium())("the built-in browser", () => {
     await client.until(() =>
       client.events.some((event) => event.type === "error" && /removed/.test(event.message)),
     );
+    client.send({ type: "clearProfile", profile: work, requestId: "clear" });
+    await client.until(() =>
+      client.events.some(
+        (event) => event.type === "profileResult" && event.requestId === "clear" && !event.error,
+      ),
+    );
+    expect(await visit("Visit 1", work)).toMatchObject({ profile: work });
     client.send({ type: "removeProfile", profile: work });
     await named([]);
     expect(client.threads[thread].tabs.some((tab) => tab.profile === work)).toBeFalse();

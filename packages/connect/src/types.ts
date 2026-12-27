@@ -41,10 +41,11 @@ export type ConnectSnapshot = {
   routes: string[];
   machines: Machine[];
   clients: Client[];
+  requestsMutedUntil?: number;
   activity: number;
 };
 export type ConnectAction =
-  | { type: "snapshot" | "refresh" | "revokeOthers" | "signOut" }
+  | { type: "snapshot" | "refresh" | "refreshAccount" | "muteRequests" | "revokeOthers" | "signOut" }
   | { type: "share"; value: boolean }
   | { type: "rename"; label: string }
   | {

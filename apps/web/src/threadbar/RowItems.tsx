@@ -77,6 +77,7 @@ function Badge<Link extends { title: string }>({
 export function rowItems(
   { thread, project, provider, facts }: Item,
   { openPull, openIssue }: RowLinks,
+  layout: import("@w-code/preferences/rowLayout").RowLayout,
 ): Partial<Record<RowItem, ReactNode>> {
   const { pullRequests = [], issues = [] } = thread;
   const [state, Icon, tone] = pullRequests.length ? pullSignal(pullRequests[0]) : [];
@@ -86,13 +87,13 @@ export function rowItems(
     environment: (
       <>
         <Server aria-label="Local environment" />
-        <span className="clip">Local</span>
+        {!layout.compactEnvironment && <span className="clip">Local</span>}
       </>
     ),
     branch: facts.branch && (
-      <span className="row tb-branch">
+      <span className="row tb-branch" data-tip={layout.compactBranch ? facts.branch : undefined}>
         <GitBranch aria-label="Branch" />
-        <span className="clip">{facts.branch}</span>
+        {!layout.compactBranch && <span className="clip">{facts.branch}</span>}
       </span>
     ),
     terminals: facts.terminals > 0 && (

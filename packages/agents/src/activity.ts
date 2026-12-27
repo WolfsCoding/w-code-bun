@@ -12,6 +12,8 @@ export type ToolStep = {
   id: string;
   name: string;
   detail?: string;
+  /** What the agent says a command is for. */
+  about?: string;
   output?: string;
   /** The host keeps more of the output than `output` holds. */
   more?: true;
@@ -68,6 +70,7 @@ export type CodexItem = {
   aggregatedOutput?: string | null;
   status?: string;
   exitCode?: unknown;
+  server?: string;
   tool?: string;
   query?: string;
   path?: string;
@@ -122,7 +125,11 @@ export function codexStep(item: CodexItem, completed: boolean): ToolStep | undef
       ? item.exitCode
       : undefined;
   const failed = item.status === "failed" || item.status === "declined" || !!exitCode || !!item.error;
-  const name = item.tool ? (codexNames[item.tool] ?? item.tool) : codexNames[item.type];
+  const tool = item.tool && (codexNames[item.tool] ?? item.tool);
+  const name =
+    tool && item.type === "mcpToolCall" && item.server
+      ? `mcp__${item.server}__${tool}`
+      : tool || codexNames[item.type];
   const reports = Object.values(item.agentsStates ?? {}).flatMap((state) => state?.message ?? []);
   return {
     id: item.id,
@@ -160,6 +167,7 @@ export function claudeStep(
   if (block.type === "tool_use" && block.id && block.name) {
     const arg = block.input;
     const path = clip(arg?.file_path ?? arg?.notebook_path);
+    const about = arg?.command ? clip(arg.description)?.trim() : undefined;
     const step: ToolStep = {
       id: block.id,
       name: block.name,
@@ -175,6 +183,7 @@ export function claudeStep(
             arg?.skill ??
             arg?.description,
         ),
+      ...(about ? { about } : {}),
       changes:
         path && ["Write", "Edit", "MultiEdit", "NotebookEdit"].includes(block.name)
           ? [{ path, kind: block.name.toLowerCase() }]

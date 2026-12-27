@@ -93,6 +93,11 @@
     .pr-stats,
     .pr-files,
     .chat-changes,
+    .chat-counts,
+    .chat-proposal,
+    .changes-stat,
+    .we-added,
+    .we-removed,
     .review-comparison
   ) {
   --positive: var(--diff-add);
@@ -122,23 +127,52 @@
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* Panels start animating when they appear, so closing stays instant. */
-.workbench[data-panel-animations]
-  > main
-  > :is(.sidebar-host, .right, .term-panel, .editor-pane, .pulls, .issues-page, .todos-page):not(
-    [hidden]
-  ) {
-  animation: panel-in var(--panel-duration) ease-out;
-}
-.workbench[data-panel-animations] > main > .sidebar-host:not([hidden]) {
-  --panel-from: -16px 0;
-}
-.workbench[data-panel-animations] > main > .term-panel:not([hidden]) {
-  --panel-from: 0 16px;
-}
-@keyframes panel-in {
-  from {
+/* Discrete display transitions keep the closing panel visible until the slide finishes. */
+@media (prefers-reduced-motion: no-preference) {
+  .workbench[data-panel-animations] > main > :is(.sidebar-host, .right, .term-panel) {
+    transition:
+      opacity var(--panel-duration) ease-out,
+      translate var(--panel-duration) ease-out,
+      display var(--panel-duration) allow-discrete;
+  }
+  .workbench[data-panel-animations] > main > .sidebar-host {
+    --panel-from: -16px 0;
+  }
+  .workbench[data-panel-animations] > main > .term-panel {
+    --panel-from: 0 16px;
+  }
+  .workbench[data-panel-animations]
+    > main
+    > :is(.sidebar-host[hidden], .right[data-closed], .term-panel[hidden]) {
     opacity: 0;
     translate: var(--panel-from, 16px 0);
+    pointer-events: none;
   }
+  @starting-style {
+    .workbench[data-panel-animations] > main > :is(.sidebar-host, .right, .term-panel) {
+      opacity: 0;
+      translate: var(--panel-from, 16px 0);
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .workbench .pref-panel-preview :is(span, b) {
+    transition: none;
+  }
+}
+
+/* W Code's base sizes are 14px in messages and 13px in the surrounding chrome. */
+.workbench[data-interface-size] {
+  font-size: calc(var(--interface-size, 14px) * 13 / 14);
+}
+.workbench[data-interface-size]
+  :is(.threadbar, .pref-nav button, .pref-modal .pref-control, .wc-menu, .wc-popover) {
+  font-size: calc(var(--interface-size, 14px) * 13 / 14);
+}
+.workbench[data-interface-size]
+  :is(.agent-chat, .pref-modal, .pref-modal h3, .threadbar .tb-title, .preview-markdown) {
+  font-size: var(--interface-size, 14px);
+}
+.workbench[data-interface-size] .pref-modal h2 {
+  font-size: calc(var(--interface-size, 14px) * 8 / 7);
 }

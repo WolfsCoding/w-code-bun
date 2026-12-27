@@ -22,7 +22,7 @@ const devices = createDevices({
   log: join(profile, "emulator.log"),
   scrcpy: repoPath("dist/scrcpy-server"),
   env: { PATH: "" },
-  reach: (id) => sshMachine(id, studio.ssh),
+  reach: (id, identityFile) => sshMachine(id, studio.ssh, identityFile),
   interval: 100,
 });
 const host = startHost({ root, database, assets: repoPath("dist"), devices, run: async () => {} });
@@ -59,28 +59,38 @@ try {
     await dialog.getByRole("button", { name: "Devices", exact: true }).click();
   };
   await settings();
-  const fresh = dialog.getByRole("group", { name: "New machine" });
-  await dialog.getByRole("button", { name: "Add machine" }).click();
-  await fresh.getByLabel("SSH address").fill("-oProxyCommand=calc");
-  await fresh.getByLabel("SSH address").press("Enter");
-  await dialog.getByText("Type an SSH address, such as").waitFor();
+  const fresh = page.getByRole("dialog", { name: "Add device host" });
+  async function add() {
+    await dialog.getByRole("button", { name: "Add source" }).click();
+    await page.getByRole("menuitem", { name: "Machine over SSH" }).click();
+  }
+  await add();
+  const address = fresh.getByLabel("SSH target");
+  await fresh.getByLabel("Name", { exact: true }).fill("stranger@studio");
+  await address.fill("-oProxyCommand=calc");
+  await fresh.getByText("Type an SSH address, such as").waitFor();
   assert.deepEqual(await studio.logins(), [], "A wrong address never gets to ssh");
-  await fresh.getByLabel("SSH address").fill("stranger@studio");
-  await fresh.getByLabel("SSH address").press("Enter");
-  const stranger = dialog.getByRole("group", { name: "stranger@studio" });
-  await stranger.getByRole("button", { name: "Test connection" }).click();
-  await stranger.getByRole("alert").filter({ hasText: "did not accept your SSH login" }).waitFor();
-  await dialog.getByRole("button", { name: "Add machine" }).click();
-  await fresh.getByLabel("Machine name").fill("Studio");
-  await fresh.getByLabel("Machine name").press("Enter");
+  await address.fill("stranger@studio");
+  await fresh.getByRole("button", { name: "Test connection" }).click();
+  await fresh.getByText("Show error").click();
+  await fresh.getByText("did not accept your SSH login", { exact: false }).waitFor();
+  await fresh.getByRole("button", { name: "Save host" }).click();
+  await add();
+  await fresh.getByLabel("Name", { exact: true }).fill("Studio");
+  await address.fill("ada@studio");
+  await fresh.getByText("SSH options").click();
+  await fresh.getByLabel("Port", { exact: true }).fill("2222");
+  await fresh.getByLabel("Identity file").fill("~/.ssh/id_test");
+  await fresh.getByRole("button", { name: "Test connection" }).click();
+  await fresh.getByText("Connected. It has Android tools and the Android Emulator.").waitFor();
+  await shot("editor");
+  await fresh.getByRole("button", { name: "Save host" }).click();
   const added = dialog.getByRole("group", { name: "Studio", exact: true });
-  await added.getByLabel("SSH address").fill("ada@studio");
-  await added.getByLabel("SSH address").press("Enter");
-  await added.getByRole("button", { name: "Test connection" }).click();
-  await added
-    .getByRole("status")
-    .filter({ hasText: "Connected. It has Android tools and the Android Emulator." })
-    .waitFor();
+  await added.getByRole("button", { name: "Edit" }).click();
+  const editor = page.getByRole("dialog", { name: "Edit device host" });
+  assert.equal(await editor.getByLabel("Port", { exact: true }).inputValue(), "2222");
+  assert.equal(await editor.getByLabel("Identity file").inputValue(), "~/.ssh/id_test");
+  await editor.getByRole("button", { name: "Cancel" }).click();
   await shot("settings");
   await page.setViewportSize({ width: 700, height: 800 });
   await shot("settings-narrow");
@@ -129,7 +139,8 @@ try {
 
   // Removed in Settings, the machine and its emulator are let go.
   await settings();
-  await dialog.getByLabel("Remove Studio").click();
+  await added.getByRole("button", { name: "More" }).click();
+  await page.getByRole("menuitem", { name: "Remove" }).click();
   await page.keyboard.press("Escape");
   await list.waitFor({ state: "detached" });
   await until("The emulator W Code started stops", () => !fake.get("running"));

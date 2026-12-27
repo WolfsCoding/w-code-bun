@@ -94,6 +94,7 @@ await inBrowserPane(
     await closed;
     await pane.getByRole("tab", { name: /Pressed/ }).waitFor();
     await button("Hide browser").click();
+    await float.locator("canvas").waitFor();
     await page.keyboard.press("Control+Shift+j");
     await pane.waitFor();
   },

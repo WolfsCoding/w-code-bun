@@ -3,11 +3,29 @@ import { call } from "../app/api";
 import type { ThreadNews } from "../ui/Notices";
 
 export async function enableAlerts(mode: string) {
+  if (mode.includes("sound") && typeof AudioContext !== "undefined") {
+    try {
+      // Unlock playback while the selection still counts as a user gesture.
+      void (audio ??= new AudioContext()).resume().catch(() => {});
+    } catch {
+      // A system notification can still work without an audio device.
+    }
+  }
   if (!mode.includes("notifications")) return;
   if (typeof Notification === "undefined" || !window.isSecureContext)
-    throw Error("Notifications are unavailable here. Sound only is still available.");
-  if ((await Notification.requestPermission()) !== "granted")
-    throw Error("Allow notifications in browser or system settings, then choose this option again.");
+    throw Error(
+      "Notifications need a supported browser over HTTPS, or the desktop app. Sound only is still available.",
+    );
+  let permission: NotificationPermission;
+  try {
+    permission = await Notification.requestPermission();
+  } catch {
+    throw Error("Notifications are unavailable in this browser. Sound only is still available.");
+  }
+  if (permission !== "granted")
+    throw Error(
+      "Allow notifications in your browser or system settings, then choose this option again. Sound only is still available.",
+    );
 }
 
 let audio: AudioContext | undefined;

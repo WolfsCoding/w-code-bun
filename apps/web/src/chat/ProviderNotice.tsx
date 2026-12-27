@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { CircleAlert } from "@w-code/icons";
 import type { Thread } from "@w-code/contracts";
-import { checkAccounts, findAccount, useAccounts } from "../agents/accounts";
+import { checkAccounts, findAccount, useProjectAccounts } from "../agents/accounts";
 import { readCli, useCliInfo } from "../agents/cliHealth";
 import { cliNeed, failedAt } from "../agents/cliNeed";
 import { CliDialog } from "../settings/CliDialog";
@@ -29,7 +29,7 @@ export function ProviderNotice({
   openSettings?: () => void;
   pickAgent: () => void;
 }) {
-  const accounts = useAccounts();
+  const accounts = useProjectAccounts();
   const account = allowed ? findAccount(accounts, thread) : undefined;
   const failed = failedAt(thread.messages);
   const info = useCliInfo(account, failed);

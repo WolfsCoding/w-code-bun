@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState, type FormEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
 import { EthernetPort, Laptop, Terminal, Trash2, Unplug } from "@w-code/icons";
 import type { LocalServer } from "@w-code/browser/types";
 import type { ConnectSnapshot } from "@w-code/connect/types";
@@ -6,6 +6,7 @@ import type { Machine, MachineAction, MachineReply } from "@w-code/remote/types"
 import { call } from "../app/api";
 import { TextField } from "../ui/TextField";
 import { Row, type Context } from "./Connections";
+import { LinkedThreads } from "./LinkedThreads";
 import { MachinePorts } from "./Ports";
 import "./access.css";
 
@@ -22,7 +23,9 @@ const waits: Partial<Record<MachineAction["type"], string>> = {
   servers: "Looking for dev servers…",
 };
 
-function useMachines(desktop: boolean, tick?: unknown) {
+export function useMachines(desktop: boolean, tick?: unknown, available = true) {
+  const revision = useRef(0);
+  const running = useRef(false);
   const [data, setData] = useState<MachineReply>();
   const [error, setError] = useState("");
   const [wait, setWait] = useState("");
@@ -31,6 +34,9 @@ function useMachines(desktop: boolean, tick?: unknown) {
   /** The last answer of each machine about its dev servers. */
   const [servers, setServers] = useState<Record<string, LocalServer[] | null>>({});
   async function act(action: MachineAction) {
+    if (running.current) return false;
+    running.current = true;
+    revision.current++;
     // A tab only opens during the click. The other machine must not reach back into this page.
     const opens = action.type === "open" || action.type === "ssh" || action.type === "wsl";
     const tab = opens && !desktop ? window.open("about:blank") : null;
@@ -55,19 +61,22 @@ function useMachines(desktop: boolean, tick?: unknown) {
       setError((reason as Error).message);
       return false;
     } finally {
+      running.current = false;
       setWait("");
     }
   }
   useEffect(() => {
+    if (!available || running.current) return;
+    const id = ++revision.current;
     let live = true;
     call("machines", { type: "list" }).then(
-      (reply) => live && setData(reply),
-      (reason) => live && setError((reason as Error).message),
+      (reply) => live && id === revision.current && setData(reply),
+      (reason) => live && id === revision.current && setError((reason as Error).message),
     );
     return () => {
       live = false;
     };
-  }, [tick]);
+  }, [tick, available]);
   const notes = (
     <>
       {wait && (
@@ -92,7 +101,7 @@ function useMachines(desktop: boolean, tick?: unknown) {
       )}
     </>
   );
-  return { data, servers, act, busy: !!wait, notes };
+  return { data, servers, act, busy: !!wait, notes, error, wait, clear: () => setError("") };
 }
 
 /** Other computers whose W Code this one uses. */
@@ -186,6 +195,9 @@ export function Machines({ tick, add }: { tick: ConnectSnapshot; add: () => void
                   </button>
                 </div>
               </div>
+              {!machine.disabled && machine.link && machine.link !== "off" && (
+                <LinkedThreads machine={machine} />
+              )}
               {shown && (
                 <MachinePorts
                   machine={machine}

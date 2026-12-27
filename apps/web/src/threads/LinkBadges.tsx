@@ -1,9 +1,11 @@
 // Follows T3 Code's ThreadPullRequestBadgeControl and ThreadLinkedIssueBadgeControl.
 import { Bug } from "@w-code/icons";
+import { webAddress } from "@w-code/browser/types";
 import type { Thread } from "@w-code/contracts";
 import { issueName, type IssueRef } from "@w-code/issues/types";
 import type { PullRef } from "@w-code/pulls/model";
 import { Glyph } from "../pulls/Controls";
+import { usePreferences } from "../settings/context";
 
 const others = (count: number) => (count > 1 ? " +" + (count - 1) : "");
 
@@ -19,19 +21,33 @@ export function LinkBadges({
   showIssue: (issue: IssueRef) => void;
 }) {
   const [pull] = pulls;
+  const { openPullsInApp } = usePreferences();
   const [issue] = issues;
   return (
     <>
-      {pull && (
-        <button
+      {pull && !openPullsInApp && pulls.length === 1 ? (
+        <a
           className="th-link-badge"
+          href={webAddress(pull.url)}
+          target="_blank"
+          rel="noopener noreferrer"
           aria-label={`Pull request #${pull.number}: ${pull.title}`}
           data-tip
-          onClick={() => showPulls(pulls.length > 1 ? null : pull)}
         >
           <Glyph item={pull} />#{pull.number}
-          {others(pulls.length)}
-        </button>
+        </a>
+      ) : (
+        pull && (
+          <button
+            className="th-link-badge"
+            aria-label={`Pull request #${pull.number}: ${pull.title}`}
+            data-tip
+            onClick={() => showPulls(pulls.length > 1 ? null : pull)}
+          >
+            <Glyph item={pull} />#{pull.number}
+            {others(pulls.length)}
+          </button>
+        )
       )}
       {issue && (
         <button

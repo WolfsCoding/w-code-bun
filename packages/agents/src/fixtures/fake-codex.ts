@@ -117,6 +117,17 @@ export async function fakeCodex(mode: string, args: string[], lines: Lines) {
       say("First second");
       return end();
     }
+    if (mode === "command-review") {
+      // Codex can request a review even with sandbox approvals disabled.
+      const { decision } = await ask("item/commandExecution/requestApproval", {
+        itemId: "cleanup",
+        kind: "command",
+        command: "Remove-Item -LiteralPath test-build -Recurse -Force",
+        ...JSON.parse(prompt),
+      });
+      say(decision);
+      return end();
+    }
     if (mode === "messages") {
       for (const phase of ["commentary", "final_answer"])
         item({ type: "agentMessage", id: phase, phase, text: phase });
