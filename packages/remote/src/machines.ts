@@ -1,4 +1,7 @@
 import { Context, Effect, Exit, Fiber, FiberSet, Layer, Scope } from "effect";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { environments, sameRoute, sshAliases } from "./environments";
 import type { Database } from "bun:sqlite";
 import type { SecretStore } from "@w-code/connect/secrets";
 import type { Exec } from "./network";
@@ -18,7 +21,15 @@ import {
 import { PortForwards } from "./ports";
 import { attempt, cleanName, RemoteError, waitFor, type Refused } from "./store";
 import type { LocalServer } from "@w-code/browser/types";
-import type { HostDescriptor, Machine, MachineAction, MachineReply, PairReply } from "./types";
+import type {
+  HostDescriptor,
+  Machine,
+  MachineAction,
+  MachineReply,
+  PairReply,
+  Route,
+  ClientScope,
+} from "./types";
 import { readRelayLink, relayForwardEffect } from "./viaRelay";
 
 type Row = Omit<Machine, "connected">;
@@ -34,8 +45,8 @@ export type MachineDeps = {
   /** Shows a machine in a window of its own. Without it the page opens the address itself. */
   open?: (url: string, title: string) => void;
 };
-type Way = { address: string; held?: Held };
-type Opening = { id?: string; cancelled: boolean };
+type Way = { address: string; route: Route; held?: Held };
+type Opening = { route: Route; expected?: string; id?: string; cancelled: boolean };
 type Connection = { id: string; address: string };
 
 function freePort() {
@@ -76,6 +87,29 @@ const makeMachines = Effect.fn("MachineDirectory.make")(function* (db: Database,
   const rows = db.query<Row, []>("SELECT id,label,kind,target FROM remoteMachines ORDER BY rowid");
   const save = db.query("INSERT OR REPLACE INTO remoteMachines VALUES(?,?,?,?)");
   const drop = db.query("DELETE FROM remoteMachines WHERE id=?");
+  const settings = environments(db);
+  const direct = new Map<string, Route>();
+  const permissions = new Map<string, ClientScope[] | undefined>();
+  const problems = new Map<string, string>();
+  const checking = new Set<string>();
+  const listed = () =>
+    rows
+      .all()
+      .map((row) => {
+        const prefs = settings.get(row.id);
+        return {
+          ...row,
+          ...prefs,
+          label: prefs.alias ?? row.label,
+          routes: settings.getRoutes(row),
+          scopes: permissions.get(row.id),
+          problem: problems.get(row.id),
+          checking: checking.has(row.id),
+          activeRoute: ways.get(row.id)?.route ?? direct.get(row.id),
+          connected: ways.has(row.id) || direct.has(row.id),
+        };
+      })
+      .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned));
   const ways = new Map<string, Way>();
   const opening = new Map<
     string,
@@ -92,6 +126,7 @@ const makeMachines = Effect.fn("MachineDirectory.make")(function* (db: Database,
   function disconnect(id: string) {
     const way = ways.get(id);
     ways.delete(id);
+    direct.delete(id);
     way?.held?.stop();
   }
   const cancelOpening = Effect.fn("MachineDirectory.cancelOpening")(function* (id: string) {
@@ -111,7 +146,7 @@ const makeMachines = Effect.fn("MachineDirectory.make")(function* (db: Database,
       if (Exit.isFailure(exit) || closed || attempt.cancelled) return held.stop();
       const { id, address } = exit.value;
       disconnect(id);
-      ways.set(id, { address, held });
+      ways.set(id, { address, held, route: attempt.route });
     });
   /** Swaps a code for a session, which the other host lists under this computer's name. */
   const pair = Effect.fn("MachineDirectory.pair")(function* (
@@ -131,14 +166,43 @@ const makeMachines = Effect.fn("MachineDirectory.make")(function* (db: Database,
       return yield* Effect.fail(
         problemOf((yield* waitFor(() => response.text())) || "That machine refused the code."),
       );
-    const { token } = (yield* waitFor(() => response.json())) as PairReply;
+    const { token, device } = (yield* waitFor(() => response.json())) as PairReply;
+    if (typeof token !== "string" || !token)
+      return yield* Effect.fail(problemOf("Missing pairing session."));
+    const previous = rows.all().find((row) => row.id === host.id);
+    // Retire the superseded session through a previously saved address only.
+    const oldToken = previous && (yield* waitFor(() => deps.secrets(host.id).get()));
+    permissions.set(host.id, device?.scopes);
+    problems.delete(host.id);
     // Forget waits for this local commit before deleting the credential and row.
     yield* Effect.uninterruptible(
       Effect.gen(function* () {
         yield* waitFor(() => deps.secrets(host.id).set(token));
-        yield* attempt(() => save.run(host.id, host.label, kind, target));
+        yield* attempt(
+          db.transaction(() => {
+            const existing = rows.all().find((row) => row.id === host.id);
+            const routes = existing ? settings.getRoutes(existing) : [];
+            save.run(host.id, host.label, kind, target);
+            if (!routes.some((route) => sameRoute(route, { kind, target })))
+              routes.push({ kind, target });
+            settings.setRoutes(host.id, routes);
+            settings.save(host.id, { disabled: false });
+          }),
+        );
       }),
     );
+    if (previous && oldToken && oldToken !== token) {
+      const verified = previous.kind === "direct" ? previous.target : ways.get(host.id)?.address;
+      if (verified)
+        yield* Effect.gen(function* () {
+          if ((yield* describe(verified)).id !== host.id) return;
+          yield* send(
+            verified + "/sign-out",
+            { method: "POST", redirect: "error", headers: { authorization: "Bearer " + oldToken } },
+            5000,
+          );
+        }).pipe(Effect.ignore);
+    }
   }, Effect.scoped);
   /** Whether the machine still takes the saved session. */
   const accepted = Effect.fn("MachineDirectory.accepted")(function* (address: string, id: string) {
@@ -149,7 +213,10 @@ const makeMachines = Effect.fn("MachineDirectory.make")(function* (db: Database,
       redirect: "error",
       headers: { authorization: "Bearer " + token },
     });
-    return response.ok;
+    if (!response.ok) return false;
+    const { device } = yield* waitFor(() => response.json() as Promise<Omit<PairReply, "token">>);
+    permissions.set(id, device?.scopes);
+    return true;
   }, Effect.scoped);
 
   const connectDirect = Effect.fn("MachineDirectory.direct")(function* (
@@ -158,6 +225,8 @@ const makeMachines = Effect.fn("MachineDirectory.make")(function* (db: Database,
     code?: string,
   ) {
     const host = yield* describe(target).pipe(Effect.mapError(unreachable));
+    if (code && pending.expected && host.id !== pending.expected)
+      return yield* Effect.fail(problemOf("This address belongs to a different environment."));
     if (code) {
       pending.id = host.id;
       yield* pair(target, code, host, "direct", target);
@@ -191,7 +260,10 @@ const makeMachines = Effect.fn("MachineDirectory.make")(function* (db: Database,
               problemOf("Could not reach that machine through the relay. Check that W Code runs there."),
             ),
           );
-          if (!code && pending.id && host.id !== pending.id)
+          if (
+            (pending.expected && host.id !== pending.expected) ||
+            (!code && pending.id && host.id !== pending.id)
+          )
             return yield* Effect.fail(problemOf("Another W Code answers there now. Pair again."));
           pending.id = host.id;
           if (code) yield* pair(address, code, host, "relay", target);
@@ -222,11 +294,15 @@ const makeMachines = Effect.fn("MachineDirectory.make")(function* (db: Database,
   ) {
     const { shell, problem } = shellOf(kind, target);
     const runtime = yield* waitFor(deps.runtime);
-    const known = rows.all().find((row) => row.kind === kind && row.target === target);
+    const known = rows
+      .all()
+      .find((row) => settings.getRoutes(row).some((route) => sameRoute(route, { kind, target })));
     const session = known && (yield* waitFor(() => deps.secrets(known.id).get()));
     const port = kind === "wsl" ? freePort() : undefined;
     let there = yield* startThereEffect(shell, runtime, { pair: !session, port, problem });
     if (there.id === own.id) return yield* Effect.fail(problemOf("That is this computer."));
+    if (pending.expected && there.id !== pending.expected)
+      return yield* Effect.fail(problemOf("This host belongs to a different environment."));
     pending.id = there.id;
     const old = ways.get(there.id);
     if (old) disconnect(there.id);
@@ -269,26 +345,46 @@ const makeMachines = Effect.fn("MachineDirectory.make")(function* (db: Database,
   });
   const connect = Effect.fn("MachineDirectory.connect")(function* (
     row: Pick<Row, "kind" | "target"> & { id?: string },
-    options: { code?: string; signOut?: boolean } = {},
+    options: { code?: string; expected?: string; signOut?: boolean } = {},
   ) {
     if (closed) return yield* Effect.fail(problemOf("W Code is closing."));
-    const id = row.id ?? rows.all().find((it) => it.kind === row.kind && it.target === row.target)?.id;
+    const id =
+      row.id ??
+      options.expected ??
+      rows.all().find((it) => settings.getRoutes(it).some((route) => sameRoute(route, row)))?.id;
     if (id && forgetting.has(id) && !options.signOut)
       return yield* Effect.fail(problemOf("This machine is being removed."));
     const way = row.id && ways.get(row.id);
     if (way) return { id: row.id!, address: way.address };
     // Pairing spends a code and cannot share an ordinary reconnect.
-    const key = options.code ? crypto.randomUUID() : row.kind + " " + row.target;
+    const key =
+      options.code || options.expected
+        ? crypto.randomUUID()
+        : JSON.stringify([id, row.kind, row.target]);
     const pending = opening.get(key);
     if (pending) return yield* Fiber.join(pending.fiber);
-    const current: Opening = { id, cancelled: false };
+    const current: Opening = {
+      id,
+      route: { kind: row.kind, target: row.target },
+      expected: options.expected ?? row.id,
+      cancelled: false,
+    };
     const open =
       row.kind === "direct"
         ? connectDirect(row.target, current, options.code)
         : row.kind === "relay"
           ? connectRelayed(row.target, current, options.code)
           : connectThrough(row.kind, row.target, current);
-    const fiber = yield* Effect.forkIn(open, lifetime);
+    const fiber = yield* Effect.forkIn(
+      open.pipe(
+        Effect.tap(({ id }) =>
+          Effect.sync(() => {
+            if (row.kind === "direct" && !current.cancelled) direct.set(id, current.route);
+          }),
+        ),
+      ),
+      lifetime,
+    );
     opening.set(key, { requestedId: id, attempt: current, fiber });
     fiber.addObserver(() => {
       if (opening.get(key)?.fiber === fiber) opening.delete(key);
@@ -296,8 +392,53 @@ const makeMachines = Effect.fn("MachineDirectory.make")(function* (db: Database,
     return yield* Fiber.join(fiber);
   });
 
+  const reconnect = Effect.fn("MachineDirectory.reconnect")(function* (id: string) {
+    const row = yield* attempt(() => find(id));
+    if (settings.get(id).disabled)
+      return yield* Effect.fail(problemOf("Enable this environment first."));
+    let failure: RemoteError | Refused = unreachable();
+    for (const route of settings.getRoutes(row)) {
+      const result = yield* Effect.result(connect({ ...route, id }));
+      if (result._tag === "Success") {
+        problems.delete(id);
+        return result.success;
+      }
+      failure = result.failure;
+    }
+    direct.delete(id);
+    problems.set(id, failure.message);
+    return yield* Effect.fail(failure);
+  });
+  // Probe saved environments without blocking desktop launch. A disconnected tunnel stays
+  // closed until the user asks for it. Direct addresses have no process to signal a failure.
+  if (deps.open)
+    yield* Effect.forkScoped(
+      Effect.gen(function* () {
+        let first = true;
+        while (!closed) {
+          const ids = listed().filter(
+            (m) => !m.disabled && (first || direct.has(m.id) || problems.has(m.id)),
+          );
+          yield* Effect.forEach(
+            ids,
+            (m) =>
+              Effect.gen(function* () {
+                if (closed || forgetting.has(m.id) || !rows.all().some((row) => row.id === m.id)) return;
+                checking.add(m.id);
+                yield* reconnect(m.id).pipe(
+                  Effect.ignore,
+                  Effect.ensuring(Effect.sync(() => checking.delete(m.id))),
+                );
+              }),
+            { concurrency: 4 },
+          );
+          first = false;
+          yield* Effect.sleep("30 seconds");
+        }
+      }),
+    );
   const wayTo = Effect.fn("MachineDirectory.wayTo")(function* (id: string) {
-    const { address } = yield* connect(yield* attempt(() => find(id)));
+    const { address } = yield* reconnect(id);
     const token = yield* waitFor(() => deps.secrets(id).get());
     if (!token) return yield* Effect.fail(problemOf("Pair with that machine again."));
     return { address, token };
@@ -312,7 +453,7 @@ const makeMachines = Effect.fn("MachineDirectory.make")(function* (db: Database,
         headers: { authorization: "Bearer " + token },
         body: JSON.stringify(args),
       },
-      300_000,
+      method === "sharing" ? 10_000 : 300_000,
     ).pipe(Effect.mapError(() => problemOf("The connection to that machine ended. Try again.")));
     if (response.ok) return yield* waitFor(() => response.json() as Promise<unknown>);
     const problem = yield* waitFor(() => response.text());
@@ -336,20 +477,72 @@ const makeMachines = Effect.fn("MachineDirectory.make")(function* (db: Database,
   );
 
   return {
+    listed,
+    preferences: settings.get,
     machines: Effect.fn("MachineDirectory.request")(function* (action: MachineAction) {
       let url: string | undefined;
+      let hosts: string[] | undefined;
       let show: { id: string; address: string } | undefined;
       let servers: LocalServer[] | null | undefined;
       switch (action?.type) {
         case "list":
           break;
+        case "hosts":
+          hosts = sshAliases(
+            yield* waitFor(() =>
+              Bun.file(join(homedir(), ".ssh", "config"))
+                .text()
+                .catch(() => ""),
+            ),
+          );
+          break;
+        case "balance":
+          yield* attempt(() => settings.save("", { balance: action.enabled }));
+          break;
+        case "settings": {
+          const { id, patch } = action;
+          if (id) yield* attempt(() => find(id));
+          yield* attempt(() => settings.save(id, patch));
+          if (patch.disabled) {
+            problems.delete(id);
+            yield* cancelOpening(id);
+            yield* forwards.end(id);
+            disconnect(id);
+          }
+          break;
+        }
+        case "check":
+          if (ways.has(action.id)) {
+            yield* forwards.end(action.id);
+            disconnect(action.id);
+          }
+          yield* reconnect(action.id);
+          break;
+        case "route": {
+          const { id, to, route } = action;
+          const row = yield* attempt(() => find(id));
+          const routes = settings.getRoutes(row);
+          const from = routes.findIndex((item) => sameRoute(item, route));
+          if (from < 0 || (to !== null && (!Number.isInteger(to) || to < 0 || to >= routes.length)))
+            return yield* Effect.fail(problemOf("The routes changed. Try again."));
+          const [moved] = routes.splice(from, 1);
+          if (to !== null) routes.splice(to, 0, moved);
+          yield* attempt(() => settings.setRoutes(id, routes));
+          if (to === null && sameRoute(ways.get(id)?.route ?? direct.get(id) ?? row, route)) {
+            yield* forwards.end(id);
+            disconnect(id);
+          }
+          break;
+        }
         case "add": {
+          if (action.expected) yield* attempt(() => find(action.expected!));
           const relayed = yield* attempt(() => readRelayLink(action.link));
           if (relayed) {
-            yield* connect(
+            const paired = yield* connect(
               { kind: "relay", target: relayed.relay + "#" + relayed.host },
-              { code: relayed.code },
+              { code: relayed.code, expected: action.expected },
             );
+            if (action.access) yield* attempt(() => settings.save(paired.id, { link: action.access }));
             break;
           }
           let link: URL;
@@ -365,22 +558,33 @@ const makeMachines = Effect.fn("MachineDirectory.make")(function* (db: Database,
             return yield* Effect.fail(
               problemOf("Paste the whole pairing link, from http:// to the end of the code."),
             );
-          yield* connect({ kind: "direct", target: link.origin }, { code });
+          const paired = yield* connect(
+            { kind: "direct", target: link.origin },
+            { code, expected: action.expected },
+          );
+          if (action.access) yield* attempt(() => settings.save(paired.id, { link: action.access }));
           break;
         }
         case "ssh":
           yield* attempt(() => sshTarget(action.target));
-          show = yield* connect({ kind: "ssh", target: action.target.trim() });
+          if (action.expected) yield* attempt(() => find(action.expected!));
+          show = yield* connect(
+            { kind: "ssh", target: action.target.trim() },
+            { expected: action.expected },
+          );
+          if (action.expected) show = undefined;
           break;
         case "wsl":
           if (!(yield* waitFor(() => wslDistros(run))).includes(action.distro))
             return yield* Effect.fail(problemOf("No such WSL distribution."));
           show = yield* connect({ kind: "wsl", target: action.distro });
           break;
+        case "draft":
         case "open":
-          show = yield* connect(yield* attempt(() => find(action.id)));
+          show = yield* reconnect(action.id);
           break;
         case "disconnect":
+          problems.delete(action.id);
           yield* cancelOpening(action.id);
           yield* forwards.end(action.id);
           disconnect(action.id);
@@ -419,7 +623,10 @@ const makeMachines = Effect.fn("MachineDirectory.make")(function* (db: Database,
             // Best effort: a machine that is off keeps this computer in its list until it expires.
             const address =
               row.kind === "direct"
-                ? row.target
+                ? yield* describe(row.target).pipe(
+                    Effect.map((host) => (host.id === row.id ? row.target : undefined)),
+                    Effect.catch(() => Effect.succeed(undefined)),
+                  )
                 : row.kind === "relay" && !cancelled
                   ? yield* connect(row, { signOut: true }).pipe(
                       Effect.map((way) => way.address),
@@ -431,6 +638,7 @@ const makeMachines = Effect.fn("MachineDirectory.make")(function* (db: Database,
                 address + "/sign-out",
                 {
                   method: "POST",
+                  redirect: "error",
                   headers: { authorization: "Bearer " + token },
                 },
                 5000,
@@ -438,6 +646,9 @@ const makeMachines = Effect.fn("MachineDirectory.make")(function* (db: Database,
             yield* forwards.end(row.id);
             yield* waitFor(() => secret.delete());
             drop.run(row.id);
+            settings.remove(row.id);
+            permissions.delete(row.id);
+            problems.delete(row.id);
             disconnect(row.id);
           }).pipe(
             Effect.ensuring(
@@ -453,14 +664,23 @@ const makeMachines = Effect.fn("MachineDirectory.make")(function* (db: Database,
       }
       if (show) {
         const token = yield* waitFor(() => deps.secrets(show!.id).get());
-        url = show.address + "/#" + token;
+        url =
+          show.address +
+          (action.type === "draft" ? "/?draftProject=" + encodeURIComponent(action.project) : "/") +
+          "#" +
+          token;
         if (deps.open) {
           deps.open(url, find(show.id).label + " · W Code Bun");
           url = undefined;
         }
       }
       return {
-        machines: rows.all().map((row) => ({ ...row, connected: ways.has(row.id) })),
+        machines: listed(),
+        localId: own.id,
+        localLabel: own.label(),
+        local: settings.get(""),
+        balance: !!settings.get("").balance,
+        hosts,
         distros: yield* waitFor(() => wslDistros(run)),
         forwards: forwards.list(),
         ...(servers !== undefined ? { servers } : {}),
@@ -493,7 +713,7 @@ export function machineStore(db: Database, deps: MachineDeps) {
     label: service.label,
     ask: (id: string, method: string, args: unknown[]) => run(service.ask(id, method, args)),
     close: () => {
-      void Effect.runPromise(Scope.close(scope, Exit.void));
+      return Effect.runPromise(Scope.close(scope, Exit.void));
     },
   };
 }
