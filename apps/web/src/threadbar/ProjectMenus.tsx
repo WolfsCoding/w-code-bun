@@ -1,14 +1,16 @@
 // The project filter follows T3 Code's SidebarProjectScopeMenu, the picker its "New thread in..."
 // palette view, and the button its SidebarThreadHeader.
 import { useId, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
-import { flushSync } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import {
   ArrowDown,
+  ArrowLeft,
   ArrowUp,
   Check,
   ChevronDown,
   Folder,
   FolderPlus,
+  MessageSquare,
   Pin,
   PinOff,
   Search,
@@ -16,14 +18,22 @@ import {
   SquarePen,
 } from "@w-code/icons";
 import type { Project } from "@w-code/contracts";
-import { Popover } from "../ui/popover";
+import { Modal, Popover } from "../ui/dialogs";
+import { useOptionScroll } from "../ui/useOptionScroll";
 import { keepOrder } from "../projects/model";
 import type { ProjectGroup } from "../projects/order";
 import { ProjectIcon } from "../projects/ProjectIcon";
 import { Keys } from "../ui/Keys";
 import type { ProjectActions } from "../app/workspace";
-import { ariaKey, commandOf } from "@w-code/preferences/keys";
-import { jumpIndex, matchProjects, newThreadProject, pickerProjects, toggleScope } from "./model";
+import { ariaKey, commandOf, shownKey } from "@w-code/preferences/keys";
+import {
+  jumpIndex,
+  matchProjects,
+  newThreadNoProjectIndex,
+  newThreadProject,
+  pickerProjects,
+  toggleScope,
+} from "./model";
 
 const PAGE = 8;
 const ADD = "add-project";
@@ -48,18 +58,9 @@ function RowAction({ run, ...rest }: { run: () => void } & ComponentProps<"butto
   );
 }
 
-// Focus stays in the search field, which names the highlighted row with aria-activedescendant.
-export function Picker(props: {
+type Choices = {
   projects: ProjectActions;
-  anchor: HTMLElement;
-  align?: "center";
-  label: string;
-  className?: string;
-  heading?: string;
-  footer?: ReactNode;
   multiple?: boolean;
-  /** Ctrl+1 to Ctrl+9 pick a row by its place. */
-  jumps?: boolean;
   /** Settings are open already, so the rows do not lead there. */
   inSettings?: boolean;
   rows: (query: string) => Row[];
@@ -68,13 +69,35 @@ export function Picker(props: {
   /** `add` keeps the rows that are selected already, where the picker takes several. */
   pick: (id: string, add: boolean) => void;
   close: () => void;
-}) {
+};
+
+export function Picker(
+  props: Choices & { anchor: HTMLElement; align?: "center"; label: string; className?: string },
+) {
+  return (
+    <Popover
+      anchor={props.anchor}
+      align={props.align ?? "start"}
+      label={props.label}
+      className={"tb-picker " + (props.className ?? "")}
+      onClose={props.close}
+    >
+      <ProjectChoices {...props} />
+    </Popover>
+  );
+}
+
+// Both surfaces keep focus in the search field and name the highlighted row with aria-activedescendant.
+function ProjectChoices(props: Choices & { back?: () => void }) {
+  const SearchRow = props.back ? "div" : "label";
   const id = useId();
   const [query, setQuery] = useState("");
   const [active, move] = useState(props.start);
   // A pin moves its row the next time the popup opens, not under the pointer.
   const [order] = useState(() => props.rows("").map((row) => row.id));
   const rows = keepOrder(props.rows(query), order);
+  // T3 numbers only visible project rows. "No project" keeps its own shortcut.
+  const jumps = props.back ? rows.filter((row) => row.project).slice(0, 9) : [];
   const togglePin = ({ id, pinned }: Project) => props.projects.update(id, { pinned: !pinned });
   function openSettings(project: Project) {
     if (props.inSettings) return;
@@ -85,135 +108,147 @@ export function Picker(props: {
     0,
     rows.findIndex((row) => row.id === active),
   );
-  useLayoutEffect(() => {
-    document.getElementById(id + index)?.scrollIntoView({ block: "nearest" });
-  }, [id, index]);
+  const hover = useOptionScroll(rows.length ? id + index : undefined, move, query);
   return (
-    <Popover
-      anchor={props.anchor}
-      align={props.align ?? "start"}
-      label={props.label}
-      className={"tb-picker " + (props.className ?? "")}
-      onClose={props.close}
+    <div
+      className="tb-pick-body"
+      onContextMenu={(e) => {
+        e.stopPropagation();
+        if (!(e.target instanceof HTMLInputElement)) e.preventDefault();
+      }}
     >
-      <div
-        className="tb-pick-body"
-        onContextMenu={(e) => {
-          e.stopPropagation();
-          if (!(e.target instanceof HTMLInputElement)) e.preventDefault();
-        }}
-      >
-        <label className="tb-pick-search">
+      <SearchRow className={props.back ? "wc-command-input" : "tb-pick-search"}>
+        {props.back ? (
+          <button type="button" aria-label="Back" onClick={props.back}>
+            <ArrowLeft />
+          </button>
+        ) : (
           <Search />
-          <input
-            type="text"
-            role="combobox"
-            aria-label="Search projects"
-            aria-autocomplete="list"
-            aria-expanded
-            aria-controls={id}
-            aria-activedescendant={rows.length ? id + index : undefined}
-            placeholder="Search projects..."
-            autoComplete="off"
-            spellCheck={false}
-            value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              move(undefined);
-            }}
-            onKeyDown={(e) => {
-              if (e.nativeEvent.isComposing) return;
-              const project = rows[index]?.project;
-              if (project && commandOf(e) === "pinThread") {
-                e.preventDefault();
-                if (!e.repeat) togglePin(project);
-                return;
-              }
-              if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
-                e.preventDefault();
-                if (project) openSettings(project);
-                return;
-              }
-              const jump = props.jumps ? jumpIndex(e) : undefined;
-              if (jump !== undefined) {
-                e.preventDefault();
-                e.stopPropagation();
-                if (rows[jump]) props.pick(rows[jump].id, false);
-                return;
-              }
-              if (e.ctrlKey || e.metaKey || e.altKey) return;
-              const last = rows.length - 1;
-              const steps: Record<string, number | undefined> = {
-                ArrowDown: index >= last ? 0 : index + 1,
-                ArrowUp: index <= 0 ? last : index - 1,
-                PageDown: Math.min(last, index + PAGE),
-                PageUp: Math.max(0, index - PAGE),
-              };
-              const next = steps[e.key];
-              if (next !== undefined) move(rows[next]?.id);
-              else if (e.key === "Enter" && rows[index]) props.pick(rows[index].id, e.shiftKey);
-              else return;
+        )}
+        <input
+          type="text"
+          role="combobox"
+          aria-label="Search projects"
+          aria-autocomplete="list"
+          aria-expanded
+          aria-controls={id}
+          aria-activedescendant={rows.length ? id + index : undefined}
+          data-initial-focus={!!props.back || undefined}
+          placeholder={props.back ? "Search..." : "Search projects..."}
+          autoComplete="off"
+          spellCheck={false}
+          value={query}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            move(undefined);
+          }}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
+            if (props.back && e.key === "Backspace" && !query) {
               e.preventDefault();
-            }}
-          />
-        </label>
-        {!rows.length && <p className="tb-pick-empty">No matching projects.</p>}
-        <div
-          id={id}
-          role="listbox"
-          aria-label="Projects"
-          aria-multiselectable={props.multiple}
-          className="tb-pick-list scroll"
-          hidden={!rows.length}
-        >
-          {props.heading && (
-            <div role="presentation" className="tb-pick-heading">
-              {props.heading}
-            </div>
-          )}
-          {rows.map((row, i) => (
-            <div
-              key={row.id}
-              id={id + i}
-              role="option"
-              aria-selected={!!row.selected}
-              data-active={i === index || undefined}
-              onPointerMove={() => i !== index && move(row.id)}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={(e) => props.pick(row.id, e.shiftKey)}
-              onContextMenu={() => row.project && openSettings(row.project)}
-            >
-              {row.content}
-              {props.jumps && i < 9 && <Keys keys={`Ctrl+${i + 1}`} />}
-              {row.project && (
-                <>
-                  {!props.inSettings && (
-                    <RowAction
-                      data-tip={"Project settings for " + row.project.name}
-                      aria-keyshortcuts="Shift+F10"
-                      run={() => openSettings(row.project!)}
-                    >
-                      <Settings />
-                    </RowAction>
-                  )}
+              if (!e.repeat) props.back();
+              return;
+            }
+            const command = commandOf(e);
+            if (props.back && command === "newThreadWithoutProject") {
+              const scratch = rows.find((row) => row.id === props.projects.scratch);
+              if (scratch && !e.repeat) props.pick(scratch.id, false);
+              e.preventDefault();
+              return;
+            }
+            const project = rows[index]?.project;
+            if (project && command === "pinThread") {
+              e.preventDefault();
+              if (!e.repeat) togglePin(project);
+              return;
+            }
+            if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+              e.preventDefault();
+              if (project) openSettings(project);
+              return;
+            }
+            const jump = props.back ? jumpIndex(e) : undefined;
+            if (jump !== undefined) {
+              e.preventDefault();
+              e.stopPropagation();
+              if (jumps[jump] && !e.repeat) props.pick(jumps[jump].id, false);
+              return;
+            }
+            if (e.ctrlKey || e.metaKey || e.altKey) return;
+            const last = rows.length - 1;
+            const steps: Record<string, number | undefined> = {
+              ArrowDown: index >= last ? 0 : index + 1,
+              ArrowUp: index <= 0 ? last : index - 1,
+              PageDown: Math.min(last, index + PAGE),
+              PageUp: Math.max(0, index - PAGE),
+            };
+            const next = steps[e.key];
+            if (next !== undefined) move(rows[next]?.id);
+            else if (e.key === "Enter" && rows[index]) props.pick(rows[index].id, e.shiftKey);
+            else return;
+            e.preventDefault();
+          }}
+        />
+      </SearchRow>
+      {!rows.length && (
+        <p className="tb-pick-empty" role="status">
+          No matching projects.
+        </p>
+      )}
+      <div
+        id={id}
+        role="listbox"
+        aria-label="Projects"
+        aria-multiselectable={props.multiple}
+        className="tb-pick-list scroll"
+        hidden={!rows.length}
+      >
+        {props.back && (
+          <div role="presentation" className="wc-heading">
+            Projects
+          </div>
+        )}
+        {rows.map((row, i) => (
+          <div
+            key={row.id}
+            id={id + i}
+            role="option"
+            aria-selected={props.back ? i === index : !!row.selected}
+            data-active={i === index || undefined}
+            onPointerMove={(e) => hover(e, row.id)}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={(e) => props.pick(row.id, e.shiftKey)}
+            onContextMenu={() => row.project && openSettings(row.project)}
+          >
+            {row.content}
+            {row.project && (
+              <>
+                {!props.inSettings && !props.back && (
                   <RowAction
-                    className="tb-pick-pin"
-                    data-pinned={row.project.pinned}
-                    data-tip={(row.project.pinned ? "Unpin " : "Pin ") + row.project.name}
-                    aria-keyshortcuts={ariaKey("pinThread")}
-                    run={() => togglePin(row.project!)}
+                    data-tip={"Project settings for " + row.project.name}
+                    aria-keyshortcuts="Shift+F10"
+                    run={() => openSettings(row.project!)}
                   >
-                    <Pin />
-                    {row.project.pinned && <PinOff />}
+                    <Settings />
                   </RowAction>
-                </>
-              )}
-            </div>
-          ))}
-        </div>
-        {props.footer}
+                )}
+                <RowAction
+                  className="tb-pick-pin"
+                  data-pinned={row.project.pinned}
+                  data-tip={(row.project.pinned ? "Unpin " : "Pin ") + row.project.name}
+                  aria-keyshortcuts={ariaKey("pinThread")}
+                  run={() => togglePin(row.project!)}
+                >
+                  <Pin />
+                  {row.project.pinned && <PinOff />}
+                </RowAction>
+              </>
+            )}
+            {jumps.includes(row) && <Keys keys={`Ctrl+${jumps.indexOf(row) + 1}`} />}
+          </div>
+        ))}
       </div>
-    </Popover>
+    </div>
   );
 }
 
@@ -508,15 +543,17 @@ export function NewThreadButton({
   current,
   shortcut,
   start,
+  commands,
+  environment,
 }: {
   projects: ProjectActions;
-  /** The selected thread's project. */
   current?: string;
-  /** The key that starts a thread in the selected thread's project. */
   shortcut?: string;
   start: (project: string) => void;
+  commands: () => void;
+  environment: string;
 }) {
-  const [anchor, open] = useState<HTMLButtonElement | null>(null);
+  const [host, open] = useState<HTMLElement | null>(null);
   const { list } = projects;
   const choice = list.length > 1;
   const close = () => open(null);
@@ -532,10 +569,9 @@ export function NewThreadButton({
         aria-label="New Thread"
         aria-keyshortcuts={choice ? undefined : shortcut?.replace("Ctrl", "Control")}
         aria-haspopup={choice ? "dialog" : undefined}
-        aria-expanded={choice ? !!anchor : undefined}
+        aria-expanded={choice ? !!host : undefined}
         disabled={!list.length}
         onClick={(e) => {
-          if (anchor) return close();
           const project = newThreadProject({
             shift: e.shiftKey,
             projects: list,
@@ -543,61 +579,94 @@ export function NewThreadButton({
             current,
           });
           if (project) start(project);
-          else open(e.currentTarget);
+          else open(e.currentTarget.closest<HTMLElement>(".workbench") ?? document.body);
         }}
       >
         <SquarePen />
       </button>
-      {anchor && (
-        <Picker
-          projects={projects}
-          anchor={anchor}
-          label="New thread in"
-          className="tb-thread-picker"
-          heading="New thread in"
-          jumps
-          rows={(query) =>
-            matchProjects(pickerProjects(list, current), query, true).map((project) => ({
-              id: project.id,
-              project,
-              content: (
-                <>
-                  <ProjectIcon project={project} />
-                  <span className="tb-pick-text fill">
-                    <span className="clip">{project.name}</span>
-                    <small className="clip">
-                      {project.id === current && "Current · "}
-                      {project.root}
-                    </small>
-                  </span>
-                </>
-              ),
-            }))
-          }
-          footer={
-            <div className="tb-pick-footer">
+      {host &&
+        createPortal(
+          <Modal label="New thread in" className="wc-palette tb-picker tb-thread-picker" close={close}>
+            <ProjectChoices
+              projects={projects}
+              rows={(query) => newThreadRows(projects, current, environment, query)}
+              back={() => {
+                flushSync(close);
+                commands();
+              }}
+              pick={(id) => {
+                flushSync(close);
+                start(id);
+              }}
+              close={close}
+            />
+            <div className="wc-command-help">
               <span>
                 <kbd>
                   <ArrowUp />
                 </kbd>
                 <kbd>
                   <ArrowDown />
-                </kbd>
+                </kbd>{" "}
                 Navigate
               </span>
               <span>
-                <kbd>Esc</kbd>
-                Close
+                <kbd>Backspace</kbd> Back
+              </span>
+              <span>
+                <kbd>Esc</kbd> Close
               </span>
             </div>
-          }
-          pick={(id) => {
-            flushSync(close);
-            start(id);
-          }}
-          close={close}
-        />
-      )}
+          </Modal>,
+          host,
+        )}
     </>
   );
+}
+
+// T3 Code's CommandPaletteProjectItems: the current folder leads, with the machine and path beneath.
+function newThreadRows(
+  projects: ProjectActions,
+  current: string | undefined,
+  environment: string,
+  query: string,
+): Row[] {
+  const { list, scratch } = projects;
+  const ordered = pickerProjects(list, current);
+  const targets = ordered.filter((project) => project.id !== scratch);
+  const term = query.trim().toLowerCase();
+  const matches = environment.toLowerCase().includes(term)
+    ? targets
+    : matchProjects(targets, term, true);
+  const rows: Row[] = matches.map((project) => ({
+    id: project.id,
+    project,
+    content: (
+      <>
+        <ProjectIcon project={project} />
+        <span className="tb-pick-text fill">
+          <span className="clip" dir="auto">
+            {project.name}
+          </span>
+          <small className="clip">
+            {project.id === current && "Current · "}
+            {environment} · {project.root}
+          </small>
+        </span>
+      </>
+    ),
+  }));
+  if (scratch && ["no project", "without project", "none"].some((label) => label.includes(term))) {
+    rows.splice(newThreadNoProjectIndex(ordered, scratch, current), 0, {
+      id: scratch,
+      content: (
+        <>
+          <MessageSquare />
+          <span className="clip fill">No project</span>
+          <Keys keys={shownKey("newThreadWithoutProject")} />
+        </>
+      ),
+    });
+  }
+  return rows;
 }

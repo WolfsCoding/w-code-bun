@@ -2780,6 +2780,7 @@ export function Workbench({ info }: { info: Info }) {
             }}
           >
             <Sidebar
+              commands={commands}
               returnPopout={id => popouts.has(id) ? () => popIn(id) : undefined}
               setFolders={(boringSidebarEnabled) => settings.write("device", { boringSidebarEnabled })}
               customTheme={!!preferences.customThemes[settings.activeTheme.id]}

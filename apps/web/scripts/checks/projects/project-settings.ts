@@ -197,6 +197,7 @@ try {
   await page.getByText("Project Folders").click();
   await create.click();
   assert.match((await names())[0], /^Orbit Search/);
+  assert.equal(await threadPicker.locator('[data-tip^="Project settings for "]').count(), 0);
   // The thread pin shortcut pins the highlighted project, not the selected thread.
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Control+Alt+Shift+p");
@@ -207,7 +208,7 @@ try {
   await page.keyboard.press("Escape");
   assert.equal(await bar.locator("[data-thread] .lunicon-pin").count(), 1, "the thread's own pin");
 
-  // The gear, a right click, the menu key and Shift+F10 open the row's project in Settings.
+  // Only the project filter has a gear. Both pickers support right-click and keyboard shortcuts.
   const comets = rows.filter({ hasText: "comet" });
   for (const [button, menu] of [
     [scopeButton, scopeMenu],
@@ -221,10 +222,12 @@ try {
       assert.equal(await menu.count(), 0);
       await closeSettings();
     };
-    await open("comet", async () => {
-      await comets.hover();
-      await menu.locator('[data-tip="Project settings for comet"]').click();
-    });
+    if (menu === scopeMenu) {
+      await open("comet", async () => {
+        await comets.hover();
+        await menu.locator('[data-tip="Project settings for comet"]').click();
+      });
+    }
     await open("comet", () => comets.click({ button: "right" }));
     await page.keyboard.press("Escape");
     for (const key of ["ContextMenu", "Shift+F10"])
@@ -235,7 +238,7 @@ try {
   }
   // Ctrl and a number start a thread in the project of that row, as the picker shows it.
   await create.click();
-  assert.deepEqual(await threadPicker.locator('[role="option"] kbd').allTextContents(), [
+  assert.deepEqual(await threadPicker.locator('[role="option"]:has(.pj-icon) kbd').allTextContents(), [
     ...["Ctrl", "1"],
     ...["Ctrl", "2"],
   ]);

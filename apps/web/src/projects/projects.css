@@ -205,7 +205,8 @@
 .pj-picker-options {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  --menu-gap: 12px;
+  gap: var(--menu-gap);
   height: 248px;
   padding: 2px;
 }

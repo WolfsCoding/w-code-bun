@@ -1,7 +1,6 @@
 import {
   Fragment,
   useId,
-  useLayoutEffect,
   useRef,
   useState,
   type ComponentProps,
@@ -12,6 +11,7 @@ import { Check, ChevronDown } from "@w-code/icons";
 import { lower } from "../palette/match";
 import { Popover } from "./popover";
 import { TextField } from "./TextField";
+import { useOptionScroll } from "./useOptionScroll";
 import "./ui.css";
 
 const TYPING_WINDOW = 500;
@@ -52,9 +52,7 @@ function Options({
   hideIndicator,
   align,
 }: List) {
-  useLayoutEffect(() => {
-    document.getElementById(id + index)?.scrollIntoView({ block: "nearest" });
-  }, [id, index]);
+  const hover = useOptionScroll(id + index, move);
   return (
     <Popover
       id={id}
@@ -75,7 +73,7 @@ function Options({
             aria-selected={key === value}
             data-active={i === index || undefined}
             data-value={key}
-            onPointerMove={() => i !== index && move(i)}
+            onPointerMove={(e) => hover(e, i)}
             onMouseDown={(e) => e.preventDefault()}
             onClick={(e) => {
               // A wrapping label would pass the click on to the trigger.

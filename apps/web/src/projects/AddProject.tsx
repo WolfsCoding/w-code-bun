@@ -29,6 +29,7 @@ import { call } from "../app/api";
 import { CheckMark } from "../ui/Checkbox";
 import { Modal } from "../ui/dialogs";
 import { Keys } from "../ui/Keys";
+import { useOptionScroll } from "../ui/useOptionScroll";
 import {
   asFolder,
   cloneDestination,
@@ -380,9 +381,7 @@ export function AddProject(props: Props) {
   }, [query]);
   const index = active ?? (view.name === "sources" && !browsing ? 0 : -1);
   const highlighted = rows[index];
-  useLayoutEffect(() => {
-    if (index >= 0) document.getElementById(id + index)?.scrollIntoView({ block: "nearest" });
-  }, [id, index]);
+  const hover = useOptionScroll(highlighted ? id + index : undefined, highlight, query);
 
   let empty = "No matching sources.";
   if (busy === "Cloning")
@@ -575,7 +574,7 @@ export function AddProject(props: Props) {
                 aria-checked={row.checked}
                 data-setup={row.setup && ""}
                 onPointerMove={(e) => {
-                  if (e.pointerType === "mouse" && i !== index) highlight(i);
+                  if (e.pointerType === "mouse") hover(e, i);
                 }}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => choose(row)}

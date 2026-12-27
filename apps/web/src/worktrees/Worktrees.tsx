@@ -15,6 +15,7 @@ import type { Worktree, WorktreeCatalog, WorktreeRequest } from "@w-code/contrac
 import { useWorkspace } from "../app/workspace";
 import { Checkbox } from "../ui/Checkbox";
 import { Select } from "../ui/Select";
+import { useOptionScroll } from "../ui/useOptionScroll";
 import { SearchField, TextField } from "../ui/TextField";
 import { CleanUpWorktrees, removable, RemoveWorktree, type RemovalHost } from "./WorktreeRemoval";
 import "./worktrees.css";
@@ -82,9 +83,6 @@ export function Worktrees({
   useEffect(() => {
     if (!busy) input.current?.focus();
   }, [busy, creating]);
-  useEffect(() => {
-    dialog.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
-  }, [index, query, creating]);
 
   async function launch(request: WorktreeRequest) {
     if (busy) return;
@@ -140,6 +138,7 @@ export function Worktrees({
   const choices = filtered.filter((tree) => !tree.unavailable && !tree.current);
   const canCreate = !!catalog?.bases.length;
   const count = choices.length + Number(canCreate);
+  const hover = useOptionScroll(!subpage && count ? "wt-" + index : undefined, highlight, query);
   function choose(tree?: Worktree) {
     if (tree) void launch({ kind: "open", path: tree.path });
     else if (canCreate) switchMode(true);
@@ -316,8 +315,8 @@ export function Worktrees({
                     disabled={!!busy || i < 0}
                     className="wt-tree"
                     data-tip={tree.path}
-                    onMouseMove={() => {
-                      if (i >= 0) highlight(i);
+                    onMouseMove={(e) => {
+                      if (i >= 0) hover(e, i);
                     }}
                     onClick={() => choose(tree)}
                   >
@@ -364,7 +363,7 @@ export function Worktrees({
                   className="wt-new"
                   aria-selected={index === choices.length}
                   disabled={!!busy}
-                  onMouseMove={() => highlight(choices.length)}
+                  onMouseMove={(e) => hover(e, choices.length)}
                   onClick={() => choose()}
                 >
                   <Plus />

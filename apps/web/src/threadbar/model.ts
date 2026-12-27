@@ -148,6 +148,18 @@ export function pickerProjects<P extends Pick<Project, "id">>(projects: readonly
   return first ? [first, ...projects.filter((project) => project !== first)] : [...projects];
 }
 
+/** T3 Code's CommandPalette.logic.ts keeps a pinned or current scratch project in its own place. */
+export function newThreadNoProjectIndex(
+  entries: readonly Pick<Project, "id" | "pinned">[],
+  scratch: string,
+  current?: string,
+) {
+  const index = entries.findIndex(({ id }) => id === scratch);
+  if (index >= 0 && (entries[index].pinned || current === scratch)) return index;
+  const projects = entries.filter(({ id }) => id !== scratch);
+  return Math.min(projects.filter((project) => project.pinned).length + 1, projects.length);
+}
+
 /**
  * The project the header's New Thread starts in, or null when the user has to pick one.
  * A sidebar filtered to one project already says where the thread belongs. Shift asks for

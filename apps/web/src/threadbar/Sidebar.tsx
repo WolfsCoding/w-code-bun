@@ -97,6 +97,7 @@ import { useSweep } from "./useSweep";
 import "./sidebar.css";
 
 type Props = {
+  commands: () => void;
   customTheme?: boolean;
   closeDrawer?: () => void;
   info: Info;
@@ -155,6 +156,7 @@ const initialLimit = 10;
 const rootOf = (project: Project) => project.root;
 
 export function Sidebar({
+  commands,
   customTheme,
   closeDrawer,
   info,
@@ -1231,6 +1233,8 @@ export function Sidebar({
         )}
         <NewThreadButton
           projects={projects}
+          commands={commands}
+          environment={info.remote?.host ?? "Local"}
           current={state.threads.find((t) => t.id === current)?.project}
           shortcut={shownKey("newThread")}
           start={startThread}

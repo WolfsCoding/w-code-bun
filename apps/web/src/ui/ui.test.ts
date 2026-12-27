@@ -100,6 +100,20 @@ test("a select opens on its value and picks with the keyboard", async () => {
   expect(await fruit().evaluate((node) => node === document.activeElement)).toBe(true);
 });
 
+test("hovering a partly visible select option leaves scrolling to the user", async () => {
+  await page.addStyleTag({ content: ".wc-popover.wc-options-list { max-height: 76px }" });
+  await fruit().click();
+  const list = page.getByRole("listbox", { name: "Fruit" });
+  const box = (await list.boundingBox())!;
+  await page.mouse.move(box.x + 40, box.y + box.height - 5);
+  await list.locator("[data-active]:hover").waitFor();
+  expect(await active()).toBe("Blueberry");
+  expect(await list.evaluate((node) => node.scrollTop)).toBe(0);
+  await press("ArrowDown");
+  expect(await active()).toBe("Cherry");
+  expect(await list.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
+});
+
 test("typing in a select finds an option and repeats step through matches", async () => {
   await fruit().focus();
   await page.keyboard.type("ch");

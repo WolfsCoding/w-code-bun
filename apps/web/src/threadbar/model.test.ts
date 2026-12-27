@@ -6,6 +6,7 @@ import {
   inScope,
   inverse,
   matchProjects,
+  newThreadNoProjectIndex,
   newThreadProject,
   pickerProjects,
   placement,
@@ -232,6 +233,14 @@ test("the project filter toggles, searches by name, and the picker lists the cur
   expect(ids(matchProjects(projects, "code/c", true))).toEqual(["/comet", "/Café"]);
   expect(ids(pickerProjects(projects, "/comet"))).toEqual(["/comet", "/orbit", "/Café"]);
   expect(ids(pickerProjects(projects, "/gone"))).toEqual(ids(projects));
+});
+test("No project follows the pinned projects and one more unless pinned or current", () => {
+  const scratch = { id: "scratch" };
+  const projects = [{ id: "one", pinned: true }, { id: "two" }, { id: "three" }] as const;
+  expect(newThreadNoProjectIndex(projects, scratch.id)).toBe(2);
+  expect(newThreadNoProjectIndex([scratch, ...projects], scratch.id, scratch.id)).toBe(0);
+  expect(newThreadNoProjectIndex([...projects, { ...scratch, pinned: true }], scratch.id)).toBe(3);
+  expect(newThreadNoProjectIndex([scratch], scratch.id)).toBe(0);
 });
 test("New Thread starts in the one project in scope, asks among several, and Shift keeps the current one", () => {
   const projects = [{ id: "/orbit" }, { id: "/comet" }];

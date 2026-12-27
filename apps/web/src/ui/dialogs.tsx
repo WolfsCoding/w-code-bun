@@ -13,6 +13,7 @@ import type { Destination } from "@w-code/editor/goto";
 import { Button } from "./Button";
 import { ActionMenu, type MenuItem } from "./popover";
 import { Keys } from "./Keys";
+import { useOptionScroll } from "./useOptionScroll";
 import "./dialogs.css";
 
 export { ActionMenu, Popover, type MenuItem } from "./popover";
@@ -276,9 +277,7 @@ function CommandPalette({ dialog: d, close }: Close & { dialog: Dialog }) {
   useLayoutEffect(() => {
     input.current?.select();
   }, []);
-  useLayoutEffect(() => {
-    if (active) document.getElementById(active)?.scrollIntoView({ block: "nearest" });
-  }, [active, query]);
+  const hover = useOptionScroll(active, highlight, query);
   function select(action: () => void) {
     // Restore focus before an action opens another layer or targets the editor.
     flushSync(close);
@@ -391,7 +390,7 @@ function CommandPalette({ dialog: d, close }: Close & { dialog: Dialog }) {
               role="option"
               aria-selected={index === i}
               onPointerMove={(e) => {
-                if (e.pointerType === "mouse") highlight(i);
+                if (e.pointerType === "mouse") hover(e, i);
               }}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => select(fn)}
@@ -414,7 +413,7 @@ function CommandPalette({ dialog: d, close }: Close & { dialog: Dialog }) {
                 aria-selected={index === i}
                 className="wc-pick-row"
                 onPointerMove={(e) => {
-                  if (e.pointerType === "mouse") highlight(i);
+                  if (e.pointerType === "mouse") hover(e, i);
                 }}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => select(pick.open)}

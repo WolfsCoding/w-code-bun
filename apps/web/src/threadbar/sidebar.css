@@ -887,27 +887,44 @@
 .tb-pick-list .wc-keys {
   margin-top: 2px;
 }
-.wc-popover.tb-thread-picker {
-  width: min(352px, 100vw - 8px);
+.tb-thread-picker {
+  --tb-hover: var(--thread-hover);
 }
 .tb-thread-picker .tb-pick-body {
-  max-height: min(420px, 100dvh - 10px);
+  min-height: 0;
+  max-height: none;
+}
+.tb-thread-picker .wc-command-input,
+.tb-thread-picker .wc-command-help {
+  flex: none;
+}
+.tb-thread-picker .wc-command-input input {
+  min-width: 0;
+}
+.workbench .tb-thread-picker .wc-command-input button {
+  padding: 0;
+  min-height: 0;
 }
 .tb-thread-picker .tb-pick-empty {
   padding-block: 40px;
 }
-.tb-pick-heading {
-  padding: 6px 8px;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 500;
+.tb-thread-picker .tb-pick-list {
+  padding: 8px;
+  scroll-padding: 8px;
 }
 .tb-thread-picker .tb-pick-list > [role="option"] {
-  align-items: flex-start;
-  padding: 6px 8px;
+  gap: 10px;
+  padding: 6px 10px;
+  border-radius: 8px;
 }
-.tb-thread-picker .tb-pick-list .tb-tile {
+.tb-thread-picker .wc-heading + [role="option"] {
+  scroll-margin-top: 28px;
+}
+.tb-thread-picker .tb-pick-list .pj-icon {
+  align-self: flex-start;
   margin-top: 2px;
+  width: 16px;
+  height: 16px;
 }
 .tb-pick-text {
   display: flex;
@@ -916,28 +933,11 @@
   line-height: 20px;
 }
 .tb-pick-text small {
+  color: var(--muted);
   font-size: 12px;
   line-height: 16px;
-  opacity: 0.7;
 }
-.tb-pick-footer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 12px;
-  flex: none;
-  padding: 10px 12px;
-  border-top: 1px solid color-mix(in srgb, var(--fg) 7%, transparent);
-  background: color-mix(in srgb, var(--fg) 2.5%, transparent);
-  color: var(--muted);
-  font-weight: 500;
-}
-.tb-pick-footer > span {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-.workbench .tb-pick-footer svg.lunicon {
+.workbench .tb-thread-picker .wc-command-help svg.lunicon {
   width: 12px;
   height: 12px;
   color: inherit;

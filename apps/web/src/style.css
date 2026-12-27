@@ -215,6 +215,81 @@ h4 {
   overflow: auto;
   min-height: 0;
 }
+/* Like T3 Code's scroll-area, fade only the edges with more rows beyond them.
+   Sticky gradients leave the scrollbar and popup frame intact. Cancel their
+   height and any row gap so they never change the menu's scroll range. */
+:where(
+  .scroll[role="listbox"],
+  .st-threads > [role="listbox"],
+  .wc-popover[role="menu"],
+  .wc-options-list,
+  .wc-menu,
+  .tb-menu,
+  .wc-branch-tree,
+  .wc-linked > .scroll,
+  .wt-repositories > .scroll,
+  .pj-picker-options,
+  .pj-track-list,
+  .th-move-list,
+  .th-group-list,
+  .th-import-list,
+  .th-details,
+  .th-relations,
+  .chat-model-levels,
+  .chat-agent-options,
+  .chat-stash > .scroll,
+  .chat-permissions,
+  .is-picker .scroll,
+  .pr-menu,
+  .pr-choices,
+  .pr-options,
+  .wb-choices,
+  .us-models-filter,
+  .us-quick,
+  .search-filter-menu,
+  .theme-found,
+  .theme-variants,
+  .theme-remove > .scroll,
+  .provider-generator-models
+) {
+  container-type: scroll-state;
+  --menu-gap: 0px;
+  --fade-color: var(--menu);
+  /* The sticky inset starts at the padding edge. Extend the gradient across
+     up to 12px of padding so a clipped line can't peek out above it. */
+  --fade-size: 26px;
+  &::before,
+  &::after {
+    display: block;
+    position: sticky;
+    z-index: 1;
+    flex: none;
+    height: var(--fade-size);
+    pointer-events: none;
+  }
+  @container scroll-state(scrollable: top) {
+    &::before {
+      content: "";
+      top: -12px;
+      margin-bottom: calc(-1 * var(--fade-size) - var(--menu-gap));
+      background: linear-gradient(var(--fade-color), transparent);
+    }
+  }
+  @container scroll-state(scrollable: bottom) {
+    &::after {
+      content: "";
+      bottom: -12px;
+      margin-top: calc(-1 * var(--fade-size) - var(--menu-gap));
+      background: linear-gradient(transparent, var(--fade-color));
+    }
+  }
+}
+:is(.th-move-list, .th-group-list, .th-import-list, .pj-picker-options, .pj-track-list, .theme-variants) {
+  --fade-color: var(--surface);
+}
+:is(.theme-found, .theme-remove > .scroll) {
+  --fade-color: var(--bg);
+}
 /* Every scrollbar in the app. Do not set scrollbar-width: thin or scrollbar-color anywhere:
    either one turns these rules off, and WebView2 then draws arrow buttons on Windows. */
 :where(.workbench) ::-webkit-scrollbar {

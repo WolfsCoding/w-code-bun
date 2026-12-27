@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useId, useState } from "react";
 import { ChevronDown, MessageSquare, Check, Ellipsis } from "@w-code/icons";
 import type { TaskThread } from "@w-code/contracts";
 import { defaultOpenedPrompt, defaultWebhookPrompt } from "@w-code/tasks/template";
@@ -9,6 +9,7 @@ import { Popover } from "../ui/popover";
 import { Select } from "../ui/Select";
 import { SearchField, TextField } from "../ui/TextField";
 import { Switch } from "../ui/Switch";
+import { useOptionScroll } from "../ui/useOptionScroll";
 import { continuable, dateTimeLocal, weekdays, zoneLabel, type Draft } from "./model";
 
 type Props = { draft: Draft; edit: (patch: Partial<Draft>) => void };
@@ -32,11 +33,8 @@ function ThreadPicker({ draft, edit, threads }: Props & { threads: TaskThread[] 
     });
     close();
   }
-  useEffect(() => {
-    anchor?.parentElement
-      ?.querySelector('[role="option"][data-active]')
-      ?.scrollIntoView({ block: "nearest" });
-  }, [at, anchor]);
+  const list = useId();
+  const hover = useOptionScroll(anchor ? list + at : undefined, move, search);
   return (
     <div>
       <Button
@@ -86,10 +84,11 @@ function ThreadPicker({ draft, edit, threads }: Props & { threads: TaskThread[] 
               <button
                 type="button"
                 key={id}
+                id={list + index}
                 role="option"
                 aria-selected={id === (draft.thread ?? "")}
                 data-active={index === at || undefined}
-                onPointerMove={() => move(index)}
+                onPointerMove={(e) => hover(e, index)}
                 onClick={() => pick(id)}
               >
                 <span className="clip fill" dir="auto">

@@ -1,10 +1,11 @@
-import { useEffect, useRef } from "react";
+import { useId } from "react";
 import { Bookmark, ChevronDown, ChevronUp, File, X } from "@w-code/icons";
 import type { Stashed } from "@w-code/contracts";
 import { plainMentions } from "@w-code/contracts/mentions";
 import { shownKey } from "@w-code/preferences/keys";
 import { age } from "../app/state";
 import { Keys } from "../ui/Keys";
+import { useOptionScroll } from "../ui/useOptionScroll";
 
 export const stashLimit = 100;
 
@@ -32,10 +33,8 @@ export function StashMenu({
   restore: (entry: Stashed) => void;
   remove: (entry: Stashed) => void;
 }) {
-  const chosen = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    chosen.current?.scrollIntoView({ block: "nearest" });
-  }, [open, index]);
+  const id = useId();
+  const hover = useOptionScroll(open ? id + index : undefined, highlight);
   if (!open)
     return entries.length ? (
       <button
@@ -79,8 +78,8 @@ export function StashMenu({
               className={"row" + (i === index ? " chosen" : "")}
               role="listitem"
               key={entry.id}
-              ref={i === index ? chosen : undefined}
-              onMouseMove={() => highlight(i)}
+              id={id + i}
+              onMouseMove={(e) => hover(e, i)}
             >
               <button
                 className="clip fill"

@@ -138,7 +138,9 @@
 }
 .search-filter-menu:popover-open {
   display: grid;
-  gap: 12px;
+  & > * + * {
+    margin-top: 12px;
+  }
 }
 .search-filter-menu .row button {
   color: var(--blue);

@@ -31,6 +31,7 @@ import { ActionMenu, Popover, type MenuItem } from "../ui/popover";
 import { KeyField, Keys } from "../ui/Keys";
 import { shortcutText } from "../ui/shortcut";
 import { SearchField, TextArea } from "../ui/TextField";
+import { useOptionScroll } from "../ui/useOptionScroll";
 import { Group, type ControlProps } from "./Controls";
 import { WhenEditor } from "./WhenEditor";
 import {
@@ -87,9 +88,7 @@ function CommandPicker({
     open(trigger.current);
   }
   useLayoutEffect(show, []);
-  useLayoutEffect(() => {
-    if (anchor) document.getElementById(list + index)?.scrollIntoView({ block: "nearest" });
-  }, [list, index, anchor, query]);
+  const hover = useOptionScroll(anchor ? list + index : undefined, highlight, query);
   function pick(id: Command) {
     select(id);
     open(null);
@@ -149,7 +148,7 @@ function CommandPicker({
                 aria-label={titleOf(id)}
                 id={list + i}
                 data-active={index === i || undefined}
-                onPointerMove={() => highlight(i)}
+                onPointerMove={(e) => hover(e, i)}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => pick(id)}
               >

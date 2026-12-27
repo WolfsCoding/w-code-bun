@@ -301,8 +301,8 @@ try {
   const overridden = page.waitForResponse(
     (response) => response.url().endsWith("/api/preferences") && response.ok(),
   );
-  await settings.getByLabel("Permissions", { exact: true }).click();
-  await page.getByRole("option", { name: "Supervised", exact: true }).click();
+  await settings.getByLabel("Default permissions", { exact: true }).click();
+  await page.getByRole("option", { name: /^Supervised/ }).click();
   await overridden;
   await settings.getByRole("button", { name: "Close", exact: true }).click();
   const permission = tip(page, "Permissions");
@@ -435,11 +435,19 @@ try {
   // A plain click asks for the project. The selected thread's project leads the list.
   await create.click();
   assert(await find.evaluate((field) => field === document.activeElement));
-  assert.deepEqual(await options(), ["comet", "orbit"]);
-  assert.deepEqual(await picker.locator("small").allTextContents(), ["Current · " + comet, orbit]);
-  assert(Math.abs((await picker.boundingBox())!.x - (await create.boundingBox())!.x) < 1);
+  assert.deepEqual(await options(), ["comet", "No project", "orbit"]);
+  assert.deepEqual(await picker.locator("small").allTextContents(), [
+    "Current · Local · " + comet,
+    "Local · " + orbit,
+  ]);
+  assert(await picker.evaluate((node) => node.matches("dialog:modal")));
+  const bounds = (await picker.boundingBox())!;
+  assert.equal(bounds.width, 576);
+  assert(Math.abs(bounds.x + bounds.width / 2 - page.viewportSize()!.width / 2) < 1);
   await ui.shot("10-new-thread-picker");
   assert.equal(await active(), "comet");
+  await find.press("ArrowDown");
+  assert.equal(await active(), "No project");
   await find.press("ArrowDown");
   assert.equal(await active(), "orbit");
   await find.press("ArrowDown");
@@ -451,10 +459,11 @@ try {
   await intro("orbit");
   // The picker also searches the folder. Only comet's path has this piece.
   await create.click();
-  assert.deepEqual(await options(), ["orbit", "comet"]);
+  assert.deepEqual(await options(), ["orbit", "No project", "comet"]);
   await find.fill(sep + "com");
   assert.deepEqual(await options(), ["comet"]);
-  await page.getByRole("option", { name: /^comet/ }).click();
+  assert.deepEqual(await picker.locator('[role="option"] kbd').allTextContents(), ["Ctrl", "1"]);
+  await find.press("Control+1");
   await ui.footer("comet").waitFor();
   await intro("comet");
   await create.click();
@@ -463,6 +472,13 @@ try {
   await picker.waitFor({ state: "detached" });
   assert(await create.evaluate((button) => button === document.activeElement));
   await ui.footer("comet").waitFor();
+  await create.click();
+  await picker.getByRole("button", { name: "Back" }).click();
+  await page.getByRole("combobox", { name: "Type a command" }).waitFor();
+  await page.keyboard.press("Escape");
+  await create.click();
+  await page.mouse.click(10, 10);
+  await picker.waitFor({ state: "detached" });
 
   // Shift+Enter toggles a project from the keyboard, and "All projects" clears the filter.
   await filter.press("Enter");

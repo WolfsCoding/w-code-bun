@@ -2,7 +2,6 @@ import {
   Fragment,
   useEffect,
   useId,
-  useLayoutEffect,
   useRef,
   useState,
   type KeyboardEvent,
@@ -30,6 +29,7 @@ import type { PullRef } from "@w-code/pulls/model";
 import { shownKey } from "@w-code/preferences/keys";
 import { ActionMenu, Popover, type MenuItem } from "../ui/popover";
 import { Keys } from "../ui/Keys";
+import { useOptionScroll } from "../ui/useOptionScroll";
 import { useWorkspace } from "../app/workspace";
 import {
   branchRows,
@@ -301,9 +301,7 @@ export function BranchPicker({
   );
   const chosen = usable.find((row) => row.id === active) ?? usable[0];
   const rowNode = (row: Row) => document.getElementById(id + row.id);
-  useLayoutEffect(() => {
-    if (chosen) rowNode(chosen)?.scrollIntoView({ block: "nearest" });
-  }, [chosen?.id]);
+  const hover = useOptionScroll(chosen && id + chosen.id, move, text);
 
   function toggle(row: FoldRow) {
     const next = new Set(toggled);
@@ -439,7 +437,7 @@ export function BranchPicker({
           aria-disabled={disabled || undefined}
           aria-haspopup={row.kind === "ref" ? "menu" : undefined}
           aria-label={row.kind === "ref" ? row.name : row.label}
-          onPointerMove={() => !menu && row !== chosen && usable.includes(row) && move(row.id)}
+          onPointerMove={(e) => !menu && usable.includes(row) && hover(e, row.id)}
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => usable.includes(row) && run(row)}
         >

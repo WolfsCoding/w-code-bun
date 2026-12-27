@@ -736,7 +736,8 @@
   bottom: 44px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  --menu-gap: 12px;
+  gap: var(--menu-gap);
   width: min(320px, 97%);
   max-height: min(440px, 50vh);
   padding: 8px 12px 12px;

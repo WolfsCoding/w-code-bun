@@ -60,6 +60,7 @@ function Harness() {
         <input />
       </dialog>
       <Sidebar
+        commands={() => {}}
         {...{ info, state, preferences, update }}
         status={{ Busy: "Working" }}
         select={(current) => update((s) => ({ ...s, current }))}

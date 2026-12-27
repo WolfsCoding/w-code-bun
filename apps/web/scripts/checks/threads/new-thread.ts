@@ -280,6 +280,52 @@ try {
   await page.keyboard.press("Control+n");
   await heading("What should we build in nova?").waitFor();
   await shot("5-narrow");
+
+  // The dialog belongs to the window even when the threadbar is a drawer.
+  await page.setViewportSize({ width: 390, height: 640 });
+  await page.keyboard.press("Control+b");
+  const create = bar.getByLabel("New Thread", { exact: true });
+  const choose = page.getByRole("dialog", { name: "New thread in" });
+  await create.click();
+  await choose.waitFor();
+  assert(
+    await choose.evaluate((node) => node.matches(":modal") && node.scrollWidth <= node.clientWidth),
+  );
+  await shot("6-new-thread-dialog");
+  // Clip a project at each edge. Hover highlights the row without moving it.
+  await page.setViewportSize({ width: 390, height: 290 });
+  const list = choose.getByRole("listbox");
+  const edges = (top: boolean, bottom: boolean) =>
+    page.waitForFunction(
+      ([top, bottom]) => {
+        const node = document.querySelector(".tb-thread-picker [role=listbox]")!;
+        const shown = (edge: string) => getComputedStyle(node, edge).content !== "none";
+        return shown("::before") === top && shown("::after") === bottom;
+      },
+      [top, bottom],
+    );
+  await edges(false, true);
+  const box = (await list.boundingBox())!;
+  const offset = await list.evaluate((node) => (node.scrollTop = 42));
+  await edges(true, true);
+  for (const y of [box.height - 5, 5]) {
+    await page.mouse.move(box.x + 54, box.y + y);
+    await list.locator('[data-active]:hover').waitFor();
+    assert.equal(await list.evaluate((node) => node.scrollTop), offset);
+  }
+  await shot("7-scroll-edges");
+  await page.keyboard.press("ArrowUp");
+  await edges(true, false);
+  await choose.getByRole("combobox").fill("nova");
+  await edges(false, false);
+  await page.setViewportSize({ width: 390, height: 640 });
+  await page.keyboard.press("Escape");
+  assert(await create.evaluate((button) => button === document.activeElement));
+  await create.click();
+  await choose.getByRole("option", { name: /^No project/ }).click();
+  await choose.waitFor({ state: "detached" });
+  await bar.waitFor({ state: "hidden" });
+  await heading("What should we work on?").waitFor();
   assert.deepEqual(errors, []);
 } catch (error) {
   await browser

@@ -1,11 +1,12 @@
 // Follows T3 Code's BranchPicker, BranchToolbarBranchSelector and WorktreeBaseBranchPicker.
-import { useEffect, useId, useLayoutEffect, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { Check, GitBranch, GitFork, GitPullRequest, LoaderCircle, Plus, Search } from "@w-code/icons";
 import type { Branches } from "@w-code/contracts";
 import type { PullRef } from "@w-code/pulls/model";
 import { useWorkspace } from "../app/workspace";
 import { canCreate, matcher, newBranchName, typedPull } from "../navigation/branches";
 import { ActionMenu, Popover } from "../ui/popover";
+import { useOptionScroll } from "../ui/useOptionScroll";
 import { refChoices, type RefChoice } from "./refs";
 
 type Row = { id: string; icon: ReactNode; label: string; choice?: RefChoice; run: () => void };
@@ -109,9 +110,7 @@ export function RefPicker({
     0,
     rows.findIndex((row) => row.id === chosen),
   );
-  useLayoutEffect(() => {
-    document.getElementById(id + index)?.scrollIntoView({ block: "nearest" });
-  }, [id, index, branches]);
+  const hover = useOptionScroll(rows.length ? id + index : undefined, move, query);
   return (
     <Popover
       anchor={anchor}
@@ -175,7 +174,7 @@ export function RefPicker({
               aria-label={row.label}
               aria-selected={!!choice && choice.name === picked}
               data-active={i === index || undefined}
-              onPointerMove={() => i !== index && move(row.id)}
+              onPointerMove={(e) => hover(e, row.id)}
               onMouseDown={(e) => e.preventDefault()}
               onClick={row.run}
               onContextMenu={(e) => {
