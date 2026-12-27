@@ -132,8 +132,6 @@ try {
   await chat.locator(".chat-work").last().locator("> summary").click();
   const ended = chat.locator(".chat-step").last();
   await ended.locator("> summary").click();
-  assert.equal(await output.count(), 0);
-  await ended.getByRole("button", { name: "Show command output" }).click();
   await has("search ignores case 1599");
   await ended.getByText("Earlier output is not shown").waitFor();
   assert.ok((await output.innerText()).length > 30000);
@@ -172,7 +170,6 @@ try {
   const stopped = chat.locator('.chat-step[data-status="interrupted"]').last();
   if (!(await stopped.isVisible())) await chat.locator(".chat-tool-group > summary").last().click();
   await stopped.locator("> summary").click();
-  await stopped.getByRole("button", { name: "Show command output" }).click();
   await has("waiting for the database");
   await shot("stopped-light");
   assert.deepEqual(errors, []);

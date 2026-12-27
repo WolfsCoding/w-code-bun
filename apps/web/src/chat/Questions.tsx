@@ -5,6 +5,7 @@ import type { AgentReply, AgentRequest } from "@w-code/agents";
 import type { Attachment } from "@w-code/contracts";
 import { usePreferences } from "../settings/context";
 import { CheckMark } from "../ui/Checkbox";
+import { Keys } from "../ui/Keys";
 import { TextArea } from "../ui/TextField";
 import { attachmentPrompt } from "./attachments";
 import { attachFiles, checkAttachments, useCopying } from "./files";
@@ -218,7 +219,7 @@ export function Questions({
                 {label}
                 {description && description !== label && <small>{description}</small>}
               </span>
-              {i < 9 && <kbd aria-hidden>{(typing ? (mac ? "⌥" : "Alt+") : "") + (i + 1)}</kbd>}
+              {i < 9 && <Keys keys={(typing ? (mac ? "⌥+" : "Alt+") : "") + (i + 1)} aria-hidden />}
             </button>
             {preview && (
               <ReplyMarkdown className="chat-preview" text={drawn(preview)} actions={actions} />

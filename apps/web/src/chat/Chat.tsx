@@ -11,7 +11,7 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
-import { flushSync } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import {
   ArrowUp,
   Check,
@@ -36,7 +36,7 @@ import { placement } from "@w-code/contracts/placement";
 import { isTriage } from "@w-code/contracts/triage";
 import type { AgentRequest } from "@w-code/agents";
 import { accountId } from "@w-code/agents/accounts";
-import { accountLabel, accountTrouble, useAccounts } from "../agents/accounts";
+import { accountLabel, accountTrouble, useProjectAccounts } from "../agents/accounts";
 import { call } from "../app/api";
 import { useWorkspace, type ProjectActions } from "../app/workspace";
 import { DraftHeading } from "../threadbar/ProjectMenus";
@@ -143,6 +143,9 @@ import { stops, useCtrlHeld, useStop } from "./stopping";
 import "./chat.css";
 
 type ChatProps = {
+  inPanel?: boolean;
+  /** Where a native subagent opens when the click targets the other pane. */
+  oppositePane?: HTMLElement | null;
   info: Pick<Info, "providers" | "desktop" | "copyFiles" | "scratch" | "remote" | "policy">;
   thread: Thread;
   /** Every thread a message can mention. */
@@ -182,6 +185,8 @@ type ChatProps = {
   menuOpen?: boolean;
   /** Shown beside the conversation. The menu has them where they find no room. */
   details?: ThreadDetail[][];
+  saveDetails?: (layout: import("@w-code/preferences").DetailLayout) => void;
+
   /** More buttons for the header. */
   tools?: ReactNode;
   /** Replaces the header. A side chat has its own. */
@@ -217,6 +222,7 @@ type ChatProps = {
   requests: AgentRequest[];
   respond: (id: string, answer: RequestAnswer) => Promise<void>;
   delegates: DelegateActions;
+  subagentPanel?: HTMLElement | null;
   /** Shows what the turn changed, from one of its tool calls or files on. */
   onReviewTurn?: (turnId: string, step?: string, file?: string) => void;
   /** Runs a command from a reply. Absent where there is no terminal to run it in. */
@@ -443,6 +449,11 @@ export function Chat(props: ChatProps) {
     return () => clearTimeout(pause);
   }, [typing, t.draft]);
   const subagent = useOpenSubagent(t);
+  const openNative = (step: string, alternate = false) => subagent.show([step], alternate);
+  const nativeHost = subagent.panel !== !!props.inPanel ? props.oppositePane : null;
+  const nativeView = whole && subagent.path.length > 0 && (
+    <SubagentView {...{ thread: whole, ...subagent, actions, reuse }} openDiff={props.openDiff} />
+  );
   const wasPending = useRef(false);
   useLayoutEffect(() => {
     if (pending) {
@@ -459,11 +470,15 @@ export function Chat(props: ChatProps) {
       : "Needs approval"
     : busy;
   const draft = t.messages.length === 0 && !isClosed(t);
-  const details = room && !draft && props.details;
+  const details =
+    room &&
+    !draft &&
+    props.details?.some((rows) => rows.some((row) => !preferences.threadDetails.hidden.includes(row.id))) &&
+    props.details;
   const showContext =
     !t.side && t.project !== props.projects.scratch && (draft || preferences.composerContext);
   const queued = !!busy || !!t.queue?.length;
-  const accounts = useAccounts();
+  const accounts = useProjectAccounts();
   const allowed = allowsProvider(info.policy, t.provider);
   const trouble = allowed
     ? accountTrouble(accounts, t)
@@ -471,7 +486,8 @@ export function Chat(props: ChatProps) {
   const attachments = t.attachments ?? [];
   // A message can be sent while its files are attached, and goes out with them.
   const waits = !!copying && !t.editing && !several.length && !isCommand(t.draft);
-  const empty = !hasContent(t.draft, attachments) && !copying && !t.editing;
+  const written = hasContent(t.draft, attachments) || !!copying;
+  const empty = !written && !t.editing;
   const excess = t.draft.length - messageLimit;
   const valid =
     (hasContent(t.draft, attachments) || !!copying) &&
@@ -839,7 +855,7 @@ export function Chat(props: ChatProps) {
   useEffect(() => {
     function keys(e: KeyboardEvent) {
       // With a side chat open there are two composers. The keys are for the one in use.
-      if (pending || !!document.activeElement?.closest(".side-chat") !== !!t.side) return;
+      if (pending || !!document.activeElement?.closest(".side-chat") !== !!props.inPanel) return;
       if (e.key === "Escape" && !picker) dropSend(t.id);
       const command = commandOf(e);
       if (e.key === "Escape" && (picker || token || stashIndex !== undefined)) {
@@ -932,7 +948,7 @@ export function Chat(props: ChatProps) {
         </div>
       )}
       <div className="th-details-lane" ref={setLane}>
-        {details && <ThreadDetails sections={details} />}
+        {details && <ThreadDetails sections={details} save={props.saveDetails} />}
       </div>
       {t.parent && !t.side && (
         <button className="parent" onClick={props.openParent}>
@@ -944,7 +960,7 @@ export function Chat(props: ChatProps) {
       {!draft && whole && (
         <Timeline
           {...{ thread: whole, busy: shownStatus, actions, reuse }}
-          openSubagent={(step) => subagent.show([step])}
+          openSubagent={openNative}
           openDiff={props.openDiff}
           end={
             t.settled && (
@@ -952,14 +968,10 @@ export function Chat(props: ChatProps) {
             )
           }
         >
-          {subagent.path.length > 0 && (
-            <SubagentView
-              {...{ thread: whole, ...subagent, actions, reuse }}
-              openDiff={props.openDiff}
-            />
-          )}
+          {!nativeHost && nativeView}
         </Timeline>
       )}
+      {nativeView && nativeHost && createPortal(<div className="agent-chat">{nativeView}</div>, nativeHost)}
       {info.remote && !info.remote.device && (
         <GuestBar
           thread={t}
@@ -1054,8 +1066,9 @@ export function Chat(props: ChatProps) {
           <GoalNotice thread={t} busy={!!busy} send={props.resume} />
           <Tasks thread={t} busy={!!busy} />
           <Subagents
+            panel={props.subagentPanel}
             {...{ thread: whole ?? t, status, delegates: props.delegates, actions }}
-            openNative={(step) => subagent.show([step])}
+            openNative={openNative}
           />
           <BackgroundCommands thread={t.id} report={report} />
           <Watching t={t} stop={() => patch({ watching: undefined })} />
@@ -1338,14 +1351,14 @@ export function Chat(props: ChatProps) {
                   ))}
                 {!several.length && <TraitIcons t={t} model={model} id={modelId} />}
               </button>
-              {(!busy || hasContent(t.draft, attachments) || !!copying) && (
+              {(!busy || written) && (
                 <button
                   className="submit"
                   data-tip={sending.tip ?? true}
                   aria-label={sending.name}
                   aria-keyshortcuts={
                     !canResume && !inverted && (moves || (busy && !steerBlocked))
-                      ? otherShortcut(preferences.sendShortcut)
+                      ? otherShortcut(preferences.sendShortcut, t.draft, navigator.platform.startsWith("Mac"))
                       : undefined
                   }
                   aria-busy={waiting || undefined}
@@ -1367,7 +1380,7 @@ export function Chat(props: ChatProps) {
                   )}
                 </button>
               )}
-              {busy && !pending && (
+              {busy && !pending && !written && (
                 <button
                   className="submit chat-stop"
                   data-tip={stopPhase === "stopping" ? "Stopping…" : true}
@@ -1378,7 +1391,6 @@ export function Chat(props: ChatProps) {
                   onClick={stop}
                 >
                   <Square />
-                  <span>Stop</span>
                 </button>
               )}
             </div>

@@ -14,8 +14,10 @@ import {
   ArrowDown,
   Bot,
   Brain,
+  ChevronDown,
   ChevronRight,
   CircleAlert,
+  CircleStop,
   Eraser,
   Eye,
   FileCode,
@@ -25,6 +27,7 @@ import {
   Hammer,
   Link,
   LoaderCircle,
+  MessagesSquare,
   PanelRightOpen,
   Pencil,
   Redo2,
@@ -67,6 +70,7 @@ import { Copy } from "./reply/Copy";
 import { Find } from "./reply/FindBar";
 import { Visuals } from "./reply/Frame";
 import { onGrown } from "./reply/grown";
+import { Highlighted } from "./reply/Highlighted";
 import { projectPath } from "./reply/paths";
 import { QuoteSelection } from "./reply/QuoteSelection";
 import { useQuoteSources } from "./reply/quotes";
@@ -85,7 +89,6 @@ import {
   toolLabel,
 } from "./toolGroups";
 import {
-  commandFailure,
   commandText,
   isPreparation,
   isUserStop,
@@ -130,12 +133,19 @@ const workIcons = {
   bottom: ArrowDown,
   command: Terminal,
   failed: CircleAlert,
+  stopped: CircleStop,
+  subagent: Bot,
   tool: Wrench,
   thinking: Brain,
 };
-function WorkIcon({ name, failed }: { name: keyof typeof workIcons; failed?: boolean }) {
+function WorkIcon({ name, failed }: { name: keyof typeof workIcons | "app"; failed?: boolean }) {
+  const look = {
+    className: "chat-work-icon",
+    ...(failed && { "data-failed": true, role: "img", "aria-label": "Tool call failed" }),
+  };
+  if (name === "app") return <span {...look} data-app />;
   const Icon = workIcons[name];
-  return <Icon className={failed ? "chat-work-icon failed" : "chat-work-icon"} />;
+  return <Icon {...look} />;
 }
 
 /** A long path loses the end of its folders, not the name of the file. */
@@ -155,26 +165,26 @@ function FileName({ path, verb, className = "" }: { path: string; verb?: string;
 type StepProps = { step: ToolStep; live?: boolean; grouped?: boolean };
 function StepLabel({ step, live }: StepProps) {
   const { root } = useWorkspace();
+  const failed = step.status === "failed";
   if (step.subagent)
     return (
       <>
-        {step.status === "failed" ? <WorkIcon name="failed" /> : <Bot />}
+        <WorkIcon name="subagent" failed={failed} />
         <span className="chat-label clip fill">
           {step.subagent.kind ?? "Subagent"} {step.subagent.title}
         </span>
       </>
     );
   const kind = isPreparation(step) ? "tool" : toolKind(step);
-  const failed = step.status === "failed";
   const running = step.status === "running";
   if (kind === "command") {
     const display = commandText(step.detail ?? "");
+    const state = running ? "Running · " : failed ? "Failed · " : "";
     return (
       <>
-        <WorkIcon name={failed ? "failed" : "command"} />
-        {failed && <span className="chat-command-status">{commandFailure(step.exitCode)}</span>}
+        <WorkIcon name="command" failed={failed} />
         <span className="chat-label clip fill">
-          {live ? liveCommand(display, running) : display || step.name}
+          {step.about ? state + step.about : live ? liveCommand(display, running) : display || step.name}
         </span>
       </>
     );
@@ -184,7 +194,7 @@ function StepLabel({ step, live }: StepProps) {
     const files = icon === "edit" && step.changes?.length ? step.changes : [{ path: detail }];
     return (
       <>
-        <WorkIcon name={icon} />
+        <WorkIcon name={icon} failed={failed} />
         {icon === "read" || icon === "edit" ? (
           <FileName
             className="chat-label"
@@ -210,31 +220,40 @@ function StepLabel({ step, live }: StepProps) {
   );
 }
 
+/** T3 Code's ShellCommandBlock: the original shell input with what it printed below. */
+function Shell({ step }: { step: ToolStep }) {
+  return (
+    <div className="chat-shell">
+      <div className="chat-shell-command">
+        <span aria-hidden>$</span>
+        <pre className="scroll">
+          <Highlighted text={step.detail!} path="command.sh" />
+        </pre>
+        {!!step.exitCode && <span className="chat-exit">exit {step.exitCode}</span>}
+      </div>
+      <CommandOutput step={step} />
+    </div>
+  );
+}
+
 function Step(props: StepProps) {
   const { step, grouped } = props;
-  const [showOutput, setShowOutput] = useState(false);
+  const [opened, setOpened] = useState(false);
   const turn = useContext(TurnContext);
-  const failed = step.status === "failed";
   const command = !isPreparation(step) && toolKind(step) === "command";
-  const running = step.status === "running";
-  const output = command && step.detail && (running || step.output);
-  // The path or query is already in the label. Only offer a disclosure for
-  // additional data, retaining the original shell input for commands.
-  const details = output
-    ? step.detail
-    : isPreparation(step) || command
-      ? stepDetails(step)
-      : step.output;
+  // The path or query is already in the label. Only offer a disclosure for additional data.
+  const details = isPreparation(step) || command ? stepDetails(step) : step.output;
   const label = <StepLabel {...props} />;
-  const rowClass = failed ? "chat-activity failed" : "chat-activity";
+  const rowClass = "chat-activity";
   const title = step.status === "interrupted" ? "Interrupted" : grouped ? step.status : undefined;
   if (step.subagent)
     return (
       <details className="chat-step" data-status={step.status}>
         <summary className={rowClass} data-tip={title}>
           {label}
+          <ChevronRight />
         </summary>
-        <SubagentWork work={step.subagent} open={turn && (() => turn.openSubagent(step.id))} />
+        <SubagentWork work={step.subagent} open={turn && ((alternate) => turn.openSubagent(step.id, alternate))} />
       </details>
     );
   const [changed] = (step.status === "completed" && step.changes) || [];
@@ -248,6 +267,7 @@ function Step(props: StepProps) {
         action={run && { label: "Open diff", icon: <PanelRightOpen />, run }}
       >
         {label}
+        <ChevronRight />
       </DiffRow>
     );
   }
@@ -257,39 +277,22 @@ function Step(props: StepProps) {
         {label}
       </div>
     );
-  const outputLabel = showOutput ? "Hide command output" : "Show command output";
   return (
     <details
       className="chat-step"
       data-status={step.status}
-      onToggle={(event) => {
-        // Whoever opens a running command wants to see what it does.
-        setShowOutput(event.currentTarget.open && running);
-      }}
+      onToggle={(event) => setOpened(event.currentTarget.open)}
     >
-      <summary className={rowClass} data-tip={title}>
+      <summary
+        className={rowClass}
+        data-tip={title}
+        // The click comes before the step opens, so what it shows is there in the same frame.
+        onClick={() => setOpened(true)}
+      >
         {label}
+        <ChevronRight />
       </summary>
-      <pre>{details}</pre>
-      {output && (
-        <button
-          type="button"
-          className="chat-command-output"
-          data-tip
-          aria-label={outputLabel}
-          aria-expanded={showOutput}
-          onClick={() => setShowOutput(!showOutput)}
-          onKeyDown={(event) => {
-            if (event.key === "Escape" && showOutput) {
-              event.stopPropagation();
-              setShowOutput(false);
-            }
-          }}
-        >
-          <WorkIcon name="command" />
-        </button>
-      )}
-      {output && showOutput && <CommandOutput step={step} />}
+      {opened && (command && step.detail ? <Shell step={step} /> : <pre>{details}</pre>)}
     </details>
   );
 }
@@ -308,14 +311,36 @@ function GroupLabel({ steps, current, busy }: GroupProps) {
   if (status === "failed" || (status === "completed" && busy !== "Working…")) return thinkingLabel;
   if (current) return <StepLabel step={current} live />;
   const { icon, text } = summarizeTools(steps);
-  const failed = steps.at(-1)?.status === "failed";
+  const failed = steps.some((step) => step.status === "failed");
   return (
     <>
-      <WorkIcon name={icon} failed={failed} />
-      <span className="clip" aria-label={failed ? "Failed. " + text : undefined}>
+      <WorkIcon name={icon} />
+      <span className="clip" aria-label={failed ? text + ", tool call failed" : undefined}>
         {text}
       </span>
     </>
+  );
+}
+
+/** The steps of a group in a box of their own, which stays at the end while the agent adds some. */
+function Operations({ steps, live }: { steps: ToolStep[]; live: boolean }) {
+  const box = useRef<HTMLDivElement>(null);
+  const following = useRef(true);
+  useLayoutEffect(() => {
+    if (live && following.current) box.current!.scrollTop = box.current!.scrollHeight;
+  }, [live, steps.length]);
+  return (
+    <div
+      className="chat-operations"
+      ref={box}
+      onScroll={({ currentTarget: at }) => {
+        following.current = at.scrollHeight - at.clientHeight - at.scrollTop < 8;
+      }}
+    >
+      {steps.map((step) => (
+        <Step key={step.id} step={step} grouped />
+      ))}
+    </div>
   );
 }
 
@@ -353,15 +378,8 @@ function ToolGroup({
         onClick={() => setOpened(true)}
       >
         <GroupLabel {...{ steps, current, busy }} />
-        <ChevronRight />
       </summary>
-      {opened && (
-        <div className="chat-operations">
-          {steps.map((step) => (
-            <Step key={step.id} step={step} grouped />
-          ))}
-        </div>
-      )}
+      {opened && <Operations steps={steps} live={!!current} />}
     </details>
   );
 }
@@ -397,12 +415,12 @@ function Work({
         {groupSteps(items, !busy && !fold).map((batch, i) =>
           !Array.isArray(batch) && batch.steer ? (
             <div className="chat-steer" key={"message-" + i}>
+              <small className="chat-steer-mark" data-tip="Steered the running turn">
+                <Redo2 />
+                Steer
+              </small>
               {batch.attachments && <SentAttachments items={batch.attachments} view={actions.view} />}
               <div className="chat-bubble">
-                <small className="row" data-tip="Steered the running turn">
-                  <Redo2 />
-                  Steer
-                </small>
                 <ReplyMarkdown written text={batch.text} actions={actions} />
               </div>
             </div>
@@ -490,7 +508,7 @@ const Row = memo(function Row({
   terminal?: Message;
   rewindable: boolean;
   readOnly?: boolean;
-  openSubagent: (step: string) => void;
+  openSubagent: (step: string, alternate?: boolean) => void;
   openDiff?: (turnId: string, step: string) => void;
   actions: Actions;
   reuse: (text: string, before?: number) => void;
@@ -549,7 +567,7 @@ const Row = memo(function Row({
           (stopped ? "chat-stopped" : limit ? "failed chat-limited" : "failed")
         }
       >
-        <WorkIcon name={stopped ? "tool" : "failed"} />
+        <WorkIcon name={stopped ? "stopped" : "failed"} />
         {limit ? (
           <span className="fill">
             Usage limit reached.
@@ -588,6 +606,18 @@ const Row = memo(function Row({
     (liveIds.size > 0 && !visible.some((item) => "status" in item && liveIds.has(item.id)));
   const stepsOnly = (!busy || pending) && !m.text && items.length && !changes.size;
   const long = user && (m.text.length > 750 || m.text.split("\n").length > 8);
+  const at = m.finishedAt ?? m.createdAt;
+  const { usage } = m;
+  const time = at && (
+    <time
+      data-tip={
+        usage &&
+        `${(usage.input + usage.output).toLocaleString()} tokens · ${usage.input.toLocaleString()} input · ${usage.output.toLocaleString()} output`
+      }
+    >
+      {clock(at, preferences.timeFormat)}
+    </time>
+  );
   return (
     <article
       className={user ? "chat-user" : stepsOnly ? "chat-agent chat-steps-only" : "chat-agent"}
@@ -612,29 +642,37 @@ const Row = memo(function Row({
       {user && m.attachments && <SentAttachments items={m.attachments} view={actions.view} />}
       {user ? (
         <div className="chat-bubble" hidden={!m.text && !m.files?.length && m.from === undefined}>
-          {m.from !== undefined && (
-            <div className="row">
-              <Bot />
-              From{" "}
-              {openSender ? (
-                <button className="chat-link" onClick={openSender}>
-                  {m.from}
-                </button>
-              ) : (
-                m.from
-              )}
-            </div>
-          )}
           {m.files?.map((file, i) => (
             <div className="row" key={i}>
               <FileCode />
               {file}
             </div>
           ))}
-          <div className={long && !expand ? "folded" : ""}>
-            <ReplyMarkdown written text={m.text} actions={actions} />
-          </div>
-          {long && (
+          {m.from !== undefined ? (
+            <details className="chat-from">
+              <summary>
+                <MessagesSquare />
+                <span className="chat-from-sender">
+                  From{" "}
+                  {openSender ? (
+                    <button className="chat-link clip" onClick={openSender}>
+                      {m.from}
+                    </button>
+                  ) : (
+                    <span className="clip">{m.from}</span>
+                  )}
+                </span>
+                <span className="chat-from-text clip fill">{m.text.trim().split("\n", 1)[0]}</span>
+                <ChevronDown />
+              </summary>
+              <ReplyMarkdown written className="scroll" text={m.text} actions={actions} />
+            </details>
+          ) : (
+            <div className={long && !expand ? "folded" : ""}>
+              <ReplyMarkdown written text={m.text} actions={actions} />
+            </div>
+          )}
+          {long && m.from === undefined && (
             <button onClick={() => toggle(!expand)}>{expand ? "Show less" : "Show full message"}</button>
           )}
         </div>
@@ -692,15 +730,7 @@ const Row = memo(function Row({
       {thinking && <div className="chat-status chat-thinking">{thinkingLabel}</div>}
       {!busy && (
         <div className="chat-meta">
-          {m.createdAt && <time>{clock(m.createdAt, preferences.timeFormat)}</time>}
-          {m.usage && (
-            <span data-tip={m.usage.input + " input · " + m.usage.output + " output"}>
-              {(m.usage.input + m.usage.output).toLocaleString()} tokens
-            </span>
-          )}
-          {!user && m.text && finished && !terminal && (
-            <span className="chat-reply-state"><Bot />Completed</span>
-          )}
+          {user && time}
           {m.text && <Copy text={m.text} />}
           {link && <Copy text={link} title="Copy prompt link" icon={<Link />} />}
           {user ? (
@@ -741,6 +771,7 @@ const Row = memo(function Row({
               <PanelRightOpen />
             </button>
           )}
+          {!user && time}
         </div>
       )}
     </article>
@@ -762,7 +793,7 @@ export function Timeline({
   busy: string;
   actions: Actions;
   reuse: (text: string, before?: number) => void;
-  openSubagent: (step: string) => void;
+  openSubagent: (step: string, alternate?: boolean) => void;
   openDiff?: (turnId: string, step: string) => void;
   /** Set for a subagent's timeline, which has no turns of its own to go back to. */
   readOnly?: boolean;
@@ -776,7 +807,7 @@ export function Timeline({
   latest.current = { openSubagent, openDiff };
   // A row draws again when one of its functions changes, so they stay the same ones.
   const [opens] = useState(() => ({
-    subagent: (step: string) => latest.current.openSubagent(step),
+    subagent: (step: string, alternate?: boolean) => latest.current.openSubagent(step, alternate),
     diff: (turnId: string, step: string) => latest.current.openDiff?.(turnId, step),
   }));
   const log = useRef<HTMLDivElement>(null);
@@ -898,14 +929,14 @@ export function Timeline({
         {visible.map((row) => (
           <Fragment key={row.index}>
             {row.m.fresh && (
-              <div className="chat-divider" role="separator">
+              <div className="chat-status chat-divider" role="separator">
                 <Eraser />
                 New session
               </div>
             )}
             {handedOver.has(row.index) && <Handoff from={handedOver.get(row.index)!} to={row.m.ran!} />}
             {row.m.role === "user" && row.m.text === CONTINUE_PROMPT ? (
-              <div className="chat-divider" role="separator">
+              <div className="chat-status chat-divider" role="separator">
                 <Redo2 />
                 Continued where it left off
               </div>

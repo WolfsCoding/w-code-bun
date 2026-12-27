@@ -26,7 +26,8 @@ const requests: { path: string; referrer: string | null; origin: string | null }
 // Stands in for another site. It has its own port, so it is another origin.
 const remote = Bun.serve({
   port: 0,
-  hostname: "127.0.0.1",
+  // On Windows, keep localhost dev server discovery out of the image request assertions.
+  hostname: process.platform === "win32" ? "127.0.0.2" : "127.0.0.1",
   fetch(request) {
     const { pathname } = new URL(request.url);
     requests.push({
@@ -331,6 +332,12 @@ notes.md,"Say ""hello""",3`,
   await diagrams.nth(1).waitFor();
 
   await ask("Explain the score");
+  assert.equal(await answer.locator("math").count(), 0);
+  await page.keyboard.press("Control+,");
+  const settings = page.getByRole("dialog", { name: "Settings", exact: true });
+  await settings.getByRole("button", { name: "Appearance", exact: true }).click();
+  await settings.getByRole("switch", { name: "Render math" }).click();
+  await settings.getByRole("button", { name: "Close", exact: true }).click();
   await answer.locator("math").nth(3).waitFor();
   assert.equal(await answer.locator(".chat-math math").count(), 2);
   assert.match(await answer.innerText(), /costs \$5 and not \$10/);

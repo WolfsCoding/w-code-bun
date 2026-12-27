@@ -1,0 +1,41 @@
+.wc-linked {
+  padding: 0 12px 8px;
+}
+.wc-linked > .scroll {
+  max-height: 240px;
+  padding-left: 16px;
+}
+.wc-linked button {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 5px 8px;
+  text-align: left;
+}
+.th-linked > :is(.muted, p) {
+  padding: 4px 16px;
+}
+.th-linked > .scroll {
+  position: relative;
+  overflow-wrap: anywhere;
+}
+.th-linked [data-role] {
+  width: var(--lane);
+  margin: 16px auto;
+  white-space: pre-wrap;
+}
+.th-linked [data-role="user"] {
+  background: var(--raised);
+  border-radius: 12px;
+  padding: 10px 14px;
+}
+.th-linked [data-role="assistant"] {
+  white-space: normal;
+}
+.th-linked pre {
+  overflow: auto;
+}
+.th-linked [data-role="error"],
+.th-linked [role="alert"] {
+  color: var(--negative);
+}

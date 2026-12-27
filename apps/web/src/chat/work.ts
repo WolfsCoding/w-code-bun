@@ -27,10 +27,6 @@ export function liveCommand(command: string, running: boolean) {
   return verb + program;
 }
 
-export function commandFailure(exitCode?: number) {
-  return Number.isSafeInteger(exitCode) && exitCode ? "Exit " + exitCode : "Failed";
-}
-
 /** The status of a turn that stays open only for a command in the background. */
 export const waitingForCommand = "Waiting for a command";
 

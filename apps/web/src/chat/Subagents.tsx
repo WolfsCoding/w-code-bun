@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import {
   Bot,
   ChevronRight,
@@ -14,6 +15,7 @@ import {
 import type { AgentRequest, ToolStep } from "@w-code/agents";
 import type { SubagentWork as Work } from "@w-code/agents/activity";
 import type { Thread } from "@w-code/contracts";
+import { alternateClick } from "../threads/sideChats";
 import { Request } from "./Controls";
 import { delegateState, nativeSubagents, subagentSummary } from "./delegates";
 import { modelName } from "./models";
@@ -43,7 +45,7 @@ export type DelegateActions = {
   /** The threads working on a task of this one. */
   threads: Thread[];
   requests: Record<string, AgentRequest[]>;
-  open: (id: string) => void;
+  open: (id: string, alternate?: boolean) => void;
   cancel: (id: string) => void;
   respond: (id: string, request: string, answer: RequestAnswer) => Promise<void>;
 };
@@ -74,13 +76,19 @@ export function SubagentHeading({
 }
 
 /** The latest steps of an agent that Claude Code or Codex started, and what it answered. */
-export function SubagentWork({ work, open }: { work: Work; open?: () => void }) {
+export function SubagentWork({ work, open }: { work: Work; open?: (alternate: boolean) => void }) {
   if (!open && !work.steps.length && !work.result)
     return <p className="muted">Its work is not reported.</p>;
   return (
     <>
       {open && (
-        <button className="chat-subagent-open" onClick={open}>
+        <button
+          className="chat-subagent-open"
+          onClick={(e) => open(alternateClick(e))}
+          onAuxClick={(e) => {
+            if (e.button === 1) open(true);
+          }}
+        >
           <ListTree aria-hidden />
           Open timeline
         </button>
@@ -104,17 +112,19 @@ export function SubagentWork({ work, open }: { work: Work; open?: () => void }) 
 
 /** The agents working for this thread: its delegated threads and those its own agent started. */
 export function Subagents({
+  panel,
   thread,
   status,
   delegates: { threads, requests, open, cancel, respond },
   openNative,
   actions,
 }: {
+  panel?: HTMLElement | null;
   thread: Thread;
   status: Record<string, string>;
   delegates: DelegateActions;
   /** Opens the timeline of an agent the thread's own agent started with this step. */
-  openNative: (step: string) => void;
+  openNative: (step: string, alternate?: boolean) => void;
   actions: ReplyActions;
 }) {
   const [chosen, choose] = useState<boolean>();
@@ -145,7 +155,14 @@ export function Subagents({
   const rows: ReactNode[] = [
     ...delegates.map(({ child, state, started, finished, asks }) => (
       <div key={child.id} className="row">
-        <button className="row fill" data-tip="Open thread" onClick={() => open(child.id)}>
+        <button
+          className="row fill"
+          data-tip="Open thread"
+          onClick={(e) => open(child.id, alternateClick(e))}
+          onAuxClick={(e) => {
+            if (e.button === 1) open(child.id, true);
+          }}
+        >
           <SubagentHeading
             state={asks ? "waiting" : state}
             title={child.title}
@@ -173,7 +190,10 @@ export function Subagents({
           />
           <ChevronRight aria-hidden />
         </summary>
-        <SubagentWork work={work} open={recorded ? () => openNative(id) : undefined} />
+        <SubagentWork
+          work={work}
+          open={recorded ? (alternate) => openNative(id, alternate) : undefined}
+        />
       </details>
     )),
   ];
@@ -196,15 +216,19 @@ export function Subagents({
             </section>
           ),
       )}
-      <section className="chat-banner chat-queue chat-subagents scroll" aria-label="Subagents">
-        <button className="row" aria-expanded={shown} onClick={() => choose(!shown)}>
-          <Bot aria-hidden />
-          <strong>Subagents</strong>
-          <span className="fill chat-queue-note">{subagentSummary(states)}</span>
-          <ChevronRight aria-hidden />
-        </button>
-        {shown && rows}
-      </section>
+      {panel ? (
+        createPortal(rows, panel)
+      ) : (
+        <section className="chat-banner chat-queue chat-subagents scroll" aria-label="Subagents">
+          <button className="row" aria-expanded={shown} onClick={() => choose(!shown)}>
+            <Bot aria-hidden />
+            <strong>Subagents</strong>
+            <span className="fill chat-queue-note">{subagentSummary(states)}</span>
+            <ChevronRight aria-hidden />
+          </button>
+          {shown && rows}
+        </section>
+      )}
     </>
   );
 }

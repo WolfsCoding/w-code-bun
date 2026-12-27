@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Play } from "@w-code/icons";
+import { Play, WrapText } from "@w-code/icons";
 import { FileIcon } from "../../explorer/FileIcon";
 import { usePreferences } from "../../settings/context";
 import { Copy } from "./Copy";
@@ -62,7 +62,13 @@ export function CodeBlock({
       tools={
         <>
           {tools}
-          <button onClick={() => toggle(!wrap)}>{wrap ? "Disable line wrap" : "Wrap lines"}</button>
+          <button
+            data-tip
+            aria-label={wrap ? "Disable line wrap" : "Wrap lines"}
+            onClick={() => toggle(!wrap)}
+          >
+            <WrapText />
+          </button>
           {run && (
             <button data-tip aria-label="Run in terminal" onClick={run}>
               <Play />

@@ -77,7 +77,8 @@ try {
   await capture("restarted");
   agent.release("tests");
   const report = chat.locator("article").filter({ hasText: "The delegated tasks are done." });
-  await report.waitFor();
+  // One line until it is opened, like every message from another thread.
+  await report.locator(".chat-from-text").click();
   assert.match(
     await report.innerText(),
     /Read the search code\s+Tags are matched too\.\s+Run the tests\s+All 40 tests pass\./,

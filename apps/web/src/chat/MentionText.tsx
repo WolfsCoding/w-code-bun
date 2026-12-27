@@ -1,12 +1,11 @@
 import { Fragment, type ReactNode } from "react";
-import { pullReference } from "@w-code/pulls/model";
+import { usePullLink } from "../pulls/usePullLink";
 import { findMentions } from "@w-code/contracts/mentions";
-import { usePreferences } from "../settings/context";
 import { openQuote, quoteTip } from "./reply/quotes";
 
 /** A sent message with its mentions as chips. Pull requests and issues stay links. */
 export function MentionText({ text }: { text: string }) {
-  const { openPullsInApp } = usePreferences();
+  const openPull = usePullLink();
   const parts: ReactNode[] = [];
   let at = 0;
   for (const { mention, label, start, end } of findMentions(text)) {
@@ -34,7 +33,6 @@ export function MentionText({ text }: { text: string }) {
       continue;
     }
     const href = text.slice(text.lastIndexOf("(", end) + 1, end - 1);
-    const pull = openPullsInApp && mention.kind === "pull" && pullReference(href);
     parts.push(
       <a
         className="chat-mention"
@@ -42,11 +40,7 @@ export function MentionText({ text }: { text: string }) {
         target="_blank"
         rel="noopener noreferrer"
         href={href}
-        onClick={(e) => {
-          if (!pull || e.ctrlKey || e.metaKey || e.shiftKey) return;
-          e.preventDefault();
-          window.dispatchEvent(new CustomEvent("wcb:open-pulls", { detail: pull }));
-        }}
+        onClick={mention.kind === "pull" ? openPull : undefined}
       >
         {label}
       </a>,

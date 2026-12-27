@@ -1,7 +1,23 @@
 import { accountId } from "@w-code/agents/accounts";
 import { providerInfo } from "@w-code/agents/providers";
 import type { Attachment, Message, Thread } from "@w-code/contracts";
+import type { Preferences } from "@w-code/preferences";
 import { createThread, isBlank } from "../app/state";
+
+export type SideTarget = Preferences["sideThreadOpenTarget"];
+
+/** As in T3 Code, a modifier or middle click reverses the preference for this click only. */
+export function sideTarget(preference: SideTarget, alternate = false, available = true): SideTarget {
+  if (!available) return "main";
+  return alternate ? (preference === "panel" ? "main" : "panel") : preference;
+}
+
+export function alternateClick(
+  event: Pick<MouseEvent, "ctrlKey" | "metaKey" | "button">,
+  mac = navigator.platform.startsWith("Mac"),
+) {
+  return event.button === 1 || (mac ? event.metaKey : event.ctrlKey);
+}
 
 // The wording of T3 Code's ContextHandoffService.
 const note =

@@ -107,16 +107,20 @@ test("Enter sends, and the key for the other action depends on the send shortcut
   expect(enterIntent("enter", "hi", true, false)).toBe("other");
   expect(enterIntent("enter", "hi", false, true)).toBeUndefined();
   expect(enterIntent("enter", "hi", true, true)).toBeUndefined();
-  expect(otherShortcut("enter")).toBe("Control+Enter");
+  expect(otherShortcut("enter", "hi")).toBe("Control+Enter");
   for (const shortcut of ["mod-enter", "mod-enter-multiline"] as const) {
     expect(enterIntent(shortcut, "a\nb", false, false)).toBeUndefined();
     expect(enterIntent(shortcut, "a\nb", true, false)).toBe("send");
     expect(enterIntent(shortcut, "a\nb", true, true)).toBe("other");
     expect(enterIntent(shortcut, "hi", false, true)).toBeUndefined();
-    expect(otherShortcut(shortcut)).toBe("Control+Shift+Enter");
+    expect(otherShortcut(shortcut, "a\nb")).toBe("Control+Shift+Enter");
   }
   expect(enterIntent("mod-enter", "hi", false, false)).toBeUndefined();
   expect(enterIntent("mod-enter-multiline", "hi", false, false)).toBe("send");
+  expect(enterIntent("mod-enter-multiline", "hi", true, false)).toBe("other");
+  expect(enterIntent("mod-enter-multiline", "hi", true, true)).toBeUndefined();
+  expect(otherShortcut("mod-enter-multiline", "hi")).toBe("Control+Enter");
+  expect(otherShortcut("mod-enter-multiline", "a\nb", true)).toBe("Meta+Shift+Enter");
 });
 
 test("a follow-up does the preferred action, the other one when asked, and queues where it cannot steer", () => {

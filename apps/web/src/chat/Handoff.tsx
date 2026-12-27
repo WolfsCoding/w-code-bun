@@ -16,7 +16,7 @@ export function Handoff({ from, to, pending }: { from: Ran; to: Ran; pending?: b
     </span>
   );
   return (
-    <div className="chat-divider" role="separator">
+    <div className="chat-status chat-divider" role="separator">
       <ArrowRightLeft />
       <span className="chat-handoff">
         {pending ? "Context handoff pending" : "Context handoff"}

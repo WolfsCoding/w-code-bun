@@ -162,7 +162,7 @@ try {
   // Enter sends into the turn. Claude reads it and the same turn goes on.
   await send("Use tabs, not spaces");
   await steers.getByText("Use tabs, not spaces", { exact: true }).waitFor();
-  assert.equal(await steers.locator("small").innerText(), "Steer");
+  assert.equal(await chat.locator(".chat-steer > small").innerText(), "Steer");
   await chat.locator(".answer").getByText("Steered: Use tabs, not spaces", { exact: true }).waitFor();
   // The turn completed, so the queued message starts the next one.
   await chat.locator(".answer").filter({ hasText: "Then run the tests" }).waitFor();
@@ -305,7 +305,7 @@ try {
   await chat.locator(".answer").filter({ hasText: "Answer to" }).waitFor();
   await send("Also fix the casing", "Control+Enter");
   await steers.getByText("Also fix the casing", { exact: true }).waitFor();
-  await approval.getByText("src/search.ts").waitFor();
+  await approval.getByText("src/search.ts", { exact: true }).waitFor();
   await shot("late-steer-approval");
   await approval.getByRole("button", { name: "Approve", exact: true }).click();
   await chat

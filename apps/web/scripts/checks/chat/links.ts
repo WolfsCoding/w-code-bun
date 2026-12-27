@@ -118,7 +118,10 @@ try {
   await shot("menu");
   await item(page, "Open diff").click();
   const review = page.getByRole("article", { name: "src/project.ts", exact: true });
-  // The turn changed another file first.
+  // The turn changed another file first. Files can start collapsed.
+  const collapsed = review.locator("button.fill[aria-expanded=false]");
+  await review.waitFor();
+  if (await collapsed.count()) await collapsed.click();
   await review.getByText("interface Project").first().waitFor();
   await shot("diff");
   await page.getByRole("button", { name: "Close diff" }).click();

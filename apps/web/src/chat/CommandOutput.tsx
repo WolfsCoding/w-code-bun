@@ -20,7 +20,7 @@ import { grown } from "./reply/grown";
 export type RecordedTurn = {
   id: string;
   turnId: string;
-  openSubagent: (step: string) => void;
+  openSubagent: (step: string, alternate?: boolean) => void;
   /** Shows what a step changed in a file of the project, once the turn is over. */
   diffOf: (path: string, step: string) => (() => void) | undefined;
   /** The edits as the agent reported them, also while the turn runs. */
