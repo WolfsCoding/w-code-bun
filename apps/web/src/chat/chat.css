@@ -308,14 +308,9 @@
 .chat-log :is(.chat-markdown, .chat-bubble) :is(a:not(.chat-mention), .chat-link):hover {
   background: radial-gradient(circle, currentColor 0.6px, transparent 0.8px) 0 100% / 4px 2px repeat-x;
 }
-.chat-log .chat-code,
-.chat-log .chat-changes {
-  background: var(--chat-widget);
-  border-radius: 8px;
-  overflow: hidden;
-  margin-block: 0.65rem;
-}
 .chat-log .chat-code {
+  border-radius: 8px;
+  margin-block: 0.65rem;
   --code: color-mix(in srgb, var(--fg) 5%, var(--surface));
   background: var(--code);
   /* Unlike hidden, it lets the buttons stick to the top of the log. */
@@ -520,26 +515,31 @@
 :is(.chat-tool-group, .chat-step) > summary > .chat-path {
   flex: 0 1 auto;
 }
-.chat-log details[open]:has(> .chat-row-action) {
-  position: relative;
+.chat-edit-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 0 2px 4px;
+  font-size: 12px;
+  line-height: 16px;
 }
-.chat-log details[open]:has(> .chat-row-action) > summary {
-  padding-right: 32px;
+.chat-edit-actions:empty {
+  display: none;
 }
-.chat-row-action {
-  position: absolute;
-  top: 1px;
-  right: 4px;
-  width: 24px;
-  height: 24px;
-  padding: 4px;
-  color: var(--muted);
-}
-.chat-row-action:is(:hover, :focus-visible) {
-  background: var(--chat-widget);
+.chat-edit-actions button {
+  padding: 2px 8px;
+  border: 1px solid var(--edge);
   color: var(--fg);
+  font-weight: 500;
 }
-.chat-step pre {
+.chat-log .chat-step[open] > summary > .chat-path {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.chat-log .chat-step[open] > summary > .chat-path > .clip {
+  white-space: normal;
+}
+:is(.chat-step, .chat-commands) pre {
   margin: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -603,42 +603,6 @@
 }
 .chat-output-cut + pre {
   border-top: 0;
-}
-.chat-log .chat-changes {
-  position: relative;
-}
-.chat-log .chat-changes > summary {
-  padding: 10px 12px;
-  font-weight: 500;
-  color: var(--fg);
-}
-.chat-log .chat-changes-toggle {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  min-height: 24px;
-  padding: 2px 8px;
-  font-size: 12px;
-  color: var(--muted);
-}
-.chat-log .chat-changed-file > summary {
-  gap: 8px;
-  min-height: 30px;
-  padding: 4px 12px;
-  color: color-mix(in srgb, var(--fg) 80%, var(--muted));
-}
-.chat-log .chat-changed-file > summary:hover {
-  background: var(--hover);
-}
-.chat-log .chat-changed-file[open] > summary > svg:first-child {
-  transform: rotate(90deg);
-}
-.chat-changed-file > .chat-row-action {
-  top: 3px;
-}
-.chat-changed-file small {
-  flex: none;
-  color: var(--muted);
 }
 /* What a row opens to. A long diff scrolls in its own box, like the output of a command. */
 .chat-diff {
@@ -1737,24 +1701,105 @@ a.chat-mention:hover {
   font: inherit;
   user-select: text;
 }
-.chat-commands strong {
+.chat-commands {
+  font-size: 12px;
+  line-height: 16px;
+}
+.chat-command-line {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 0 4px 8px;
+  color: var(--muted);
+}
+.chat-command-line:has([aria-expanded="true"]) {
+  padding-bottom: 2px;
+}
+.chat-command-line > svg.lunicon {
+  align-self: center;
   flex: none;
-  font-weight: 500;
+  width: 14px;
+  height: 14px;
+  margin-inline-end: -4px;
 }
-.chat-commands .row > .row {
-  padding-inline: 6px;
+.chat-command-attention {
+  color: var(--blue);
 }
-.chat-commands .chat-queue-note {
-  flex: none;
-  font-variant-numeric: tabular-nums;
+.chat-command-detail {
+  margin-inline-start: 2px;
+  opacity: 0.6;
 }
-.chat-commands pre {
-  max-height: 160px;
-  overflow: auto;
+[data-theme="light"] .chat-command-detail {
+  opacity: 0.8;
+}
+.chat-command-line code {
+  font: inherit;
   font-family: var(--font-mono, Consolas, monospace);
 }
-.chat-commands p {
-  margin: 2px 6px 4px;
+.chat-command-line [role="timer"] {
+  margin-inline-start: 2px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.chat-command-line button {
+  flex: none;
+  min-height: 0;
+  padding: 0;
+  color: var(--fg);
+  font-weight: 500;
+  text-underline-offset: 2px;
+}
+.chat-command-line button:enabled:hover {
+  background: transparent;
+  text-decoration: underline;
+}
+@media (pointer: coarse) {
+  .chat-command-line button {
+    position: relative;
+    min-height: 32px;
+  }
+  .chat-command-line button::after {
+    content: "";
+    position: absolute;
+    inset: -4px -5px;
+  }
+}
+.chat-command-panel {
+  position: relative;
+  padding: 2px 8px 8px 30px;
+}
+.chat-command-panel::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 10px;
+  top: -1px;
+  width: 12px;
+  height: 50%;
+  border-inline-start: 1px solid;
+  border-bottom: 1px solid;
+  border-end-start-radius: 6px;
+  color: var(--muted);
+  opacity: 0.45;
+}
+.chat-command-title {
+  color: var(--muted);
+  font-weight: 500;
+  margin-bottom: 4px;
+}
+.chat-command-panel .chat-shell {
+  margin: 0;
+}
+.chat-command-panel .chat-output:first-child {
+  border-top: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .chat-command-line,
+  .chat-command-panel {
+    transition: opacity 150ms ease-out;
+    @starting-style {
+      opacity: 0;
+    }
+  }
 }
 .chat-subagent-request {
   margin-bottom: 8px;

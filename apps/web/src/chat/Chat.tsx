@@ -162,8 +162,6 @@ type ChatProps = {
   patch: (change: Partial<Thread> | ((thread: Thread) => Partial<Thread>), id?: string) => void;
   /** Saves the models starred in the model picker. */
   setFavoriteModels: (keys: string[]) => void;
-  /** Saves whether edits start with their diff open. */
-  setChatDiffs: (show: boolean) => void;
   send: (how?: SendMode) => void;
   /**
    * Plans where to go once this message is sent. Sending can move the thread in the list, so
@@ -399,7 +397,6 @@ export function Chat(props: ChatProps) {
       openSender: (id: string) => latest.current.openSender?.(id),
       view: (items: Attachment[], index: number) => setViewed({ items, index }),
       quoteMissing: () => warn("The quoted reply is not in this thread."),
-      setChatDiffs: (show: boolean) => latest.current.setChatDiffs(show),
       onReviewTurn: props.onReviewTurn
         ? (id: string, step?: string) => latest.current.onReviewTurn?.(id, step)
         : undefined,
@@ -963,8 +960,10 @@ export function Chat(props: ChatProps) {
           openSubagent={openNative}
           openDiff={props.openDiff}
           end={
-            t.settled && (
+            t.settled ? (
               <SettledLine at={t.settledAt} reopen={() => patch(placement("Active", Date.now()))} />
+            ) : (
+              !t.movedTo && <BackgroundCommands thread={t.id} report={report} />
             )
           }
         >
@@ -1070,7 +1069,6 @@ export function Chat(props: ChatProps) {
             {...{ thread: whole ?? t, status, delegates: props.delegates, actions }}
             openNative={openNative}
           />
-          <BackgroundCommands thread={t.id} report={report} />
           <Watching t={t} stop={() => patch({ watching: undefined })} />
           <Queue
             t={t}

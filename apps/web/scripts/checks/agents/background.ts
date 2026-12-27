@@ -1,5 +1,5 @@
-// Run after build:web. Commands an agent leaves running, in the running workbench: they show above the
-// message box, are stopped there, wake the agent, hold a turn open and are moved out of the way of a
+// Run after build:web. Commands an agent leaves running show at the end of the conversation,
+// are stopped there, wake the agent, hold a turn open and are moved out of the way of a
 // message. The agent is packages/agents/src/fixtures/fake-background.ts, whose commands are real processes.
 import { chromium } from "playwright";
 import { mkdir, rm } from "node:fs/promises";
@@ -33,7 +33,7 @@ const host = startHost({
 });
 const file = (id: string) => join(profile, id);
 const end = (id: string) => Bun.write(file(id), "");
-const spec = (id: string, description: string) => JSON.stringify({ id, until: file(id), description });
+const spec = (id: string, description?: string) => JSON.stringify({ id, until: file(id), description });
 const alive = (pid: number) => {
   try {
     return process.kill(pid, 0);
@@ -53,24 +53,23 @@ try {
   const row = (title: string) => page.locator(".threadbar [data-thread]").filter({ hasText: title });
   const open = (title: string) => row(title).locator(".tb-open").first().click();
   const chat = page.locator(".chat-log");
-  const strip = page.getByRole("region", { name: "Background commands" });
+  const strip = chat.getByRole("region", { name: "Background commands" });
   const input = page.getByRole("textbox", { name: /message/i }).first();
   const said = (text: string) => chat.getByText(text, { exact: true }).last().waitFor();
-  const shows = (state: string, title: string) =>
-    strip.getByRole("button", { name: new RegExp(`^${state} ${title}`) });
+  const command = (title: string) => strip.getByRole("group", { name: title, exact: true });
+  const details = (title: string) => command(title).getByRole("button", { name: "Details" });
   async function send(label: string, ...lines: string[]) {
     await input.fill(lines.join("\n"));
     await tip(page, label).click();
   }
   /** The process a shown command runs in, as its output says. */
   async function pid(title: string) {
-    const button = shows("(Running|Waiting|Waiting on you)", title);
-    await button.click();
-    const text = await strip
+    await details(title).click();
+    const text = await command(title)
       .getByLabel("Output")
       .filter({ hasText: /pid \d+/ })
       .innerText();
-    await button.click();
+    await command(title).getByRole("button", { name: "Hide" }).click();
     const id = Number(/pid (\d+)/.exec(text)![1]);
     assert.ok(alive(id), title + " runs");
     return id;
@@ -91,9 +90,10 @@ try {
   await said("Answer to Both are running.");
   await idle();
   const [serve, build] = [await pid("Start the dev server"), await pid("Build the app")];
-  await strip.getByText("closing W Code ends all of them too").waitFor();
-  await shows("Running", "Start the dev server").click();
-  await strip.getByText("bun run serve").waitFor();
+  assert.equal(await strip.locator("p").count(), 0);
+  await strip.getByText("Running · Start the dev server").waitFor();
+  await details("Start the dev server").click();
+  await strip.locator(".chat-shell-command pre").filter({ hasText: "bun run serve" }).waitFor();
   await strip.getByText(`pid ${serve}`).waitFor();
   await capture("running-dark");
   // A page that loads again still shows them.
@@ -105,14 +105,14 @@ try {
     });
   });
   await page.reload();
-  await shows("Running", "Build the app").click();
+  await details("Build the app").click();
   await strip.getByText(`pid ${build}`).waitFor();
   await capture("running-light");
   await page.setViewportSize({ width: 480, height: 800 });
-  await page.keyboard.press("Control+b");
+  await row("Refine dark mode").waitFor({ state: "hidden" });
   await capture("running-narrow");
   await page.setViewportSize({ width: 1450, height: 900 });
-  if (!(await row("Refine dark mode").isVisible())) await page.keyboard.press("Control+b");
+  await row("Refine dark mode").waitFor();
 
   // The end of one gives the agent a turn.
   await end("build");
@@ -127,7 +127,10 @@ try {
   const fresh = page.getByText("Your next message starts a fresh session.");
   await fresh.waitFor();
   await send("Send message", "What now?");
-  await page.getByText("this change of model, settings or session would end them").first().waitFor();
+  const warning = page
+    .getByRole("alert")
+    .filter({ hasText: "this change of model, settings or session would end them" });
+  await warning.getByRole("button", { name: "Dismiss" }).click();
   await fresh.waitFor();
   assert.equal(await draftOf(input), "What now?");
   assert.ok(alive(serve));
@@ -149,7 +152,7 @@ try {
     'CALL background_wait {"ids":["login"],"needs_user":true}',
     "Sign in, please.",
   );
-  await shows("Waiting on you", "Sign in to the registry").waitFor();
+  await strip.getByRole("alert").filter({ hasText: "Waiting on you Sign in to the registry" }).waitFor();
   await row("Organize project tags").getByText("Waiting", { exact: true }).waitFor();
   await capture("waiting");
   await send("Steer message · queue it instead with", "Is it slow?");
@@ -182,9 +185,19 @@ try {
   assert.equal(alive(stuck), false);
 
   // So does settling the thread, and closing the app.
-  await send("Send message", `RUN ${spec("one", "Watch the files")}`);
+  const task = "check-desktop-custom-frontend-with-build-verification";
+  await send("Send message", `RUN ${spec(task)}`);
   await idle();
-  const settled = await pid("Watch the files");
+  const raw = "bun run " + task;
+  const settled = await pid(raw);
+  await page.setViewportSize({ width: 480, height: 800 });
+  await row("Build the activity feed").waitFor({ state: "hidden" });
+  await command(raw).scrollIntoViewIfNeeded();
+  assert.equal(await command(raw).locator("code").innerText(), raw);
+  assert.ok(await strip.evaluate((el) => el.scrollWidth <= el.clientWidth));
+  await capture("raw-narrow");
+  await page.setViewportSize({ width: 1450, height: 900 });
+  await row("Build the activity feed").waitFor();
   await open("Add keyboard shortcuts");
   await send("Send message", `RUN ${spec("two", "Serve the docs")}`);
   await idle();

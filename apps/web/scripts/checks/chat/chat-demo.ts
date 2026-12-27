@@ -935,9 +935,10 @@ await withCleanup(async (defer) => {
   assert.equal(calls.length, 5, "Reload must not run a second provider");
   await capture("approval");
   await approve.click();
-  await txt("1 file changed").waitFor();
+  await chat.getByText(/to trim the query and match both names and tags/).waitFor();
   await input.waitFor();
   await title("Stop agent").waitFor({ state: "detached" });
+  assert.equal(await txt("1 file changed").count(), 0);
   await capture("changes");
   assert.equal(calls[4].access, "approval-required");
   assert.equal(calls[4].sessionId, undefined);
@@ -951,6 +952,14 @@ await withCleanup(async (defer) => {
   assert.equal(await chat.locator(".chat-user").getByLabel("Use in draft").count(), 1);
   assert.equal(await rewindActions.count(), 0);
   await page.keyboard.press("Control+n");
+  // The new thread can default to the first installed provider. This replay exercises Claude.
+  await title("Select agent and model").click();
+  await title("Claude Code").click();
+  await page
+    .getByRole("dialog", { name: "Choose model" })
+    .getByRole("option", { name: "Opus 5.5" })
+    .click();
+  await page.keyboard.press("Escape");
   function savedReply(state: State, text: string): Message | undefined {
     return state.threads.find((t) => t.id === state.current)?.messages.find((m) => m.text === text);
   }
@@ -2283,9 +2292,9 @@ await withCleanup(async (defer) => {
 
     // A restore can fail after later turns were already put back. history.test.ts covers
     // the host. Here its error is simulated, and an open editor must show the disk again.
-    const changed = chat.locator(".chat-changed-file").filter({ hasText: "notes.md" }).last();
-    await changed.locator("summary").click();
-    await changed.getByRole("button", { name: "Open file" }).click();
+    await page.keyboard.press("Control+p");
+    await page.keyboard.insertText("notes.md");
+    await page.locator(".wc-pick-row", { hasText: "notes.md" }).first().click();
     const notes = page.getByRole("textbox", { name: "Code editor, notes.md", exact: true });
     await notes.waitFor();
     assert.equal(await notes.inputValue(), "three");

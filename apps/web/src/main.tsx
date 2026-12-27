@@ -1793,7 +1793,6 @@ export function Workbench({ info }: { info: Info }) {
         },
         restored: own.checkpointChanged,
         favorites: (favoriteModels) => settings.write("device", { favoriteModels }),
-        chatDiffs: (chatDiffs) => settings.write("device", { chatDiffs }),
       };
     },
   );
@@ -2697,7 +2696,6 @@ export function Workbench({ info }: { info: Info }) {
         moveTo={() => {}}
         titling={titles.writing[side.id]}
         setFavoriteModels={(favoriteModels) => settings.write("device", { favoriteModels })}
-        setChatDiffs={(chatDiffs) => settings.write("device", { chatDiffs })}
         open={s.open}
         requests={requests[side.id] ?? []}
         respond={(id, answer) => respond(side.id, id, answer)}
@@ -3010,7 +3008,6 @@ export function Workbench({ info }: { info: Info }) {
                   }}
                   titling={titles.writing[chatThread.id]}
                   setFavoriteModels={(favoriteModels) => settings.write("device", { favoriteModels })}
-                  setChatDiffs={(chatDiffs) => settings.write("device", { chatDiffs })}
                   open={(path, line) => s?.open(path, line)}
                   requests={requests[chatThread.id] ?? []}
                   respond={(id, answer) => respond(chatThread.id, id, answer)}

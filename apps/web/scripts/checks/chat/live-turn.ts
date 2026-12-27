@@ -144,7 +144,8 @@ try {
   await answer.getByText("Match ta", { exact: true }).waitFor();
   release();
   await answer.getByText("Match tags").waitFor();
-  await reply.locator(".chat-changes").waitFor();
+  await reply.getByText(/^Worked/).waitFor();
+  assert.equal(await reply.getByText("1 file changed").count(), 0);
   assert.equal(await reply.getByRole("timer").count(), 0);
   await shot("done");
 

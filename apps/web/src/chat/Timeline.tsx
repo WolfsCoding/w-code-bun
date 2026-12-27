@@ -21,7 +21,6 @@ import {
   Eraser,
   Eye,
   FileCode,
-  FileSymlink,
   GitFork,
   Globe,
   Hammer,
@@ -44,7 +43,6 @@ import type { ToolStep } from "@w-code/agents";
 import { usePreferences } from "../settings/context";
 import { promptLink } from "../threads/promptLinks";
 import { upcoming } from "../usage/LimitsTab";
-import { ChangeCounts } from "./ChangeCounts";
 import { CommandOutput, TurnContext } from "./CommandOutput";
 import { DiffRow } from "./Diffs";
 import { limitReset } from "./limitStop";
@@ -108,8 +106,6 @@ type Actions = ReplyActions & {
   /** Called when the reply a quote is from is not in this conversation. */
   quoteMissing: () => void;
   onReviewTurn?: (turnId: string, step?: string) => void;
-  /** Saves whether edits start with their diff open. */
-  setChatDiffs: (show: boolean) => void;
   rewind?: (index: number, edit: boolean) => void;
 };
 function WorkingTimer({ started }: { started?: number }) {
@@ -206,7 +202,6 @@ function StepLabel({ step, live }: StepProps) {
             {verb} {detail}
           </span>
         )}
-        {step.changes && <ChangeCounts changes={step.changes} />}
       </>
     );
   }
@@ -256,16 +251,10 @@ function Step(props: StepProps) {
         <SubagentWork work={step.subagent} open={turn && ((alternate) => turn.openSubagent(step.id, alternate))} />
       </details>
     );
-  const [changed] = (step.status === "completed" && step.changes) || [];
-  if (turn && changed) {
-    const run = turn.diffOf(changed.path, step.id);
+  if (turn && step.status === "completed" && step.changes?.length) {
+    const run = turn.diffOf(step.changes[0].path, step.id);
     return (
-      <DiffRow
-        of={{ step: step.id }}
-        className="chat-step"
-        rowClass={rowClass}
-        action={run && { label: "Open diff", icon: <PanelRightOpen />, run }}
-      >
+      <DiffRow step={step.id} changes={step.changes} openDiff={run}>
         {label}
         <ChevronRight />
       </DiffRow>
@@ -514,7 +503,7 @@ const Row = memo(function Row({
   actions: Actions;
   reuse: (text: string, before?: number) => void;
 }) {
-  const { root, open, onReviewTurn } = actions;
+  const { root, onReviewTurn } = actions;
   const preferences = usePreferences();
   const { toolCalls } = preferences;
   const shown = useRef("");
@@ -525,30 +514,22 @@ const Row = memo(function Row({
   const [opened] = useState(message);
   const arriving = message !== opened;
   const [expand, toggle] = useState(false);
-  // The list would move down with every step of a running turn.
-  const changes = Map.groupBy(
-    (!busy && m.steps?.flatMap((s) => (s.status === "completed" && s.changes) || [])) || [],
-    (change) => change.path,
-  );
   const { turnId } = message;
   const reviewable = !!openDiff && !!message.finishedAt;
   const ws = useWorkspace();
   const finished = !!message.finishedAt;
   const recorded = useMemo(() => {
     if (!rewindable || !turnId) return;
-    /** The rows of a finished turn share one answer. */
-    const shared = <T,>(ask: () => Promise<T>) => {
-      let answer: Promise<T> | undefined;
-      return () => (finished ? (answer ??= ask()) : ask());
-    };
+    // The edits of a finished turn share one request.
+    const load = () => ws.call("turnPatches", thread, turnId);
+    let patches: ReturnType<typeof load> | undefined;
     return {
       id: thread,
       turnId,
       openSubagent,
       diffOf: (path: string, step: string) =>
         reviewable && projectPath(path, root) ? () => openDiff(turnId, step) : undefined,
-      patches: shared(() => ws.call("turnPatches", thread, turnId)),
-      changes: shared(() => ws.call("turnChanges", thread, turnId)),
+      patches: () => (finished ? (patches ??= load()) : load()),
     };
   }, [rewindable, thread, turnId, finished, reviewable, root, ws, openSubagent, openDiff]);
   // The files of a turn sent elsewhere are recorded with the other thread or folder.
@@ -605,7 +586,7 @@ const Row = memo(function Row({
   const thinking =
     live.thinking ||
     (liveIds.size > 0 && !visible.some((item) => "status" in item && liveIds.has(item.id)));
-  const stepsOnly = (!busy || pending) && !m.text && items.length && !changes.size;
+  const stepsOnly = (!busy || pending) && !m.text && items.length;
   const long = user && (m.text.length > 750 || m.text.split("\n").length > 8);
   const at = m.finishedAt ?? m.createdAt;
   const { usage } = m;
@@ -688,45 +669,6 @@ const Row = memo(function Row({
             arriving={arriving && !followed}
           />
         )
-      )}
-      {changes.size > 0 && toolCalls !== "zen" && (
-        <TurnContext value={recorded}>
-          <details className="chat-changes" open>
-            <summary>
-              {changes.size} file{changes.size !== 1 ? "s" : ""} changed
-              <ChevronRight />
-            </summary>
-            <button
-              type="button"
-              className="chat-changes-toggle"
-              onClick={() => actions.setChatDiffs(!preferences.chatDiffs)}
-            >
-              {preferences.chatDiffs ? "Hide diffs" : "Show diffs"}
-            </button>
-            {Array.from(changes, ([path, list]) => {
-              const relative = projectPath(path, root);
-              const deleted = list.at(-1)!.kind === "delete";
-              const added = !deleted && list.some(({ kind }) => kind === "add");
-              return (
-                <DiffRow
-                  key={path}
-                  of={{ path }}
-                  className="chat-changed-file"
-                  action={
-                    relative && !deleted
-                      ? { label: "Open file", icon: <FileSymlink />, run: () => open(relative) }
-                      : review && { label: "Review turn", icon: <PanelRightOpen />, run: review }
-                  }
-                >
-                  <ChevronRight />
-                  <FileName path={relative ?? path} />
-                  {(added || deleted) && <small>{added ? "New" : "Deleted"}</small>}
-                  <ChangeCounts changes={list} />
-                </DiffRow>
-              );
-            })}
-          </details>
-        </TurnContext>
       )}
       {thinking && <div className="chat-status chat-thinking">{thinkingLabel}</div>}
       {!busy && (

@@ -9,7 +9,6 @@ import {
   type CSSProperties,
 } from "react";
 import type { StepPatches, ToolStep } from "@w-code/agents";
-import type { TurnChange } from "@w-code/contracts";
 import * as Effect from "effect/Effect";
 import { runtime } from "../app/api";
 import { followOutputEffect } from "../app/turns";
@@ -25,8 +24,6 @@ export type RecordedTurn = {
   diffOf: (path: string, step: string) => (() => void) | undefined;
   /** The edits as the agent reported them, also while the turn runs. */
   patches: () => Promise<StepPatches[]>;
-  /** The files before and after the turn. Empty until it is over, and outside a Git repository. */
-  changes: () => Promise<TurnChange[]>;
 };
 /**
  * Where the host keeps what the steps below did. Absent for a turn recorded

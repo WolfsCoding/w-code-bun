@@ -124,8 +124,8 @@ try {
   const inline = second.locator(".chat-diff").getByText("tags: string[]").first();
   await reply.locator('.chat-tool-group > [data-live="true"]').getByText("project.ts").waitFor();
   await reply.locator(".chat-tool-group > summary").click();
-  await second.getByLabel("1 added, 4 removed").waitFor();
   await second.locator("summary").click();
+  await second.getByLabel("1 added, 4 removed").waitFor();
   await inline.waitFor();
   // What the turn locks keeps its color.
   const model = chat.locator(".compose-tools .model");
@@ -135,35 +135,46 @@ try {
   finish();
   await chat.getByText("Both files are changed.").waitFor();
 
-  // The list of changed files shows or hides the diffs of all edits, and that is kept.
-  const files = reply.locator(".chat-changes");
-  const diffs = files.locator(".chat-diff");
-  await files.getByLabel("2 added, 26 removed").waitFor();
-  assert.equal(await diffs.count(), 0);
+  // The reply has no separate file list. Each edit opens to counts and a link to its diff.
+  await reply.getByText(/^Worked/).waitFor();
+  assert.equal(await reply.getByText("2 files changed").count(), 0);
   await shot("edits-light");
-  await files.getByRole("button", { name: "Show diffs" }).click();
-  await diffs.getByText("const search = 1").waitFor();
-  await diffs.getByText("tags: string[]").first().waitFor();
-  await shot("diffs-light");
   await page.reload();
-  await diffs.getByText("const search = 1").waitFor();
-  await files.getByRole("button", { name: "Hide diffs" }).click();
-  await diffs.first().waitFor({ state: "hidden" });
-
   await reply.getByText(/^Worked/).click();
   await reply.locator(".chat-tool-group > summary").click();
   await second.locator("summary").click();
-  await inline.waitFor();
+  await second.getByLabel("1 added, 4 removed").waitFor();
+  assert.equal(await second.locator(".chat-diff").count(), 0);
+  await shot("edit-details-light");
   await second.getByRole("button", { name: "Open diff" }).click();
   const review = page
     .getByRole("region", { name: "Turn history" })
     .getByRole("article", { name: "src/project.ts", exact: true });
+  await review.getByRole("button", { expanded: false }).click();
   await review.getByText("tags: string[]").first().waitFor();
   await shot("edit-diff-light");
   await page.getByRole("button", { name: "Close diff" }).click();
   await review.waitFor({ state: "detached" });
+  // Opting in to inline diffs still opens all edits with their patches.
+  await page.evaluate(() =>
+    fetch("/api/preferences", {
+      method: "POST",
+      headers: { authorization: "Bearer " + sessionStorage.getItem("session") },
+      body: JSON.stringify(["device", { chatDiffs: true }]),
+    }),
+  );
+  await page.reload();
+  await reply.getByText(/^Worked/).click();
+  await reply.locator(".chat-tool-group > summary").click();
+  await reply.getByLabel("2 added, 26 removed").waitFor();
+  const firstDiff = reply.locator(".chat-diff").first();
+  await firstDiff.scrollIntoViewIfNeeded();
+  await firstDiff.getByText("const search = 1").waitFor();
+  await second.locator(".chat-diff").scrollIntoViewIfNeeded();
+  await inline.waitFor();
+  await shot("diffs-light");
   await page.setViewportSize({ width: 480, height: 800 });
-  await page.keyboard.press("Control+b");
+  await page.locator(".threadbar").waitFor({ state: "hidden" });
   assert.ok(await chat.evaluate((el) => el.scrollWidth <= el.clientWidth));
   await second.scrollIntoViewIfNeeded();
   await shot("edits-narrow");
