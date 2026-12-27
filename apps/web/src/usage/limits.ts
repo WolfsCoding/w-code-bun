@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { findAccount, useAccounts } from "../agents/accounts";
+import { useEffect, useMemo, useState } from "react";
 import type { ProviderLimits } from "@w-code/contracts";
 import { call } from "../app/api";
 
@@ -16,5 +17,14 @@ export function useLimits() {
     const timer = setInterval(() => document.hidden || quiet(), EVERY);
     return () => clearInterval(timer);
   }, []);
-  return { limits, read };
+  const accounts = useAccounts();
+  const visible = useMemo(
+    () =>
+      limits && {
+        ...limits,
+        list: limits.list.filter((item) => findAccount(accounts, item)?.usageAccess !== false),
+      },
+    [accounts, limits],
+  );
+  return { limits: visible, read };
 }

@@ -9,6 +9,7 @@ import type {
 } from "@w-code/contracts";
 import { accountId, type AccountRef } from "@w-code/agents/accounts";
 import { accountLabel, findAccount, useAccounts, type ShownAccount } from "../agents/accounts";
+import { usePreferences } from "../settings/context";
 import { call } from "../app/api";
 import { ConfirmDialog } from "../ui/dialogs";
 import { Popover } from "../ui/popover";
@@ -125,6 +126,9 @@ function Details({
   redeem: (credit: Credit) => void;
 }) {
   const { left, refill, timeLeft } = allowance(window, now);
+  const { usageLimitsShowUsed: used } = usePreferences();
+  const value = used ? 100 - left : left;
+  const marker = timeLeft === undefined ? undefined : used ? 100 - timeLeft : timeLeft;
   const { provider, name } = report;
   return (
     <>
@@ -145,8 +149,8 @@ function Details({
             <dd>{report.also.join(", ")}</dd>
           </>
         )}
-        <dt>Left</dt>
-        <dd>{left}%</dd>
+        <dt>{used ? "Used" : "Left"}</dt>
+        <dd>{value}%</dd>
         {window.resetsAt !== undefined && (
           <>
             <dt>Resets</dt>
@@ -155,10 +159,12 @@ function Details({
             </dd>
           </>
         )}
-        {timeLeft !== undefined && (
+        {marker !== undefined && (
           <>
             <dt>Even pace</dt>
-            <dd>{timeLeft}% left by now</dd>
+            <dd>
+              {marker}% {used ? "used" : "left"} by now
+            </dd>
           </>
         )}
         {window.resetsAt !== undefined && left < 100 && (
@@ -181,6 +187,9 @@ const HOVER = 300;
 function WindowBar({ pooled, ...props }: Parameters<typeof Details>[0] & { pooled: boolean }) {
   const { report, window, now, redeem } = props;
   const { left, refill, timeLeft } = allowance(window, now);
+  const { usageLimitsShowUsed: used } = usePreferences();
+  const value = used ? 100 - left : left;
+  const marker = timeLeft === undefined ? undefined : used ? 100 - timeLeft : timeLeft;
   const [shown, show] = useState<{ anchor: HTMLElement; focus: "none" | "surface" }>();
   const pinned = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -198,7 +207,7 @@ function WindowBar({ pooled, ...props }: Parameters<typeof Details>[0] & { poole
   const banked = !report.resets || report.resets === "unread" ? 0 : report.resets.count;
   const resets = window.resetsAt === undefined ? "" : refill ? "resets in " + refill : "resets now";
   const label = [
-    (pooled ? report.name + ", " : "") + window.label + ": " + left + "% left",
+    (pooled ? report.name + ", " : "") + window.label + ": " + value + (used ? "% used" : "% left"),
     resets,
     timeLeft !== undefined && timeLeft + "% of the window left",
     banked > 0 && plural(banked, "reset credit") + " banked",
@@ -208,7 +217,7 @@ function WindowBar({ pooled, ...props }: Parameters<typeof Details>[0] & { poole
       {pooled && (
         <p className="us-member row">
           <span className="clip">{report.name}</span>
-          <b>{left}%</b>
+          <b>{value}%</b>
         </p>
       )}
       <button
@@ -229,10 +238,10 @@ function WindowBar({ pooled, ...props }: Parameters<typeof Details>[0] & { poole
         }}
       >
         <span className="us-track">
-          <span className="us-fill" style={{ width: left + "%" }} />
-          {resets && left < 100 && <span className="us-hatch" style={{ width: 100 - left + "%" }} />}
+          <span className="us-fill" style={{ width: value + "%" }} />
+          {resets && value < 100 && <span className="us-hatch" style={{ width: 100 - value + "%" }} />}
         </span>
-        {timeLeft !== undefined && <span className="us-pace" style={{ left: timeLeft + "%" }} />}
+        {marker !== undefined && <span className="us-pace" style={{ left: marker + "%" }} />}
         {(resets || banked > 0) && (
           <span className="us-chip row">
             {refill ? "↻ " + refill : resets}
@@ -279,15 +288,17 @@ function WindowCard({
   ...props
 }: { label: string; members: Member[] } & Omit<Parameters<typeof Details>[0], keyof Member>) {
   const { left, pace, next } = poolAllowance(members, props.now);
+  const { usageLimitsShowUsed: used } = usePreferences();
+  const value = used ? 100 - left : left;
   const [hint, Icon] = paces[pace ?? "on"];
   return (
     <div className="us-card">
       <div>
         <h4>{label}</h4>
         <p className="us-left">
-          <b>{left}%</b>{" "}
+          <b>{value}%</b>{" "}
           <span className="row">
-            left
+            {used ? "used" : "left"}
             {pace && (
               <span role="img" data-tip aria-label={hint}>
                 <Icon />
@@ -297,7 +308,11 @@ function WindowCard({
         </p>
         {next && (
           <p className="us-next">
-            <b>↻ +{next.restores}%</b> in {wait(next.at, props.now)}
+            <b>
+              ↻ {used ? "-" : "+"}
+              {next.restores}%
+            </b>{" "}
+            in {wait(next.at, props.now)}
           </p>
         )}
       </div>
@@ -320,7 +335,10 @@ export function reportsOf(
   const all: (Report | Failed)[] = [
     // The last read can still hold an account that was removed or turned off since.
     ...limits
-      .filter((item) => findAccount(accounts, item)?.enabled !== false)
+      .filter((item) => {
+        const account = findAccount(accounts, item);
+        return account?.enabled !== false && account?.usageAccess !== false;
+      })
       .map((item) => ({ ...item, id: accountId(item), name: accountLabel(accounts, item) })),
     ...sources.flatMap((source): (Report | Failed)[] =>
       "error" in source

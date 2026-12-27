@@ -35,6 +35,7 @@ try {
 
   await tip(page, "Settings").click();
   // The app speaks the language of the system.
+  await page.locator('.pref-nav [data-section="Labs"]').click();
   const row = page.locator("#pref-closeToTray").getByRole("switch");
   await row.click();
   await page.screenshot({ path: join(shots, "setting.png") });
